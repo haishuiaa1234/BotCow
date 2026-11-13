@@ -44,7 +44,7 @@ import SidebarNavCustomizer from "./SidebarNavCustomizer";
 import styles from "./Sidebar.module.less";
 import { useWebsites } from "../pages/Websites/useWebsites";
 import {
-  websiteDirectUrl,
+  openWebsiteFromMenu,
   websiteNavSections,
 } from "../pages/Websites/navigation";
 import { typeSize } from "../utils/mobileTypeScale";
@@ -501,9 +501,7 @@ export default function Sidebar({
       return;
     }
     const site = websites.find((w) => `/websites/${w.website_id}` === path);
-    const direct = site && websiteDirectUrl(site, window.location.origin);
-    if (direct) {
-      window.open(direct, "_blank", "noopener,noreferrer");
+    if (site && openWebsiteFromMenu(site)) {
       if (isMobile) onToggle();
       return;
     }

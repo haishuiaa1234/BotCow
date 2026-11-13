@@ -26,6 +26,71 @@ function isReadyMessage(value: unknown): value is ReadyMessage {
   );
 }
 
+/**
+ * Open an Octop-SSO website in a new tab and broker its login handshake from
+ * this window until the tab closes. Must run inside the click handler so the
+ * popup is not blocked. Returns false when the tab could not be opened.
+ */
+export function openWebsiteWithSso(site: WebsiteLink): boolean {
+  const target = externalWebsiteTarget(site.url, window.location.origin);
+  const destination = site.sso_callback_url
+    ? externalWebsiteTarget(site.sso_callback_url, window.location.origin)
+    : null;
+  if (!target || !destination || target.origin !== destination.origin)
+    return false;
+  const popup = window.open("about:blank", "_blank");
+  if (!popup) return false;
+  // Keep a messaging handle without giving the application an opener.
+  popup.opener = null;
+  const attempted = new Set<string>();
+  const receive = async (event: MessageEvent<unknown>) => {
+    if (
+      event.origin !== target.origin ||
+      event.source !== popup ||
+      !isReadyMessage(event.data)
+    )
+      return;
+    const message = event.data;
+    if (attempted.has(message.state)) return;
+    attempted.add(message.state);
+    try {
+      const result = await websiteApi.issueSsoCode(site.website_id, {
+        state: message.state,
+        code_challenge: message.code_challenge,
+      });
+      if (popup.closed) return;
+      if (
+        result.state !== message.state ||
+        new URL(result.callback_url).href !== destination.href
+      )
+        throw new Error("SSO response does not match the registered request");
+      popup.postMessage(
+        {
+          type: "octop.sso.code",
+          code: result.code,
+          state: result.state,
+          callback_url: result.callback_url,
+        },
+        target.origin,
+      );
+    } catch {
+      attempted.delete(message.state);
+    }
+  };
+  window.addEventListener("message", receive);
+  // Callback reloads lose the app's opener; discovery must survive login.
+  const interval = window.setInterval(() => {
+    if (popup.closed) {
+      window.clearInterval(interval);
+      window.removeEventListener("message", receive);
+    } else {
+      popup.postMessage({ type: "octop.sso.hello" }, target.origin);
+    }
+  }, 500);
+  popup.location.replace(target.href);
+  return true;
+}
+
 export function useWebsiteSso(
   site: WebsiteLink | undefined,
   frame: RefObject<HTMLIFrameElement>,

@@ -2,6 +2,7 @@ import { Globe, Settings2 } from "lucide-react";
 import type { WebsiteLink } from "../../api/modules/websites";
 import type { NavSection } from "../../layouts/sidebarNav";
 import { externalWebsiteTarget } from "./target";
+import { openWebsiteWithSso } from "./useWebsiteSso";
 
 export function websiteNavSections(
   links: WebsiteLink[],
@@ -42,4 +43,14 @@ export function websiteDirectUrl(
     new URL(dashboardOrigin).protocol === "https:" &&
     target.protocol === "http:";
   return site.open_mode === "new_tab" || mixedContent ? target.href : null;
+}
+
+/** Handle a menu click for a website; returns false to fall back to the in-app view. */
+export function openWebsiteFromMenu(site: WebsiteLink): boolean {
+  if (site.auth_mode === "octop")
+    return site.open_mode === "new_tab" && openWebsiteWithSso(site);
+  const direct = websiteDirectUrl(site, window.location.origin);
+  if (!direct) return false;
+  window.open(direct, "_blank", "noopener,noreferrer");
+  return true;
 }

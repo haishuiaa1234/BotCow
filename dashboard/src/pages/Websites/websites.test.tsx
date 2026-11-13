@@ -3,7 +3,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WebsiteView from "./WebsiteView";
 import { websiteApi } from "../../api/modules/websites";
-import { websiteDirectUrl, websiteNavSections } from "./navigation";
+import {
+  openWebsiteFromMenu,
+  websiteDirectUrl,
+  websiteNavSections,
+} from "./navigation";
 import { resolveSelectedKey } from "../../routes";
 import { canAccessPath } from "../../utils/permissions";
 
@@ -117,6 +121,72 @@ describe("external websites", () => {
         https,
       ),
     ).toBeNull();
+  });
+  it("opens new-tab SSO websites from the menu and completes the handshake", async () => {
+    const ssoSite = {
+      ...site,
+      url: "http://localhost:5187/",
+      open_mode: "new_tab" as const,
+      auth_mode: "octop" as const,
+      sso_callback_url: "http://localhost:5187/auth/octop/callback",
+    };
+    vi.mocked(websiteApi.issueSsoCode).mockResolvedValue({
+      code: "menu-code",
+      state: "s".repeat(43),
+      expires_in: 60,
+      callback_url: ssoSite.sso_callback_url,
+    });
+    const popup = {
+      opener: window,
+      closed: false,
+      location: { replace: vi.fn() },
+      postMessage: vi.fn(),
+    };
+    vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+    expect(openWebsiteFromMenu({ ...ssoSite, open_mode: "embed" })).toBe(false);
+    expect(openWebsiteFromMenu(ssoSite)).toBe(true);
+    expect(popup.opener).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith(ssoSite.url);
+    const ready = {
+      type: "octop.sso.ready",
+      state: "s".repeat(43),
+      code_challenge: "c".repeat(43),
+    };
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        origin: "http://evil.example",
+        source: popup as unknown as Window,
+        data: ready,
+      }),
+    );
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        origin: "http://localhost:5187",
+        source: popup as unknown as Window,
+        data: ready,
+      }),
+    );
+    await waitFor(() =>
+      expect(popup.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "octop.sso.code", code: "menu-code" }),
+        "http://localhost:5187",
+      ),
+    );
+    expect(websiteApi.issueSsoCode).toHaveBeenCalledTimes(1);
+    popup.closed = true;
+  });
+  it("falls back to the in-app view when the SSO tab is blocked", () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    expect(
+      openWebsiteFromMenu({
+        ...site,
+        open_mode: "new_tab",
+        auth_mode: "octop",
+        sso_callback_url: "http://172.16.18.6:5184/callback",
+      }),
+    ).toBe(false);
   });
   it("keeps literal website names and separates admin navigation", () => {
     const sections = websiteNavSections([site], false);
