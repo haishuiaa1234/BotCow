@@ -1,6 +1,7 @@
 import { Globe, Settings2 } from "lucide-react";
 import type { WebsiteLink } from "../../api/modules/websites";
 import type { NavSection } from "../../layouts/sidebarNav";
+import { externalWebsiteTarget } from "./target";
 
 export function websiteNavSections(
   links: WebsiteLink[],
@@ -24,4 +25,21 @@ export function websiteNavSections(
   return items.length
     ? [{ id: "websites", groupKey: "websites.title", items }]
     : [];
+}
+
+/**
+ * URL to open in a new tab straight from the menu, or null to show the in-app view.
+ * Sites using Octop SSO stay in-app: the view page brokers the login handshake.
+ */
+export function websiteDirectUrl(
+  site: WebsiteLink,
+  dashboardOrigin: string,
+): string | null {
+  if (site.auth_mode === "octop") return null;
+  const target = externalWebsiteTarget(site.url, dashboardOrigin);
+  if (!target) return null;
+  const mixedContent =
+    new URL(dashboardOrigin).protocol === "https:" &&
+    target.protocol === "http:";
+  return site.open_mode === "new_tab" || mixedContent ? target.href : null;
 }

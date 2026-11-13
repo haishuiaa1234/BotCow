@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WebsiteView from "./WebsiteView";
 import { websiteApi } from "../../api/modules/websites";
-import { websiteNavSections } from "./navigation";
+import { websiteDirectUrl, websiteNavSections } from "./navigation";
 import { resolveSelectedKey } from "../../routes";
 import { canAccessPath } from "../../utils/permissions";
 
@@ -96,6 +96,28 @@ describe("external websites", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("opens non-embeddable websites from the menu in a new tab", () => {
+    const https = "https://workspace.example.com";
+    expect(websiteDirectUrl(site, https)).toBe("http://172.16.18.6:5184/");
+    expect(websiteDirectUrl(site, "http://localhost:5173")).toBeNull();
+    const secure = { ...site, url: "https://lims.example.com/welcome" };
+    expect(websiteDirectUrl(secure, https)).toBeNull();
+    expect(websiteDirectUrl({ ...secure, open_mode: "new_tab" }, https)).toBe(
+      "https://lims.example.com/welcome",
+    );
+    expect(
+      websiteDirectUrl(
+        { ...site, auth_mode: "octop", open_mode: "new_tab" },
+        https,
+      ),
+    ).toBeNull();
+    expect(
+      websiteDirectUrl(
+        { ...site, url: "javascript:alert(1)", open_mode: "new_tab" },
+        https,
+      ),
+    ).toBeNull();
+  });
   it("keeps literal website names and separates admin navigation", () => {
     const sections = websiteNavSections([site], false);
     expect(sections[0].id).toBe("websites");

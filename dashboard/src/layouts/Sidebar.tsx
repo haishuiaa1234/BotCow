@@ -43,7 +43,10 @@ import { sectionsFromLayout, type SidebarNavLayout } from "./sidebarNavLayout";
 import SidebarNavCustomizer from "./SidebarNavCustomizer";
 import styles from "./Sidebar.module.less";
 import { useWebsites } from "../pages/Websites/useWebsites";
-import { websiteNavSections } from "../pages/Websites/navigation";
+import {
+  websiteDirectUrl,
+  websiteNavSections,
+} from "../pages/Websites/navigation";
 import { typeSize } from "../utils/mobileTypeScale";
 
 const NAV_GROUPS_STORAGE_KEY = "octop:sidebar-nav-groups";
@@ -494,6 +497,13 @@ export default function Sidebar({
   const handleNavigate = (path: string) => {
     if (path === "/open-chatgpt") {
       openChatGPT(t);
+      if (isMobile) onToggle();
+      return;
+    }
+    const site = websites.find((w) => `/websites/${w.website_id}` === path);
+    const direct = site && websiteDirectUrl(site, window.location.origin);
+    if (direct) {
+      window.open(direct, "_blank", "noopener,noreferrer");
       if (isMobile) onToggle();
       return;
     }
