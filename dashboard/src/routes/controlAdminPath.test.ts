@@ -9,7 +9,7 @@ import {
 import { isWorkbenchPath, resolveSelectedKey, routeConfigs } from "./index";
 
 describe("pathPermissionKeys", () => {
-  it("routes the old feedback entry to the permission-guarded evaluation center", () => {
+  it("routes the old feedback entry to the admin-only evaluation center", () => {
     expect(
       routeConfigs.find((route) => route.path === "/admin/feedback")?.element,
     ).toMatchObject({
@@ -24,6 +24,9 @@ describe("pathPermissionKeys", () => {
     ).toBe(false);
     expect(
       canAccessPath({ role: "user", permissions: ["experts"] }, "/benchmarks"),
+    ).toBe(false);
+    expect(
+      canAccessPath({ role: "admin", permissions: [] }, "/benchmarks"),
     ).toBe(true);
     expect(
       canAccessPath(

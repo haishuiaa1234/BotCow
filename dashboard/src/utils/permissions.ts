@@ -111,7 +111,7 @@ export const NAV_PERMISSIONS = {
   "remote-phone": PERM.mobile,
   acp: "admin",
   "admin-users": PERM.usersPage,
-  "admin-feedback": PERM.experts,
+  "admin-feedback": "admin",
   models: PERM.modelsPage,
   "admin-storage": PERM.storage,
   "admin-plugins": PERM.plugins,
@@ -202,7 +202,7 @@ export function userCanKey(
  */
 export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   if (pathname === "/benchmarks" || pathname.startsWith("/benchmarks/")) {
-    return PERM.experts;
+    return "admin";
   }
   if (pathname.startsWith("/admin/users") || pathname === "/admin/sso") {
     return PERM.usersPage;

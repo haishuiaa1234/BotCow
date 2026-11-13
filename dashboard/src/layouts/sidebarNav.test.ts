@@ -31,7 +31,7 @@ describe("sidebarNav", () => {
       buildNavSections(owner)
         .flatMap((section) => section.items)
         .some((item) => item.path === "/benchmarks"),
-    ).toBe(true);
+    ).toBe(false);
   });
   it("preserves main_gys navigation without the removed launcher", () => {
     const items = buildNavSections(adminUser)[0].items;
