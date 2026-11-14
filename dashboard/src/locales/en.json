@@ -365,7 +365,7 @@
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
     "passkeys": "Passkeys",
-    "codexHub": "Codex Hub"
+    "codexHub": "Codex Mirror"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -5429,7 +5429,7 @@
       "terminal": "Terminal",
       "browser": "Browser",
       "cloud": "Cloud Servers",
-      "codex": "Codex Hub"
+      "codex": "Codex Mirror"
     }
   },
   "remoteDesktopHub": {
@@ -7520,7 +7520,7 @@
       "subtitle": "Manage model presets shared with all users, so every expert uses the same setup"
     },
     "codexHub": {
-      "title": "Codex Hub",
+      "title": "Codex Mirror",
       "subtitle": "Bring teammates' local Codex online: same local sessions, shared from the web with team roles"
     }
   },

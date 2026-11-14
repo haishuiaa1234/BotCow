@@ -1,4 +1,4 @@
-# Codex Hub（Codex 协作）
+# Codex Mirror（Codex 镜像）
 
 把团队成员**自己电脑上的 Codex CLI** 接入 Octop：在网页上查看、继续和发起 Codex 会话，与本地使用完全一致；在线按团队管理成员、机器和权限。
 
@@ -20,7 +20,7 @@
 
 ## 快速开始
 
-1. 打开 **工作台 → Codex 协作**（`/workbench/codex`，旧地址 `/codex` 会自动跳转），新建团队，在「成员」里按 Octop 用户名添加成员并分配角色。
+1. 打开 **工作台 → Codex 镜像**（`/workbench/codex`，旧地址 `/codex` 会自动跳转），新建团队，在「成员」里按 Octop 用户名添加成员并分配角色。
 2. 在要接入的电脑上打开这个页面，点 **「一键接入本机」**：自动登记这台机器并生成一次性令牌，按系统给出接入方式：
    - **Windows**：下载 `octop-codex-connect.cmd` 双击运行（或在 PowerShell 粘贴一行命令）。
    - **macOS / Linux**：在终端粘贴一行 `curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=… OCTOP_CODEX_TOKEN=… sh`。
@@ -94,7 +94,7 @@
 
 ### 与 CloudCLI 的取舍
 
-[CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Codex 协作借鉴了它"按项目组织会话 + 文件 / Git / 终端面板"的做法，但不直接集成代码：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
+[CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Codex 镜像借鉴了它"按项目组织会话 + 文件 / Git / 终端面板"的做法，但不直接集成代码：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
 
 浏览器不能直接执行本机程序，所以"一键"止于下载/复制这一步；`connect.sh`、`connect.ps1`、`connector.py` 三个地址无需登录（不含任何密钥，令牌由调用方传入）。
 
@@ -102,7 +102,7 @@
 
 ## 角色与权限
 
-**模块权限（谁能用 Codex 协作）**：在 **管理 → 用户 → 角色 / 用户** 的权限里勾选「控制 → 工作台 → Codex 协作」（权限键 `codex_hub`）。没有这个权限的用户在工作台里看不到 Codex 标签页，`/api/codex/*` 接口返回 403，机器会话的 WebSocket 也会被拒绝；系统管理员默认拥有。只有 Codex 协作权限的用户进入工作台时直接打开 Codex 标签页。已接入的机器连接器用机器令牌连接，不受这个权限影响。
+**模块权限（谁能用 Codex 镜像）**：在 **管理 → 用户 → 角色 / 用户** 的权限里勾选「控制 → 工作台 → Codex 镜像」（权限键 `codex_hub`）。没有这个权限的用户在工作台里看不到 Codex 标签页，`/api/codex/*` 接口返回 403，机器会话的 WebSocket 也会被拒绝；系统管理员默认拥有。只有 Codex 镜像权限的用户进入工作台时直接打开 Codex 标签页。已接入的机器连接器用机器令牌连接，不受这个权限影响。
 
 有了模块权限之后，下面的**团队角色**决定在具体团队里能做什么：
 

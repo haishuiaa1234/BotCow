@@ -221,7 +221,7 @@ class CodexConnector:
                 "params": {
                     "clientInfo": {
                         "name": "octop_codex_hub",
-                        "title": "Octop Codex Hub",
+                        "title": "Octop Codex Mirror",
                         "version": CONNECTOR_VERSION,
                     },
                     # Unlocks project/list and process/spawn (web terminal).

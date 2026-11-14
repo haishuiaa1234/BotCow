@@ -515,7 +515,7 @@ this gate at production: it creates test namespaces and a temporary failure trig
 See [ACP integration](./acp.md) for the runner object schema and the
 Zed setup example.
 
-## Codex Hub
+## Codex Mirror
 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
@@ -535,7 +535,7 @@ Zed setup example.
 | `WS`     | `/codex/connector/ws` | `Bearer cxn_…` | `octop codex connect` relaying `codex app-server` |
 | `WS`     | `/codex/nodes/{nid}/ws?token=` | node access | browser session: `call` / `respond` / events |
 
-See [Codex Hub](./codex-hub.md) for the relay protocol and permission model.
+See [Codex Mirror](./codex-hub.md) for the relay protocol and permission model.
 
 ## Storage backends
 

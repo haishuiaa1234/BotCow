@@ -10,7 +10,7 @@ import click
 
 @click.group()
 def codex() -> None:
-    """Share this machine's local Codex with an Octop Codex Hub team."""
+    """Share this machine's local Codex with an Octop Codex Mirror team."""
 
 
 @codex.command("connect")

@@ -7,7 +7,7 @@
 ## [Unreleased]
 
 ### 新增
-- Codex 协作（Codex Hub，Beta）：成员用 `octop codex connect` 把本机 Codex CLI（`codex app-server`）接入，网页端查看、继续、发起与本地 `~/.codex` 一致的会话；支持团队、角色（所有者/管理员/成员/只读）、共享/私有机器、在线审批与审计日志；「一键接入本机」按 Windows / macOS / Linux 生成双击程序或一行命令，自动安装并登录 Codex（ChatGPT 账号）后上线；参考 CloudCLI 增加工作区视图（会话 / 文件 / Git / 终端），成员只读、机器主人可编辑提交和使用终端；一键接入装成后台服务（Windows 计划任务 / macOS launchd / Linux systemd，无命令行窗口、开机自启）
+- Codex 镜像（Codex Mirror，Beta）：成员用 `octop codex connect` 把本机 Codex CLI（`codex app-server`）接入，网页端查看、继续、发起与本地 `~/.codex` 一致的会话；支持团队、角色（所有者/管理员/成员/只读）、共享/私有机器、在线审批与审计日志；「一键接入本机」按 Windows / macOS / Linux 生成双击程序或一行命令，自动安装并登录 Codex（ChatGPT 账号）后上线；参考 CloudCLI 增加工作区视图（会话 / 文件 / Git / 终端），成员只读、机器主人可编辑提交和使用终端；一键接入装成后台服务（Windows 计划任务 / macOS launchd / Linux systemd，无命令行窗口、开机自启）
 
 ## [1.0.3b5] - 2026-11-11
 

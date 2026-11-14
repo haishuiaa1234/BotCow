@@ -365,7 +365,7 @@
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
     "passkeys": "通行密钥",
-    "codexHub": "Codex 协作"
+    "codexHub": "Codex 镜像"
   },
   "skillPackages": {
     "title": "技能包",
@@ -5429,7 +5429,7 @@
       "terminal": "终端",
       "browser": "浏览器",
       "cloud": "云服务器",
-      "codex": "Codex 协作"
+      "codex": "Codex 镜像"
     }
   },
   "remoteDesktopHub": {
@@ -7520,7 +7520,7 @@
       "subtitle": "管理面向全体用户共享的模型配置，供各专家统一使用"
     },
     "codexHub": {
-      "title": "Codex 协作",
+      "title": "Codex 镜像",
       "subtitle": "把团队成员本机的 Codex 接入线上：同一份本地会话，在线使用、团队管理"
     }
   },

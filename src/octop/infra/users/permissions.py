@@ -145,7 +145,7 @@ PERMISSIONS: dict[str, PermissionDef] = {
     # --- control (nav.control) — page/tab labels ---
     "terminal": _p("terminal", "control", "工作台/终端", "Workbench / Terminal"),
     "browser": _p("browser", "control", "工作台/浏览器", "Workbench / Browser"),
-    "codex_hub": _p("codex_hub", "control", "工作台/Codex 协作", "Workbench / Codex Hub"),
+    "codex_hub": _p("codex_hub", "control", "工作台/Codex 镜像", "Workbench / Codex Mirror"),
     "desktop": _p("desktop", "control", "远程桌面", "Remote Desktop"),
     "mobile": _p("mobile", "control", "远程手机", "Remote Phone"),
     # --- admin: grouped by page, chip = tab title ---
