@@ -7915,7 +7915,8 @@
       "reasoning": "思考过程",
       "fileChange": "文件修改",
       "tool": "工具",
-      "webSearch": "网页搜索"
+      "webSearch": "网页搜索",
+      "imageView": "查看图片"
     },
     "node": {
       "title": "机器",
@@ -7953,7 +7954,12 @@
       "draftHint": "输入任务开始新会话。会话保存在这台机器的 ~/.codex 中，本地用 codex resume 也能继续。",
       "running": "Codex 正在处理…",
       "cwdPlaceholder": "工作目录（留空使用机器默认目录）",
-      "inputPlaceholder": "给 Codex 发消息，Enter 发送，Shift+Enter 换行"
+      "inputPlaceholder": "给 Codex 发消息，Enter 发送，Shift+Enter 换行",
+      "loadMore": "加载更多",
+      "lockedTitle": "这个会话正在本机的 Codex 中打开",
+      "lockedHint": "本机的 VS Code / Codex 桌面版正在使用它，网页端只能查看。关闭本机的这个会话后再发送，或复制为新会话继续。",
+      "forkContinue": "复制为新会话继续",
+      "forked": "已复制为新会话，可以继续发送"
     },
     "access": {
       "operate": "可操作",
@@ -8003,6 +8009,9 @@
       "keepOpen": "窗口保持打开即在线。下次开机后直接运行 {{path}} 即可重新上线。",
       "manual": "已安装 Octop CLI？",
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。"
+    },
+    "workspace": {
+      "all": "全部工作区（{{count}}）"
     }
   }
 }

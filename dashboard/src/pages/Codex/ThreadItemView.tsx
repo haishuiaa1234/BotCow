@@ -146,6 +146,14 @@ export default function ThreadItemView({ item }: { item: CodexItem }) {
           </div>
         </div>
       );
+    case "imageView":
+      return (
+        <div className={styles.toolBlock}>
+          <Text type="secondary">
+            {t("codexHub.item.imageView")}: <code>{str(item.path)}</code>
+          </Text>
+        </div>
+      );
     case "webSearch":
       return (
         <div className={styles.toolBlock}>

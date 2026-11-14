@@ -38,7 +38,16 @@
    - `--codex-bin <路径>`：指定 codex 可执行文件。
    - 也可用环境变量 `OCTOP_CODEX_SERVER` / `OCTOP_CODEX_TOKEN` 传参。
 
-3. 机器上线后，在网页左侧选中它：左栏是会话列表（与本地 `codex resume` 一致），右侧可继续对话、停止、处理审批。
+3. 机器上线后，在网页左侧选中它：左栏顶部按**工作区**（会话的项目目录 `cwd`）分组筛选，下面是会话列表（与本地 `codex resume` 一致）；右侧可继续对话、停止、处理审批。选中某个工作区后点「新会话」，会直接在该目录下开新会话。
+
+### 打开会话 / 本机正在使用的会话
+
+- 打开会话用只读的 `thread/read`（`includeTurns: true`）显示历史，不占用会话；第一次发送时才 `thread/resume` 接管。
+- Codex 同一会话只允许一个写入方。如果本机的 VS Code 插件 / Codex 桌面版正开着这个会话，`thread/resume` 会返回 `already has an active writer`：网页提示"正在本机打开"，可以关闭本机的会话后再发送，或点「复制为新会话继续」（`thread/fork`，完整保留历史）。
+
+### 与 CloudCLI 的取舍
+
+[CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Codex 协作借鉴了它"按项目组织会话"的交互，但不直接集成：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
 
 浏览器不能直接执行本机程序，所以"一键"止于下载/复制这一步；`connect.sh`、`connect.ps1`、`connector.py` 三个地址无需登录（不含任何密钥，令牌由调用方传入）。
 

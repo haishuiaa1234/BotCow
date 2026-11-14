@@ -7915,7 +7915,8 @@
       "reasoning": "Reasoning",
       "fileChange": "File changes",
       "tool": "Tool",
-      "webSearch": "Web search"
+      "webSearch": "Web search",
+      "imageView": "Viewed image"
     },
     "node": {
       "title": "Machines",
@@ -7953,7 +7954,12 @@
       "draftHint": "Type a task to start a new session. It is saved in this machine's ~/.codex, so codex resume works locally too.",
       "running": "Codex is working…",
       "cwdPlaceholder": "Working directory (empty = machine default)",
-      "inputPlaceholder": "Message Codex — Enter to send, Shift+Enter for a new line"
+      "inputPlaceholder": "Message Codex — Enter to send, Shift+Enter for a new line",
+      "loadMore": "Load more",
+      "lockedTitle": "This session is open in Codex on that computer",
+      "lockedHint": "VS Code or the Codex desktop app on that computer is using it, so the web can only view it. Close it there and send again, or continue in a copy.",
+      "forkContinue": "Continue in a copy",
+      "forked": "Copied to a new session; you can send now"
     },
     "access": {
       "operate": "Can operate",
@@ -8003,6 +8009,9 @@
       "keepOpen": "The computer stays online while the window is open. After a reboot, run {{path}} to reconnect.",
       "manual": "Already have the Octop CLI?",
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory."
+    },
+    "workspace": {
+      "all": "All workspaces ({{count}})"
     }
   }
 }

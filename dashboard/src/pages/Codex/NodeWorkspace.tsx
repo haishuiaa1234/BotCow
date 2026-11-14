@@ -6,6 +6,7 @@ import {
   Empty,
   Input,
   List,
+  Select,
   Space,
   Spin,
   Tag,
@@ -33,8 +34,25 @@ interface ThreadSummary {
   id: string;
   name?: string | null;
   preview?: string | null;
+  cwd?: string | null;
   createdAt?: number;
   updatedAt?: number;
+}
+
+const ALL_WORKSPACES = "__all__";
+const THREAD_PAGE = 100;
+
+/** Last path segment, for both POSIX and Windows cwd values. */
+export function workspaceLabel(cwd: string): string {
+  const parts = cwd.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? cwd;
+}
+
+/** Another Codex client (IDE / desktop app) holds the thread open for writing. */
+function isWriterLock(err: unknown): boolean {
+  return /active writer/i.test(
+    err instanceof Error ? err.message : String(err),
+  );
 }
 
 type Turn = { id?: string; items?: CodexItem[] };
@@ -82,6 +100,10 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
   const [access, setAccess] = useState<CodexNodeAccess>(node.access);
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
+  const [locked, setLocked] = useState(false);
+  const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
   const [items, setItems] = useState<CodexItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
@@ -192,22 +214,33 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     setThreadId(null);
     setItems([]);
     setThreads([]);
+    setWorkspace(ALL_WORKSPACES);
+    resumedRef.current = new Set();
     return () => {
       session.close();
       sessionRef.current = null;
     };
   }, [node.node_id, onFrame]);
 
-  const loadThreads = useCallback(async () => {
+  const loadThreads = useCallback(async (cursor?: string) => {
     const session = sessionRef.current;
     if (!session) return;
     setThreadsLoading(true);
     try {
-      const res = await session.call<{ data?: ThreadSummary[] }>(
+      const res = await session.call<{
+        data?: ThreadSummary[];
+        nextCursor?: string | null;
+      }>(
         "thread/list",
-        { limit: 50 },
+        cursor ? { limit: THREAD_PAGE, cursor } : { limit: THREAD_PAGE },
       );
-      setThreads(res?.data ?? []);
+      const page = res?.data ?? [];
+      setThreads((prev) => {
+        if (!cursor) return page;
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...page.filter((x) => !seen.has(x.id))];
+      });
+      setNextCursor(res?.nextCursor ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -226,11 +259,14 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     setItems([]);
     setError(null);
     setRunningTurn(null);
+    setLocked(false);
     setItemsLoading(true);
     try {
+      // Read-only snapshot: works even while the local IDE / desktop app holds
+      // the thread. Resuming (taking the writer slot) waits until we send.
       const res = await session.call<{ thread?: { turns?: Turn[] } }>(
-        "thread/resume",
-        { threadId: id },
+        "thread/read",
+        { threadId: id, includeTurns: true },
       );
       const turns = res?.thread?.turns ?? [];
       if (threadRef.current === id) {
@@ -247,11 +283,82 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [items.length, requests.length]);
 
+  const workspaces = useMemo(() => {
+    const byCwd = new Map<string, { count: number; latest: number }>();
+    for (const x of threads) {
+      if (!x.cwd) continue;
+      const cur = byCwd.get(x.cwd) ?? { count: 0, latest: 0 };
+      cur.count += 1;
+      cur.latest = Math.max(cur.latest, x.updatedAt ?? x.createdAt ?? 0);
+      byCwd.set(x.cwd, cur);
+    }
+    return [...byCwd.entries()]
+      .sort((a, b) => b[1].latest - a[1].latest)
+      .map(([path, v]) => ({ path, count: v.count }));
+  }, [threads]);
+
+  const visibleThreads = useMemo(
+    () =>
+      workspace === ALL_WORKSPACES
+        ? threads
+        : threads.filter((x) => x.cwd === workspace),
+    [threads, workspace],
+  );
+
   const newThread = () => {
     setThreadId(null);
     setItems([]);
     setError(null);
     setRunningTurn(null);
+    setLocked(false);
+    setCwd(workspace === ALL_WORKSPACES ? "" : workspace);
+  };
+
+  const chooseWorkspace = (value: string) => {
+    setWorkspace(value);
+    if (!threadId) setCwd(value === ALL_WORKSPACES ? "" : value);
+  };
+
+  /** Take the writer slot for an existing thread; false when another client holds it. */
+  const ensureWritable = async (
+    session: CodexNodeSession,
+    id: string,
+  ): Promise<boolean> => {
+    if (resumedRef.current.has(id)) return true;
+    try {
+      await session.call("thread/resume", { threadId: id });
+    } catch (err) {
+      if (isWriterLock(err)) {
+        setLocked(true);
+        return false;
+      }
+      throw err;
+    }
+    resumedRef.current.add(id);
+    return true;
+  };
+
+  const forkAndContinue = async () => {
+    const session = sessionRef.current;
+    if (!session || !threadId) return;
+    try {
+      const res = await session.call<{ thread?: ThreadSummary }>(
+        "thread/fork",
+        { threadId },
+      );
+      const forked = res?.thread;
+      if (!forked?.id) throw new Error("thread/fork returned no id");
+      resumedRef.current.add(forked.id);
+      setThreads((prev) =>
+        prev.some((x) => x.id === forked.id) ? prev : [forked, ...prev],
+      );
+      setThreadId(forked.id);
+      threadRef.current = forked.id;
+      setLocked(false);
+      message.success(t("codexHub.thread.forked"));
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const send = async () => {
@@ -262,6 +369,7 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     setError(null);
     try {
       let id = threadId;
+      if (id && !(await ensureWritable(session, id))) return;
       if (!id) {
         const res = await session.call<{ thread?: { id?: string } }>(
           "thread/start",
@@ -269,6 +377,7 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
         );
         id = res?.thread?.id ?? null;
         if (!id) throw new Error("thread/start returned no id");
+        resumedRef.current.add(id);
         setThreadId(id);
         threadRef.current = id;
       }
@@ -372,10 +481,37 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
             )}
           </Space>
         </div>
+        {workspaces.length > 0 && (
+          <div className={styles.workspacePicker}>
+            <Select
+              size="small"
+              value={workspace}
+              onChange={chooseWorkspace}
+              popupMatchSelectWidth={false}
+              style={{ width: "100%" }}
+              options={[
+                {
+                  value: ALL_WORKSPACES,
+                  label: t("codexHub.workspace.all", { count: threads.length }),
+                },
+                ...workspaces.map((w) => ({
+                  value: w.path,
+                  title: w.path,
+                  label: `${workspaceLabel(w.path)} (${w.count})`,
+                })),
+              ]}
+            />
+            {workspace !== ALL_WORKSPACES && (
+              <Text type="secondary" ellipsis className={styles.workspacePath}>
+                {workspace}
+              </Text>
+            )}
+          </div>
+        )}
         <Spin spinning={threadsLoading}>
           <List
             size="small"
-            dataSource={threads}
+            dataSource={visibleThreads}
             locale={{ emptyText: t("codexHub.thread.empty") }}
             renderItem={(thread) => {
               const pending = requests.filter(
@@ -397,6 +533,9 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
                       </Text>
                     </Badge>
                     <Text type="secondary" className={styles.threadTime}>
+                      {workspace === ALL_WORKSPACES && thread.cwd
+                        ? `${workspaceLabel(thread.cwd)} · `
+                        : ""}
                       {formatServerDateTime(
                         thread.updatedAt ?? thread.createdAt ?? 0,
                         timeZone,
@@ -407,6 +546,16 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
               );
             }}
           />
+          {nextCursor && (
+            <Button
+              type="link"
+              size="small"
+              block
+              onClick={() => void loadThreads(nextCursor)}
+            >
+              {t("codexHub.thread.loadMore")}
+            </Button>
+          )}
         </Spin>
       </div>
 
@@ -447,6 +596,21 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
               closable
               message={error}
               onClose={() => setError(null)}
+            />
+          )}
+          {locked && (
+            <Alert
+              type="info"
+              showIcon
+              message={t("codexHub.thread.lockedTitle")}
+              description={t("codexHub.thread.lockedHint")}
+              action={
+                canOperate ? (
+                  <Button size="small" onClick={() => void forkAndContinue()}>
+                    {t("codexHub.thread.forkContinue")}
+                  </Button>
+                ) : undefined
+              }
             />
           )}
           <Spin spinning={itemsLoading}>

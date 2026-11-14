@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodexNode, CodexSessionFrame } from "../../api/modules/codexHub";
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -18,6 +18,7 @@ vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
 }));
 
+// Shapes follow a real `codex app-server` (codex-cli 0.169).
 vi.mock("../../api/modules/codexHub", () => ({
   CodexNodeSession: class {
     constructor(
@@ -40,11 +41,28 @@ vi.mock("../../api/modules/codexHub", () => ({
     async call(method: string, params: Record<string, unknown> = {}) {
       calls.push({ method, params });
       if (method === "thread/list") {
-        return { data: [{ id: "t1", preview: "Fix the login bug" }] };
+        return {
+          data: [
+            {
+              id: "t1",
+              preview: "Fix the login bug",
+              cwd: "D:\\code\\web",
+              updatedAt: 2,
+            },
+            {
+              id: "t3",
+              preview: "Tune the importer",
+              cwd: "/home/me/etl",
+              updatedAt: 1,
+            },
+          ],
+          nextCursor: null,
+        };
       }
-      if (method === "thread/resume") {
+      if (method === "thread/read") {
         return {
           thread: {
+            id: "t1",
             turns: [
               {
                 items: [
@@ -66,6 +84,12 @@ vi.mock("../../api/modules/codexHub", () => ({
           },
         };
       }
+      if (method === "thread/resume") {
+        throw new Error("thread t1 already has an active writer");
+      }
+      if (method === "thread/fork") {
+        return { thread: { id: "t2", cwd: "D:\\code\\web", turns: [] } };
+      }
       return {};
     }
     async respond(id: string, answer: unknown) {
@@ -76,7 +100,7 @@ vi.mock("../../api/modules/codexHub", () => ({
   },
 }));
 
-import NodeWorkspace from "./NodeWorkspace";
+import NodeWorkspace, { workspaceLabel } from "./NodeWorkspace";
 
 const node: CodexNode = {
   node_id: "n1",
@@ -95,17 +119,29 @@ const node: CodexNode = {
   viewers: [],
 };
 
+const pressEnter = () =>
+  fireEvent.keyDown(
+    screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+    { key: "Enter", code: "Enter", keyCode: 13 },
+  );
+
+const button = (key: string) =>
+  screen.getAllByRole("button").find((b) => b.textContent === key);
+
 describe("NodeWorkspace", () => {
-  it("lists threads, replays history, streams deltas and answers approvals", async () => {
+  beforeEach(() => {
+    calls.length = 0;
+    responds.length = 0;
+  });
+
+  it("opens history read-only, streams deltas and answers approvals", async () => {
     // react-i18next is auto-mocked in src/test/setup.ts: t(key) -> key.
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
     expect(screen.getByText("3 passed")).toBeTruthy();
-    expect(calls.map((c) => c.method)).toEqual([
-      "thread/list",
-      "thread/resume",
-    ]);
+    expect(calls.map((c) => c.method)).toEqual(["thread/list", "thread/read"]);
+    expect(calls[1].params).toEqual({ threadId: "t1", includeTurns: true });
 
     act(() => {
       emit({
@@ -127,15 +163,41 @@ describe("NodeWorkspace", () => {
       expect(screen.getByText(/Looking into it/)).toBeTruthy(),
     );
     expect(screen.getByText("rm -rf build")).toBeTruthy();
-    const approve = screen
-      .getAllByRole("button")
-      .find((b) => b.textContent === "codexHub.request.accept");
-    expect(approve).toBeTruthy();
-    fireEvent.click(approve!);
+    fireEvent.click(button("codexHub.request.accept")!);
     await waitFor(() =>
       expect(responds).toEqual([
         { id: "r1", answer: { result: { decision: "accept" } } },
       ]),
     );
+  });
+
+  it("offers a copy when the local IDE holds the thread", async () => {
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    await screen.findByText("please fix");
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      { target: { value: "go on" } },
+    );
+    pressEnter();
+    expect(await screen.findByText("codexHub.thread.lockedTitle")).toBeTruthy();
+    expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+
+    fireEvent.click(button("codexHub.thread.forkContinue")!);
+    await waitFor(() =>
+      expect(screen.queryByText("codexHub.thread.lockedTitle")).toBeNull(),
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.at(-1)).toEqual({
+        method: "turn/start",
+        params: { threadId: "t2", input: [{ type: "text", text: "go on" }] },
+      }),
+    );
+  });
+
+  it("labels workspaces by their last path segment", () => {
+    expect(workspaceLabel("D:\\code\\web")).toBe("web");
+    expect(workspaceLabel("/home/me/etl/")).toBe("etl");
   });
 });
