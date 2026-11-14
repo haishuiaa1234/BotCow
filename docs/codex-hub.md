@@ -20,7 +20,7 @@
 
 ## 快速开始
 
-1. 打开 **工作台 → Codex 镜像**（`/workbench/codex`，旧地址 `/codex` 会自动跳转），新建团队，在「成员」里按 Octop 用户名添加成员并分配角色。
+1. 打开 **工作台 → Codex 镜像**（`/workbench/codex`，旧地址 `/codex` 会自动跳转），新建团队，在「成员」里从系统用户列表中搜索、多选用户，选好角色后一次添加（`GET /api/codex/teams/{team_id}/member-candidates` 列出未入队的启用用户，仅团队所有者 / 管理员可调用）。列表里标「未开通权限」的用户还没有 Codex 镜像模块权限，需要管理员在「管理 → 用户」里授权后才能打开页面。
 2. 在要接入的电脑上打开这个页面，点 **「一键接入本机」**：自动登记这台机器并生成一次性令牌，按系统给出接入方式：
    - **Windows**：下载 `octop-codex-connect.cmd` 双击运行（或在 PowerShell 粘贴一行命令）。
    - **macOS / Linux**：在终端粘贴一行 `curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=… OCTOP_CODEX_TOKEN=… sh`。

@@ -7997,12 +7997,17 @@
       "name": "Team name",
       "description": "Description",
       "rolesHint": "Owner: everything. Admin: manage members and machines. Member: connect own machines and use shared ones. Viewer: watch shared machines only.",
-      "usernamePlaceholder": "Octop username",
       "addMember": "Add",
       "user": "User",
       "role": "Role",
       "remove": "Remove",
-      "leave": "Leave team"
+      "leave": "Leave team",
+      "pickUsers": "Pick users to add (search by name)",
+      "noCandidates": "Everyone is already in this team",
+      "addPicked": "Add {{count}}",
+      "added": "Added {{count}} members",
+      "noAccess": "No access",
+      "noAccessHint": "This user has no Codex Mirror permission in Admin → Users yet, so they cannot open this page until an admin grants it."
     },
     "role": {
       "owner": "Owner",

@@ -11,6 +11,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import { Plus, Users, Zap } from "lucide-react";
@@ -19,6 +20,7 @@ import {
   codexHubApi,
   detectCodexOs,
   type CodexMember,
+  type CodexMemberCandidate,
   type CodexNode,
   type CodexTeam,
   type CodexTeamRole,
@@ -33,7 +35,7 @@ import MachineSwitcher from "./MachineSwitcher";
 import NodeWorkspace from "./NodeWorkspace";
 import styles from "./index.module.less";
 
-const { Paragraph } = Typography;
+const { Paragraph, Text } = Typography;
 const TEAM_KEY = "octop.codexHub.team";
 const NODE_POLL_MS = 15000;
 
@@ -490,17 +492,22 @@ function MembersDrawer({
   const { t } = useTranslation();
   const myId = useCurrentUser()?.id;
   const [members, setMembers] = useState<CodexMember[]>([]);
-  const [username, setUsername] = useState("");
+  const [candidates, setCandidates] = useState<CodexMemberCandidate[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
   const [role, setRole] = useState<CodexTeamRole>("member");
+  const [adding, setAdding] = useState(false);
   const manager = isManager(team.my_role);
 
   const load = useCallback(async () => {
     try {
       setMembers(await codexHubApi.listMembers(team.team_id));
+      if (manager) {
+        setCandidates(await codexHubApi.listMemberCandidates(team.team_id));
+      }
     } catch (err) {
       onError(err);
     }
-  }, [team.team_id, onError]);
+  }, [team.team_id, manager, onError]);
 
   useEffect(() => {
     if (open) void load();
@@ -516,18 +523,48 @@ function MembersDrawer({
   );
 
   const add = async () => {
-    if (!username.trim()) return;
-    try {
-      await codexHubApi.addMember(team.team_id, {
-        username: username.trim(),
-        role,
-      });
-      setUsername("");
-      await load();
-    } catch (err) {
-      onError(err);
+    if (picked.length === 0) return;
+    setAdding(true);
+    const failed: string[] = [];
+    for (const username of picked) {
+      try {
+        await codexHubApi.addMember(team.team_id, { username, role });
+      } catch (err) {
+        failed.push(username);
+        onError(err);
+      }
     }
+    setPicked(failed);
+    setAdding(false);
+    if (failed.length < picked.length) {
+      message.success(
+        t("codexHub.team.added", { count: picked.length - failed.length }),
+      );
+    }
+    await load();
   };
+
+  const candidateOptions = candidates.map((c) => ({
+    value: c.username,
+    label: (
+      <span className={styles.candidate}>
+        <span>{c.display_name || c.username}</span>
+        {c.display_name && (
+          <Text type="secondary" className={styles.candidateSub}>
+            {c.username}
+          </Text>
+        )}
+        {!c.has_access && (
+          <Tooltip title={t("codexHub.team.noAccessHint")}>
+            <Tag color="orange" className={styles.candidateTag}>
+              {t("codexHub.team.noAccess")}
+            </Tag>
+          </Tooltip>
+        )}
+      </span>
+    ),
+    search: `${c.username} ${c.display_name ?? ""}`.toLowerCase(),
+  }));
 
   return (
     <Drawer
@@ -560,23 +597,40 @@ function MembersDrawer({
     >
       <Paragraph type="secondary">{t("codexHub.team.rolesHint")}</Paragraph>
       {manager && (
-        <Space.Compact className={styles.addMember}>
-          <Input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder={t("codexHub.team.usernamePlaceholder")}
-            onPressEnter={() => void add()}
-          />
+        <div className={styles.addMember}>
           <Select
-            value={role}
-            onChange={setRole}
-            options={roleOptions}
-            style={{ width: 120 }}
+            mode="multiple"
+            allowClear
+            className={styles.memberPicker}
+            value={picked}
+            onChange={setPicked}
+            options={candidateOptions}
+            placeholder={t("codexHub.team.pickUsers")}
+            notFoundContent={t("codexHub.team.noCandidates")}
+            filterOption={(input, option) =>
+              !!option?.search.includes(input.trim().toLowerCase())
+            }
+            maxTagCount="responsive"
           />
-          <Button type="primary" onClick={() => void add()}>
-            {t("codexHub.team.addMember")}
-          </Button>
-        </Space.Compact>
+          <Space.Compact>
+            <Select
+              value={role}
+              onChange={setRole}
+              options={roleOptions}
+              style={{ width: 110 }}
+            />
+            <Button
+              type="primary"
+              loading={adding}
+              disabled={picked.length === 0}
+              onClick={() => void add()}
+            >
+              {picked.length > 0
+                ? t("codexHub.team.addPicked", { count: picked.length })
+                : t("codexHub.team.addMember")}
+            </Button>
+          </Space.Compact>
+        </div>
       )}
       <Table<CodexMember>
         rowKey="user_id"

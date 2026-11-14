@@ -22,6 +22,15 @@ export interface CodexMember {
   created_at: number;
 }
 
+/** A user a team manager can add (`/member-candidates`). */
+export interface CodexMemberCandidate {
+  user_id: number;
+  username: string;
+  display_name: string | null;
+  /** Holds the codex_hub module permission; otherwise cannot open the page. */
+  has_access: boolean;
+}
+
 export interface CodexNode {
   node_id: string;
   team_id: string;
@@ -66,6 +75,8 @@ export const codexHubApi = {
 
   listMembers: (teamId: string) =>
     request<CodexMember[]>(`/codex/teams/${teamId}/members`),
+  listMemberCandidates: (teamId: string) =>
+    request<CodexMemberCandidate[]>(`/codex/teams/${teamId}/member-candidates`),
   addMember: (teamId: string, body: { username: string; role: string }) =>
     request(`/codex/teams/${teamId}/members`, json(body)),
   updateMember: (teamId: string, userId: number, role: string) =>

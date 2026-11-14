@@ -7997,12 +7997,17 @@
       "name": "团队名称",
       "description": "说明",
       "rolesHint": "所有者：全部权限；管理员：管理成员和机器；成员：接入自己的机器并使用共享机器；只读：只能查看共享机器的会话。",
-      "usernamePlaceholder": "Octop 用户名",
       "addMember": "添加",
       "user": "用户",
       "role": "角色",
       "remove": "移除",
-      "leave": "退出团队"
+      "leave": "退出团队",
+      "pickUsers": "选择要添加的用户（可搜索姓名或用户名）",
+      "noCandidates": "所有用户都已在团队中",
+      "addPicked": "添加 {{count}} 人",
+      "added": "已添加 {{count}} 名成员",
+      "noAccess": "未开通权限",
+      "noAccessHint": "该用户在「管理 → 用户」里还没有 Codex 镜像权限，加入团队后也打不开这个页面，需要管理员授权。"
     },
     "role": {
       "owner": "所有者",

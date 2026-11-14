@@ -91,6 +91,15 @@ async def test_team_roles_and_membership(env: Env) -> None:
         "bob": "member",
         "carol": "viewer",
     }
+    # Managers pick new members from the user directory.
+    r = await client.get(f"/api/codex/teams/{tid}/member-candidates", headers=ctx["alice"])
+    assert r.status_code == 200, r.text
+    candidates = {c["username"]: c for c in r.json()}
+    assert "dave" in candidates
+    assert not {"alice", "bob", "carol"} & set(candidates)
+    assert candidates["dave"]["has_access"] is True
+    r = await client.get(f"/api/codex/teams/{tid}/member-candidates", headers=ctx["bob"])
+    assert r.status_code == 403
     # Members cannot manage the roster; outsiders cannot see the team.
     r = await client.post(
         f"/api/codex/teams/{tid}/members",
@@ -124,6 +133,10 @@ async def test_module_permission_required(env: Env) -> None:
     client, _srv, admin = env
     ctx = await _team_with_node(client, admin)
     erin = await create_user(client, admin, username="erin", permissions=[])
+    r = await client.get(
+        f"/api/codex/teams/{ctx['team_id']}/member-candidates", headers=ctx["alice"]
+    )
+    assert {c["username"]: c["has_access"] for c in r.json()}["erin"] is False
     r = await client.get("/api/codex/teams", headers=erin)
     assert r.status_code == 403
     assert r.json()["error"]["details"]["permission"] == "codex_hub"

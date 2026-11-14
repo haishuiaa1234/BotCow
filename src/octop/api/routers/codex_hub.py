@@ -99,6 +99,15 @@ class MemberOut(BaseModel):
     created_at: int
 
 
+class CandidateOut(BaseModel):
+    user_id: int
+    username: str
+    display_name: str | None
+    has_access: bool = Field(
+        description="Holds the codex_hub module permission (else cannot open Codex Hub)."
+    )
+
+
 class NodeBody(BaseModel):
     name: str = Field(..., min_length=1, max_length=64)
     shared: bool = Field(
@@ -205,6 +214,18 @@ async def list_members(
     team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> list[MemberOut]:
     return [MemberOut(**m) for m in _service(server).list_members(user, team_id)]
+
+
+@router.get(
+    "/codex/teams/{team_id}/member-candidates",
+    summary="List users that can be added to the team",
+    description="Owners and admins only. Active users who are not members yet.",
+    response_model=list[CandidateOut],
+)
+async def list_member_candidates(
+    team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
+) -> list[CandidateOut]:
+    return [CandidateOut(**c) for c in _service(server).member_candidates(user, team_id)]
 
 
 @router.post(

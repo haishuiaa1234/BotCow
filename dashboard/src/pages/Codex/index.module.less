@@ -421,6 +421,29 @@
 .addMember {
   width: 100%;
   margin-bottom: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.memberPicker {
+  flex: 1;
+  min-width: 0;
+}
+
+.candidate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.candidateSub {
+  font-size: 12px;
+}
+
+.candidateTag {
+  margin-inline-end: 0;
 }
 
 @media (max-width: 900px) {

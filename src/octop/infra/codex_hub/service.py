@@ -21,6 +21,7 @@ from octop.infra.db.repos.codex_hub import CodexHubRepo, CodexNodeRow, CodexTeam
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
 NODE_TOKEN_PREFIX = "cxn_"
@@ -132,6 +133,36 @@ class CodexHubService:
             }
             for m in self._repo.list_members(team_id)
         ]
+
+    def member_candidates(self, user: User, team_id: str) -> list[dict[str, Any]]:
+        """Active users a team manager can add (not yet members).
+
+        ``has_access`` tells whether the user also holds the ``codex_hub``
+        module permission; without it they cannot open Codex Hub.
+        """
+        _team, my_role = self._require_team(user, team_id)
+        _require(is_manager(my_role))
+        members = {m.user_id for m in self._repo.list_members(team_id)}
+        out: list[dict[str, Any]] = []
+        for row in self._services.user_repo.list():
+            if row.id in members:
+                continue
+            probe = User(
+                id=row.id,
+                username=row.username,
+                role=str(row.role),
+                display_name=row.display_name,
+                permissions=list(row.permissions),
+            )
+            out.append(
+                {
+                    "user_id": row.id,
+                    "username": row.username,
+                    "display_name": row.display_name,
+                    "has_access": user_has_permission(probe, "codex_hub"),
+                }
+            )
+        return out
 
     def add_member(self, user: User, team_id: str, *, username: str, role: str) -> None:
         _team, my_role = self._require_team(user, team_id)
