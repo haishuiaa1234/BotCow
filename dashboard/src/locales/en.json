@@ -7920,7 +7920,7 @@
     "node": {
       "title": "Machines",
       "add": "Add machine",
-      "empty": "No machines yet. Click Add machine and run the connector on your computer.",
+      "empty": "No machines yet. Click \"Connect this computer\" and follow the steps on that computer.",
       "pick": "Pick a machine on the left to view and continue its Codex sessions.",
       "offlineTitle": "Machine offline",
       "offlineHint": "Run octop codex connect on that machine and it will come online here.",
@@ -7936,7 +7936,6 @@
       "viewers": "Watching: {{names}}",
       "tokenTitle": "Run the connector on that machine",
       "tokenHint": "Copy this command and run it on the computer you are connecting. The token is shown only once.",
-      "installHint": "The machine needs the Codex CLI (codex, signed in) and Octop (pip install octop or uv tool install octop). Add --workspace-root <dir> to keep web sessions inside that directory.",
       "name": "Machine name",
       "namePlaceholder": "e.g. Alex's MacBook",
       "shareLabel": "Share with team",
@@ -7991,6 +7990,19 @@
       "admin": "Admin",
       "member": "Member",
       "viewer": "Viewer"
+    },
+    "connect": {
+      "quick": "Connect this computer",
+      "once": "The token is shown only once. To connect again later, use \"Reset connector token\" in the machine menu.",
+      "download": "Download connector (double-click to run)",
+      "downloadHint": "Download octop-codex-connect.cmd and double-click it. If Windows warns about an unknown publisher, choose \"Run anyway\".",
+      "orPowershell": "Or open PowerShell and paste this line:",
+      "pasteTerminal": "Open a terminal, paste this line and press Enter:",
+      "whatWindows": "It installs Node.js, the Codex CLI and Python with winget if missing, opens a browser to sign in with your ChatGPT account if needed, then brings this computer online.",
+      "whatUnix": "It installs the Codex CLI if missing (needs Node.js or Homebrew), signs in with your ChatGPT account if needed (device code on headless servers), then brings this computer online.",
+      "keepOpen": "The computer stays online while the window is open. After a reboot, run {{path}} to reconnect.",
+      "manual": "Already have the Octop CLI?",
+      "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory."
     }
   }
 }

@@ -21,8 +21,13 @@
 ## 快速开始
 
 1. 打开 **控制 → Codex 协作**，新建团队，在「成员」里按 Octop 用户名添加成员并分配角色。
-2. 点「添加机器」，填写名称，选择是否共享给团队，得到一条带一次性令牌的命令。
-3. 在那台电脑上（已安装并登录 `codex`，并安装 Octop：`pip install octop` 或 `uv tool install octop`）执行：
+2. 在要接入的电脑上打开这个页面，点 **「一键接入本机」**：自动登记这台机器并生成一次性令牌，按系统给出接入方式：
+   - **Windows**：下载 `octop-codex-connect.cmd` 双击运行（或在 PowerShell 粘贴一行命令）。
+   - **macOS / Linux**：在终端粘贴一行 `curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=… OCTOP_CODEX_TOKEN=… sh`。
+
+   脚本会自动：缺少时安装 Codex CLI（Windows 用 winget 补装 Node.js / Python）；未登录时执行 `codex login` 用 ChatGPT 账号登录（无图形界面的 Linux 用 `--device-auth` 设备码）；在 `~/.octop-codex/` 建独立 venv（只装 `websockets`），下载 `/api/codex/connector.py` 并启动连接器。之后重新上线只需运行 `~/.octop-codex/connect.sh`（Windows：`%USERPROFILE%\.octop-codex\connect.cmd`）。
+
+   也可以用「添加机器」手动命名；已安装 Octop CLI 的机器可直接运行：
 
    ```bash
    octop codex connect --server https://octop.example.com --token cxn_xxx
@@ -33,7 +38,9 @@
    - `--codex-bin <路径>`：指定 codex 可执行文件。
    - 也可用环境变量 `OCTOP_CODEX_SERVER` / `OCTOP_CODEX_TOKEN` 传参。
 
-4. 机器上线后，在网页左侧选中它：左栏是会话列表（与本地 `codex resume` 一致），右侧可继续对话、停止、处理审批。
+3. 机器上线后，在网页左侧选中它：左栏是会话列表（与本地 `codex resume` 一致），右侧可继续对话、停止、处理审批。
+
+浏览器不能直接执行本机程序，所以"一键"止于下载/复制这一步；`connect.sh`、`connect.ps1`、`connector.py` 三个地址无需登录（不含任何密钥，令牌由调用方传入）。
 
 连接断开会自动重连；`codex app-server` 退出会自动重启。断线期间 Codex 发起的审批请求会在重连后重新推送。
 

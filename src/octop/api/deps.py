@@ -74,6 +74,10 @@ _JWT_EXEMPT_EXACT = (
     "/api/auth/invite/redeem",
     "/api/docs",
     "/api/openapi.json",
+    # Codex Hub one-click connect scripts: public code, the token is passed in.
+    "/api/codex/connect.sh",
+    "/api/codex/connect.ps1",
+    "/api/codex/connector.py",
 )
 
 

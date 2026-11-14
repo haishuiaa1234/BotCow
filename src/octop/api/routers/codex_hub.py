@@ -16,12 +16,15 @@ import asyncio
 import contextlib
 import json
 import logging
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server, resolve_user_from_token
+from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub.policy import (
     NodeAccess,
     method_allowed,
@@ -308,6 +311,50 @@ async def delete_node(
     _service(server).delete_node(user, node_id)
     await _relay(server).disconnect_node(node_id)
     return OkOut()
+
+
+# ── one-click connect scripts (public: they carry no secrets) ─────────────
+
+_SCRIPTS_DIR = Path(connector_module.__file__).resolve().parent / "scripts"
+
+
+def _script(path: Path) -> PlainTextResponse:
+    # Checkouts with autocrlf may hand us CRLF; `sh` chokes on it.
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
+
+
+@router.get(
+    "/codex/connect.sh",
+    summary="One-click connect script (macOS / Linux)",
+    description="Installs/signs in the Codex CLI if needed and starts the connector. "
+    "Run as `curl -fsSL …/connect.sh | OCTOP_CODEX_SERVER=… OCTOP_CODEX_TOKEN=… sh`. "
+    "No authentication: the machine token is supplied by the caller.",
+    response_class=PlainTextResponse,
+)
+def connect_sh() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "connect.sh")
+
+
+@router.get(
+    "/codex/connect.ps1",
+    summary="One-click connect script (Windows PowerShell)",
+    description="Windows counterpart of `connect.sh`; run with `irm …/connect.ps1 | iex` "
+    "after setting `$env:OCTOP_CODEX_SERVER` and `$env:OCTOP_CODEX_TOKEN`.",
+    response_class=PlainTextResponse,
+)
+def connect_ps1() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "connect.ps1")
+
+
+@router.get(
+    "/codex/connector.py",
+    summary="Standalone connector (Python + websockets only)",
+    description="The same connector as `octop codex connect`, runnable without the Octop package.",
+    response_class=PlainTextResponse,
+)
+def connector_py() -> PlainTextResponse:
+    return _script(Path(connector_module.__file__))
 
 
 # ── sockets ──────────────────────────────────────────────────────────────

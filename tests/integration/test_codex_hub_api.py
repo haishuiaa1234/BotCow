@@ -250,3 +250,16 @@ async def test_private_node_and_token_rotation(env: Env) -> None:
     with pytest.raises(WebSocketDisconnect):
         async with _connector(client, ctx["token"]):
             pass
+
+
+async def test_connect_scripts_are_public(env: Env) -> None:
+    client, _server, _admin = env
+    for path, needle in (
+        ("/api/codex/connect.sh", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/connect.ps1", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/connector.py", "def main("),
+    ):
+        r = await client.get(path)
+        assert r.status_code == 200, (path, r.text)
+        assert needle in r.text
+        assert "\r\n" not in r.text

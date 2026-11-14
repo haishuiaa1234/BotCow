@@ -322,3 +322,52 @@ def _is_auth_rejection(exc: BaseException) -> bool:
         return True
     rcvd = getattr(exc, "rcvd", None)
     return getattr(rcvd, "code", None) == 4001
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Standalone entry: the server serves this file at ``/api/codex/connector.py``.
+
+    Lets a machine join with only Python + ``websockets`` installed (no Octop
+    package). ``octop codex connect`` is the packaged equivalent.
+    """
+    import argparse  # noqa: PLC0415
+    import os  # noqa: PLC0415
+
+    parser = argparse.ArgumentParser(description="Connect this machine's Codex CLI to Octop.")
+    parser.add_argument("--server", default=os.environ.get("OCTOP_CODEX_SERVER"))
+    parser.add_argument("--token", default=os.environ.get("OCTOP_CODEX_TOKEN"))
+    parser.add_argument("--codex-bin", default=None)
+    parser.add_argument("--workspace-root", action="append", default=[])
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.server or not args.token:
+        parser.error(
+            "--server and --token are required (or OCTOP_CODEX_SERVER / OCTOP_CODEX_TOKEN)"
+        )
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    try:
+        connector = CodexConnector(
+            server_url=args.server,
+            token=args.token,
+            codex_bin=args.codex_bin,
+            workspace_roots=args.workspace_root,
+        )
+    except FileNotFoundError as exc:
+        logger.error("%s", exc)
+        return 1
+    logger.info("Connecting local Codex to %s (Ctrl+C to stop)", connector.ws_url)
+    try:
+        asyncio.run(connector.run_forever())
+    except PermissionError as exc:
+        logger.error("%s", exc)
+        return 1
+    except KeyboardInterrupt:
+        logger.info("Stopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

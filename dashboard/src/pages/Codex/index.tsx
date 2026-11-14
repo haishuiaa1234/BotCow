@@ -13,11 +13,11 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { MoreHorizontal, Plus, Users } from "lucide-react";
+import { MoreHorizontal, Plus, Users, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  codexConnectCommand,
   codexHubApi,
+  detectCodexOs,
   type CodexMember,
   type CodexNode,
   type CodexTeam,
@@ -28,6 +28,7 @@ import { useCurrentUser } from "../../hooks/useCurrentUser";
 import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
+import ConnectGuide from "./ConnectGuide";
 import NodeWorkspace from "./NodeWorkspace";
 import styles from "./index.module.less";
 
@@ -65,6 +66,8 @@ export default function CodexHubPage() {
   const [nodeModal, setNodeModal] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const me = useCurrentUser();
 
   const team = teams.find((x) => x.team_id === teamId) ?? null;
   const node = nodes.find((x) => x.node_id === nodeId) ?? null;
@@ -113,6 +116,28 @@ export default function CodexHubPage() {
     const timer = setInterval(() => void loadNodes(), NODE_POLL_MS);
     return () => clearInterval(timer);
   }, [teamId, loadNodes]);
+
+  const canConnect = !!team && team.my_role !== "viewer";
+  const connectThisMachine = async () => {
+    if (!teamId) return;
+    const os = detectCodexOs();
+    const osName =
+      os === "windows" ? "Windows" : os === "mac" ? "Mac" : "Linux";
+    const who = me?.display_name || me?.username || "";
+    setConnecting(true);
+    try {
+      const res = await codexHubApi.createNode(teamId, {
+        name: who ? `${who} · ${osName}` : osName,
+        shared: true,
+      });
+      setIssuedToken(res.token);
+      void loadNodes();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const nodeMenu = (n: CodexNode) => ({
     items: [
@@ -176,9 +201,22 @@ export default function CodexHubPage() {
           {t("codexHub.node.add")}
         </Button>
       )}
-      <Button type="primary" onClick={() => setTeamModal("create")}>
+      <Button
+        type={canConnect ? "default" : "primary"}
+        onClick={() => setTeamModal("create")}
+      >
         {t("codexHub.team.create")}
       </Button>
+      {canConnect && (
+        <Button
+          type="primary"
+          icon={<Zap size={14} />}
+          loading={connecting}
+          onClick={() => void connectThisMachine()}
+        >
+          {t("codexHub.connect.quick")}
+        </Button>
+      )}
     </Space>
   );
 
@@ -296,6 +334,7 @@ export default function CodexHubPage() {
       <Modal
         open={issuedToken !== null}
         title={t("codexHub.node.tokenTitle")}
+        width={680}
         onCancel={() => setIssuedToken(null)}
         footer={
           <Button onClick={() => setIssuedToken(null)}>
@@ -303,15 +342,7 @@ export default function CodexHubPage() {
           </Button>
         }
       >
-        <Paragraph>{t("codexHub.node.tokenHint")}</Paragraph>
-        {issuedToken && (
-          <Paragraph copyable={{ text: codexConnectCommand(issuedToken) }}>
-            <code className={styles.commandLine}>
-              {codexConnectCommand(issuedToken)}
-            </code>
-          </Paragraph>
-        )}
-        <Paragraph type="secondary">{t("codexHub.node.installHint")}</Paragraph>
+        {issuedToken && <ConnectGuide token={issuedToken} />}
       </Modal>
       {team && (
         <MembersDrawer

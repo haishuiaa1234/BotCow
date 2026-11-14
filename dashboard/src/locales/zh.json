@@ -7920,7 +7920,7 @@
     "node": {
       "title": "机器",
       "add": "添加机器",
-      "empty": "还没有机器。点击「添加机器」，在你的电脑上运行连接器即可接入。",
+      "empty": "还没有机器。点击「一键接入本机」，按提示在你的电脑上运行即可接入。",
       "pick": "在左侧选择一台机器，查看并继续它的 Codex 会话。",
       "offlineTitle": "机器离线",
       "offlineHint": "在这台机器上运行 octop codex connect 后，这里会自动上线。",
@@ -7936,7 +7936,6 @@
       "viewers": "正在查看：{{names}}",
       "tokenTitle": "在这台机器上运行连接器",
       "tokenHint": "复制下面的命令，在要接入的电脑上执行。令牌只显示这一次，请妥善保存。",
-      "installHint": "需要本机已安装并登录 Codex CLI（codex），以及 Octop（pip install octop 或 uv tool install octop）。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
       "name": "机器名称",
       "namePlaceholder": "例如：张三的 MacBook",
       "shareLabel": "共享给团队",
@@ -7991,6 +7990,19 @@
       "admin": "管理员",
       "member": "成员",
       "viewer": "只读"
+    },
+    "connect": {
+      "quick": "一键接入本机",
+      "once": "令牌只显示这一次。关闭后如需再次接入，请在机器菜单中「重置连接令牌」。",
+      "download": "下载接入程序（双击运行）",
+      "downloadHint": "下载 octop-codex-connect.cmd 后双击运行；若 Windows 提示来源未知，选择「仍要运行」。",
+      "orPowershell": "或者打开 PowerShell，粘贴这一行：",
+      "pasteTerminal": "打开终端，粘贴这一行并回车：",
+      "whatWindows": "它会自动完成：缺少时用 winget 安装 Node.js、Codex CLI 和 Python；未登录时打开浏览器登录 ChatGPT 账号；然后让这台电脑上线。",
+      "whatUnix": "它会自动完成：缺少时安装 Codex CLI（需已有 Node.js 或 Homebrew）；未登录时登录 ChatGPT 账号（无图形界面的服务器使用设备码）；然后让这台电脑上线。",
+      "keepOpen": "窗口保持打开即在线。下次开机后直接运行 {{path}} 即可重新上线。",
+      "manual": "已安装 Octop CLI？",
+      "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。"
     }
   }
 }

@@ -93,13 +93,47 @@ export const codexHubApi = {
     request(`/codex/nodes/${nodeId}`, { method: "DELETE" }),
 };
 
-/** Shell command a member runs on their machine to bring it online. */
-export function codexConnectCommand(token: string): string {
+/** Base URL a member's machine uses to reach this Octop server. */
+export function codexServerUrl(): string {
   const origin = new URL(getWsUrl("/"), window.location.href);
-  const server = `${origin.protocol === "wss:" ? "https:" : "http:"}//${
-    origin.host
-  }`;
-  return `octop codex connect --server ${server} --token ${token}`;
+  return `${origin.protocol === "wss:" ? "https:" : "http:"}//${origin.host}`;
+}
+
+/** Packaged CLI command, for machines that already have Octop installed. */
+export function codexConnectCommand(token: string): string {
+  return `octop codex connect --server ${codexServerUrl()} --token ${token}`;
+}
+
+export type CodexOs = "windows" | "mac" | "linux";
+
+export function detectCodexOs(): CodexOs {
+  const ua = navigator.userAgent.toLowerCase();
+  if (ua.includes("windows")) return "windows";
+  if (ua.includes("mac")) return "mac";
+  return "linux";
+}
+
+/** One line that installs/signs in Codex if needed and starts the connector. */
+export function codexOneLiner(os: CodexOs, token: string): string {
+  const server = codexServerUrl();
+  if (os === "windows") {
+    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; irm ${server}/api/codex/connect.ps1 | iex`;
+  }
+  return `curl -fsSL ${server}/api/codex/connect.sh | OCTOP_CODEX_SERVER=${server} OCTOP_CODEX_TOKEN=${token} sh`;
+}
+
+/** Double-clickable Windows launcher wrapping the PowerShell one-liner. */
+export function codexWindowsLauncher(token: string): string {
+  const server = codexServerUrl();
+  return [
+    "@echo off",
+    "title Octop Codex",
+    `set "OCTOP_CODEX_SERVER=${server}"`,
+    `set "OCTOP_CODEX_TOKEN=${token}"`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm '${server}/api/codex/connect.ps1' | iex"`,
+    "pause",
+    "",
+  ].join("\r\n");
 }
 
 // ── live node session ───────────────────────────────────────────────────
