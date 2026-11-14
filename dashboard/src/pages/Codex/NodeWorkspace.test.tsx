@@ -258,6 +258,25 @@ describe("NodeWorkspace", () => {
     ).toBeNull();
   });
 
+  it("groups sessions under projects and filters them by search", async () => {
+    render(<NodeWorkspace node={node} sidebarTop={<div>machines-rail</div>} />);
+    expect(screen.getByText("machines-rail")).toBeTruthy();
+    // Codex project name wins over the folder name; most recent is expanded.
+    expect(await screen.findByText("Web app")).toBeTruthy();
+    expect(await screen.findByText("Fix the login bug")).toBeTruthy();
+    expect(screen.queryByText("Tune the importer")).toBeNull();
+    fireEvent.click(screen.getByText("etl"));
+    expect(await screen.findByText("Tune the importer")).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
+      target: { value: "importer" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Fix the login bug")).toBeNull(),
+    );
+    expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
   it("labels workspaces by their last path segment", () => {
     expect(workspaceLabel("D:\\code\\web")).toBe("web");
     expect(workspaceLabel("/home/me/etl/")).toBe("etl");

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button, Empty, Input, Space, Spin, Tree, Typography } from "antd";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Button, Empty, Space, Spin, Tag, Tree, Typography } from "antd";
 import type { DataNode, EventDataNode } from "antd/es/tree";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   base64ToBytes,
@@ -10,50 +10,14 @@ import {
   type CodexDirEntry,
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
-import { HighlightedCode } from "../../components/Markdown/syntaxHighlight";
-import { useTheme } from "../../context/ThemeContext";
 import { message } from "@/utils/antdMessage";
 import styles from "./index.module.less";
+
+const CodeEditor = lazy(() => import("./CodeEditor"));
 
 const { Text } = Typography;
 const MAX_PREVIEW_BYTES = 1024 * 1024;
 const HIDDEN = new Set([".git"]);
-
-const LANGUAGES: Record<string, string> = {
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  jsx: "jsx",
-  mjs: "javascript",
-  py: "python",
-  json: "json",
-  md: "markdown",
-  yml: "yaml",
-  yaml: "yaml",
-  toml: "toml",
-  sh: "bash",
-  ps1: "powershell",
-  css: "css",
-  less: "less",
-  html: "markup",
-  xml: "markup",
-  sql: "sql",
-  go: "go",
-  rs: "rust",
-  java: "java",
-  kt: "kotlin",
-  c: "c",
-  h: "c",
-  cpp: "cpp",
-  cs: "csharp",
-  rb: "ruby",
-  php: "php",
-};
-
-function languageOf(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  return LANGUAGES[ext] ?? "text";
-}
 
 type FileView =
   | { kind: "text"; text: string }
@@ -98,7 +62,7 @@ function attach(
   );
 }
 
-/** CloudCLI-style file explorer for one workspace on a member's machine. */
+/** CloudCLI-style file explorer + CodeMirror editor for one workspace. */
 export default function WorkspaceFiles({
   session,
   root,
@@ -109,15 +73,14 @@ export default function WorkspaceFiles({
   canEdit: boolean;
 }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const [tree, setTree] = useState<DataNode[]>([]);
   const [treeLoading, setTreeLoading] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [view, setView] = useState<FileView | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const dirty = view?.kind === "text" && draft !== view.text;
 
   const list = useCallback(
     async (dir: string) => {
@@ -145,7 +108,6 @@ export default function WorkspaceFiles({
   useEffect(() => {
     setPath(null);
     setView(null);
-    setEditing(false);
     void loadRoot();
   }, [loadRoot]);
 
@@ -160,15 +122,17 @@ export default function WorkspaceFiles({
   };
 
   const open = async (target: string) => {
+    if (dirty && !window.confirm(t("codexHub.files.discard"))) return;
     setPath(target);
-    setEditing(false);
     setView(null);
     setFileLoading(true);
     try {
       const res = await session.call<{ dataBase64?: string }>("fs/readFile", {
         path: target,
       });
-      setView(decode(res?.dataBase64 ?? ""));
+      const next = decode(res?.dataBase64 ?? "");
+      setView(next);
+      setDraft(next.kind === "text" ? next.text : "");
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -177,7 +141,7 @@ export default function WorkspaceFiles({
   };
 
   const save = async () => {
-    if (!path) return;
+    if (!path || !dirty) return;
     setSaving(true);
     try {
       await session.call("fs/writeFile", {
@@ -185,7 +149,6 @@ export default function WorkspaceFiles({
         dataBase64: utf8ToBase64(draft),
       });
       setView({ kind: "text", text: draft });
-      setEditing(false);
       message.success(t("codexHub.files.saved"));
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
@@ -229,64 +192,59 @@ export default function WorkspaceFiles({
         ) : (
           <>
             <div className={styles.columnHead}>
-              <Text code ellipsis title={path}>
-                {path}
-              </Text>
+              <Space size={6} className={styles.filePath}>
+                <Text code ellipsis title={path}>
+                  {path}
+                </Text>
+                {!canEdit && <Tag>{t("codexHub.files.readOnly")}</Tag>}
+                {dirty && (
+                  <Tag color="orange">{t("codexHub.files.unsaved")}</Tag>
+                )}
+              </Space>
               {canEdit && view?.kind === "text" && (
-                <Space size={4}>
-                  {editing ? (
-                    <>
-                      <Button size="small" onClick={() => setEditing(false)}>
-                        {t("codexHub.files.cancel")}
-                      </Button>
-                      <Button
-                        size="small"
-                        type="primary"
-                        loading={saving}
-                        onClick={() => void save()}
-                      >
-                        {t("codexHub.files.save")}
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setDraft(view.text);
-                        setEditing(true);
-                      }}
-                    >
-                      {t("codexHub.files.edit")}
-                    </Button>
-                  )}
-                </Space>
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<Save size={12} />}
+                  disabled={!dirty}
+                  loading={saving}
+                  onClick={() => void save()}
+                >
+                  {t("codexHub.files.save")}
+                </Button>
               )}
             </div>
-            <div className={styles.panelBody}>
+            <div
+              className={styles.editorBody}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+                  e.preventDefault();
+                  void save();
+                }
+              }}
+            >
               <Spin spinning={fileLoading}>
                 {view?.kind === "binary" && (
-                  <Text type="secondary">{t("codexHub.files.binary")}</Text>
+                  <Text type="secondary" className={styles.hint}>
+                    {t("codexHub.files.binary")}
+                  </Text>
                 )}
                 {view?.kind === "tooLarge" && (
-                  <Text type="secondary">{t("codexHub.files.tooLarge")}</Text>
+                  <Text type="secondary" className={styles.hint}>
+                    {t("codexHub.files.tooLarge")}
+                  </Text>
                 )}
-                {view?.kind === "text" &&
-                  (editing ? (
-                    <Input.TextArea
-                      className={styles.editor}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      autoSize={{ minRows: 20 }}
-                      spellCheck={false}
-                    />
-                  ) : (
-                    <HighlightedCode
-                      language={languageOf(path)}
-                      code={view.text}
-                      isDark={isDark}
-                    />
-                  ))}
               </Spin>
+              {view?.kind === "text" && (
+                <Suspense fallback={<Spin />}>
+                  <CodeEditor
+                    path={path}
+                    value={draft}
+                    readOnly={!canEdit}
+                    onChange={setDraft}
+                  />
+                </Suspense>
+              )}
             </div>
           </>
         )}

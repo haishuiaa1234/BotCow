@@ -8008,10 +8008,11 @@
       "whatUnix": "它会自动完成：缺少时安装 Codex CLI（需已有 Node.js 或 Homebrew）；未登录时登录 ChatGPT 账号（无图形界面的服务器使用设备码）；然后让这台电脑上线。",
       "keepOpen": "窗口保持打开即在线。下次开机后直接运行 {{path}} 即可重新上线。",
       "manual": "已安装 Octop CLI？",
-      "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。"
+      "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
+      "quickShort": "接入本机",
+      "quickHint": "把正在使用的这台电脑上的 Codex 接进来"
     },
     "workspace": {
-      "all": "全部工作区（{{count}}）",
       "pick": "先在左侧选择一个工作区，或打开一个会话"
     },
     "tab": {
@@ -8022,12 +8023,13 @@
     },
     "files": {
       "select": "从左侧选择文件查看",
-      "edit": "编辑",
       "save": "保存",
-      "cancel": "取消",
       "saved": "已保存到那台电脑",
       "binary": "二进制文件，无法预览",
-      "tooLarge": "文件超过 1 MB，不在网页中预览"
+      "tooLarge": "文件超过 1 MB，不在网页中预览",
+      "discard": "当前文件有未保存的修改，确定放弃？",
+      "readOnly": "只读",
+      "unsaved": "未保存"
     },
     "git": {
       "switched": "已切换到 {{branch}}",
@@ -8046,6 +8048,11 @@
       "starting": "启动中",
       "exited": "进程已退出",
       "restart": "重新打开"
+    },
+    "project": {
+      "title": "项目",
+      "search": "搜索会话",
+      "other": "未归类"
     }
   }
 }

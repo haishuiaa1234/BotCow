@@ -8008,10 +8008,11 @@
       "whatUnix": "It installs the Codex CLI if missing (needs Node.js or Homebrew), signs in with your ChatGPT account if needed (device code on headless servers), then brings this computer online.",
       "keepOpen": "The computer stays online while the window is open. After a reboot, run {{path}} to reconnect.",
       "manual": "Already have the Octop CLI?",
-      "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory."
+      "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
+      "quickShort": "This PC",
+      "quickHint": "Connect Codex on the computer you are using"
     },
     "workspace": {
-      "all": "All workspaces ({{count}})",
       "pick": "Pick a workspace on the left, or open a session"
     },
     "tab": {
@@ -8022,12 +8023,13 @@
     },
     "files": {
       "select": "Pick a file on the left to view it",
-      "edit": "Edit",
       "save": "Save",
-      "cancel": "Cancel",
       "saved": "Saved on that computer",
       "binary": "Binary file; no preview",
-      "tooLarge": "File is over 1 MB; not previewed in the browser"
+      "tooLarge": "File is over 1 MB; not previewed in the browser",
+      "discard": "This file has unsaved changes. Discard them?",
+      "readOnly": "Read-only",
+      "unsaved": "Unsaved"
     },
     "git": {
       "switched": "Switched to {{branch}}",
@@ -8046,6 +8048,11 @@
       "starting": "Starting",
       "exited": "Process exited",
       "restart": "Restart"
+    },
+    "project": {
+      "title": "Projects",
+      "search": "Search sessions",
+      "other": "Unsorted"
     }
   }
 }

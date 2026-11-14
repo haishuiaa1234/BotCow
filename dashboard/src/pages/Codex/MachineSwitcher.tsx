@@ -1,0 +1,119 @@
+import { Button, Dropdown, Tooltip, Typography, type MenuProps } from "antd";
+import { Eye, Monitor, MoreHorizontal, Zap } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { CodexNode } from "../../api/modules/codexHub";
+import styles from "./index.module.less";
+
+const { Text } = Typography;
+
+/** Sidebar section listing the team's machines (CloudCLI-style project rail). */
+export default function MachineSwitcher({
+  nodes,
+  nodeId,
+  onSelect,
+  menuFor,
+  canConnect,
+  connecting,
+  onConnect,
+}: {
+  nodes: CodexNode[];
+  nodeId: string | null;
+  onSelect: (nodeId: string) => void;
+  menuFor: (node: CodexNode) => MenuProps | null;
+  canConnect: boolean;
+  connecting: boolean;
+  onConnect: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.sideSection}>
+      <div className={styles.sideHead}>
+        <Text strong>
+          {t("codexHub.node.title")} · {nodes.length}
+        </Text>
+        {canConnect && (
+          <Tooltip title={t("codexHub.connect.quickHint")}>
+            <Button
+              size="small"
+              type="primary"
+              ghost
+              icon={<Zap size={12} />}
+              loading={connecting}
+              onClick={onConnect}
+            >
+              {t("codexHub.connect.quickShort")}
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+      <div className={styles.machineList}>
+        {nodes.length === 0 && (
+          <Text type="secondary" className={styles.hint}>
+            {t("codexHub.node.empty")}
+          </Text>
+        )}
+        {nodes.map((n) => {
+          const menu = menuFor(n);
+          const usable = n.access !== "none";
+          return (
+            <div
+              key={n.node_id}
+              role="button"
+              tabIndex={0}
+              aria-disabled={!usable}
+              className={[
+                styles.machineItem,
+                n.node_id === nodeId ? styles.machineActive : "",
+                usable ? "" : styles.machineDisabled,
+              ].join(" ")}
+              onClick={() => usable && onSelect(n.node_id)}
+              onKeyDown={(e) => {
+                if (usable && (e.key === "Enter" || e.key === " ")) {
+                  onSelect(n.node_id);
+                }
+              }}
+            >
+              <span className={styles.machineIcon}>
+                <Monitor size={16} />
+                <span
+                  className={n.online ? styles.dotOnline : styles.dotOffline}
+                />
+              </span>
+              <div className={styles.machineText}>
+                <Text strong ellipsis>
+                  {n.name}
+                </Text>
+                <Text type="secondary" ellipsis className={styles.machineMeta}>
+                  {n.owner_username}
+                  {n.hostname ? ` · ${n.hostname}` : ""}
+                  {n.shared ? "" : ` · ${t("codexHub.node.private")}`}
+                </Text>
+              </div>
+              {n.viewers.length > 0 && (
+                <Tooltip
+                  title={t("codexHub.node.viewers", {
+                    names: n.viewers.join(", "),
+                  })}
+                >
+                  <span className={styles.machineViewers}>
+                    <Eye size={12} /> {n.viewers.length}
+                  </span>
+                </Tooltip>
+              )}
+              {menu && (
+                <Dropdown menu={menu} trigger={["click"]}>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<MoreHorizontal size={14} />}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </Dropdown>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

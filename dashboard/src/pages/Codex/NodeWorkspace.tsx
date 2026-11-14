@@ -1,20 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Alert,
   Badge,
   Button,
   Empty,
   Input,
-  List,
-  Select,
+  Segmented,
   Space,
   Spin,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
 } from "antd";
-import { Plus, RefreshCw, Send, Square } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderTree,
+  GitBranch,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Square,
+  SquareTerminal,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   CodexNodeSession,
@@ -113,7 +131,19 @@ function appendField(
 
 const APPROVAL_DECISIONS = ["accept", "acceptForSession", "decline"] as const;
 
-export default function NodeWorkspace({ node }: { node: CodexNode }) {
+const NO_CWD = "__none__";
+
+/**
+ * CloudCLI-style workbench for one machine: sidebar (machines, then projects
+ * with their sessions) and a main area with Chat / Terminal / Files / Git.
+ */
+export default function NodeWorkspace({
+  node,
+  sidebarTop,
+}: {
+  node: CodexNode;
+  sidebarTop?: ReactNode;
+}) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const sessionRef = useRef<CodexNodeSession | null>(null);
@@ -124,6 +154,9 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
   const [session, setSession] = useState<CodexNodeSession | null>(null);
   const [projects, setProjects] = useState<CodexProject[]>([]);
   const [tab, setTab] = useState<WorkspaceTab>("chat");
+  const [opened, setOpened] = useState<Set<WorkspaceTab>>(new Set(["chat"]));
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const processListeners = useRef(new Map<string, ProcessListener>());
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
@@ -254,6 +287,8 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     setProjects([]);
     setWorkspace(ALL_WORKSPACES);
     setTab("chat");
+    setOpened(new Set(["chat"]));
+    setExpanded(new Set());
     resumedRef.current = new Set();
     return () => {
       session.close();
@@ -358,14 +393,6 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     ];
   }, [threads, projects]);
 
-  const visibleThreads = useMemo(
-    () =>
-      workspace === ALL_WORKSPACES
-        ? threads
-        : threads.filter((x) => x.cwd && remotePathWithin(x.cwd, workspace)),
-    [threads, workspace],
-  );
-
   const activeRoot =
     workspace !== ALL_WORKSPACES
       ? workspace
@@ -381,18 +408,62 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     [],
   );
 
-  const newThread = () => {
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const match = (x: ThreadSummary) =>
+      !q || `${x.name ?? ""} ${x.preview ?? ""}`.toLowerCase().includes(q);
+    const out = workspaces.map((w) => ({
+      path: w.path,
+      label: w.name || workspaceLabel(w.path),
+      threads: threads.filter(
+        (x) => x.cwd && remotePathWithin(x.cwd, w.path) && match(x),
+      ),
+    }));
+    const loose = threads.filter((x) => !x.cwd && match(x));
+    if (loose.length > 0) {
+      out.push({
+        path: NO_CWD,
+        label: t("codexHub.project.other"),
+        threads: loose,
+      });
+    }
+    return q ? out.filter((g) => g.threads.length > 0) : out;
+  }, [workspaces, threads, query, t]);
+
+  // Open the most recent project once the list first arrives.
+  useEffect(() => {
+    if (expanded.size === 0 && groups.length > 0) {
+      setExpanded(new Set([groups[0].path]));
+    }
+  }, [groups, expanded.size]);
+
+  const newThread = (path?: string) => {
+    const target = path ?? (workspace === ALL_WORKSPACES ? "" : workspace);
+    if (path && path !== NO_CWD) setWorkspace(path);
     setThreadId(null);
     setItems([]);
     setError(null);
     setRunningTurn(null);
     setLocked(false);
-    setCwd(workspace === ALL_WORKSPACES ? "" : workspace);
+    setTab("chat");
+    setCwd(target === NO_CWD ? "" : target);
   };
 
-  const chooseWorkspace = (value: string) => {
-    setWorkspace(value);
-    if (!threadId) setCwd(value === ALL_WORKSPACES ? "" : value);
+  const toggleProject = (path: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+    if (path === NO_CWD) return;
+    setWorkspace(path);
+    if (!threadId) setCwd(path);
+  };
+
+  const openTab = (next: WorkspaceTab) => {
+    setTab(next);
+    setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
   };
 
   /** Take the writer slot for an existing thread; false when another client holds it. */
@@ -517,21 +588,6 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     [requests, threadId],
   );
 
-  if (!online) {
-    return (
-      <div className={styles.workspaceEmpty}>
-        <Empty
-          description={
-            <Space direction="vertical" size={4}>
-              <Text strong>{t("codexHub.node.offlineTitle")}</Text>
-              <Text type="secondary">{t("codexHub.node.offlineHint")}</Text>
-            </Space>
-          }
-        />
-      </div>
-    );
-  }
-
   const pickWorkspace = (
     <Empty
       className={styles.panelEmpty}
@@ -541,34 +597,6 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
 
   const chatPane = (
     <>
-      <div className={styles.columnHead}>
-        <Space size={8} wrap>
-          <Text strong>
-            {threadId
-              ? t("codexHub.thread.current")
-              : t("codexHub.thread.draft")}
-          </Text>
-          {threadId && (
-            <Text type="secondary" copyable>
-              {threadId}
-            </Text>
-          )}
-          {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
-          {!socketOpen && (
-            <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
-          )}
-        </Space>
-        {runningTurn && canOperate && (
-          <Button
-            size="small"
-            danger
-            icon={<Square size={12} />}
-            onClick={() => void interrupt()}
-          >
-            {t("codexHub.thread.interrupt")}
-          </Button>
-        )}
-      </div>
       <div className={styles.messages}>
         {error && (
           <Alert
@@ -682,185 +710,305 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
                 }
               }}
             />
-            <Button
-              type="primary"
-              icon={<Send size={14} />}
-              loading={sending}
-              disabled={!draft.trim() || !socketOpen}
-              onClick={() => void send()}
-            />
+            {runningTurn ? (
+              <Tooltip title={t("codexHub.thread.interrupt")}>
+                <Button
+                  danger
+                  icon={<Square size={14} />}
+                  onClick={() => void interrupt()}
+                />
+              </Tooltip>
+            ) : (
+              <Button
+                type="primary"
+                icon={<Send size={14} />}
+                loading={sending}
+                disabled={!draft.trim() || !socketOpen}
+                onClick={() => void send()}
+              />
+            )}
           </div>
         </div>
       )}
     </>
   );
 
+  const currentThread = threads.find((x) => x.id === threadId);
+  const title = threadId
+    ? currentThread?.name || currentThread?.preview || threadId
+    : t("codexHub.thread.draft");
+  const tabs: { value: WorkspaceTab; label: string; icon: ReactNode }[] = [
+    {
+      value: "chat",
+      label: t("codexHub.tab.chat"),
+      icon: <MessageSquare size={14} />,
+    },
+    ...(isOwner
+      ? [
+          {
+            value: "terminal" as const,
+            label: t("codexHub.tab.terminal"),
+            icon: <SquareTerminal size={14} />,
+          },
+        ]
+      : []),
+    {
+      value: "files",
+      label: t("codexHub.tab.files"),
+      icon: <FolderTree size={14} />,
+    },
+    {
+      value: "git",
+      label: t("codexHub.tab.git"),
+      icon: <GitBranch size={14} />,
+    },
+  ];
+  const pane = (key: WorkspaceTab, body: ReactNode) =>
+    opened.has(key) ? (
+      <div key={key} className={tab === key ? styles.pane : styles.paneHidden}>
+        {body}
+      </div>
+    ) : null;
+
   return (
-    <div className={styles.workspace}>
-      <div className={styles.threadColumn}>
-        <div className={styles.columnHead}>
-          <Text strong>{t("codexHub.thread.title")}</Text>
-          <Space size={4}>
-            <Tooltip title={t("codexHub.thread.refresh")}>
+    <div className={styles.app}>
+      <aside className={styles.sidebar}>
+        {sidebarTop}
+        <div className={styles.sideSection}>
+          <div className={styles.sideHead}>
+            <Text strong>{t("codexHub.project.title")}</Text>
+            <Space size={2}>
+              <Tooltip title={t("codexHub.thread.refresh")}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => void loadThreads()}
+                />
+              </Tooltip>
+              {canOperate && online && (
+                <Tooltip title={t("codexHub.thread.new")}>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<Plus size={14} />}
+                    onClick={() => newThread()}
+                  />
+                </Tooltip>
+              )}
+            </Space>
+          </div>
+          <Input
+            size="small"
+            allowClear
+            prefix={<Search size={12} />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("codexHub.project.search")}
+          />
+        </div>
+        <div className={styles.projectTree}>
+          <Spin spinning={threadsLoading}>
+            {groups.length === 0 && (
+              <Text type="secondary" className={styles.hint}>
+                {online
+                  ? t("codexHub.thread.empty")
+                  : t("codexHub.node.offlineTitle")}
+              </Text>
+            )}
+            {groups.map((g) => {
+              const open = expanded.has(g.path) || !!query.trim();
+              return (
+                <div key={g.path} className={styles.project}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    title={g.path === NO_CWD ? undefined : g.path}
+                    className={
+                      workspace === g.path
+                        ? `${styles.projectHead} ${styles.projectActive}`
+                        : styles.projectHead
+                    }
+                    onClick={() => toggleProject(g.path)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") toggleProject(g.path);
+                    }}
+                  >
+                    {open ? (
+                      <ChevronDown size={14} />
+                    ) : (
+                      <ChevronRight size={14} />
+                    )}
+                    <Folder size={14} />
+                    <span className={styles.projectName}>{g.label}</span>
+                    <span className={styles.projectCount}>
+                      {g.threads.length}
+                    </span>
+                    {canOperate && online && g.path !== NO_CWD && (
+                      <Button
+                        size="small"
+                        type="text"
+                        className={styles.projectAdd}
+                        icon={<Plus size={12} />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          newThread(g.path);
+                        }}
+                      />
+                    )}
+                  </div>
+                  {open &&
+                    g.threads.map((thread) => {
+                      const pending = requests.filter(
+                        (r) => r.thread_id === thread.id,
+                      ).length;
+                      return (
+                        <div
+                          key={thread.id}
+                          role="button"
+                          tabIndex={0}
+                          className={
+                            thread.id === threadId
+                              ? `${styles.sessionItem} ${styles.sessionActive}`
+                              : styles.sessionItem
+                          }
+                          onClick={() => {
+                            if (g.path !== NO_CWD) setWorkspace(g.path);
+                            setTab("chat");
+                            void openThread(thread.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void openThread(thread.id);
+                          }}
+                        >
+                          <MessageSquare
+                            size={12}
+                            className={styles.sessionIcon}
+                          />
+                          <div className={styles.threadText}>
+                            <Badge count={pending} size="small" offset={[8, 0]}>
+                              <Text ellipsis className={styles.threadName}>
+                                {thread.name || thread.preview || thread.id}
+                              </Text>
+                            </Badge>
+                            <Text
+                              type="secondary"
+                              className={styles.threadTime}
+                            >
+                              {formatServerDateTime(
+                                thread.updatedAt ?? thread.createdAt ?? 0,
+                                timeZone,
+                              )}
+                            </Text>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              );
+            })}
+            {nextCursor && (
               <Button
+                type="link"
                 size="small"
-                type="text"
-                icon={<RefreshCw size={14} />}
-                onClick={() => void loadThreads()}
-              />
-            </Tooltip>
-            {canOperate && (
-              <Button
-                size="small"
-                icon={<Plus size={14} />}
-                onClick={newThread}
+                block
+                onClick={() => void loadThreads(nextCursor)}
               >
-                {t("codexHub.thread.new")}
+                {t("codexHub.thread.loadMore")}
               </Button>
             )}
-          </Space>
+          </Spin>
         </div>
-        {workspaces.length > 0 && (
-          <div className={styles.workspacePicker}>
-            <Select
-              size="small"
-              value={workspace}
-              onChange={chooseWorkspace}
-              popupMatchSelectWidth={false}
-              style={{ width: "100%" }}
-              options={[
-                {
-                  value: ALL_WORKSPACES,
-                  label: t("codexHub.workspace.all", { count: threads.length }),
-                },
-                ...workspaces.map((w) => ({
-                  value: w.path,
-                  title: w.path,
-                  label: `${w.name || workspaceLabel(w.path)} (${w.count})`,
-                })),
-              ]}
+      </aside>
+
+      <main className={styles.appMain}>
+        <div className={styles.mainHead}>
+          <div className={styles.crumbs}>
+            <Text type="secondary" className={styles.crumbMachine}>
+              {node.name}
+            </Text>
+            {activeRoot && (
+              <Tag icon={<Folder size={12} />} className={styles.crumbProject}>
+                {workspaceLabel(activeRoot)}
+              </Tag>
+            )}
+            <Text strong ellipsis className={styles.crumbTitle}>
+              {tab === "chat" ? title : ""}
+            </Text>
+            {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
+            {!socketOpen && (
+              <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
+            )}
+          </div>
+          <Segmented<WorkspaceTab>
+            size="small"
+            value={tab}
+            onChange={openTab}
+            options={tabs.map((x) => ({
+              value: x.value,
+              label: (
+                <span className={styles.tabLabel}>
+                  {x.icon}
+                  <span>{x.label}</span>
+                </span>
+              ),
+            }))}
+          />
+        </div>
+        {!online ? (
+          <div className={styles.workspaceEmpty}>
+            <Empty
+              description={
+                <Space direction="vertical" size={4}>
+                  <Text strong>{t("codexHub.node.offlineTitle")}</Text>
+                  <Text type="secondary">{t("codexHub.node.offlineHint")}</Text>
+                </Space>
+              }
             />
-            {workspace !== ALL_WORKSPACES && (
-              <Text type="secondary" ellipsis className={styles.workspacePath}>
-                {workspace}
-              </Text>
+          </div>
+        ) : (
+          <div className={styles.mainBody}>
+            {pane("chat", <div className={styles.chatPane}>{chatPane}</div>)}
+            {pane(
+              "terminal",
+              session && activeRoot && isOwner ? (
+                <WorkspaceTerminal
+                  key={activeRoot}
+                  session={session}
+                  root={activeRoot}
+                  subscribe={subscribeProcess}
+                />
+              ) : (
+                pickWorkspace
+              ),
+            )}
+            {pane(
+              "files",
+              session && activeRoot ? (
+                <WorkspaceFiles
+                  session={session}
+                  root={activeRoot}
+                  canEdit={isOwner}
+                />
+              ) : (
+                pickWorkspace
+              ),
+            )}
+            {pane(
+              "git",
+              session && activeRoot ? (
+                <WorkspaceGit
+                  session={session}
+                  root={activeRoot}
+                  canWrite={isOwner}
+                />
+              ) : (
+                pickWorkspace
+              ),
             )}
           </div>
         )}
-        <Spin spinning={threadsLoading}>
-          <List
-            size="small"
-            dataSource={visibleThreads}
-            locale={{ emptyText: t("codexHub.thread.empty") }}
-            renderItem={(thread) => {
-              const pending = requests.filter(
-                (r) => r.thread_id === thread.id,
-              ).length;
-              return (
-                <List.Item
-                  className={
-                    thread.id === threadId
-                      ? `${styles.threadItem} ${styles.threadActive}`
-                      : styles.threadItem
-                  }
-                  onClick={() => void openThread(thread.id)}
-                >
-                  <div className={styles.threadText}>
-                    <Badge count={pending} size="small" offset={[8, 0]}>
-                      <Text ellipsis className={styles.threadName}>
-                        {thread.name || thread.preview || thread.id}
-                      </Text>
-                    </Badge>
-                    <Text type="secondary" className={styles.threadTime}>
-                      {workspace === ALL_WORKSPACES && thread.cwd
-                        ? `${workspaceLabel(thread.cwd)} · `
-                        : ""}
-                      {formatServerDateTime(
-                        thread.updatedAt ?? thread.createdAt ?? 0,
-                        timeZone,
-                      )}
-                    </Text>
-                  </div>
-                </List.Item>
-              );
-            }}
-          />
-          {nextCursor && (
-            <Button
-              type="link"
-              size="small"
-              block
-              onClick={() => void loadThreads(nextCursor)}
-            >
-              {t("codexHub.thread.loadMore")}
-            </Button>
-          )}
-        </Spin>
-      </div>
-
-      <div className={styles.conversation}>
-        <Tabs
-          size="small"
-          activeKey={tab}
-          onChange={(key) => setTab(key as WorkspaceTab)}
-          className={styles.workspaceTabs}
-          tabBarStyle={{ margin: 0, paddingInline: 12 }}
-          items={[
-            {
-              key: "chat",
-              label: t("codexHub.tab.chat"),
-              children: <div className={styles.chatPane}>{chatPane}</div>,
-            },
-            {
-              key: "files",
-              label: t("codexHub.tab.files"),
-              children:
-                session && activeRoot ? (
-                  <WorkspaceFiles
-                    session={session}
-                    root={activeRoot}
-                    canEdit={isOwner}
-                  />
-                ) : (
-                  pickWorkspace
-                ),
-            },
-            {
-              key: "git",
-              label: t("codexHub.tab.git"),
-              children:
-                session && activeRoot ? (
-                  <WorkspaceGit
-                    session={session}
-                    root={activeRoot}
-                    canWrite={isOwner}
-                  />
-                ) : (
-                  pickWorkspace
-                ),
-            },
-            ...(isOwner
-              ? [
-                  {
-                    key: "terminal",
-                    label: t("codexHub.tab.terminal"),
-                    children:
-                      session && activeRoot ? (
-                        <WorkspaceTerminal
-                          key={activeRoot}
-                          session={session}
-                          root={activeRoot}
-                          subscribe={subscribeProcess}
-                        />
-                      ) : (
-                        pickWorkspace
-                      ),
-                  },
-                ]
-              : []),
-          ]}
-        />
-      </div>
+      </main>
     </div>
   );
 }

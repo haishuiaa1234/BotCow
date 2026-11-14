@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   Drawer,
-  Dropdown,
+  Empty,
   Form,
   Input,
   Modal,
@@ -13,7 +13,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { MoreHorizontal, Plus, Users, Zap } from "lucide-react";
+import { Plus, Users, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
@@ -29,10 +29,11 @@ import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import ConnectGuide from "./ConnectGuide";
+import MachineSwitcher from "./MachineSwitcher";
 import NodeWorkspace from "./NodeWorkspace";
 import styles from "./index.module.less";
 
-const { Text, Paragraph } = Typography;
+const { Paragraph } = Typography;
 const TEAM_KEY = "octop.codexHub.team";
 const NODE_POLL_MS = 15000;
 
@@ -118,6 +119,13 @@ export default function CodexHubPage() {
   }, [teamId, loadNodes]);
 
   const canConnect = !!team && team.my_role !== "viewer";
+
+  useEffect(() => {
+    if (nodeId && nodes.some((n) => n.node_id === nodeId)) return;
+    const usable = nodes.filter((n) => n.access !== "none");
+    const pick = usable.find((n) => n.online) ?? usable[0];
+    if (pick) setNodeId(pick.node_id);
+  }, [nodes, nodeId]);
   const connectThisMachine = async () => {
     if (!teamId) return;
     const os = detectCodexOs();
@@ -131,6 +139,7 @@ export default function CodexHubPage() {
         shared: true,
       });
       setIssuedToken(res.token);
+      setNodeId(res.node.node_id);
       void loadNodes();
     } catch (err) {
       fail(err);
@@ -201,23 +210,24 @@ export default function CodexHubPage() {
           {t("codexHub.node.add")}
         </Button>
       )}
-      <Button
-        type={canConnect ? "default" : "primary"}
-        onClick={() => setTeamModal("create")}
-      >
+      <Button onClick={() => setTeamModal("create")}>
         {t("codexHub.team.create")}
       </Button>
-      {canConnect && (
-        <Button
-          type="primary"
-          icon={<Zap size={14} />}
-          loading={connecting}
-          onClick={() => void connectThisMachine()}
-        >
-          {t("codexHub.connect.quick")}
-        </Button>
-      )}
     </Space>
+  );
+
+  const switcher = (
+    <MachineSwitcher
+      nodes={nodes}
+      nodeId={nodeId}
+      onSelect={setNodeId}
+      menuFor={(n) =>
+        n.access === "operate" || isManager(team?.my_role) ? nodeMenu(n) : null
+      }
+      canConnect={canConnect}
+      connecting={connecting}
+      onConnect={() => void connectThisMachine()}
+    />
   );
 
   return (
@@ -233,79 +243,33 @@ export default function CodexHubPage() {
           actionLabel={t("codexHub.team.create")}
           onAction={() => setTeamModal("create")}
         />
+      ) : node ? (
+        <NodeWorkspace key={node.node_id} node={node} sidebarTop={switcher} />
       ) : (
-        <div className={styles.layout}>
-          <div className={styles.nodeColumn}>
-            <div className={styles.columnHead}>
-              <Text strong>{t("codexHub.node.title")}</Text>
-            </div>
-            {nodes.length === 0 && (
-              <Text type="secondary" className={styles.hint}>
-                {t("codexHub.node.empty")}
-              </Text>
-            )}
-            {nodes.map((n) => (
-              <div
-                key={n.node_id}
-                className={
-                  n.node_id === nodeId
-                    ? `${styles.nodeCard} ${styles.nodeActive}`
-                    : styles.nodeCard
+        <div className={styles.app}>
+          <aside className={styles.sidebar}>{switcher}</aside>
+          <main className={styles.appMain}>
+            <div className={styles.workspaceEmpty}>
+              <Empty
+                description={
+                  nodes.length === 0
+                    ? t("codexHub.node.empty")
+                    : t("codexHub.node.pick")
                 }
-                onClick={() => n.access !== "none" && setNodeId(n.node_id)}
               >
-                <div className={styles.nodeHead}>
-                  <span
-                    className={n.online ? styles.dotOnline : styles.dotOffline}
-                  />
-                  <Text strong ellipsis className={styles.nodeName}>
-                    {n.name}
-                  </Text>
-                  {(n.access === "operate" || isManager(team?.my_role)) && (
-                    <Dropdown menu={nodeMenu(n)} trigger={["click"]}>
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<MoreHorizontal size={14} />}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    </Dropdown>
-                  )}
-                </div>
-                <Text type="secondary" className={styles.nodeMeta}>
-                  {n.owner_username}
-                  {n.hostname ? ` · ${n.hostname}` : ""}
-                </Text>
-                <Space size={4} wrap>
-                  <Tag>
-                    {n.shared
-                      ? t("codexHub.node.shared")
-                      : t("codexHub.node.private")}
-                  </Tag>
-                  {n.access !== "none" && (
-                    <Tag>{t(`codexHub.access.${n.access}`)}</Tag>
-                  )}
-                  {n.codex_version && <Tag>{n.codex_version}</Tag>}
-                </Space>
-                {n.viewers.length > 0 && (
-                  <Text type="secondary" className={styles.nodeMeta}>
-                    {t("codexHub.node.viewers", {
-                      names: n.viewers.join(", "),
-                    })}
-                  </Text>
+                {canConnect && (
+                  <Button
+                    type="primary"
+                    icon={<Zap size={14} />}
+                    loading={connecting}
+                    onClick={() => void connectThisMachine()}
+                  >
+                    {t("codexHub.connect.quick")}
+                  </Button>
                 )}
-              </div>
-            ))}
-          </div>
-          <div className={styles.main}>
-            {node ? (
-              <NodeWorkspace key={node.node_id} node={node} />
-            ) : (
-              <div className={styles.workspaceEmpty}>
-                <Text type="secondary">{t("codexHub.node.pick")}</Text>
-              </div>
-            )}
-          </div>
+              </Empty>
+            </div>
+          </main>
         </div>
       )}
 
