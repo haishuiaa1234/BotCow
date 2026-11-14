@@ -7916,7 +7916,13 @@
       "fileChange": "File changes",
       "tool": "Tool",
       "webSearch": "Web search",
-      "imageView": "Viewed image"
+      "imageView": "Viewed image",
+      "arguments": "Arguments",
+      "result": "Result",
+      "error": "Error",
+      "compacted": "Context compacted",
+      "reviewStarted": "Code review started",
+      "review": "Code review"
     },
     "node": {
       "title": "Machines",
@@ -7971,7 +7977,13 @@
       "accept": "Approve",
       "acceptForSession": "Approve for this session",
       "decline": "Decline",
-      "viewOnly": "Viewers cannot answer requests"
+      "viewOnly": "Viewers cannot answer requests",
+      "question": "Codex has a question",
+      "other": "Other…",
+      "answerPlaceholder": "Type your answer",
+      "submit": "Submit",
+      "skip": "Skip",
+      "fromServer": "From MCP server {{server}}"
     },
     "team": {
       "members": "Members",
@@ -8070,7 +8082,10 @@
         "xhigh": "Extra high",
         "ultra": "Ultra",
         "none": "None"
-      }
+      },
+      "contextLeft": "{{percent}}% context left",
+      "tokens": "{{count}} tokens",
+      "usageDetail": "Total {{total}} tokens · input {{input}} (cached {{cached}}) · output {{output}} (reasoning {{reasoning}})"
     },
     "progress": {
       "plan": "Plan",
@@ -8081,6 +8096,33 @@
       "binary": "This file type can't be previewed. Download it instead.",
       "tooLarge": "This file is too large to preview. Download it instead.",
       "unresolved": "Can't locate file: {{path}}"
+    },
+    "slash": {
+      "new": "Start a new session",
+      "model": "Choose the model",
+      "review": "Review uncommitted changes (or add instructions)",
+      "compact": "Summarize the conversation to free up context",
+      "fork": "Copy this session and continue in the copy",
+      "status": "Show model, directory and token usage",
+      "needThread": "Open or start a session first",
+      "busy": "Codex is still working; wait or stop it first",
+      "compacting": "Compacting the conversation…"
+    },
+    "status": {
+      "title": "Session status",
+      "model": "Model",
+      "effort": "Reasoning",
+      "cwd": "Directory",
+      "thread": "Session ID",
+      "tokens": "Tokens used",
+      "context": "Context left"
+    },
+    "message": {
+      "edit": "Edit and resend",
+      "fork": "Fork from here",
+      "editTitle": "Go back to this message?",
+      "editHint": "This message and everything after it are removed from the session and the text is put back in the box. Files Codex already changed are not restored.",
+      "editOk": "Go back and edit"
     }
   }
 }

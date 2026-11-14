@@ -52,6 +52,8 @@ OPERATE_METHODS = VIEW_METHODS | frozenset(
         "thread/archive",
         "thread/unarchive",
         "thread/name/set",
+        "thread/revert",
+        "thread/compact/start",
         "turn/start",
         "turn/steer",
         "turn/interrupt",

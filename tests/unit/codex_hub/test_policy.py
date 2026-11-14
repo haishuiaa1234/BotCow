@@ -32,6 +32,9 @@ def test_method_allowlist() -> None:
     assert method_allowed("thread/list", NodeAccess.VIEW)
     assert not method_allowed("turn/start", NodeAccess.VIEW)
     assert method_allowed("turn/start", NodeAccess.OPERATE)
+    for chat in ("thread/revert", "thread/compact/start", "review/start", "turn/steer"):
+        assert method_allowed(chat, NodeAccess.OPERATE)
+        assert not method_allowed(chat, NodeAccess.VIEW)
     for blocked in ("account/logout", "command/exec", "config/value/write", "initialize"):
         assert not method_allowed(blocked, NodeAccess.OPERATE)
     assert not method_allowed("thread/list", NodeAccess.NONE)

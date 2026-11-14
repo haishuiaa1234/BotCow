@@ -1,5 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { isLocalHref, parseFileRef, previewKind, splitDiff } from "./chatUtils";
+import {
+  contextLeftPercent,
+  isLocalHref,
+  mentionAt,
+  parseFileRef,
+  parseSlash,
+  previewKind,
+  splitDiff,
+  toTokenUsage,
+} from "./chatUtils";
+
+describe("composer parsing", () => {
+  it("finds the @mention before the caret", () => {
+    expect(mentionAt("see @src/a", 10)).toEqual({ start: 4, query: "src/a" });
+    expect(mentionAt("@", 1)).toEqual({ start: 0, query: "" });
+    expect(mentionAt("mail a@b", 8)).toBeNull();
+    expect(mentionAt("see @src now", 12)).toBeNull();
+  });
+
+  it("parses slash commands typed at the start", () => {
+    expect(parseSlash("/rev")).toEqual({
+      name: "rev",
+      arg: "",
+      complete: false,
+    });
+    expect(parseSlash("/review check auth ")).toEqual({
+      name: "review",
+      arg: "check auth",
+      complete: true,
+    });
+    expect(parseSlash("fix /tmp")).toBeNull();
+  });
+
+  it("computes context left like the Codex TUI", () => {
+    const usage = toTokenUsage({
+      tokenUsage: {
+        total: { totalTokens: 90000 },
+        last: { totalTokens: 62000 },
+        modelContextWindow: 112000,
+      },
+    })!;
+    expect(usage.total).toBe(90000);
+    expect(contextLeftPercent(usage)).toBe(50);
+    expect(contextLeftPercent({ ...usage, contextWindow: null })).toBeNull();
+    expect(toTokenUsage({})).toBeNull();
+  });
+});
 
 describe("parseFileRef", () => {
   it("parses absolute POSIX / Windows paths with line suffixes", () => {

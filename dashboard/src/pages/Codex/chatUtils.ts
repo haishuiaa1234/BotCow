@@ -153,3 +153,75 @@ export function readAsDataUrl(file: Blob): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+/** `@query` being typed right before the caret (Codex-style file mention). */
+export function mentionAt(
+  text: string,
+  caret: number,
+): { start: number; query: string } | null {
+  const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  if (!m) return null;
+  return { start: caret - m[2].length - 1, query: m[2] };
+}
+
+/** `/name rest` typed at the start of the box, like the Codex TUI. */
+export function parseSlash(
+  text: string,
+): { name: string; arg: string; complete: boolean } | null {
+  const m = /^\/([a-zA-Z-]*)(\s+([\s\S]*))?$/.exec(text);
+  if (!m) return null;
+  return {
+    name: m[1].toLowerCase(),
+    arg: (m[3] ?? "").trim(),
+    complete: !!m[2],
+  };
+}
+
+export interface TokenUsageInfo {
+  /** Tokens of the latest request (what currently fills the context). */
+  lastTotal: number;
+  total: number;
+  input: number;
+  cachedInput: number;
+  output: number;
+  reasoning: number;
+  contextWindow: number | null;
+}
+
+/** Codex reserves this many tokens for system prompt / tools. */
+const CONTEXT_BASELINE = 12000;
+
+/** Percent of the context window left, computed the way the Codex TUI does. */
+export function contextLeftPercent(usage: TokenUsageInfo): number | null {
+  const window = usage.contextWindow;
+  if (!window || window <= CONTEXT_BASELINE) return null;
+  const effective = window - CONTEXT_BASELINE;
+  const used = Math.max(0, usage.lastTotal - CONTEXT_BASELINE);
+  const left = Math.max(0, effective - used);
+  return Math.round((left / effective) * 100);
+}
+
+/** Map `thread/tokenUsage/updated` params to the composer's usage summary. */
+export function toTokenUsage(params: unknown): TokenUsageInfo | null {
+  const usage = (params as { tokenUsage?: unknown } | null)?.tokenUsage as
+    | {
+        total?: Record<string, number>;
+        last?: Record<string, number>;
+        modelContextWindow?: number | null;
+      }
+    | undefined;
+  if (!usage?.total) return null;
+  const n = (v: unknown) => (typeof v === "number" ? v : 0);
+  return {
+    lastTotal: n(usage.last?.totalTokens),
+    total: n(usage.total.totalTokens),
+    input: n(usage.total.inputTokens),
+    cachedInput: n(usage.total.cachedInputTokens),
+    output: n(usage.total.outputTokens),
+    reasoning: n(usage.total.reasoningOutputTokens),
+    contextWindow:
+      typeof usage.modelContextWindow === "number"
+        ? usage.modelContextWindow
+        : null,
+  };
+}

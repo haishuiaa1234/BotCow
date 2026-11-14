@@ -43,14 +43,30 @@ import {
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import { modal } from "@/utils/antdModal";
 import ChatComposer, {
   type CodexModel,
   type ComposerSubmit,
+  type FileMatch,
+  type SlashCommandName,
 } from "./ChatComposer";
 import FilePreview from "./FilePreview";
-import ThreadItemView, { str, type CodexItem } from "./ThreadItemView";
+import RequestCard, { type RequestAnswer } from "./RequestCard";
+import ThreadItemView, {
+  TURN_ID,
+  str,
+  userMessageText,
+  type CodexItem,
+  type UserMessageAction,
+} from "./ThreadItemView";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
-import { parseFileRef, type FileRef } from "./chatUtils";
+import {
+  contextLeftPercent,
+  parseFileRef,
+  toTokenUsage,
+  type FileRef,
+  type TokenUsageInfo,
+} from "./chatUtils";
 import WorkspaceFiles from "./WorkspaceFiles";
 import WorkspaceGit from "./WorkspaceGit";
 import WorkspaceTerminal, { type ProcessListener } from "./WorkspaceTerminal";
@@ -134,7 +150,16 @@ function appendField(
   return copy;
 }
 
-const APPROVAL_DECISIONS = ["accept", "acceptForSession", "decline"] as const;
+/** Flatten turns, tagging user messages with their turn (fork / edit). */
+function turnItems(turns: Turn[]): CodexItem[] {
+  return turns.flatMap((turn) =>
+    (turn.items ?? []).map((item) =>
+      item.type === "userMessage" && turn.id
+        ? { ...item, [TURN_ID]: turn.id }
+        : item,
+    ),
+  );
+}
 
 const NO_CWD = "__none__";
 
@@ -185,6 +210,10 @@ export default function NodeWorkspace({
   const [plan, setPlan] = useState<TurnPlan | null>(null);
   const [turnDiff, setTurnDiff] = useState("");
   const [preview, setPreview] = useState<FileRef | null>(null);
+  const [usage, setUsage] = useState<TokenUsageInfo | null>(null);
+  const [prefill, setPrefill] = useState<{ text: string; seq: number } | null>(
+    null,
+  );
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   threadRef.current = threadId;
@@ -238,8 +267,12 @@ export default function NodeWorkspace({
     switch (frame.method) {
       case "item/started":
       case "item/completed": {
-        const item = asRecord(params.item) as CodexItem;
-        if (!item.id) return;
+        const raw = asRecord(params.item) as CodexItem;
+        if (!raw.id) return;
+        const item =
+          raw.type === "userMessage" && typeof params.turnId === "string"
+            ? { ...raw, [TURN_ID]: params.turnId }
+            : raw;
         setItems((prev) => {
           const base =
             item.type === "userMessage"
@@ -285,6 +318,9 @@ export default function NodeWorkspace({
         });
         return;
       }
+      case "thread/tokenUsage/updated":
+        setUsage(toTokenUsage(params));
+        return;
       case "turn/diff/updated":
         setTurnDiff(typeof params.diff === "string" ? params.diff : "");
         return;
@@ -396,6 +432,7 @@ export default function NodeWorkspace({
     setModel(null);
     setEffort(null);
     setActiveEffort(null);
+    setUsage(null);
   };
 
   const openThread = useCallback(async (id: string) => {
@@ -416,7 +453,7 @@ export default function NodeWorkspace({
       );
       const turns = res?.thread?.turns ?? [];
       if (threadRef.current === id) {
-        setItems(turns.flatMap((turn) => turn.items ?? []));
+        setItems(turnItems(turns));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -551,13 +588,14 @@ export default function NodeWorkspace({
     return true;
   };
 
-  const forkAndContinue = async () => {
+  /** `thread/fork`; with `lastTurnId`, keep history up to that turn only. */
+  const forkAndContinue = async (lastTurnId?: string) => {
     const session = sessionRef.current;
-    if (!session || !threadId) return;
+    if (!session || !threadId) return false;
     try {
       const res = await session.call<{ thread?: ThreadSummary }>(
         "thread/fork",
-        { threadId },
+        lastTurnId ? { threadId, lastTurnId } : { threadId },
       );
       const forked = res?.thread;
       if (!forked?.id) throw new Error("thread/fork returned no id");
@@ -565,13 +603,39 @@ export default function NodeWorkspace({
       setThreads((prev) =>
         prev.some((x) => x.id === forked.id) ? prev : [forked, ...prev],
       );
-      setThreadId(forked.id);
-      threadRef.current = forked.id;
+      if (lastTurnId) {
+        await openThread(forked.id);
+      } else {
+        setThreadId(forked.id);
+        threadRef.current = forked.id;
+      }
       setLocked(false);
       message.success(t("codexHub.thread.forked"));
+      return true;
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
+      return false;
     }
+  };
+
+  /** Current thread, writable; starts a new one in `cwd` when none is open. */
+  const ensureThread = async (
+    session: CodexNodeSession,
+  ): Promise<string | null> => {
+    if (threadId) {
+      return (await ensureWritable(session, threadId)) ? threadId : null;
+    }
+    const res = await session.call<{ thread?: { id?: string } }>(
+      "thread/start",
+      cwd.trim() ? { cwd: cwd.trim() } : {},
+    );
+    const id = res?.thread?.id ?? null;
+    if (!id) throw new Error("thread/start returned no id");
+    applyThreadSettings(res);
+    resumedRef.current.add(id);
+    setThreadId(id);
+    threadRef.current = id;
+    return id;
   };
 
   const send = async ({ text, images }: ComposerSubmit): Promise<boolean> => {
@@ -584,20 +648,8 @@ export default function NodeWorkspace({
     setSending(true);
     setError(null);
     try {
-      let id = threadId;
-      if (id && !(await ensureWritable(session, id))) return false;
-      if (!id) {
-        const res = await session.call<{ thread?: { id?: string } }>(
-          "thread/start",
-          cwd.trim() ? { cwd: cwd.trim() } : {},
-        );
-        id = res?.thread?.id ?? null;
-        if (!id) throw new Error("thread/start returned no id");
-        applyThreadSettings(res);
-        resumedRef.current.add(id);
-        setThreadId(id);
-        threadRef.current = id;
-      }
+      const id = await ensureThread(session);
+      if (!id) return false;
       setItems((prev) => [
         ...prev,
         { id: `local-${Date.now()}`, type: "userMessage", content: input },
@@ -653,26 +705,159 @@ export default function NodeWorkspace({
     }
   };
 
-  const answer = async (req: CodexPendingRequest, decision: string) => {
+  const answer = async (req: CodexPendingRequest, ans: RequestAnswer) => {
     const session = sessionRef.current;
     if (!session) return;
-    const isApproval = req.method.endsWith("/requestApproval");
-    const isElicitation = req.method === "mcpServer/elicitation/request";
     try {
-      if (isApproval && req.method !== "item/permissions/requestApproval") {
-        await session.respond(req.request_id, { result: { decision } });
-      } else if (isElicitation) {
-        await session.respond(req.request_id, {
-          result: { action: "decline", content: null },
-        });
-      } else {
-        await session.respond(req.request_id, {
-          error: { code: -32000, message: "declined from Octop web" },
-        });
-      }
+      await session.respond(req.request_id, ans);
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  /** Session directory used for `@` file search. */
+  const searchRoot =
+    threads.find((x) => x.id === threadId)?.cwd ||
+    cwd.trim() ||
+    (workspace !== ALL_WORKSPACES ? workspace : "");
+
+  const searchFiles = useMemo(() => {
+    if (!searchRoot) return null;
+    return async (query: string): Promise<FileMatch[]> => {
+      const session = sessionRef.current;
+      if (!session || !query) return [];
+      const res = await session.call<{
+        files?: { path?: string; file_name?: string }[];
+      }>("fuzzyFileSearch", {
+        query,
+        roots: [searchRoot],
+        cancellationToken: null,
+      });
+      return (res?.files ?? [])
+        .filter((f) => typeof f.path === "string")
+        .map((f) => ({
+          path: f.path!,
+          fileName: f.file_name || f.path!,
+        }));
+    };
+  }, [searchRoot]);
+
+  const showStatus = () => {
+    const left = usage ? contextLeftPercent(usage) : null;
+    const rows: [string, string][] = [
+      [t("codexHub.status.model"), model ?? activeModel ?? "—"],
+      [t("codexHub.status.effort"), effort ?? activeEffort ?? "—"],
+      [t("codexHub.status.cwd"), searchRoot || "—"],
+      [t("codexHub.status.thread"), threadId ?? "—"],
+      [t("codexHub.status.tokens"), usage ? usage.total.toLocaleString() : "—"],
+      [t("codexHub.status.context"), left !== null ? `${left}%` : "—"],
+    ];
+    modal.info({
+      title: t("codexHub.status.title"),
+      content: (
+        <dl className={styles.statusList}>
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ),
+    });
+  };
+
+  const runCommand = async (
+    name: SlashCommandName,
+    arg: string,
+  ): Promise<boolean> => {
+    const session = sessionRef.current;
+    if (!session) return false;
+    if (name === "new") {
+      newThread();
+      return true;
+    }
+    if (name === "status") {
+      showStatus();
+      return true;
+    }
+    if (name === "fork") {
+      if (!threadId) {
+        message.info(t("codexHub.slash.needThread"));
+        return false;
+      }
+      return forkAndContinue();
+    }
+    if (runningTurn) {
+      message.info(t("codexHub.slash.busy"));
+      return false;
+    }
+    try {
+      if (name === "compact") {
+        if (!threadId) {
+          message.info(t("codexHub.slash.needThread"));
+          return false;
+        }
+        const id = await ensureThread(session);
+        if (!id) return false;
+        await session.call("thread/compact/start", { threadId: id });
+        message.success(t("codexHub.slash.compacting"));
+        return true;
+      }
+      // review
+      const id = await ensureThread(session);
+      if (!id) return false;
+      const res = await session.call<{ turn?: { id?: string } }>(
+        "review/start",
+        {
+          threadId: id,
+          target: arg
+            ? { type: "custom", instructions: arg }
+            : { type: "uncommittedChanges" },
+        },
+      );
+      if (res?.turn?.id) setRunningTurn(res.turn.id);
+      return true;
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  };
+
+  const editFrom = async (item: CodexItem) => {
+    const session = sessionRef.current;
+    const turnId = item[TURN_ID];
+    if (!session || !threadId || typeof turnId !== "string") return;
+    try {
+      if (!(await ensureWritable(session, threadId))) return;
+      await session.call("thread/revert", {
+        threadId,
+        beforeTurnId: turnId,
+      });
+      await openThread(threadId);
+      setPrefill({ text: userMessageText(item), seq: Date.now() });
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const onUserAction = (action: UserMessageAction, item: CodexItem) => {
+    if (runningTurn) {
+      message.info(t("codexHub.slash.busy"));
+      return;
+    }
+    const turnId = item[TURN_ID];
+    if (typeof turnId !== "string") return;
+    if (action === "fork") {
+      void forkAndContinue(turnId);
+      return;
+    }
+    modal.confirm({
+      title: t("codexHub.message.editTitle"),
+      content: t("codexHub.message.editHint"),
+      okText: t("codexHub.message.editOk"),
+      onOk: () => editFrom(item),
+    });
   };
 
   const visibleRequests = useMemo(
@@ -731,52 +916,16 @@ export default function NodeWorkspace({
               item={item}
               session={session}
               onOpenFile={openFile}
+              onUserAction={canOperate ? onUserAction : undefined}
             />
           ))}
         </Spin>
         {visibleRequests.map((req) => (
-          <Alert
+          <RequestCard
             key={req.request_id}
-            type="warning"
-            className={styles.approval}
-            message={t("codexHub.request.title", { method: req.method })}
-            description={
-              <div>
-                <pre className={styles.output}>
-                  {str(req.params?.command) ||
-                    str(req.params?.reason) ||
-                    JSON.stringify(req.params, null, 2)}
-                </pre>
-                {canOperate ? (
-                  <Space wrap>
-                    {req.method.endsWith("/requestApproval") &&
-                    req.method !== "item/permissions/requestApproval" ? (
-                      APPROVAL_DECISIONS.map((d) => (
-                        <Button
-                          key={d}
-                          size="small"
-                          type={d === "accept" ? "primary" : "default"}
-                          danger={d === "decline"}
-                          onClick={() => void answer(req, d)}
-                        >
-                          {t(`codexHub.request.${d}`)}
-                        </Button>
-                      ))
-                    ) : (
-                      <Button
-                        size="small"
-                        danger
-                        onClick={() => void answer(req, "decline")}
-                      >
-                        {t("codexHub.request.decline")}
-                      </Button>
-                    )}
-                  </Space>
-                ) : (
-                  <Text type="secondary">{t("codexHub.request.viewOnly")}</Text>
-                )}
-              </div>
-            }
+            req={req}
+            canOperate={canOperate}
+            onAnswer={(ans) => void answer(req, ans)}
           />
         ))}
         {turnDiff && <TurnDiffCard diff={turnDiff} onOpenFile={openFile} />}
@@ -810,7 +959,11 @@ export default function NodeWorkspace({
             running={!!runningTurn}
             sending={sending}
             disabled={!socketOpen}
+            usage={usage}
+            prefill={prefill}
+            searchFiles={searchFiles}
             onSubmit={send}
+            onCommand={runCommand}
             onInterrupt={() => void interrupt()}
           />
         </div>

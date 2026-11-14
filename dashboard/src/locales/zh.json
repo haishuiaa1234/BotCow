@@ -7916,7 +7916,13 @@
       "fileChange": "文件修改",
       "tool": "工具",
       "webSearch": "网页搜索",
-      "imageView": "查看图片"
+      "imageView": "查看图片",
+      "arguments": "参数",
+      "result": "结果",
+      "error": "错误",
+      "compacted": "上下文已压缩",
+      "reviewStarted": "开始代码审查",
+      "review": "代码审查"
     },
     "node": {
       "title": "机器",
@@ -7971,7 +7977,13 @@
       "accept": "批准",
       "acceptForSession": "本会话内都批准",
       "decline": "拒绝",
-      "viewOnly": "只读成员不能处理确认请求"
+      "viewOnly": "只读成员不能处理确认请求",
+      "question": "Codex 需要你回答",
+      "other": "其他…",
+      "answerPlaceholder": "输入你的回答",
+      "submit": "提交",
+      "skip": "跳过",
+      "fromServer": "来自 MCP 服务 {{server}}"
     },
     "team": {
       "members": "成员",
@@ -8070,7 +8082,10 @@
         "xhigh": "超高",
         "ultra": "极致",
         "none": "关闭"
-      }
+      },
+      "contextLeft": "上下文剩余 {{percent}}%",
+      "tokens": "{{count}} tokens",
+      "usageDetail": "累计 {{total}} tokens · 输入 {{input}}（缓存 {{cached}}）· 输出 {{output}}（思考 {{reasoning}}）"
     },
     "progress": {
       "plan": "计划",
@@ -8081,6 +8096,33 @@
       "binary": "这种文件暂不支持预览，可以下载查看。",
       "tooLarge": "文件太大，无法预览，可以下载查看。",
       "unresolved": "找不到文件：{{path}}"
+    },
+    "slash": {
+      "new": "开始新会话",
+      "model": "切换模型",
+      "review": "审查未提交的改动（可附加说明）",
+      "compact": "压缩对话，释放上下文",
+      "fork": "复制当前会话并在副本中继续",
+      "status": "查看模型、目录和 token 用量",
+      "needThread": "请先打开或开始一个会话",
+      "busy": "Codex 正在处理，请等它完成或先停止",
+      "compacting": "正在压缩对话…"
+    },
+    "status": {
+      "title": "会话状态",
+      "model": "模型",
+      "effort": "推理强度",
+      "cwd": "工作目录",
+      "thread": "会话 ID",
+      "tokens": "已用 tokens",
+      "context": "上下文剩余"
+    },
+    "message": {
+      "edit": "编辑并重新发送",
+      "fork": "从这里分叉",
+      "editTitle": "回到这条消息重新编辑？",
+      "editHint": "这条消息及之后的对话会从会话中移除，文字会放回输入框。Codex 已经改动的文件不会还原。",
+      "editOk": "回退并编辑"
     }
   }
 }

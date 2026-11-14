@@ -67,6 +67,13 @@
 - **计划进度**：`turn/plan/updated` 显示为输入框上方的实时待办清单。
 - **本轮改动**：`turn/diff/updated` 汇总为带颜色的 diff（按文件折叠、显示增删行数）；单条文件修改也显示彩色 diff。
 - **文件预览**：回答里的文件链接（绝对路径、相对会话目录的路径、`:行号` / `#L行号`）、修改过的文件、Codex 查看过的图片都可点击，在右侧抽屉中通过那台机器的 `fs/readFile` 预览：代码高亮、Markdown、图片、PDF、HTML（沙箱，不执行脚本），并可下载；超过 20 MB 只提供下载。其他成员仍只能读工作区内的文件。
+- **`@` 引用文件**：输入 `@` 加关键字，用 `fuzzyFileSearch` 在会话目录里模糊搜索，↑↓ 选择、Enter / Tab 插入相对路径（和 Codex TUI 一样以文字插入）。
+- **斜杠命令**：输入 `/` 弹出菜单：`/new` 新会话、`/model` 打开模型选择、`/review [说明]` 审查未提交改动（带说明时按说明审查，`review/start`）、`/compact` 压缩上下文（`thread/compact/start`）、`/fork` 复制会话、`/status` 查看模型 / 目录 / token。未识别的 `/xxx` 按普通消息发送。
+- **Token 与上下文**：`thread/tokenUsage/updated` 显示为"上下文剩余 xx%"（算法与 Codex TUI 相同，预留 12k 基线），悬停看累计输入 / 缓存 / 输出 / 思考 tokens。
+- **MCP 工具调用**：可展开查看调用参数和返回内容（或错误）。
+- **Codex 主动提问**：`item/tool/requestUserInput` 显示为问题卡片（单选、"其他"自由输入、密码类输入），提交后按 `answers` 回传；MCP 服务的 `mcpServer/elicitation/request` 支持表单（文本 / 数字 / 布尔 / 枚举 / 多选）和链接确认。只读成员只能看。
+- **分叉 / 编辑重发**：鼠标移到自己的消息上，可"从这里分叉"（`thread/fork` + `lastTurnId`，新会话只保留到这一轮）或"编辑并重新发送"（`thread/revert` + `beforeTurnId` 移除这条及之后的对话，文字放回输入框）。回退只改对话历史，**已改动的文件不会还原**。
+- **快捷键**：Enter 发送、Shift+Enter 换行、Esc 停止正在运行的回答。
 
 ### 工作区面板：会话 / 文件 / Git / 终端
 
@@ -103,7 +110,7 @@
 | 只读 viewer | — | — | 只能查看，不能发消息或处理审批 |
 
 - **私有机器**（关闭"共享给团队"）只有机器主人能使用；团队管理员只能改名、重置令牌或移除，不能使用。
-- 网页端只放行这些 app-server 方法：查看类 `thread/list`、`thread/read`、`thread/resume`、`thread/loaded/list`、`model/list`、`project/list`、`fs/readDirectory`、`fs/readFile`、`fs/getMetadata`、`fuzzyFileSearch`；操作类另加 `thread/start`、`thread/fork`、`thread/archive`、`thread/unarchive`、`thread/name/set`、`turn/start`、`turn/steer`、`turn/interrupt`、`review/start`；仅机器主人：`fs/writeFile`、`process/spawn`、`process/writeStdin`、`process/resizePty`、`process/kill`。登录/登出、写配置、任意 `command/exec` 等一律不经过网页（Git 面板走服务端固定命令）。
+- 网页端只放行这些 app-server 方法：查看类 `thread/list`、`thread/read`、`thread/resume`、`thread/loaded/list`、`model/list`、`project/list`、`fs/readDirectory`、`fs/readFile`、`fs/getMetadata`、`fuzzyFileSearch`；操作类另加 `thread/start`、`thread/fork`、`thread/archive`、`thread/unarchive`、`thread/name/set`、`thread/revert`、`thread/compact/start`、`turn/start`、`turn/steer`、`turn/interrupt`、`review/start`；仅机器主人：`fs/writeFile`、`process/spawn`、`process/writeStdin`、`process/resizePty`、`process/kill`。登录/登出、写配置、任意 `command/exec` 等一律不经过网页（Git 面板走服务端固定命令）。
 - 除机器主人外，其他人发出的 `approvalPolicy`、`sandbox`、`sandboxPolicy`、`permissions`、`config` 等执行策略参数会被丢弃，**一律沿用机器主人本机的 `config.toml`**。
 - 审批请求推送给所有正在查看该机器的人，第一个有操作权限的人的答复生效。
 - 团队/成员/机器变更、发起会话与轮次、审批答复都写入审计日志（`audit_log`，action 前缀 `codex_hub.`）。

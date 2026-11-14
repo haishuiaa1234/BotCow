@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { Collapse, Image, Tag, Typography } from "antd";
+import {
+  Button,
+  Collapse,
+  Divider,
+  Image,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import { GitFork, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   base64ToBytes,
@@ -54,6 +63,31 @@ export function userMessageImages(item: CodexItem): ImagePart[] {
   }
   return out;
 }
+
+/** Text parts of an MCP tool result (`content` is MCP `ContentBlock[]`). */
+export function mcpResultText(item: CodexItem): string {
+  const result = (item.result ?? null) as {
+    content?: unknown[];
+    structuredContent?: unknown;
+  } | null;
+  const error = (item.error ?? null) as { message?: unknown } | null;
+  if (error?.message) return str(error.message);
+  if (!result) return "";
+  const parts = (result.content ?? []).map((c) => {
+    const block = (c ?? {}) as Record<string, unknown>;
+    if (block.type === "text") return str(block.text);
+    return `[${str(block.type) || "content"}]`;
+  });
+  if (parts.length === 0 && result.structuredContent != null) {
+    return JSON.stringify(result.structuredContent, null, 2);
+  }
+  return parts.join("\n");
+}
+
+/** Turn a user message belongs to (set by the workbench when loading). */
+export const TURN_ID = "_turnId";
+
+export type UserMessageAction = "fork" | "edit";
 
 function reasoningText(item: CodexItem): string {
   const parts = [item.summary, item.summaryText].map(str).filter(Boolean);
@@ -118,11 +152,14 @@ export default function ThreadItemView({
   item,
   session,
   onOpenFile,
+  onUserAction,
 }: {
   item: CodexItem;
   session?: CodexNodeSession | null;
   /** Open a file link / path from this item in the preview drawer. */
   onOpenFile?: (href: string) => void;
+  /** Fork from / edit and resend a user message (needs its turn id). */
+  onUserAction?: (action: UserMessageAction, item: CodexItem) => void;
 }) {
   const { t } = useTranslation();
   switch (item.type) {
@@ -150,6 +187,28 @@ export default function ThreadItemView({
             </Image.PreviewGroup>
           )}
           {text && <Text className={styles.userText}>{text}</Text>}
+          {onUserAction && typeof item[TURN_ID] === "string" && (
+            <div className={styles.userActions}>
+              <Tooltip title={t("codexHub.message.edit")}>
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label={t("codexHub.message.edit")}
+                  icon={<Pencil size={12} />}
+                  onClick={() => onUserAction("edit", item)}
+                />
+              </Tooltip>
+              <Tooltip title={t("codexHub.message.fork")}>
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label={t("codexHub.message.fork")}
+                  icon={<GitFork size={12} />}
+                  onClick={() => onUserAction("fork", item)}
+                />
+              </Tooltip>
+            </div>
+          )}
         </div>
       );
     }
@@ -251,15 +310,72 @@ export default function ThreadItemView({
         </div>
       );
     }
-    case "mcpToolCall":
+    case "mcpToolCall": {
+      const args =
+        item.arguments == null ? "" : JSON.stringify(item.arguments, null, 2);
+      const output = mcpResultText(item);
       return (
         <div className={styles.toolBlock}>
-          <div className={styles.toolHead}>
-            <Text strong>
-              {t("codexHub.item.tool")} {str(item.server)}.{str(item.tool)}
-            </Text>
-            {statusTag(item.status)}
-          </div>
+          <Collapse
+            size="small"
+            ghost
+            items={[
+              {
+                key: "mcp",
+                label: (
+                  <span className={styles.toolHead}>
+                    <Text strong>
+                      {t("codexHub.item.tool")} {str(item.server)}.
+                      {str(item.tool)}
+                    </Text>
+                    {statusTag(item.status)}
+                  </span>
+                ),
+                children: (
+                  <>
+                    {args && args !== "{}" && (
+                      <>
+                        <Text type="secondary">
+                          {t("codexHub.item.arguments")}
+                        </Text>
+                        <pre className={styles.output}>{args}</pre>
+                      </>
+                    )}
+                    {output && (
+                      <>
+                        <Text type={item.error ? "danger" : "secondary"}>
+                          {item.error
+                            ? t("codexHub.item.error")
+                            : t("codexHub.item.result")}
+                        </Text>
+                        <pre className={styles.output}>{output}</pre>
+                      </>
+                    )}
+                  </>
+                ),
+              },
+            ]}
+          />
+        </div>
+      );
+    }
+    case "contextCompaction":
+      return (
+        <Divider plain className={styles.itemDivider}>
+          {t("codexHub.item.compacted")}
+        </Divider>
+      );
+    case "enteredReviewMode":
+      return (
+        <Divider plain className={styles.itemDivider}>
+          {t("codexHub.item.reviewStarted")}
+        </Divider>
+      );
+    case "exitedReviewMode":
+      return (
+        <div className={styles.agentBlock}>
+          <Text type="secondary">{t("codexHub.item.review")}</Text>
+          <Markdown content={str(item.review)} onLocalLinkClick={onOpenFile} />
         </div>
       );
     case "imageView":

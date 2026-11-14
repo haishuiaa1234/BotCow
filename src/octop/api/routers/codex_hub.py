@@ -47,6 +47,8 @@ _AUDITED_METHODS = frozenset(
         "thread/start",
         "thread/fork",
         "thread/archive",
+        "thread/revert",
+        "thread/compact/start",
         "turn/start",
         "turn/steer",
         "turn/interrupt",

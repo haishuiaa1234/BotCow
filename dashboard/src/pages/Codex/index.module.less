@@ -77,12 +77,31 @@
 }
 
 .userBubble {
+  position: relative;
   align-self: flex-end;
   max-width: 80%;
   padding: 8px 12px;
   border-radius: var(--fn-radius-lg);
   background: var(--fn-color-brand-bg);
   margin-left: auto;
+
+  &:hover .userActions {
+    opacity: 1;
+  }
+}
+
+.userActions {
+  position: absolute;
+  left: -56px;
+  top: 4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+
+  &:focus-within {
+    opacity: 1;
+  }
 }
 
 .userText {
@@ -140,6 +159,7 @@
 }
 
 .composerBox {
+  position: relative;
   border: 1px solid var(--fn-border-input);
   border-radius: var(--fn-radius-lg);
   background: var(--fn-bg-primary);
@@ -842,5 +862,89 @@
 
   .appMain {
     min-height: 70vh;
+  }
+}
+
+.suggestions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  margin: 0 0 4px;
+  padding: 4px;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 10;
+  background: var(--fn-bg-elevated);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: var(--fn-radius-sm);
+    cursor: pointer;
+    min-width: 0;
+  }
+}
+
+.suggestionActive {
+  background: var(--fn-bg-hover);
+}
+
+.suggestionHint {
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage {
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.requestForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.requestQuestion {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.itemDivider {
+  margin: 4px 0 !important;
+  font-size: 12px !important;
+  color: var(--fn-text-tertiary) !important;
+}
+
+.statusList {
+  margin: 8px 0 0;
+
+  > div {
+    display: flex;
+    gap: 12px;
+    padding: 2px 0;
+  }
+
+  dt {
+    min-width: 88px;
+    color: var(--fn-text-tertiary);
+  }
+
+  dd {
+    margin: 0;
+    word-break: break-all;
   }
 }

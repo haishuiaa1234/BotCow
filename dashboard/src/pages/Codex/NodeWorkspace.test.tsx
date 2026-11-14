@@ -70,6 +70,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
             id: "t1",
             turns: [
               {
+                id: "turn1",
                 items: [
                   {
                     id: "u1",
@@ -131,6 +132,19 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
         };
       }
       if (method === "turn/start") return { turn: { id: "turn9" } };
+      if (method === "review/start") return { turn: { id: "rv1" } };
+      if (method === "fuzzyFileSearch") {
+        return {
+          files: [
+            {
+              root: "/home/me/etl",
+              path: "src/app.ts",
+              file_name: "app.ts",
+              score: 1,
+            },
+          ],
+        };
+      }
       if (method === "fs/readFile") {
         return { dataBase64: btoa("hello notes") };
       }
@@ -191,7 +205,8 @@ const pressEnter = () =>
 const button = (key: string) =>
   screen.getAllByRole("button").find((b) => b.textContent === key);
 
-describe("NodeWorkspace", () => {
+// Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
+describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
     calls.length = 0;
     responds.length = 0;
@@ -417,6 +432,166 @@ describe("NodeWorkspace", () => {
       }),
     );
     expect(await screen.findByText("hello notes")).toBeTruthy();
+  });
+
+  const openImporter = async () => {
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("etl"));
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    await screen.findByText("please fix");
+  };
+
+  const typeInBox = (value: string) => {
+    const box = screen.getByPlaceholderText(
+      "codexHub.thread.inputPlaceholder",
+    ) as HTMLTextAreaElement;
+    fireEvent.change(box, {
+      target: { value, selectionStart: value.length },
+    });
+    return box;
+  };
+
+  const key = (el: HTMLElement, k: string) =>
+    fireEvent.keyDown(el, { key: k, code: k });
+
+  it("runs slash commands like the Codex client", async () => {
+    await openImporter();
+    const box = typeInBox("/re");
+    expect(await screen.findByText("/review")).toBeTruthy();
+    expect(screen.queryByText("/new")).toBeNull();
+    key(box, "Enter");
+    await waitFor(() => expect(box.value).toBe("/review "));
+
+    typeInBox("/review check the auth flow");
+    key(box, "Enter");
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "review/start")?.params).toEqual({
+        threadId: "t3",
+        target: { type: "custom", instructions: "check the auth flow" },
+      }),
+    );
+    expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+  });
+
+  it("completes @ file mentions from the session directory", async () => {
+    await openImporter();
+    const box = typeInBox("look at @app");
+    expect(await screen.findByText("src/app.ts")).toBeTruthy();
+    expect(calls.find((c) => c.method === "fuzzyFileSearch")?.params).toEqual({
+      query: "app",
+      roots: ["/home/me/etl"],
+      cancellationToken: null,
+    });
+    key(box, "Enter");
+    await waitFor(() => expect(box.value).toBe("look at src/app.ts "));
+    expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+  });
+
+  it("answers Codex questions and shows tool results and context left", async () => {
+    await openImporter();
+    act(() => {
+      emit({
+        op: "request",
+        request_id: "q1",
+        method: "item/tool/requestUserInput",
+        params: {
+          threadId: "t3",
+          questions: [
+            {
+              id: "env",
+              header: "Target",
+              question: "Which environment?",
+              isOther: false,
+              isSecret: false,
+              options: [
+                { label: "staging", description: "" },
+                { label: "prod", description: "" },
+              ],
+            },
+          ],
+        },
+        thread_id: "t3",
+        created_at: 0,
+      });
+      emit({
+        op: "event",
+        method: "item/completed",
+        params: {
+          threadId: "t3",
+          item: {
+            id: "m1",
+            type: "mcpToolCall",
+            server: "crm",
+            tool: "lookup",
+            status: "completed",
+            arguments: { id: 7 },
+            result: { content: [{ type: "text", text: "customer found" }] },
+          },
+        },
+        thread_id: "t3",
+      });
+      emit({
+        op: "event",
+        method: "thread/tokenUsage/updated",
+        params: {
+          threadId: "t3",
+          turnId: "x",
+          tokenUsage: {
+            total: { totalTokens: 50000 },
+            last: { totalTokens: 62000 },
+            modelContextWindow: 112000,
+          },
+        },
+        thread_id: "t3",
+      });
+    });
+    expect(await screen.findByText("Which environment?")).toBeTruthy();
+    fireEvent.click(screen.getByText("staging"));
+    fireEvent.click(button("codexHub.request.submit")!);
+    await waitFor(() =>
+      expect(responds).toEqual([
+        {
+          id: "q1",
+          answer: { result: { answers: { env: { answers: ["staging"] } } } },
+        },
+      ]),
+    );
+
+    fireEvent.click(screen.getByText(/crm\.\s*lookup/));
+    expect(await screen.findByText("customer found")).toBeTruthy();
+    expect(screen.getByTestId("codex-usage").textContent).toBe(
+      "codexHub.composer.contextLeft",
+    );
+  });
+
+  it("forks from a message and goes back to edit it", async () => {
+    await openImporter();
+    fireEvent.click(screen.getByLabelText("codexHub.message.fork"));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "thread/fork")?.params).toEqual({
+        threadId: "t3",
+        lastTurnId: "turn1",
+      }),
+    );
+
+    // The fork (t2) is open now; go back to its first message.
+    fireEvent.click(await screen.findByLabelText("codexHub.message.edit"));
+    fireEvent.click(await screen.findByText("codexHub.message.editOk"));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "thread/revert")?.params).toEqual({
+        threadId: "t2",
+        beforeTurnId: "turn1",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByPlaceholderText(
+            "codexHub.thread.inputPlaceholder",
+          ) as HTMLTextAreaElement
+        ).value,
+      ).toBe("please fix"),
+    );
   });
 
   it("labels workspaces by their last path segment", () => {
