@@ -8053,6 +8053,34 @@
       "title": "Projects",
       "search": "Search sessions",
       "other": "Unsorted"
+    },
+    "composer": {
+      "send": "Send",
+      "steer": "Send now: Codex will take this into account in the current turn",
+      "steerPlaceholder": "Add instructions while Codex works (Enter to send)",
+      "addImage": "Attach image (paste or drop also works)",
+      "removeImage": "Remove image",
+      "imageTooLarge": "Images must be 10 MB or smaller",
+      "modelDefault": "Default model",
+      "effort": {
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "ultra": "Ultra",
+        "none": "None"
+      }
+    },
+    "progress": {
+      "plan": "Plan",
+      "changes": "{{count}} files changed"
+    },
+    "preview": {
+      "download": "Download",
+      "binary": "This file type can't be previewed. Download it instead.",
+      "tooLarge": "This file is too large to preview. Download it instead.",
+      "unresolved": "Can't locate file: {{path}}"
     }
   }
 }

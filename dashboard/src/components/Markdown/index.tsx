@@ -269,6 +269,25 @@ export interface MarkdownProps {
   /** Producer of workspace files linked from this message. */
   workspaceAgentId?: string | null;
   onOpenWorkspaceFile?: (path: string, agentId?: string | null) => void;
+  /**
+   * When set, links that point at a file path (not http/mailto) call this
+   * instead of navigating, e.g. Codex answers referencing files on a machine.
+   */
+  onLocalLinkClick?: (href: string) => void;
+}
+
+const WEB_OR_SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*:|#)/;
+const WINDOWS_PATH = /^[a-zA-Z]:[\\/]/;
+
+function isFileHref(href: string | undefined): href is string {
+  if (!href) return false;
+  if (/^file:/i.test(href) || WINDOWS_PATH.test(href)) return true;
+  return !WEB_OR_SCHEME.test(href);
+}
+
+/** Keep raw file paths (incl. `C:\x`) that the default transform would drop. */
+function fileAwareUrlTransform(url: string): string {
+  return isFileHref(url) ? url : defaultUrlTransform(url);
 }
 
 const Markdown = memo(function Markdown({
@@ -282,6 +301,7 @@ const Markdown = memo(function Markdown({
   shellCommandLabel,
   workspaceAgentId,
   onOpenWorkspaceFile,
+  onLocalLinkClick,
 }: MarkdownProps) {
   const isDark = useIsDark();
   const { t } = useTranslation();
@@ -309,6 +329,7 @@ const Markdown = memo(function Markdown({
     >
       <ReactMarkdown
         urlTransform={(url, key) => {
+          if (onLocalLinkClick) return fileAwareUrlTransform(url);
           const path =
             key === "href" && workspaceAgentId
               ? sandboxWorkspacePath(url)
@@ -434,6 +455,20 @@ const Markdown = memo(function Markdown({
             children?: ReactNode;
             href?: string;
           } & AnchorHTMLAttributes<HTMLAnchorElement>) {
+            if (onLocalLinkClick && isFileHref(href)) {
+              return (
+                <a
+                  href={href}
+                  {...props}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onLocalLinkClick(href);
+                  }}
+                >
+                  {children}
+                </a>
+              );
+            }
             if (isAuthDownloadHref(href)) {
               const workspacePath =
                 workspaceDownloadPrefix &&

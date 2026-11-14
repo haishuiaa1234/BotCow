@@ -8053,6 +8053,34 @@
       "title": "项目",
       "search": "搜索会话",
       "other": "未归类"
+    },
+    "composer": {
+      "send": "发送",
+      "steer": "立即发送：Codex 会在当前这轮中参考这条补充",
+      "steerPlaceholder": "Codex 处理中，可以继续补充要求（Enter 发送）",
+      "addImage": "添加图片（也可以直接粘贴或拖入）",
+      "removeImage": "移除图片",
+      "imageTooLarge": "图片不能超过 10 MB",
+      "modelDefault": "默认模型",
+      "effort": {
+        "minimal": "极低",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "超高",
+        "ultra": "极致",
+        "none": "关闭"
+      }
+    },
+    "progress": {
+      "plan": "计划",
+      "changes": "改动了 {{count}} 个文件"
+    },
+    "preview": {
+      "download": "下载",
+      "binary": "这种文件暂不支持预览，可以下载查看。",
+      "tooLarge": "文件太大，无法预览，可以下载查看。",
+      "unresolved": "找不到文件：{{path}}"
     }
   }
 }

@@ -1,0 +1,170 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Drawer, Empty, Spin, Typography } from "antd";
+import { Download } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  base64ToBytes,
+  type CodexNodeSession,
+} from "../../api/modules/codexHub";
+import Markdown from "../../components/Markdown/LazyMarkdown";
+import { fileName, mimeType, previewKind, type FileRef } from "./chatUtils";
+import styles from "./index.module.less";
+
+const CodeEditor = lazy(() => import("./CodeEditor"));
+
+const { Text } = Typography;
+/** Larger files are offered as a download only. */
+const MAX_PREVIEW_BYTES = 20 * 1024 * 1024;
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
+type Loaded =
+  | { kind: "error"; message: string }
+  | { kind: "data"; bytes: Uint8Array };
+
+function isBinary(bytes: Uint8Array): boolean {
+  return bytes.subarray(0, 8000).includes(0);
+}
+
+/** Read-only preview of a file on the Codex machine (via `fs/readFile`). */
+export default function FilePreview({
+  session,
+  target,
+  onClose,
+}: {
+  session: CodexNodeSession | null;
+  target: FileRef | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const path = target?.path ?? "";
+
+  useEffect(() => {
+    if (!session || !path) return;
+    let cancelled = false;
+    setLoaded(null);
+    session
+      .call<{ dataBase64?: string }>("fs/readFile", { path })
+      .then((res) => {
+        if (!cancelled) {
+          setLoaded({
+            kind: "data",
+            bytes: base64ToBytes(res?.dataBase64 ?? ""),
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setLoaded({
+            kind: "error",
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, path]);
+
+  const blobUrl = useMemo(() => {
+    if (loaded?.kind !== "data") return null;
+    const copy = new Uint8Array(loaded.bytes);
+    return URL.createObjectURL(new Blob([copy], { type: mimeType(path) }));
+  }, [loaded, path]);
+
+  useEffect(
+    () => () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    },
+    [blobUrl],
+  );
+
+  const kind = previewKind(path);
+
+  const body = () => {
+    if (!loaded) return <Spin className={styles.previewSpin} />;
+    if (loaded.kind === "error") {
+      return <Alert type="error" showIcon message={loaded.message} />;
+    }
+    const { bytes } = loaded;
+    if (bytes.length > MAX_PREVIEW_BYTES) {
+      return <Empty description={t("codexHub.preview.tooLarge")} />;
+    }
+    if (kind === "image" && blobUrl) {
+      return (
+        <div className={styles.previewImage}>
+          <img src={blobUrl} alt={fileName(path)} />
+        </div>
+      );
+    }
+    if (kind === "pdf" && blobUrl) {
+      return (
+        <iframe className={styles.previewFrame} src={blobUrl} title={path} />
+      );
+    }
+    if (isBinary(bytes)) {
+      return <Empty description={t("codexHub.preview.binary")} />;
+    }
+    if (bytes.length > MAX_TEXT_BYTES) {
+      return <Empty description={t("codexHub.preview.tooLarge")} />;
+    }
+    const text = new TextDecoder().decode(bytes);
+    if (kind === "markdown") {
+      return (
+        <div className={styles.previewMarkdown}>
+          <Markdown content={text} />
+        </div>
+      );
+    }
+    if (kind === "html") {
+      // Sandboxed: no scripts, no same-origin access to Octop.
+      return (
+        <iframe
+          className={styles.previewFrame}
+          sandbox=""
+          srcDoc={text}
+          title={path}
+        />
+      );
+    }
+    return (
+      <div className={styles.previewCode}>
+        <Suspense fallback={<Spin />}>
+          <CodeEditor path={path} value={text} readOnly />
+        </Suspense>
+      </div>
+    );
+  };
+
+  return (
+    <Drawer
+      open={!!target}
+      onClose={onClose}
+      width="min(960px, 92vw)"
+      destroyOnHidden
+      title={
+        <div className={styles.previewTitle}>
+          <Text strong>{fileName(path)}</Text>
+          <Text type="secondary" ellipsis className={styles.previewPath}>
+            {path}
+            {target?.line ? `:${target.line}` : ""}
+          </Text>
+        </div>
+      }
+      extra={
+        blobUrl ? (
+          <Button
+            size="small"
+            icon={<Download size={14} />}
+            href={blobUrl}
+            download={fileName(path)}
+          >
+            {t("codexHub.preview.download")}
+          </Button>
+        ) : null
+      }
+    >
+      {body()}
+    </Drawer>
+  );
+}

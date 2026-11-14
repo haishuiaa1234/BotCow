@@ -139,10 +139,259 @@
   gap: 6px;
 }
 
-.composerRow {
+.composerBox {
+  border: 1px solid var(--fn-border-input);
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-bg-primary);
+  padding: 6px 8px 4px;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &:focus-within {
+    border-color: var(--fn-border-focus);
+  }
+}
+
+.composerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  align-items: flex-end;
+}
+
+.composerTools,
+.composerActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.modelSelect {
+  min-width: 120px;
+  max-width: 220px;
+}
+
+.effortSelect {
+  min-width: 72px;
+}
+
+.attachRow,
+.thumbRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.attachItem {
+  position: relative;
+}
+
+.attachRemove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.thumb {
+  width: 64px !important;
+  height: 64px !important;
+  object-fit: cover;
+  border-radius: var(--fn-radius-sm);
+  border: 1px solid var(--fn-border-secondary);
+}
+
+.imagePlaceholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  height: 64px;
+  padding: 0 6px;
+  font-size: 12px;
+  border-radius: var(--fn-radius-sm);
+  border: 1px dashed var(--fn-border-secondary);
+}
+
+.diff {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+  background: var(--fn-bg-elevated);
+  border-radius: var(--fn-radius-sm);
+  padding: 4px 0;
+
+  > div {
+    padding: 0 8px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+}
+
+.diffAdd {
+  background: color-mix(in srgb, var(--fn-color-success) 16%, transparent);
+}
+
+.diffDel {
+  background: color-mix(in srgb, var(--fn-color-danger) 16%, transparent);
+}
+
+.diffHunk {
+  color: var(--fn-text-tertiary);
+  background: var(--fn-bg-secondary);
+}
+
+.diffFileHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.diffPath {
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.diffStat {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12px;
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+}
+
+.diffStatAdd {
+  color: var(--fn-color-success);
+}
+
+.diffStatDel {
+  color: var(--fn-color-danger);
+}
+
+.turnDiff {
+  flex-shrink: 0;
+}
+
+.planCard {
+  margin: 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--fn-border-secondary);
+  border-bottom: none;
+  border-radius: var(--fn-radius-md) var(--fn-radius-md) 0 0;
+  background: var(--fn-bg-secondary);
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.planHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.planNote {
+  display: block;
+  font-size: 12px;
+}
+
+.planSteps {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 2px 0;
+
+    svg {
+      flex-shrink: 0;
+      margin-top: 4px;
+    }
+  }
+}
+
+.stepDone {
+  color: var(--fn-color-success);
+}
+
+.stepActive {
+  color: var(--fn-color-brand);
+  animation: codexSpin 1.2s linear infinite;
+}
+
+.stepPending {
+  color: var(--fn-text-quaternary);
+}
+
+.stepTextDone span {
+  color: var(--fn-text-tertiary);
+  text-decoration: line-through;
+}
+
+@keyframes codexSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.previewTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.previewPath {
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.previewSpin {
+  display: block;
+  margin: 48px auto;
+}
+
+.previewImage {
+  display: flex;
+  justify-content: center;
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+.previewFrame {
+  width: 100%;
+  height: calc(100vh - 140px);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-sm);
+  background: #fff;
+}
+
+.previewCode {
+  height: calc(100vh - 140px);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-sm);
+  overflow: hidden;
 }
 
 .commandLine {

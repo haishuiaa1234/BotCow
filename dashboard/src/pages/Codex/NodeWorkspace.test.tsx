@@ -14,6 +14,9 @@ const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
+// jsdom has no blob URLs; the file preview offers a download link.
+URL.createObjectURL = vi.fn(() => "blob:preview");
+URL.revokeObjectURL = vi.fn();
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -101,7 +104,35 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
         };
       }
       if (method === "thread/resume") {
+        if (params.threadId === "t3") {
+          return {
+            thread: { id: "t3" },
+            model: "gpt-5.5",
+            reasoningEffort: "high",
+          };
+        }
         throw new Error("thread t1 already has an active writer");
+      }
+      if (method === "model/list") {
+        return {
+          data: [
+            {
+              id: "gpt-5.5",
+              model: "gpt-5.5",
+              displayName: "GPT-5.5",
+              isDefault: true,
+              defaultReasoningEffort: "medium",
+              supportedReasoningEfforts: [
+                { reasoningEffort: "medium", description: "" },
+                { reasoningEffort: "high", description: "" },
+              ],
+            },
+          ],
+        };
+      }
+      if (method === "turn/start") return { turn: { id: "turn9" } };
+      if (method === "fs/readFile") {
+        return { dataBase64: btoa("hello notes") };
       }
       if (method === "thread/fork") {
         return { thread: { id: "t2", cwd: "D:\\code\\web", turns: [] } };
@@ -174,7 +205,9 @@ describe("NodeWorkspace", () => {
     expect(await screen.findByText("please fix")).toBeTruthy();
     expect(screen.getByText("3 passed")).toBeTruthy();
     expect(
-      calls.map((c) => c.method).filter((m) => m !== "project/list"),
+      calls
+        .map((c) => c.method)
+        .filter((m) => m !== "project/list" && m !== "model/list"),
     ).toEqual(["thread/list", "thread/read"]);
     expect(calls.find((c) => c.method === "thread/read")?.params).toEqual({
       threadId: "t1",
@@ -275,6 +308,115 @@ describe("NodeWorkspace", () => {
       expect(screen.queryByText("Fix the login bug")).toBeNull(),
     );
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("sends images, steers the running turn, shows progress and previews files", async () => {
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("etl"));
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    // Model echoed by thread/resume is shown once the first message is sent.
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", {
+      type: "image/png",
+    });
+    fireEvent.change(screen.getByTestId("codex-image-input"), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(document.querySelectorAll("img").length).toBeGreaterThan(0),
+    );
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      { target: { value: "match this design" } },
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "turn/start")).toBe(true),
+    );
+    const start = calls.find((c) => c.method === "turn/start")!;
+    const input = start.params.input as Array<Record<string, string>>;
+    expect(input[0]).toEqual({ type: "text", text: "match this design" });
+    expect(input[1].type).toBe("image");
+    expect(input[1].url).toMatch(/^data:image\/png;base64,/);
+    expect(start.params.model).toBeUndefined();
+    await waitFor(() => expect(screen.getByText("GPT-5.5")).toBeTruthy());
+
+    act(() => {
+      emit({
+        op: "event",
+        method: "turn/plan/updated",
+        params: {
+          threadId: "t3",
+          turnId: "turn9",
+          explanation: null,
+          plan: [
+            { step: "Read the importer", status: "completed" },
+            { step: "Write the fix", status: "inProgress" },
+          ],
+        },
+        thread_id: "t3",
+      });
+      emit({
+        op: "event",
+        method: "turn/diff/updated",
+        params: {
+          threadId: "t3",
+          turnId: "turn9",
+          diff: [
+            "diff --git a/src/a.py b/src/a.py",
+            "--- a/src/a.py",
+            "+++ b/src/a.py",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+          ].join("\n"),
+        },
+        thread_id: "t3",
+      });
+      emit({
+        op: "event",
+        method: "item/completed",
+        params: {
+          threadId: "t3",
+          item: {
+            id: "a9",
+            type: "agentMessage",
+            text: "Notes are in [notes](docs/notes.md).",
+          },
+        },
+        thread_id: "t3",
+      });
+    });
+    expect(await screen.findByText("Write the fix")).toBeTruthy();
+    expect(screen.getByText("1/2")).toBeTruthy();
+    expect(screen.getByText("codexHub.progress.changes")).toBeTruthy();
+
+    // Steer: a message while the turn runs joins that turn.
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.composer.steerPlaceholder"),
+      { target: { value: "also add tests" } },
+    );
+    fireEvent.keyDown(
+      screen.getByPlaceholderText("codexHub.composer.steerPlaceholder"),
+      { key: "Enter", code: "Enter", keyCode: 13 },
+    );
+    await waitFor(() =>
+      expect(calls.at(-1)).toEqual({
+        method: "turn/steer",
+        params: {
+          threadId: "t3",
+          input: [{ type: "text", text: "also add tests" }],
+          expectedTurnId: "turn9",
+        },
+      }),
+    );
+
+    fireEvent.click(await screen.findByText("notes"));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "fs/readFile")?.params).toEqual({
+        path: "/home/me/etl/docs/notes.md",
+      }),
+    );
+    expect(await screen.findByText("hello notes")).toBeTruthy();
   });
 
   it("labels workspaces by their last path segment", () => {

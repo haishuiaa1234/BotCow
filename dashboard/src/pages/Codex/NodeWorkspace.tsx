@@ -29,8 +29,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Send,
-  Square,
   SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -45,7 +43,14 @@ import {
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import ChatComposer, {
+  type CodexModel,
+  type ComposerSubmit,
+} from "./ChatComposer";
+import FilePreview from "./FilePreview";
 import ThreadItemView, { str, type CodexItem } from "./ThreadItemView";
+import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
+import { parseFileRef, type FileRef } from "./chatUtils";
 import WorkspaceFiles from "./WorkspaceFiles";
 import WorkspaceGit from "./WorkspaceGit";
 import WorkspaceTerminal, { type ProcessListener } from "./WorkspaceTerminal";
@@ -170,9 +175,16 @@ export default function NodeWorkspace({
   const [runningTurn, setRunningTurn] = useState<string | null>(null);
   const [requests, setRequests] = useState<CodexPendingRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
   const [cwd, setCwd] = useState("");
   const [sending, setSending] = useState(false);
+  const [models, setModels] = useState<CodexModel[]>([]);
+  const [model, setModel] = useState<string | null>(null);
+  const [effort, setEffort] = useState<string | null>(null);
+  const [activeModel, setActiveModel] = useState<string | null>(null);
+  const [activeEffort, setActiveEffort] = useState<string | null>(null);
+  const [plan, setPlan] = useState<TurnPlan | null>(null);
+  const [turnDiff, setTurnDiff] = useState("");
+  const [preview, setPreview] = useState<FileRef | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   threadRef.current = threadId;
@@ -258,8 +270,28 @@ export default function NodeWorkspace({
           appendField(prev, itemId, "reasoning", "summaryText", delta),
         );
         return;
+      case "item/plan/delta":
+        setItems((prev) => appendField(prev, itemId, "plan", "text", delta));
+        return;
+      case "turn/plan/updated": {
+        const steps = Array.isArray(params.plan) ? params.plan : [];
+        setPlan({
+          explanation:
+            typeof params.explanation === "string" ? params.explanation : null,
+          steps: steps.map((raw) => {
+            const step = asRecord(raw);
+            return { step: str(step.step), status: str(step.status) };
+          }),
+        });
+        return;
+      }
+      case "turn/diff/updated":
+        setTurnDiff(typeof params.diff === "string" ? params.diff : "");
+        return;
       case "turn/started":
         setRunningTurn(str(asRecord(params.turn).id) || "running");
+        setPlan(null);
+        setTurnDiff("");
         return;
       case "turn/completed": {
         setRunningTurn(null);
@@ -334,13 +366,45 @@ export default function NodeWorkspace({
     if (socketOpen && online) void loadThreads();
   }, [socketOpen, online, loadThreads]);
 
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!session || !socketOpen || !online) return;
+    session
+      .call<{ data?: CodexModel[] }>("model/list", {})
+      .then((res) => {
+        const list = res?.data ?? [];
+        setModels(list);
+        const fallback = list.find((m) => m.isDefault);
+        setActiveModel((prev) => prev ?? fallback?.model ?? null);
+      })
+      .catch(() => setModels([]));
+  }, [socketOpen, online]);
+
+  /** Thread settings echoed by `thread/start` / `thread/resume`. */
+  const applyThreadSettings = (res: unknown) => {
+    const r = asRecord(res);
+    if (typeof r.model === "string") setActiveModel(r.model);
+    if (typeof r.reasoningEffort === "string") {
+      setActiveEffort(r.reasoningEffort);
+    }
+  };
+
+  const resetTurnState = () => {
+    setRunningTurn(null);
+    setPlan(null);
+    setTurnDiff("");
+    setModel(null);
+    setEffort(null);
+    setActiveEffort(null);
+  };
+
   const openThread = useCallback(async (id: string) => {
     const session = sessionRef.current;
     if (!session) return;
     setThreadId(id);
     setItems([]);
     setError(null);
-    setRunningTurn(null);
+    resetTurnState();
     setLocked(false);
     setItemsLoading(true);
     try {
@@ -443,7 +507,7 @@ export default function NodeWorkspace({
     setThreadId(null);
     setItems([]);
     setError(null);
-    setRunningTurn(null);
+    resetTurnState();
     setLocked(false);
     setTab("chat");
     setCwd(target === NO_CWD ? "" : target);
@@ -473,7 +537,9 @@ export default function NodeWorkspace({
   ): Promise<boolean> => {
     if (resumedRef.current.has(id)) return true;
     try {
-      await session.call("thread/resume", { threadId: id });
+      applyThreadSettings(
+        await session.call("thread/resume", { threadId: id }),
+      );
     } catch (err) {
       if (isWriterLock(err)) {
         setLocked(true);
@@ -508,15 +574,18 @@ export default function NodeWorkspace({
     }
   };
 
-  const send = async () => {
+  const send = async ({ text, images }: ComposerSubmit): Promise<boolean> => {
     const session = sessionRef.current;
-    const text = draft.trim();
-    if (!session || !text) return;
+    if (!session || (!text && images.length === 0)) return false;
+    const input = [
+      ...(text ? [{ type: "text", text }] : []),
+      ...images.map((url) => ({ type: "image", url })),
+    ];
     setSending(true);
     setError(null);
     try {
       let id = threadId;
-      if (id && !(await ensureWritable(session, id))) return;
+      if (id && !(await ensureWritable(session, id))) return false;
       if (!id) {
         const res = await session.call<{ thread?: { id?: string } }>(
           "thread/start",
@@ -524,29 +593,55 @@ export default function NodeWorkspace({
         );
         id = res?.thread?.id ?? null;
         if (!id) throw new Error("thread/start returned no id");
+        applyThreadSettings(res);
         resumedRef.current.add(id);
         setThreadId(id);
         threadRef.current = id;
       }
       setItems((prev) => [
         ...prev,
-        {
-          id: `local-${Date.now()}`,
-          type: "userMessage",
-          content: [{ type: "text", text }],
-        },
+        { id: `local-${Date.now()}`, type: "userMessage", content: input },
       ]);
-      setDraft("");
-      await session.call("turn/start", {
+      if (runningTurn && runningTurn !== "running") {
+        // Like the Codex client: add input to the running turn.
+        await session.call("turn/steer", {
+          threadId: id,
+          input,
+          expectedTurnId: runningTurn,
+        });
+        return true;
+      }
+      const res = await session.call<{ turn?: { id?: string } }>("turn/start", {
         threadId: id,
-        input: [{ type: "text", text }],
+        input,
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
       });
+      const turnId = res?.turn?.id;
+      if (turnId) setRunningTurn(turnId);
+      if (model) setActiveModel(model);
+      if (effort) setActiveEffort(effort);
+      return true;
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setSending(false);
     }
   };
+
+  const openFile = useCallback(
+    (href: string) => {
+      const base =
+        threads.find((x) => x.id === threadId)?.cwd ||
+        cwd.trim() ||
+        (workspace !== ALL_WORKSPACES ? workspace : null);
+      const ref = parseFileRef(href, base);
+      if (ref) setPreview(ref);
+      else message.warning(t("codexHub.preview.unresolved", { path: href }));
+    },
+    [threads, threadId, cwd, workspace, t],
+  );
 
   const interrupt = async () => {
     const session = sessionRef.current;
@@ -631,7 +726,12 @@ export default function NodeWorkspace({
             </Text>
           )}
           {items.map((item) => (
-            <ThreadItemView key={item.id} item={item} />
+            <ThreadItemView
+              key={item.id}
+              item={item}
+              session={session}
+              onOpenFile={openFile}
+            />
           ))}
         </Spin>
         {visibleRequests.map((req) => (
@@ -679,6 +779,7 @@ export default function NodeWorkspace({
             }
           />
         ))}
+        {turnDiff && <TurnDiffCard diff={turnDiff} onOpenFile={openFile} />}
         {runningTurn && (
           <Text type="secondary" className={styles.hint}>
             <Spin size="small" /> {t("codexHub.thread.running")}
@@ -686,6 +787,7 @@ export default function NodeWorkspace({
         )}
         <div ref={bottomRef} />
       </div>
+      {plan && plan.steps.length > 0 && <PlanCard plan={plan} />}
       {canOperate && (
         <div className={styles.composer}>
           {!threadId && (
@@ -697,37 +799,20 @@ export default function NodeWorkspace({
               addonBefore="cwd"
             />
           )}
-          <div className={styles.composerRow}>
-            <Input.TextArea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              autoSize={{ minRows: 1, maxRows: 8 }}
-              placeholder={t("codexHub.thread.inputPlaceholder")}
-              onPressEnter={(e) => {
-                if (!e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            {runningTurn ? (
-              <Tooltip title={t("codexHub.thread.interrupt")}>
-                <Button
-                  danger
-                  icon={<Square size={14} />}
-                  onClick={() => void interrupt()}
-                />
-              </Tooltip>
-            ) : (
-              <Button
-                type="primary"
-                icon={<Send size={14} />}
-                loading={sending}
-                disabled={!draft.trim() || !socketOpen}
-                onClick={() => void send()}
-              />
-            )}
-          </div>
+          <ChatComposer
+            models={models}
+            model={model}
+            effort={effort}
+            activeModel={activeModel}
+            activeEffort={activeEffort}
+            onModelChange={setModel}
+            onEffortChange={setEffort}
+            running={!!runningTurn}
+            sending={sending}
+            disabled={!socketOpen}
+            onSubmit={send}
+            onInterrupt={() => void interrupt()}
+          />
         </div>
       )}
     </>
@@ -1009,6 +1094,11 @@ export default function NodeWorkspace({
           </div>
         )}
       </main>
+      <FilePreview
+        session={session}
+        target={preview}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

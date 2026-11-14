@@ -1,6 +1,13 @@
-import { Collapse, Tag, Typography } from "antd";
+import { useEffect, useState } from "react";
+import { Collapse, Image, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
+import {
+  base64ToBytes,
+  type CodexNodeSession,
+} from "../../api/modules/codexHub";
 import Markdown from "../../components/Markdown/LazyMarkdown";
+import { DiffLines, DiffStat } from "./DiffView";
+import { fileName, mimeType, splitDiff } from "./chatUtils";
 import styles from "./index.module.less";
 
 /** One app-server ThreadItem (shape varies by `type`). */
@@ -31,6 +38,23 @@ export function userMessageText(item: CodexItem): string {
   return str(item.text ?? content);
 }
 
+type ImagePart = { url: string } | { path: string };
+
+/** Images attached to a user message (`image` url or `localImage` path). */
+export function userMessageImages(item: CodexItem): ImagePart[] {
+  if (!Array.isArray(item.content)) return [];
+  const out: ImagePart[] = [];
+  for (const raw of item.content) {
+    const part = (raw ?? {}) as Record<string, unknown>;
+    if (part.type === "image" && typeof part.url === "string") {
+      out.push({ url: part.url });
+    } else if (part.type === "localImage" && typeof part.path === "string") {
+      out.push({ path: part.path });
+    }
+  }
+  return out;
+}
+
 function reasoningText(item: CodexItem): string {
   const parts = [item.summary, item.summaryText].map(str).filter(Boolean);
   return parts.join("\n");
@@ -50,26 +74,96 @@ function statusTag(status: unknown) {
   return <Tag color={color}>{s}</Tag>;
 }
 
-export default function ThreadItemView({ item }: { item: CodexItem }) {
+/** Image stored on the Codex machine, loaded through `fs/readFile`. */
+export function RemoteImage({
+  session,
+  path,
+}: {
+  session?: CodexNodeSession | null;
+  path: string;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    let url: string | null = null;
+    let cancelled = false;
+    session
+      .call<{ dataBase64?: string }>("fs/readFile", { path })
+      .then((res) => {
+        if (cancelled) return;
+        const bytes = new Uint8Array(base64ToBytes(res?.dataBase64 ?? ""));
+        url = URL.createObjectURL(new Blob([bytes], { type: mimeType(path) }));
+        setSrc(url);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [session, path]);
+  if (!src) {
+    return (
+      <Text type="secondary" className={styles.imagePlaceholder}>
+        {failed ? fileName(path) : "…"}
+      </Text>
+    );
+  }
+  return <Image src={src} alt={fileName(path)} className={styles.thumb} />;
+}
+
+export default function ThreadItemView({
+  item,
+  session,
+  onOpenFile,
+}: {
+  item: CodexItem;
+  session?: CodexNodeSession | null;
+  /** Open a file link / path from this item in the preview drawer. */
+  onOpenFile?: (href: string) => void;
+}) {
   const { t } = useTranslation();
   switch (item.type) {
-    case "userMessage":
+    case "userMessage": {
+      const text = userMessageText(item);
+      const images = userMessageImages(item);
       return (
         <div className={styles.userBubble}>
-          <Text className={styles.userText}>{userMessageText(item)}</Text>
+          {images.length > 0 && (
+            <Image.PreviewGroup>
+              <div className={styles.thumbRow}>
+                {images.map((img, idx) =>
+                  "url" in img ? (
+                    <Image
+                      key={idx}
+                      src={img.url}
+                      alt=""
+                      className={styles.thumb}
+                    />
+                  ) : (
+                    <RemoteImage key={idx} session={session} path={img.path} />
+                  ),
+                )}
+              </div>
+            </Image.PreviewGroup>
+          )}
+          {text && <Text className={styles.userText}>{text}</Text>}
         </div>
       );
+    }
     case "agentMessage":
       return (
         <div className={styles.agentBlock}>
-          <Markdown content={str(item.text)} />
+          <Markdown content={str(item.text)} onLocalLinkClick={onOpenFile} />
         </div>
       );
     case "plan":
       return (
         <div className={styles.agentBlock}>
           <Text type="secondary">{t("codexHub.item.plan")}</Text>
-          <Markdown content={str(item.text)} />
+          <Markdown content={str(item.text)} onLocalLinkClick={onOpenFile} />
         </div>
       );
     case "reasoning": {
@@ -114,24 +208,46 @@ export default function ThreadItemView({ item }: { item: CodexItem }) {
             <Text strong>{t("codexHub.item.fileChange")}</Text>
             {statusTag(item.status)}
           </div>
-          {changes.map((raw, idx) => {
-            const change = (raw ?? {}) as Record<string, unknown>;
-            const kind =
-              change.kind && typeof change.kind === "object"
-                ? str((change.kind as { type?: unknown }).type)
-                : str(change.kind);
-            return (
-              <div key={`${str(change.path)}-${idx}`}>
-                <div>
-                  <Tag>{kind}</Tag>
-                  <code>{str(change.path)}</code>
-                </div>
-                {change.diff ? (
-                  <pre className={styles.output}>{str(change.diff)}</pre>
-                ) : null}
-              </div>
-            );
-          })}
+          <Collapse
+            size="small"
+            ghost
+            items={changes.map((raw, idx) => {
+              const change = (raw ?? {}) as Record<string, unknown>;
+              const kind =
+                change.kind && typeof change.kind === "object"
+                  ? str((change.kind as { type?: unknown }).type)
+                  : str(change.kind);
+              const path = str(change.path);
+              const lines = splitDiff(str(change.diff)).flatMap((f) => f.lines);
+              const added = lines.filter((l) => l.startsWith("+")).length;
+              const removed = lines.filter((l) => l.startsWith("-")).length;
+              return {
+                key: `${path}-${idx}`,
+                label: (
+                  <span className={styles.diffFileHead}>
+                    <Tag>{kind}</Tag>
+                    {onOpenFile && kind !== "delete" ? (
+                      <Typography.Link
+                        className={styles.diffPath}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenFile(path);
+                        }}
+                      >
+                        {path}
+                      </Typography.Link>
+                    ) : (
+                      <code className={styles.diffPath}>{path}</code>
+                    )}
+                    {lines.length > 0 && (
+                      <DiffStat added={added} removed={removed} />
+                    )}
+                  </span>
+                ),
+                children: lines.length > 0 ? <DiffLines lines={lines} /> : null,
+              };
+            })}
+          />
         </div>
       );
     }
@@ -150,8 +266,18 @@ export default function ThreadItemView({ item }: { item: CodexItem }) {
       return (
         <div className={styles.toolBlock}>
           <Text type="secondary">
-            {t("codexHub.item.imageView")}: <code>{str(item.path)}</code>
+            {t("codexHub.item.imageView")}:{" "}
+            {onOpenFile ? (
+              <Typography.Link onClick={() => onOpenFile(str(item.path))}>
+                {str(item.path)}
+              </Typography.Link>
+            ) : (
+              <code>{str(item.path)}</code>
+            )}
           </Text>
+          <div className={styles.thumbRow}>
+            <RemoteImage session={session} path={str(item.path)} />
+          </div>
         </div>
       );
     case "webSearch":
