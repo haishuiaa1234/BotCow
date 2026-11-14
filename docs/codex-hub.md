@@ -25,7 +25,18 @@
    - **Windows**：下载 `octop-codex-connect.cmd` 双击运行（或在 PowerShell 粘贴一行命令）。
    - **macOS / Linux**：在终端粘贴一行 `curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=… OCTOP_CODEX_TOKEN=… sh`。
 
-   脚本会自动：缺少时安装 Codex CLI（Windows 用 winget 补装 Node.js / Python）；未登录时执行 `codex login` 用 ChatGPT 账号登录（无图形界面的 Linux 用 `--device-auth` 设备码）；在 `~/.octop-codex/` 建独立 venv（只装 `websockets`），下载 `/api/codex/connector.py` 并启动连接器。之后重新上线只需运行 `~/.octop-codex/connect.sh`（Windows：`%USERPROFILE%\.octop-codex\connect.cmd`）。
+   脚本会自动：缺少时安装 Codex CLI（Windows 用 winget 补装 Node.js / Python）；未登录时执行 `codex login` 用 ChatGPT 账号登录（无图形界面的 Linux 用 `--device-auth` 设备码）；在 `~/.octop-codex/` 建独立 venv（只装 `websockets`），下载 `/api/codex/connector.py`，然后**装成后台服务**，看到 “Connected” 后即可关闭窗口：
+
+   | 系统 | 后台方式 | 开机/登录自启 | 异常退出 |
+   |------|----------|---------------|----------|
+   | Windows | 当前用户的计划任务 `OctopCodexConnector`，用 `pythonw` 运行，无命令行窗口；codex 子进程也不弹窗（任务计划被策略禁用时改用「启动」文件夹快捷方式） | 登录 Windows 时 | 1 分钟后重启 |
+   | macOS | launchd LaunchAgent `com.octop.codex-connector` | 登录时 | 自动重启 |
+   | Linux | systemd 用户服务 `octop-codex.service`（并尝试 `loginctl enable-linger`，注销后也在线）；没有 systemd 时用 `nohup` 后台运行 | 登录时 | 自动重启 |
+
+   - 连接信息（含令牌）写在 `~/.octop-codex/connector.json`（仅本人可读），不出现在进程命令行里；日志在 `connector.log`（自动轮转）。
+   - 停止并取消自启：`~/.octop-codex/stop.sh`（Windows：`%USERPROFILE%\.octop-codex\stop.cmd`）；重启：`restart.sh` / `restart.cmd`。重新执行一键接入会替换掉旧的连接器。
+   - 令牌被重置或机器被移除时，连接器正常退出，服务不会反复重启。
+   - Windows 双击程序先用系统自带的 `curl.exe` 下载脚本再 `powershell -File` 执行，避免 `irm … | iex` 这类会被 Defender / 终端安全软件拦截的命令行。
 
    也可以用「添加机器」手动命名；已安装 Octop CLI 的机器可直接运行：
 

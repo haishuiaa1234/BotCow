@@ -31,5 +31,8 @@ describe("ConnectGuide", () => {
     expect(text.startsWith("@echo off\r\n")).toBe(true);
     expect(text).toContain('set "OCTOP_CODEX_TOKEN=cxn_abc"');
     expect(text).toContain("/api/codex/connect.ps1");
+    // Download then -File: no `irm | iex` cradle on the command line.
+    expect(text).not.toContain("| iex");
+    expect(text).toContain("-File");
   });
 });

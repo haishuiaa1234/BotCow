@@ -37,10 +37,10 @@ function Command({ text }: { text: string }) {
 export default function ConnectGuide({ token }: { token: string }) {
   const { t } = useTranslation();
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
-  const relaunch =
+  const stopCmd =
     os === "windows"
-      ? "%USERPROFILE%\\.octop-codex\\connect.cmd"
-      : "~/.octop-codex/connect.sh";
+      ? "%USERPROFILE%\\.octop-codex\\stop.cmd"
+      : "~/.octop-codex/stop.sh";
 
   return (
     <div className={styles.connectGuide}>
@@ -81,7 +81,7 @@ export default function ConnectGuide({ token }: { token: string }) {
         )}
       </Text>
       <Text type="secondary">
-        {t("codexHub.connect.keepOpen", { path: relaunch })}
+        {t("codexHub.connect.keepOpen", { path: stopCmd })}
       </Text>
       <Collapse
         ghost

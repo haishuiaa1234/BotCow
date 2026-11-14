@@ -122,7 +122,11 @@ export function codexOneLiner(os: CodexOs, token: string): string {
   return `curl -fsSL ${server}/api/codex/connect.sh | OCTOP_CODEX_SERVER=${server} OCTOP_CODEX_TOKEN=${token} sh`;
 }
 
-/** Double-clickable Windows launcher wrapping the PowerShell one-liner. */
+/**
+ * Double-clickable Windows launcher. It downloads connect.ps1 to a temp file
+ * and runs it with -File: a `powershell -Command "irm … | iex"` command line
+ * is a classic download cradle that Defender / EDR rules block.
+ */
 export function codexWindowsLauncher(token: string): string {
   const server = codexServerUrl();
   return [
@@ -130,8 +134,16 @@ export function codexWindowsLauncher(token: string): string {
     "title Octop Codex",
     `set "OCTOP_CODEX_SERVER=${server}"`,
     `set "OCTOP_CODEX_TOKEN=${token}"`,
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm '${server}/api/codex/connect.ps1' | iex"`,
+    'set "OCTOP_PS1=%TEMP%\\octop-codex-connect.ps1"',
+    'curl.exe -fsSL -o "%OCTOP_PS1%" "%OCTOP_CODEX_SERVER%/api/codex/connect.ps1" || goto :fail',
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "%OCTOP_PS1%" || goto :fail',
+    'del "%OCTOP_PS1%" >nul 2>&1',
+    // On success the connector already runs as a hidden background task.
+    "ping -n 9 127.0.0.1 >nul",
+    "exit /b 0",
+    ":fail",
     "pause",
+    "exit /b 1",
     "",
   ].join("\r\n");
 }

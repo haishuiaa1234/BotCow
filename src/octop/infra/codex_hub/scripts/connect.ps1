@@ -3,8 +3,9 @@
 #   $env:OCTOP_CODEX_SERVER='<server>'; $env:OCTOP_CODEX_TOKEN='<token>'; irm <server>/api/codex/connect.ps1 | iex
 #
 # Installs Node.js / Codex CLI / Python with winget if missing, signs in if
-# needed, then keeps a connector running in this window.
-# Re-run later with %USERPROFILE%\.octop-codex\connect.cmd
+# needed, then runs the connector in the background (no console window) as a
+# per-user scheduled task that starts at logon and restarts on failure.
+# Afterwards: %USERPROFILE%\.octop-codex\restart.cmd / stop.cmd / connector.log
 
 & {
     # Native tools write progress to stderr; under 'Stop' PowerShell 5.1 would
@@ -83,16 +84,100 @@
     & $venvPy -m pip install -q --disable-pip-version-check --upgrade websockets
     if ($LASTEXITCODE -ne 0) { Fail 'pip install websockets failed.' }
 
-    # 4. Connector + launcher for next time
+    # 4. Background service. The token lives in connector.json (only this
+    #    user can read it), never on the process command line.
+    $taskName = 'OctopCodexConnector'
     $script = Join-Path $dir 'octop_codex_connector.py'
+    $config = Join-Path $dir 'connector.json'
+    $log = Join-Path $dir 'connector.log'
+    $pythonw = Join-Path $dir 'venv\Scripts\pythonw.exe'
+    $startupDir = [Environment]::GetFolderPath('Startup')
+    if (-not $startupDir) { $startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
+    $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
+
+    # Stop an older copy first so its files are not in use.
+    schtasks /End /TN $taskName *> $null
+    # Only this install's connector (matched by its full path), never others.
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($script) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
     Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/connector.py" -OutFile $script -ErrorAction Stop
-    $launcher = Join-Path $dir 'connect.cmd'
-    Set-Content -Path $launcher -Encoding ASCII -Value @(
+    # npm also installs codex.ps1, which PowerShell prefers; Python needs codex.cmd/.exe.
+    $codexBin = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1).Source
+    [ordered]@{ server = $server; token = $token; codex_bin = $codexBin } |
+        ConvertTo-Json | Set-Content -Path $config -Encoding UTF8 -ErrorAction Stop
+    icacls $config /inheritance:r /grant:r "${env:USERNAME}:F" *> $null
+    Remove-Item $log -ErrorAction SilentlyContinue
+
+    $argLine = "`"$script`" --config `"$config`" --log-file `"$log`""
+    $registered = $false
+    try {
+        $action = New-ScheduledTaskAction -Execute $pythonw -Argument $argLine -WorkingDirectory $dir
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+            -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+            -Principal $principal -Description 'Octop Codex Hub connector' -Force -ErrorAction Stop | Out-Null
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+        Remove-Item $startup -ErrorAction SilentlyContinue
+        $registered = $true
+    } catch {
+        # Task Scheduler blocked by policy: fall back to a Startup-folder shortcut.
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+        $lnk.TargetPath = $pythonw
+        $lnk.Arguments = $argLine
+        $lnk.WorkingDirectory = $dir
+        $lnk.Save()
+        Start-Process -FilePath $pythonw -ArgumentList $argLine -WorkingDirectory $dir -WindowStyle Hidden
+    }
+
+    $killPs1 = Join-Path $dir 'kill-connector.ps1'
+    Set-Content -Path $killPs1 -Encoding UTF8 -Value @(
+        "`$target = '$($script -replace "'", "''")'",
+        "Get-CimInstance Win32_Process -Filter `"Name like 'python%'`" |",
+        "    Where-Object { `$_.CommandLine -and `$_.CommandLine.Contains(`$target) } |",
+        "    ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    $kill = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$killPs1`""
+    Set-Content -Path (Join-Path $dir 'restart.cmd') -Encoding ASCII -Value @(
         '@echo off',
-        "`"$venvPy`" `"$script`" --server `"$server`" --token `"$token`" %*",
+        "schtasks /End /TN $taskName >nul 2>&1",
+        $kill,
+        "schtasks /Run /TN $taskName >nul 2>&1 || start `"`" `"$pythonw`" $argLine",
+        'echo Octop Codex connector restarted in the background.',
+        'ping -n 4 127.0.0.1 >nul'
+    )
+    Set-Content -Path (Join-Path $dir 'stop.cmd') -Encoding ASCII -Value @(
+        '@echo off',
+        "schtasks /End /TN $taskName >nul 2>&1",
+        "schtasks /Delete /TN $taskName /F >nul 2>&1",
+        "del `"$startup`" >nul 2>&1",
+        $kill,
+        'echo Octop Codex connector stopped and removed from startup.',
         'pause'
     )
+    Remove-Item (Join-Path $dir 'connect.cmd') -ErrorAction SilentlyContinue
 
-    Say "This machine stays online while this window is open. Next time run: $launcher"
-    & $venvPy $script --server $server --token $token
+    # 5. Wait for the first connection so the user knows it worked.
+    Say 'Starting the background connector...'
+    $state = 'waiting'
+    foreach ($i in 1..30) {
+        Start-Sleep -Seconds 1
+        $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
+        if ($text -match 'connected to ws') { $state = 'ok'; break }
+        if ($text -match 'rejected|not found|Traceback') { $state = 'error'; break }
+    }
+    if ($state -eq 'error') { Fail "Connector failed to start. See $log" }
+    if ($state -eq 'ok') {
+        Say 'Connected. Codex on this computer is now online and runs in the background.'
+    } else {
+        Say "Still connecting in the background; check the page in a moment (log: $log)."
+    }
+    $how = if ($registered) { 'starts automatically when you sign in to Windows' } else { 'starts from the Startup folder' }
+    Say "It $how. You can close this window."
+    Say "Stop: $dir\stop.cmd    Restart: $dir\restart.cmd"
 }

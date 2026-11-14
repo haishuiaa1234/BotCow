@@ -23,6 +23,7 @@ import platform
 import shutil
 import socket
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 CONNECTOR_VERSION = "2"
 _INIT_ID = "octop-init"
 _STDIO_LIMIT = 64 * 1024 * 1024
+# Background service (pythonw / launchd / systemd): never flash a console
+# window for the codex child processes on Windows.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 _CWD_METHODS = frozenset(
     {"thread/start", "turn/start", "thread/fork", "review/start", "command/exec", "process/spawn"}
 )
@@ -63,7 +67,12 @@ def resolve_codex_bin(codex_bin: str | None) -> str:
 def codex_version(codex_bin: str) -> str | None:
     try:
         out = subprocess.run(  # noqa: S603
-            [codex_bin, "--version"], capture_output=True, text=True, timeout=20, check=False
+            [codex_bin, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+            creationflags=_NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -96,6 +105,7 @@ class AppServerProcess:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             limit=_STDIO_LIMIT,
+            creationflags=_NO_WINDOW,
         )
         asyncio.create_task(self._drain_stderr())
 
@@ -348,36 +358,64 @@ def _is_auth_rejection(exc: BaseException) -> bool:
     return getattr(rcvd, "code", None) == 4001
 
 
+def _load_config(path: str | None) -> dict[str, Any]:
+    if not path:
+        return {}
+    # utf-8-sig: Windows PowerShell 5.1 writes a BOM.
+    data = json.loads(Path(path).expanduser().read_text(encoding="utf-8-sig"))
+    return data if isinstance(data, dict) else {}
+
+
+def _setup_logging(verbose: bool, log_file: str | None) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    if not log_file:
+        logging.basicConfig(level=level, format=fmt)
+        return
+    from logging.handlers import RotatingFileHandler  # noqa: PLC0415
+
+    handler = RotatingFileHandler(
+        Path(log_file).expanduser(), maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter(fmt))
+    logging.basicConfig(level=level, handlers=[handler], force=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Standalone entry: the server serves this file at ``/api/codex/connector.py``.
 
     Lets a machine join with only Python + ``websockets`` installed (no Octop
-    package). ``octop codex connect`` is the packaged equivalent.
+    package). ``octop codex connect`` is the packaged equivalent. The one-click
+    scripts run it as a background service with ``--config`` (keeps the token
+    out of the process list) and ``--log-file``.
     """
     import argparse  # noqa: PLC0415
     import os  # noqa: PLC0415
 
     parser = argparse.ArgumentParser(description="Connect this machine's Codex CLI to Octop.")
-    parser.add_argument("--server", default=os.environ.get("OCTOP_CODEX_SERVER"))
-    parser.add_argument("--token", default=os.environ.get("OCTOP_CODEX_TOKEN"))
+    parser.add_argument("--config", help="JSON file with server / token / codex_bin")
+    parser.add_argument("--server")
+    parser.add_argument("--token")
     parser.add_argument("--codex-bin", default=None)
     parser.add_argument("--workspace-root", action="append", default=[])
+    parser.add_argument("--log-file", default=None)
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
-    if not args.server or not args.token:
+    conf = _load_config(args.config)
+    server = args.server or conf.get("server") or os.environ.get("OCTOP_CODEX_SERVER")
+    token = args.token or conf.get("token") or os.environ.get("OCTOP_CODEX_TOKEN")
+    if not server or not token:
         parser.error(
-            "--server and --token are required (or OCTOP_CODEX_SERVER / OCTOP_CODEX_TOKEN)"
+            "--server and --token are required (or --config / OCTOP_CODEX_SERVER / OCTOP_CODEX_TOKEN)"
         )
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
+    roots = args.workspace_root or list(conf.get("workspace_roots") or [])
+    _setup_logging(args.verbose, args.log_file)
     try:
         connector = CodexConnector(
-            server_url=args.server,
-            token=args.token,
-            codex_bin=args.codex_bin,
-            workspace_roots=args.workspace_root,
+            server_url=str(server),
+            token=str(token),
+            codex_bin=args.codex_bin or conf.get("codex_bin"),
+            workspace_roots=roots,
         )
     except FileNotFoundError as exc:
         logger.error("%s", exc)
@@ -386,8 +424,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         asyncio.run(connector.run_forever())
     except PermissionError as exc:
-        logger.error("%s", exc)
-        return 1
+        # Token revoked / machine removed: exit cleanly so service managers
+        # (systemd on-failure, launchd SuccessfulExit, Task Scheduler) stop
+        # restarting it.
+        logger.error("%s; stopping", exc)
+        return 0
     except KeyboardInterrupt:
         logger.info("Stopped.")
     return 0
