@@ -59,6 +59,15 @@
 - 打开会话用只读的 `thread/read`（`includeTurns: true`）显示历史，不占用会话；第一次发送时才 `thread/resume` 接管。
 - Codex 同一会话只允许一个写入方。如果本机的 VS Code 插件 / Codex 桌面版正开着这个会话，`thread/resume` 会返回 `already has an active writer`：网页提示"正在本机打开"，可以关闭本机的会话后再发送，或点「复制为新会话继续」（`thread/fork`，完整保留历史）。
 
+### 对话：尽量与 Codex 客户端一致
+
+- **模型 / 推理强度**：输入框下方选择（来自 `model/list`），随 `turn/start` 的 `model`、`effort` 发送，对之后的轮次生效；不选则沿用会话或本机 `config.toml`。
+- **图片**：可粘贴截图、拖入或点按钮添加（单张 ≤ 10 MB），以 `image`（data URL）输入发送；历史里的 `localImage` 通过 `fs/readFile` 显示。
+- **处理中补充要求**：Codex 回答过程中再发消息会走 `turn/steer` 并入当前这一轮，和客户端一样；停止按钮仍是 `turn/interrupt`。
+- **计划进度**：`turn/plan/updated` 显示为输入框上方的实时待办清单。
+- **本轮改动**：`turn/diff/updated` 汇总为带颜色的 diff（按文件折叠、显示增删行数）；单条文件修改也显示彩色 diff。
+- **文件预览**：回答里的文件链接（绝对路径、相对会话目录的路径、`:行号` / `#L行号`）、修改过的文件、Codex 查看过的图片都可点击，在右侧抽屉中通过那台机器的 `fs/readFile` 预览：代码高亮、Markdown、图片、PDF、HTML（沙箱，不执行脚本），并可下载；超过 20 MB 只提供下载。其他成员仍只能读工作区内的文件。
+
 ### 工作区面板：会话 / 文件 / Git / 终端
 
 借鉴 CloudCLI，右侧按工作区分四个标签页（文件用 CodeMirror 编辑器，Ctrl+S 保存）。所有操作都由那台电脑上的 `codex app-server` 执行（连接器初始化时声明 `experimentalApi` 以启用 `project/list` 和 `process/spawn`）：
