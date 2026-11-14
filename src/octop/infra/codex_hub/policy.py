@@ -2,7 +2,8 @@
 
 The hub relays ``codex app-server`` JSON-RPC between browsers and a member's
 machine. Only the methods below cross the relay; everything else (login,
-config writes, raw ``command/exec`` …) stays local to that machine.
+config writes, raw ``command/exec`` …) stays local to that machine. Git runs
+through fixed hub-built commands (``codex_hub.git``), never a browser argv.
 """
 
 from __future__ import annotations
@@ -31,8 +32,18 @@ VIEW_METHODS = frozenset(
         "thread/resume",
         "thread/loaded/list",
         "model/list",
+        "project/list",
+        # Workspace file panel (non-owners are scoped to workspace roots).
+        "fs/readDirectory",
+        "fs/readFile",
+        "fs/getMetadata",
+        "fuzzyFileSearch",
     }
 )
+
+# Methods that take a filesystem location; non-owners are checked against the
+# node's workspace roots (``codex_hub.workspace``).
+PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fuzzyFileSearch"})
 
 OPERATE_METHODS = VIEW_METHODS | frozenset(
     {
@@ -45,6 +56,17 @@ OPERATE_METHODS = VIEW_METHODS | frozenset(
         "turn/steer",
         "turn/interrupt",
         "review/start",
+    }
+)
+
+# Editing files and the web terminal act as the machine owner's own shell.
+OWNER_METHODS = frozenset(
+    {
+        "fs/writeFile",
+        "process/spawn",
+        "process/writeStdin",
+        "process/resizePty",
+        "process/kill",
     }
 )
 
@@ -86,7 +108,9 @@ def node_access(
     return NodeAccess.OPERATE
 
 
-def method_allowed(method: str, access: NodeAccess) -> bool:
+def method_allowed(method: str, access: NodeAccess, *, is_node_owner: bool = False) -> bool:
+    if method in OWNER_METHODS:
+        return is_node_owner
     if access >= NodeAccess.OPERATE:
         return method in OPERATE_METHODS
     if access >= NodeAccess.VIEW:

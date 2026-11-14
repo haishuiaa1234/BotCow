@@ -8011,7 +8011,41 @@
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。"
     },
     "workspace": {
-      "all": "全部工作区（{{count}}）"
+      "all": "全部工作区（{{count}}）",
+      "pick": "先在左侧选择一个工作区，或打开一个会话"
+    },
+    "tab": {
+      "chat": "会话",
+      "files": "文件",
+      "git": "Git",
+      "terminal": "终端"
+    },
+    "files": {
+      "select": "从左侧选择文件查看",
+      "edit": "编辑",
+      "save": "保存",
+      "cancel": "取消",
+      "saved": "已保存到那台电脑",
+      "binary": "二进制文件，无法预览",
+      "tooLarge": "文件超过 1 MB，不在网页中预览"
+    },
+    "git": {
+      "switched": "已切换到 {{branch}}",
+      "notRepo": "这个目录不是 Git 仓库，或 Git 不可用",
+      "clean": "工作区干净，没有改动",
+      "staged": "已暂存",
+      "changes": "改动",
+      "commitPlaceholder": "提交说明",
+      "commit": "提交（{{count}} 个文件）",
+      "committed": "已提交",
+      "history": "最近提交",
+      "selectFile": "选择一个改动的文件查看 diff",
+      "noDiff": "没有差异"
+    },
+    "terminal": {
+      "starting": "启动中",
+      "exited": "进程已退出",
+      "restart": "重新打开"
     }
   }
 }

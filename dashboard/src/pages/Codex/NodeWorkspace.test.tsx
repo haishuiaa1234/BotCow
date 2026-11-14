@@ -10,6 +10,7 @@ import type { CodexNode, CodexSessionFrame } from "../../api/modules/codexHub";
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 const responds: Array<{ id: string; answer: unknown }> = [];
+const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
@@ -19,7 +20,8 @@ vi.mock("../../hooks/useServerTimezone", () => ({
 }));
 
 // Shapes follow a real `codex app-server` (codex-cli 0.169).
-vi.mock("../../api/modules/codexHub", () => ({
+vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   CodexNodeSession: class {
     constructor(
       _nodeId: string,
@@ -84,6 +86,20 @@ vi.mock("../../api/modules/codexHub", () => ({
           },
         };
       }
+      if (method === "project/list") {
+        return {
+          data: [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
+        };
+      }
+      if (method === "fs/readDirectory") {
+        return {
+          entries: [
+            { fileName: ".git", isDirectory: true, isFile: false },
+            { fileName: "src", isDirectory: true, isFile: false },
+            { fileName: "README.md", isDirectory: false, isFile: true },
+          ],
+        };
+      }
       if (method === "thread/resume") {
         throw new Error("thread t1 already has an active writer");
       }
@@ -95,6 +111,22 @@ vi.mock("../../api/modules/codexHub", () => ({
     async respond(id: string, answer: unknown) {
       responds.push({ id, answer });
       return {};
+    }
+    async git(action: string, cwd: string) {
+      gits.push({ action, cwd });
+      if (action === "status") {
+        return {
+          branch: "main",
+          upstream: null,
+          ahead: 0,
+          behind: 0,
+          files: [{ index: " ", worktree: "M", path: "src/a.py" }],
+          truncated: false,
+          root: cwd,
+        };
+      }
+      if (action === "branches") return { branches: [{ name: "main" }] };
+      return { commits: [] };
     }
     close() {}
   },
@@ -132,6 +164,7 @@ describe("NodeWorkspace", () => {
   beforeEach(() => {
     calls.length = 0;
     responds.length = 0;
+    gits.length = 0;
   });
 
   it("opens history read-only, streams deltas and answers approvals", async () => {
@@ -140,8 +173,13 @@ describe("NodeWorkspace", () => {
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
     expect(screen.getByText("3 passed")).toBeTruthy();
-    expect(calls.map((c) => c.method)).toEqual(["thread/list", "thread/read"]);
-    expect(calls[1].params).toEqual({ threadId: "t1", includeTurns: true });
+    expect(
+      calls.map((c) => c.method).filter((m) => m !== "project/list"),
+    ).toEqual(["thread/list", "thread/read"]);
+    expect(calls.find((c) => c.method === "thread/read")?.params).toEqual({
+      threadId: "t1",
+      includeTurns: true,
+    });
 
     act(() => {
       emit({
@@ -194,6 +232,30 @@ describe("NodeWorkspace", () => {
         params: { threadId: "t2", input: [{ type: "text", text: "go on" }] },
       }),
     );
+  });
+
+  it("opens files and git for the session's workspace", async () => {
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    await screen.findByText("please fix");
+
+    fireEvent.click(screen.getByText("codexHub.tab.files"));
+    expect(await screen.findByText("README.md")).toBeTruthy();
+    expect(screen.getByText("src")).toBeTruthy();
+    expect(screen.queryByText(".git")).toBeNull();
+    expect(calls.find((c) => c.method === "fs/readDirectory")?.params).toEqual({
+      path: "D:\\code\\web",
+    });
+
+    fireEvent.click(screen.getByText("codexHub.tab.git"));
+    expect(await screen.findByText("src/a.py")).toBeTruthy();
+    expect(gits.map((g) => g.action)).toContain("status");
+    expect(gits.every((g) => g.cwd === "D:\\code\\web")).toBe(true);
+    // Not the machine owner: no terminal tab, no commit box.
+    expect(screen.queryByText("codexHub.tab.terminal")).toBeNull();
+    expect(
+      screen.queryByPlaceholderText("codexHub.git.commitPlaceholder"),
+    ).toBeNull();
   });
 
   it("labels workspaces by their last path segment", () => {

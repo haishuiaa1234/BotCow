@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from octop.infra.codex_hub.policy import NodeAccess, thread_id_of
+from octop.infra.codex_hub.workspace import WorkspaceIndex
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,11 @@ class CodexRelay:
     def __init__(self) -> None:
         self._links: dict[str, NodeLink] = {}
         self._clients: dict[str, set[BrowserClient]] = {}
+        # Web-terminal processes: (node_id, processHandle) -> the one browser
+        # that spawned it. Their output never fans out to other viewers.
+        self._procs: dict[tuple[str, str], BrowserClient] = {}
         self._seq = itertools.count(1)
+        self.workspaces = WorkspaceIndex()
 
     # ── node side ────────────────────────────────────────────────────────
 
@@ -113,6 +118,8 @@ class CodexRelay:
         if self._links.get(link.node_id) is not link:
             return
         del self._links[link.node_id]
+        self.workspaces.forget(link.node_id)
+        self._procs = {k: c for k, c in self._procs.items() if k[0] != link.node_id}
         self._fail_link(link, "node disconnected")
         await self._broadcast(link.node_id, self._node_frame(link.node_id))
 
@@ -150,6 +157,9 @@ class CodexRelay:
             )
             link.requests[pending.request_id] = pending
             await self._broadcast(link.node_id, {"op": "request", **pending.to_public()})
+            return
+        if method.startswith("process/") or method.startswith("command/exec"):
+            await self._route_process_event(link.node_id, method, params)
             return
         if method == "serverRequest/resolved" and isinstance(params, dict):
             rpc_id = params.get("requestId")
@@ -206,6 +216,31 @@ class CodexRelay:
         await self._broadcast(node_id, {"op": "resolved", "request_id": request_id})
         return pending
 
+    # ── web terminal processes ───────────────────────────────────────────
+
+    def bind_process(self, client: BrowserClient, handle: str) -> None:
+        self._procs[(client.node_id, handle)] = client
+
+    def process_owner(self, node_id: str, handle: Any) -> BrowserClient | None:
+        if not isinstance(handle, str):
+            return None
+        return self._procs.get((node_id, handle))
+
+    def release_process(self, node_id: str, handle: str) -> None:
+        self._procs.pop((node_id, handle), None)
+
+    async def _route_process_event(self, node_id: str, method: str, params: Any) -> None:
+        handle = params.get("processHandle") if isinstance(params, dict) else None
+        client = self.process_owner(node_id, handle)
+        if client is None:
+            return
+        if method == "process/exited" and isinstance(handle, str):
+            self.release_process(node_id, handle)
+        with contextlib.suppress(Exception):
+            await client.send(
+                {"op": "event", "method": method, "params": params, "thread_id": None}
+            )
+
     def pending_requests(self, node_id: str) -> list[dict[str, Any]]:
         link = self._links.get(node_id)
         if link is None:
@@ -232,13 +267,19 @@ class CodexRelay:
         self._clients.setdefault(client.node_id, set()).add(client)
         return self._node_frame(client.node_id)
 
-    def remove_client(self, client: BrowserClient) -> None:
+    def remove_client(self, client: BrowserClient) -> list[str]:
+        """Forget a browser; returns its still-running terminal handles to kill."""
+        handles = [
+            h for (nid, h), c in self._procs.items() if c is client and nid == client.node_id
+        ]
+        for handle in handles:
+            self._procs.pop((client.node_id, handle), None)
         clients = self._clients.get(client.node_id)
-        if clients is None:
-            return
-        clients.discard(client)
-        if not clients:
-            self._clients.pop(client.node_id, None)
+        if clients is not None:
+            clients.discard(client)
+            if not clients:
+                self._clients.pop(client.node_id, None)
+        return handles
 
     def viewers(self, node_id: str) -> list[str]:
         return sorted({c.username for c in self._clients.get(node_id, set())})

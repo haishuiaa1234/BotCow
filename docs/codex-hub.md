@@ -45,9 +45,26 @@
 - 打开会话用只读的 `thread/read`（`includeTurns: true`）显示历史，不占用会话；第一次发送时才 `thread/resume` 接管。
 - Codex 同一会话只允许一个写入方。如果本机的 VS Code 插件 / Codex 桌面版正开着这个会话，`thread/resume` 会返回 `already has an active writer`：网页提示"正在本机打开"，可以关闭本机的会话后再发送，或点「复制为新会话继续」（`thread/fork`，完整保留历史）。
 
+### 工作区面板：会话 / 文件 / Git / 终端
+
+借鉴 CloudCLI，右侧按工作区分四个标签页。所有操作都由那台电脑上的 `codex app-server` 执行（连接器初始化时声明 `experimentalApi` 以启用 `project/list` 和 `process/spawn`）：
+
+| 标签页 | 能做什么 | 机器主人 | 其他成员（含只读） |
+|--------|----------|----------|--------------------|
+| 会话 | 查看 / 继续 / 发起 Codex 会话 | ✓ | 成员可操作，只读成员只能看 |
+| 文件 | 目录树、代码高亮预览（≤1 MB）；编辑保存 | 浏览 + 编辑 | 只能浏览工作区内文件 |
+| Git | 状态、diff、最近 50 条提交、分支；暂存 / 提交 / 切换分支 | 全部 | 只读 |
+| 终端 | 在工作区目录打开本机登录 shell（PTY） | ✓ | 不显示 |
+
+- 工作区 = Codex 项目根目录（`project/list`）+ 各会话的 `cwd`；连接器带 `--workspace-root` 时只认这些目录，且连接器在本机再校验一遍路径。
+- 其他成员只能读工作区内的路径，`.ssh`、`.aws`、`.codex`、`.env*` 等凭据类文件在目录里隐藏、也读不到；工作区之外一律拒绝。
+- Git 只执行服务端拼好的固定命令（浏览器不能传命令行），路径用 `:(top)` 相对仓库根。写操作只限机器主人，并以不受限模式执行（Codex 沙箱会把 `.git` 设为只读）。
+- 终端输出只发给打开它的那个浏览器，不广播给其他查看者；关闭页面会结束该进程。
+- 编辑文件、打开终端、Git 提交等写操作都会写审计日志。
+
 ### 与 CloudCLI 的取舍
 
-[CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Codex 协作借鉴了它"按项目组织会话"的交互，但不直接集成：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
+[CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Codex 协作借鉴了它"按项目组织会话 + 文件 / Git / 终端面板"的做法，但不直接集成代码：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
 
 浏览器不能直接执行本机程序，所以"一键"止于下载/复制这一步；`connect.sh`、`connect.ps1`、`connector.py` 三个地址无需登录（不含任何密钥，令牌由调用方传入）。
 
@@ -63,7 +80,7 @@
 | 只读 viewer | — | — | 只能查看，不能发消息或处理审批 |
 
 - **私有机器**（关闭"共享给团队"）只有机器主人能使用；团队管理员只能改名、重置令牌或移除，不能使用。
-- 网页端只放行这些 app-server 方法：查看类 `thread/list`、`thread/read`、`thread/resume`、`thread/loaded/list`、`model/list`；操作类另加 `thread/start`、`thread/fork`、`thread/archive`、`thread/unarchive`、`thread/name/set`、`turn/start`、`turn/steer`、`turn/interrupt`、`review/start`。登录/登出、写配置、`command/exec` 等一律不经过网页。
+- 网页端只放行这些 app-server 方法：查看类 `thread/list`、`thread/read`、`thread/resume`、`thread/loaded/list`、`model/list`、`project/list`、`fs/readDirectory`、`fs/readFile`、`fs/getMetadata`、`fuzzyFileSearch`；操作类另加 `thread/start`、`thread/fork`、`thread/archive`、`thread/unarchive`、`thread/name/set`、`turn/start`、`turn/steer`、`turn/interrupt`、`review/start`；仅机器主人：`fs/writeFile`、`process/spawn`、`process/writeStdin`、`process/resizePty`、`process/kill`。登录/登出、写配置、任意 `command/exec` 等一律不经过网页（Git 面板走服务端固定命令）。
 - 除机器主人外，其他人发出的 `approvalPolicy`、`sandbox`、`sandboxPolicy`、`permissions`、`config` 等执行策略参数会被丢弃，**一律沿用机器主人本机的 `config.toml`**。
 - 审批请求推送给所有正在查看该机器的人，第一个有操作权限的人的答复生效。
 - 团队/成员/机器变更、发起会话与轮次、审批答复都写入审计日志（`audit_log`，action 前缀 `codex_hub.`）。

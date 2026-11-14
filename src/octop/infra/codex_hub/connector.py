@@ -7,7 +7,8 @@ WebSocket to the server's Codex Hub. JSON-RPC frames pass through unchanged
 apart from:
 
 * the ``initialize`` handshake, done once here per app-server process;
-* optional ``workspace_roots``: ``cwd`` sent from the web must stay under them;
+* optional ``workspace_roots``: ``cwd`` / file paths sent from the web must
+  stay under them;
 * server→client requests (approvals) are replayed after a reconnect until
   answered, so a dropped socket never strands a running turn.
 """
@@ -31,10 +32,16 @@ import websockets
 
 logger = logging.getLogger(__name__)
 
-CONNECTOR_VERSION = "1"
+# 2: experimentalApi (project/list, process/spawn) + workspace roots in hello.
+CONNECTOR_VERSION = "2"
 _INIT_ID = "octop-init"
 _STDIO_LIMIT = 64 * 1024 * 1024
-_CWD_METHODS = frozenset({"thread/start", "turn/start", "thread/fork", "review/start"})
+_CWD_METHODS = frozenset(
+    {"thread/start", "turn/start", "thread/fork", "review/start", "command/exec", "process/spawn"}
+)
+# cwd defaults to the first workspace root when omitted.
+_CWD_DEFAULT_METHODS = frozenset({"thread/start", "command/exec", "process/spawn"})
+_PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile"})
 
 
 def connector_ws_url(server_url: str) -> str:
@@ -163,6 +170,7 @@ class CodexConnector:
             "platform": f"{platform.system()} {platform.machine()}".strip(),
             "codex_version": codex_version(self._bin),
             "connector": CONNECTOR_VERSION,
+            "workspace_roots": [str(r) for r in self._roots],
         }
 
     async def run_forever(self) -> None:
@@ -205,7 +213,9 @@ class CodexConnector:
                         "name": "octop_codex_hub",
                         "title": "Octop Codex Hub",
                         "version": CONNECTOR_VERSION,
-                    }
+                    },
+                    # Unlocks project/list and process/spawn (web terminal).
+                    "capabilities": {"experimentalApi": True},
                 },
             }
         )
@@ -272,23 +282,37 @@ class CodexConnector:
         await self._app.send(msg)
 
     def _check_cwd(self, msg: dict[str, Any]) -> dict[str, Any] | None:
-        if not self._roots or msg.get("method") not in _CWD_METHODS:
+        method = msg.get("method")
+        if not self._roots or method is None:
             return None
         params = msg.get("params")
         if not isinstance(params, dict):
             params = {}
             msg["params"] = params
-        cwd = params.get("cwd")
-        if not cwd:
-            if msg.get("method") == "thread/start":
-                params["cwd"] = str(self._roots[0])
+        if method in _PATH_METHODS:
+            paths = [params.get("path")]
+        elif method == "fuzzyFileSearch":
+            roots = params.get("roots")
+            paths = list(roots) if isinstance(roots, list) and roots else [None]
+        elif method in _CWD_METHODS:
+            cwd = params.get("cwd")
+            if not cwd:
+                if method in _CWD_DEFAULT_METHODS:
+                    params["cwd"] = str(self._roots[0])
+                return None
+            paths = [cwd]
+        else:
             return None
-        if cwd_allowed(str(cwd), self._roots):
-            return None
-        return {
-            "id": msg.get("id"),
-            "error": {"code": -32602, "message": f"cwd outside allowed workspace roots: {cwd}"},
-        }
+        for path in paths:
+            if not path or not cwd_allowed(str(path), self._roots):
+                return {
+                    "id": msg.get("id"),
+                    "error": {
+                        "code": -32602,
+                        "message": f"path outside allowed workspace roots: {path}",
+                    },
+                }
+        return None
 
     async def _to_hub(self, msg: dict[str, Any]) -> None:
         ws = self._ws

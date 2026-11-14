@@ -9,6 +9,7 @@ import {
   Select,
   Space,
   Spin,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -17,6 +18,7 @@ import { Plus, RefreshCw, Send, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   CodexNodeSession,
+  remotePathWithin,
   type CodexNode,
   type CodexNodeAccess,
   type CodexPendingRequest,
@@ -26,6 +28,9 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
 import ThreadItemView, { str, type CodexItem } from "./ThreadItemView";
+import WorkspaceFiles from "./WorkspaceFiles";
+import WorkspaceGit from "./WorkspaceGit";
+import WorkspaceTerminal, { type ProcessListener } from "./WorkspaceTerminal";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
@@ -40,6 +45,23 @@ interface ThreadSummary {
 }
 
 const ALL_WORKSPACES = "__all__";
+type WorkspaceTab = "chat" | "files" | "git" | "terminal";
+
+interface CodexProject {
+  id?: string;
+  name?: string | null;
+  roots?: unknown[];
+}
+
+function projectRoot(project: CodexProject): string | null {
+  const first = project.roots?.[0];
+  if (typeof first === "string") return first;
+  if (first && typeof first === "object" && "path" in first) {
+    const value = (first as { path?: unknown }).path;
+    return typeof value === "string" ? value : null;
+  }
+  return null;
+}
 const THREAD_PAGE = 100;
 
 /** Last path segment, for both POSIX and Windows cwd values. */
@@ -98,6 +120,11 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
   const [socketOpen, setSocketOpen] = useState(false);
   const [online, setOnline] = useState(node.online);
   const [access, setAccess] = useState<CodexNodeAccess>(node.access);
+  const [isOwner, setIsOwner] = useState(false);
+  const [session, setSession] = useState<CodexNodeSession | null>(null);
+  const [projects, setProjects] = useState<CodexProject[]>([]);
+  const [tab, setTab] = useState<WorkspaceTab>("chat");
+  const processListeners = useRef(new Map<string, ProcessListener>());
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -123,6 +150,7 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
       setOnline(frame.online);
       setRequests(frame.requests ?? []);
       if (frame.access) setAccess(frame.access);
+      if (frame.op === "hello") setIsOwner(!!frame.is_node_owner);
       return;
     }
     if (frame.op === "request") {
@@ -139,6 +167,14 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
       return;
     }
     if (frame.op !== "event") return;
+    if (frame.method.startsWith("process/")) {
+      const params = asRecord(frame.params);
+      const handle = params.processHandle;
+      if (typeof handle === "string") {
+        processListeners.current.get(handle)?.(frame.method, params);
+      }
+      return;
+    }
     if (frame.method === "thread/started") {
       const thread = asRecord(asRecord(frame.params).thread);
       if (typeof thread.id === "string") {
@@ -211,14 +247,18 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
   useEffect(() => {
     const session = new CodexNodeSession(node.node_id, onFrame, setSocketOpen);
     sessionRef.current = session;
+    setSession(session);
     setThreadId(null);
     setItems([]);
     setThreads([]);
+    setProjects([]);
     setWorkspace(ALL_WORKSPACES);
+    setTab("chat");
     resumedRef.current = new Set();
     return () => {
       session.close();
       sessionRef.current = null;
+      setSession(null);
     };
   }, [node.node_id, onFrame]);
 
@@ -241,6 +281,13 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
         return [...prev, ...page.filter((x) => !seen.has(x.id))];
       });
       setNextCursor(res?.nextCursor ?? null);
+      if (!cursor) {
+        // Codex projects (desktop app); older connectors lack this method.
+        session
+          .call<{ data?: CodexProject[] }>("project/list", {})
+          .then((r) => setProjects(r?.data ?? []))
+          .catch(() => setProjects([]));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -284,25 +331,54 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
   }, [items.length, requests.length]);
 
   const workspaces = useMemo(() => {
+    // Codex projects first (named), then any other thread cwd (CloudCLI-style).
+    const named = projects
+      .map((p) => ({ path: projectRoot(p), name: p.name ?? null }))
+      .filter((p): p is { path: string; name: string | null } => !!p.path);
     const byCwd = new Map<string, { count: number; latest: number }>();
     for (const x of threads) {
-      if (!x.cwd) continue;
+      if (!x.cwd || named.some((p) => remotePathWithin(x.cwd!, p.path))) {
+        continue;
+      }
       const cur = byCwd.get(x.cwd) ?? { count: 0, latest: 0 };
       cur.count += 1;
       cur.latest = Math.max(cur.latest, x.updatedAt ?? x.createdAt ?? 0);
       byCwd.set(x.cwd, cur);
     }
-    return [...byCwd.entries()]
-      .sort((a, b) => b[1].latest - a[1].latest)
-      .map(([path, v]) => ({ path, count: v.count }));
-  }, [threads]);
+    return [
+      ...named.map((p) => ({
+        path: p.path,
+        name: p.name,
+        count: threads.filter((x) => x.cwd && remotePathWithin(x.cwd, p.path))
+          .length,
+      })),
+      ...[...byCwd.entries()]
+        .sort((a, b) => b[1].latest - a[1].latest)
+        .map(([path, v]) => ({ path, name: null, count: v.count })),
+    ];
+  }, [threads, projects]);
 
   const visibleThreads = useMemo(
     () =>
       workspace === ALL_WORKSPACES
         ? threads
-        : threads.filter((x) => x.cwd === workspace),
+        : threads.filter((x) => x.cwd && remotePathWithin(x.cwd, workspace)),
     [threads, workspace],
+  );
+
+  const activeRoot =
+    workspace !== ALL_WORKSPACES
+      ? workspace
+      : threads.find((x) => x.id === threadId)?.cwd ?? null;
+
+  const subscribeProcess = useCallback(
+    (handle: string, listener: ProcessListener) => {
+      processListeners.current.set(handle, listener);
+      return () => {
+        processListeners.current.delete(handle);
+      };
+    },
+    [],
   );
 
   const newThread = () => {
@@ -456,6 +532,169 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
     );
   }
 
+  const pickWorkspace = (
+    <Empty
+      className={styles.panelEmpty}
+      description={t("codexHub.workspace.pick")}
+    />
+  );
+
+  const chatPane = (
+    <>
+      <div className={styles.columnHead}>
+        <Space size={8} wrap>
+          <Text strong>
+            {threadId
+              ? t("codexHub.thread.current")
+              : t("codexHub.thread.draft")}
+          </Text>
+          {threadId && (
+            <Text type="secondary" copyable>
+              {threadId}
+            </Text>
+          )}
+          {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
+          {!socketOpen && (
+            <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
+          )}
+        </Space>
+        {runningTurn && canOperate && (
+          <Button
+            size="small"
+            danger
+            icon={<Square size={12} />}
+            onClick={() => void interrupt()}
+          >
+            {t("codexHub.thread.interrupt")}
+          </Button>
+        )}
+      </div>
+      <div className={styles.messages}>
+        {error && (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            message={error}
+            onClose={() => setError(null)}
+          />
+        )}
+        {locked && (
+          <Alert
+            type="info"
+            showIcon
+            message={t("codexHub.thread.lockedTitle")}
+            description={t("codexHub.thread.lockedHint")}
+            action={
+              canOperate ? (
+                <Button size="small" onClick={() => void forkAndContinue()}>
+                  {t("codexHub.thread.forkContinue")}
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+        <Spin spinning={itemsLoading}>
+          {items.length === 0 && !itemsLoading && (
+            <Text type="secondary" className={styles.hint}>
+              {threadId
+                ? t("codexHub.thread.noItems")
+                : t("codexHub.thread.draftHint")}
+            </Text>
+          )}
+          {items.map((item) => (
+            <ThreadItemView key={item.id} item={item} />
+          ))}
+        </Spin>
+        {visibleRequests.map((req) => (
+          <Alert
+            key={req.request_id}
+            type="warning"
+            className={styles.approval}
+            message={t("codexHub.request.title", { method: req.method })}
+            description={
+              <div>
+                <pre className={styles.output}>
+                  {str(req.params?.command) ||
+                    str(req.params?.reason) ||
+                    JSON.stringify(req.params, null, 2)}
+                </pre>
+                {canOperate ? (
+                  <Space wrap>
+                    {req.method.endsWith("/requestApproval") &&
+                    req.method !== "item/permissions/requestApproval" ? (
+                      APPROVAL_DECISIONS.map((d) => (
+                        <Button
+                          key={d}
+                          size="small"
+                          type={d === "accept" ? "primary" : "default"}
+                          danger={d === "decline"}
+                          onClick={() => void answer(req, d)}
+                        >
+                          {t(`codexHub.request.${d}`)}
+                        </Button>
+                      ))
+                    ) : (
+                      <Button
+                        size="small"
+                        danger
+                        onClick={() => void answer(req, "decline")}
+                      >
+                        {t("codexHub.request.decline")}
+                      </Button>
+                    )}
+                  </Space>
+                ) : (
+                  <Text type="secondary">{t("codexHub.request.viewOnly")}</Text>
+                )}
+              </div>
+            }
+          />
+        ))}
+        {runningTurn && (
+          <Text type="secondary" className={styles.hint}>
+            <Spin size="small" /> {t("codexHub.thread.running")}
+          </Text>
+        )}
+        <div ref={bottomRef} />
+      </div>
+      {canOperate && (
+        <div className={styles.composer}>
+          {!threadId && (
+            <Input
+              size="small"
+              value={cwd}
+              onChange={(e) => setCwd(e.target.value)}
+              placeholder={t("codexHub.thread.cwdPlaceholder")}
+              addonBefore="cwd"
+            />
+          )}
+          <div className={styles.composerRow}>
+            <Input.TextArea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              autoSize={{ minRows: 1, maxRows: 8 }}
+              placeholder={t("codexHub.thread.inputPlaceholder")}
+              onPressEnter={(e) => {
+                if (!e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <Button
+              type="primary"
+              icon={<Send size={14} />}
+              loading={sending}
+              disabled={!draft.trim() || !socketOpen}
+              onClick={() => void send()}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className={styles.workspace}>
       <div className={styles.threadColumn}>
@@ -497,7 +736,7 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
                 ...workspaces.map((w) => ({
                   value: w.path,
                   title: w.path,
-                  label: `${workspaceLabel(w.path)} (${w.count})`,
+                  label: `${w.name || workspaceLabel(w.path)} (${w.count})`,
                 })),
               ]}
             />
@@ -560,159 +799,67 @@ export default function NodeWorkspace({ node }: { node: CodexNode }) {
       </div>
 
       <div className={styles.conversation}>
-        <div className={styles.columnHead}>
-          <Space size={8} wrap>
-            <Text strong>
-              {threadId
-                ? t("codexHub.thread.current")
-                : t("codexHub.thread.draft")}
-            </Text>
-            {threadId && (
-              <Text type="secondary" copyable>
-                {threadId}
-              </Text>
-            )}
-            {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
-            {!socketOpen && (
-              <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
-            )}
-          </Space>
-          {runningTurn && canOperate && (
-            <Button
-              size="small"
-              danger
-              icon={<Square size={12} />}
-              onClick={() => void interrupt()}
-            >
-              {t("codexHub.thread.interrupt")}
-            </Button>
-          )}
-        </div>
-        <div className={styles.messages}>
-          {error && (
-            <Alert
-              type="error"
-              showIcon
-              closable
-              message={error}
-              onClose={() => setError(null)}
-            />
-          )}
-          {locked && (
-            <Alert
-              type="info"
-              showIcon
-              message={t("codexHub.thread.lockedTitle")}
-              description={t("codexHub.thread.lockedHint")}
-              action={
-                canOperate ? (
-                  <Button size="small" onClick={() => void forkAndContinue()}>
-                    {t("codexHub.thread.forkContinue")}
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
-          <Spin spinning={itemsLoading}>
-            {items.length === 0 && !itemsLoading && (
-              <Text type="secondary" className={styles.hint}>
-                {threadId
-                  ? t("codexHub.thread.noItems")
-                  : t("codexHub.thread.draftHint")}
-              </Text>
-            )}
-            {items.map((item) => (
-              <ThreadItemView key={item.id} item={item} />
-            ))}
-          </Spin>
-          {visibleRequests.map((req) => (
-            <Alert
-              key={req.request_id}
-              type="warning"
-              className={styles.approval}
-              message={t("codexHub.request.title", { method: req.method })}
-              description={
-                <div>
-                  <pre className={styles.output}>
-                    {str(req.params?.command) ||
-                      str(req.params?.reason) ||
-                      JSON.stringify(req.params, null, 2)}
-                  </pre>
-                  {canOperate ? (
-                    <Space wrap>
-                      {req.method.endsWith("/requestApproval") &&
-                      req.method !== "item/permissions/requestApproval" ? (
-                        APPROVAL_DECISIONS.map((d) => (
-                          <Button
-                            key={d}
-                            size="small"
-                            type={d === "accept" ? "primary" : "default"}
-                            danger={d === "decline"}
-                            onClick={() => void answer(req, d)}
-                          >
-                            {t(`codexHub.request.${d}`)}
-                          </Button>
-                        ))
+        <Tabs
+          size="small"
+          activeKey={tab}
+          onChange={(key) => setTab(key as WorkspaceTab)}
+          className={styles.workspaceTabs}
+          tabBarStyle={{ margin: 0, paddingInline: 12 }}
+          items={[
+            {
+              key: "chat",
+              label: t("codexHub.tab.chat"),
+              children: <div className={styles.chatPane}>{chatPane}</div>,
+            },
+            {
+              key: "files",
+              label: t("codexHub.tab.files"),
+              children:
+                session && activeRoot ? (
+                  <WorkspaceFiles
+                    session={session}
+                    root={activeRoot}
+                    canEdit={isOwner}
+                  />
+                ) : (
+                  pickWorkspace
+                ),
+            },
+            {
+              key: "git",
+              label: t("codexHub.tab.git"),
+              children:
+                session && activeRoot ? (
+                  <WorkspaceGit
+                    session={session}
+                    root={activeRoot}
+                    canWrite={isOwner}
+                  />
+                ) : (
+                  pickWorkspace
+                ),
+            },
+            ...(isOwner
+              ? [
+                  {
+                    key: "terminal",
+                    label: t("codexHub.tab.terminal"),
+                    children:
+                      session && activeRoot ? (
+                        <WorkspaceTerminal
+                          key={activeRoot}
+                          session={session}
+                          root={activeRoot}
+                          subscribe={subscribeProcess}
+                        />
                       ) : (
-                        <Button
-                          size="small"
-                          danger
-                          onClick={() => void answer(req, "decline")}
-                        >
-                          {t("codexHub.request.decline")}
-                        </Button>
-                      )}
-                    </Space>
-                  ) : (
-                    <Text type="secondary">
-                      {t("codexHub.request.viewOnly")}
-                    </Text>
-                  )}
-                </div>
-              }
-            />
-          ))}
-          {runningTurn && (
-            <Text type="secondary" className={styles.hint}>
-              <Spin size="small" /> {t("codexHub.thread.running")}
-            </Text>
-          )}
-          <div ref={bottomRef} />
-        </div>
-        {canOperate && (
-          <div className={styles.composer}>
-            {!threadId && (
-              <Input
-                size="small"
-                value={cwd}
-                onChange={(e) => setCwd(e.target.value)}
-                placeholder={t("codexHub.thread.cwdPlaceholder")}
-                addonBefore="cwd"
-              />
-            )}
-            <div className={styles.composerRow}>
-              <Input.TextArea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                autoSize={{ minRows: 1, maxRows: 8 }}
-                placeholder={t("codexHub.thread.inputPlaceholder")}
-                onPressEnter={(e) => {
-                  if (!e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void send();
-                  }
-                }}
-              />
-              <Button
-                type="primary"
-                icon={<Send size={14} />}
-                loading={sending}
-                disabled={!draft.trim() || !socketOpen}
-                onClick={() => void send()}
-              />
-            </div>
-          </div>
-        )}
+                        pickWorkspace
+                      ),
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
     </div>
   );

@@ -81,6 +81,12 @@ async def test_connector_relays_and_enforces_roots(tmp_path: Path) -> None:
             await rpc({"id": "h2", "method": "thread/start", "params": {"cwd": str(root.parent)}})
             err = await next_rpc()
             assert err["id"] == "h2" and err["error"]["code"] == -32602
+            # Same for file paths and git / terminal working directories.
+            outside = str(root.parent / "secret.txt")
+            await rpc({"id": "h2b", "method": "fs/readFile", "params": {"path": outside}})
+            assert (await next_rpc())["error"]["code"] == -32602
+            await rpc({"id": "h2c", "method": "command/exec", "params": {"cwd": str(root.parent)}})
+            assert (await next_rpc())["error"]["code"] == -32602
 
             # … and a missing cwd defaults to the first root.
             await rpc({"id": "h3", "method": "thread/start", "params": {}})

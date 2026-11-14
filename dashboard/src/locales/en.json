@@ -8011,7 +8011,41 @@
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory."
     },
     "workspace": {
-      "all": "All workspaces ({{count}})"
+      "all": "All workspaces ({{count}})",
+      "pick": "Pick a workspace on the left, or open a session"
+    },
+    "tab": {
+      "chat": "Chat",
+      "files": "Files",
+      "git": "Git",
+      "terminal": "Terminal"
+    },
+    "files": {
+      "select": "Pick a file on the left to view it",
+      "edit": "Edit",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Saved on that computer",
+      "binary": "Binary file; no preview",
+      "tooLarge": "File is over 1 MB; not previewed in the browser"
+    },
+    "git": {
+      "switched": "Switched to {{branch}}",
+      "notRepo": "This folder is not a Git repository, or Git is unavailable",
+      "clean": "Working tree clean",
+      "staged": "Staged",
+      "changes": "Changes",
+      "commitPlaceholder": "Commit message",
+      "commit": "Commit ({{count}} files)",
+      "committed": "Committed",
+      "history": "Recent commits",
+      "selectFile": "Pick a changed file to see its diff",
+      "noDiff": "No differences"
+    },
+    "terminal": {
+      "starting": "Starting",
+      "exited": "Process exited",
+      "restart": "Restart"
     }
   }
 }

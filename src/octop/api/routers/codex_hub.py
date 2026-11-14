@@ -25,6 +25,8 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server, resolve_user_from_token
 from octop.infra.codex_hub import connector as connector_module
+from octop.infra.codex_hub import ops
+from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
 from octop.infra.codex_hub.policy import (
     NodeAccess,
     method_allowed,
@@ -49,6 +51,8 @@ _AUDITED_METHODS = frozenset(
         "turn/steer",
         "turn/interrupt",
         "review/start",
+        "fs/writeFile",
+        "process/spawn",
     }
 )
 _HELLO_TIMEOUT = 15.0
@@ -398,10 +402,17 @@ async def connector_ws(websocket: WebSocket, token: str | None = Query(default=N
             await websocket.close(code=4400, reason="expected hello")
         return
     info = hello if isinstance(hello, dict) and hello.get("t") == "hello" else {}
+    roots = info.get("workspace_roots")
     info = {k: info.get(k) for k in ("hostname", "platform", "codex_version", "connector")}
     await asyncio.to_thread(svc.touch_node, node.node_id, info)
+    link_info = {
+        **info,
+        "workspace_roots": [r for r in roots if isinstance(r, str)]
+        if isinstance(roots, list)
+        else [],
+    }
     link = await relay.attach_node(
-        node.node_id, send, info, close=lambda: websocket.close(code=4001, reason="revoked")
+        node.node_id, send, link_info, close=lambda: websocket.close(code=4001, reason="revoked")
     )
     await send({"t": "welcome", "node_id": node.node_id, "name": node.name})
     logger.info("codex hub: node %s online (%s)", node.node_id, info.get("hostname"))
@@ -470,7 +481,9 @@ async def node_session_ws(
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
-        relay.remove_client(client)
+        for handle in relay.remove_client(client):
+            with contextlib.suppress(Exception):
+                await relay.call(node_id, "process/kill", {"processHandle": handle}, timeout=10)
         for task in tasks:
             task.cancel()
 
@@ -484,14 +497,29 @@ async def _handle_browser_op(
     try:
         if op == "call":
             method = str(msg.get("method") or "")
-            if not method_allowed(method, client.access):
+            if not method_allowed(method, client.access, is_node_owner=client.is_node_owner):
                 raise PermissionError(f"method not allowed: {method}")
             params = sanitize_params(msg.get("params"), is_node_owner=client.is_node_owner)
+            await ops.guard_paths(relay, client, method, params)
+            if method in ops.PROCESS_METHODS:
+                ops.check_process(relay, client, params)
             if method in _AUDITED_METHODS:
                 await asyncio.to_thread(
                     _service(server).audit_rpc, user, client.node_id, method, thread_id_of(params)
                 )
-            result = await relay.call(client.node_id, method, params)
+            if method == "process/spawn":
+                result = await ops.spawn_terminal(relay, client, params)
+            else:
+                result = ops.filter_result(
+                    client, method, await relay.call(client.node_id, method, params)
+                )
+        elif op == "git":
+            action = str(msg.get("action") or "")
+            result = await ops.run_git(relay, client, msg)
+            if action in GIT_WRITE_ACTIONS:
+                await asyncio.to_thread(
+                    _service(server).audit_rpc, user, client.node_id, f"git.{action}", None
+                )
         elif op == "respond":
             if client.access < NodeAccess.OPERATE:
                 raise PermissionError("view-only access cannot answer requests")
@@ -514,9 +542,12 @@ async def _handle_browser_op(
         await client.send({"op": "result", "id": req_id, "result": result})
     except asyncio.CancelledError:
         raise
-    except (OctopError, PermissionError) as exc:
+    except (OctopError, PermissionError, ValueError) as exc:
         message = exc.message if isinstance(exc, OctopError) else str(exc)
-        code = exc.code.value if isinstance(exc, OctopError) else "FORBIDDEN"
+        if isinstance(exc, OctopError):
+            code = exc.code.value
+        else:
+            code = "FORBIDDEN" if isinstance(exc, PermissionError) else "BAD_REQUEST"
         with contextlib.suppress(Exception):
             await client.send({"op": "error", "id": req_id, "code": code, "message": message})
     except Exception as exc:

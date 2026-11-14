@@ -263,3 +263,145 @@ async def test_connect_scripts_are_public(env: Env) -> None:
         assert r.status_code == 200, (path, r.text)
         assert needle in r.text
         assert "\r\n" not in r.text
+
+
+async def _expect_rpc(conn: ASGIWebSocketSession, method: str) -> dict[str, Any]:
+    frame = await conn.receive_json()
+    assert frame["t"] == "rpc" and frame["m"]["method"] == method, frame
+    return dict(frame["m"])
+
+
+async def _reply(conn: ASGIWebSocketSession, rpc: dict[str, Any], result: Any) -> None:
+    await conn.send_json({"t": "rpc", "m": {"id": rpc["id"], "result": result}})
+
+
+@pytest.mark.asyncio
+async def test_workspace_files_git_and_terminal(env: Env) -> None:
+    client, srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    nid = ctx["node_id"]
+
+    async with _connector(client, ctx["token"]) as conn:
+        await conn.send_json({"t": "hello", "hostname": "box", "platform": "Windows AMD64"})
+        assert (await conn.receive_json())["t"] == "welcome"
+        async with (
+            _browser(client, nid, ctx["alice"]) as alice,
+            _browser(client, nid, ctx["bob"]) as bob,
+            _browser(client, nid, ctx["carol"]) as carol,
+        ):
+            for ws in (alice, bob, carol):
+                await _next_op(ws, "hello")
+
+            # Viewer reads a file inside a workspace: the hub learns the
+            # workspaces from the node first, then relays the read.
+            await carol.send_json(
+                {"op": "call", "id": 1, "method": "fs/readFile", "params": {"path": "d:/repo/a.py"}}
+            )
+            rpc = await _expect_rpc(conn, "thread/list")
+            await _reply(conn, rpc, {"data": [{"cwd": "D:\\repo"}]})
+            rpc = await _expect_rpc(conn, "project/list")
+            await _reply(conn, rpc, {"data": []})
+            rpc = await _expect_rpc(conn, "fs/readFile")
+            await _reply(conn, rpc, {"dataBase64": "aGk="})
+            assert (await _next_op(carol, "result"))["result"] == {"dataBase64": "aGk="}
+
+            # Outside the workspaces, or credential files: refused locally.
+            for i, path in ((2, "D:/other/x.txt"), (3, "D:/repo/.env")):
+                await carol.send_json(
+                    {"op": "call", "id": i, "method": "fs/readFile", "params": {"path": path}}
+                )
+                assert (await _next_op(carol, "error"))["code"] == "FORBIDDEN"
+            # Listings hide credential-like entries from teammates.
+            await carol.send_json(
+                {"op": "call", "id": 4, "method": "fs/readDirectory", "params": {"path": "D:/repo"}}
+            )
+            rpc = await _expect_rpc(conn, "fs/readDirectory")
+            await _reply(conn, rpc, {"entries": [{"fileName": ".env"}, {"fileName": "src"}]})
+            listing = (await _next_op(carol, "result"))["result"]
+            assert listing == {"entries": [{"fileName": "src"}]}
+
+            # Git: teammates read through fixed commands, only the owner writes.
+            await bob.send_json({"op": "git", "id": 5, "action": "status", "cwd": "D:/repo"})
+            rpc = await _expect_rpc(conn, "command/exec")
+            assert rpc["params"]["command"][-4:] == [
+                "status",
+                "--porcelain=v1",
+                "-b",
+                "--untracked-files=all",
+            ]
+            assert "sandboxPolicy" not in rpc["params"]
+            await _reply(conn, rpc, {"exitCode": 0, "stdout": "## main\n M a.py\n", "stderr": ""})
+            rpc = await _expect_rpc(conn, "command/exec")
+            assert rpc["params"]["command"][-2:] == ["rev-parse", "--show-toplevel"]
+            await _reply(conn, rpc, {"exitCode": 0, "stdout": "D:/repo\n", "stderr": ""})
+            status = (await _next_op(bob, "result"))["result"]
+            assert status["branch"] == "main" and status["files"][0]["path"] == "a.py"
+            assert status["root"] == "D:/repo"
+            await bob.send_json(
+                {
+                    "op": "git",
+                    "id": 6,
+                    "action": "commit",
+                    "cwd": "D:/repo",
+                    "args": {"message": "x"},
+                }
+            )
+            assert (await _next_op(bob, "error"))["code"] == "FORBIDDEN"
+            await bob.send_json({"op": "call", "id": 7, "method": "fs/writeFile", "params": {}})
+            assert (await _next_op(bob, "error"))["code"] == "FORBIDDEN"
+            await alice.send_json(
+                {
+                    "op": "git",
+                    "id": 8,
+                    "action": "commit",
+                    "cwd": "D:/repo",
+                    "args": {"message": "x"},
+                }
+            )
+            rpc = await _expect_rpc(conn, "command/exec")
+            assert rpc["params"]["command"][-3:] == ["commit", "-m", "x"]
+            assert rpc["params"]["sandboxPolicy"] == {"type": "dangerFullAccess"}
+            await _reply(conn, rpc, {"exitCode": 0, "stdout": "[main 1a2b] x", "stderr": ""})
+            assert (await _next_op(alice, "result"))["result"]["ok"] is True
+
+            # Terminal: owner only, a PTY shell bound to the spawning browser.
+            await bob.send_json({"op": "call", "id": 9, "method": "process/spawn", "params": {}})
+            assert (await _next_op(bob, "error"))["code"] == "FORBIDDEN"
+            await alice.send_json(
+                {"op": "call", "id": 10, "method": "process/spawn", "params": {"cwd": "D:/repo"}}
+            )
+            rpc = await _expect_rpc(conn, "process/spawn")
+            assert rpc["params"]["command"][0] == "powershell.exe"
+            assert rpc["params"]["tty"] is True and rpc["params"]["cwd"] == "D:/repo"
+            handle = rpc["params"]["processHandle"]
+            await _reply(conn, rpc, {})
+            assert (await _next_op(alice, "result"))["result"] == {"processHandle": handle}
+            await conn.send_json(
+                {
+                    "t": "rpc",
+                    "m": {
+                        "method": "process/outputDelta",
+                        "params": {"processHandle": handle, "deltaBase64": "UFM+"},
+                    },
+                }
+            )
+            await conn.send_json(
+                {"t": "rpc", "m": {"method": "thread/started", "params": {"thread": {"id": "t9"}}}}
+            )
+            ev = await _next_op(alice, "event")
+            assert ev["method"] == "process/outputDelta"
+            # Bob's next event is the shared one: terminal output never reached him.
+            assert (await _next_op(bob, "event"))["method"] == "thread/started"
+            await alice.send_json(
+                {
+                    "op": "call",
+                    "id": 11,
+                    "method": "process/writeStdin",
+                    "params": {"processHandle": "web-not-mine", "deltaBase64": "eA=="},
+                }
+            )
+            assert (await _next_op(alice, "error"))["code"] == "FORBIDDEN"
+
+    assert srv.services is not None
+    actions = {row.action for row in srv.services.audit_repo.query(actor="alice", limit=50)}
+    assert {"codex_hub.rpc.git.commit", "codex_hub.rpc.process/spawn"} <= actions

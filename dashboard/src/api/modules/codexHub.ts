@@ -164,6 +164,80 @@ export type CodexSessionFrame =
   | ({ op: "request" } & CodexPendingRequest)
   | { op: "resolved"; request_id: string };
 
+export type CodexGitAction =
+  | "status"
+  | "diff"
+  | "log"
+  | "branches"
+  | "stage"
+  | "unstage"
+  | "commit"
+  | "checkout";
+
+export interface CodexGitFile {
+  index: string;
+  worktree: string;
+  path: string;
+  orig?: string;
+}
+
+export interface CodexGitStatus {
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: CodexGitFile[];
+  truncated: boolean;
+  /** Repository top level; status paths are relative to it. */
+  root: string;
+}
+
+export interface CodexGitCommit {
+  sha: string;
+  short: string;
+  author: string;
+  at: number;
+  subject: string;
+}
+
+export interface CodexDirEntry {
+  fileName: string;
+  isDirectory: boolean;
+  isFile: boolean;
+}
+
+export function utf8ToBase64(text: string): string {
+  let bin = "";
+  for (const byte of new TextEncoder().encode(text)) {
+    bin += String.fromCharCode(byte);
+  }
+  return btoa(bin);
+}
+
+export function base64ToBytes(data: string): Uint8Array {
+  const bin = atob(data);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Join a child name onto a remote path, keeping that machine's separator. */
+export function joinRemotePath(dir: string, name: string): string {
+  const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+  return dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`;
+}
+
+/** Is `path` the workspace `root` or inside it (POSIX or Windows paths)? */
+export function remotePathWithin(path: string, root: string): boolean {
+  const norm = (p: string) => {
+    const s = p.replace(/\\/g, "/").replace(/\/+$/, "");
+    return /^[a-zA-Z]:/.test(s) ? s.toLowerCase() : s;
+  };
+  const a = norm(path);
+  const b = norm(root);
+  return a === b || a.startsWith(`${b}/`);
+}
+
 export class CodexRpcError extends Error {
   code: string;
   constructor(code: string, message: string) {
@@ -270,6 +344,15 @@ export class CodexNodeSession {
     answer: { result?: unknown; error?: { code: number; message: string } },
   ): Promise<unknown> {
     return this.send({ op: "respond", request_id: requestId, ...answer });
+  }
+
+  /** Fixed git action in a workspace; the server builds the command line. */
+  git<T = unknown>(
+    action: CodexGitAction,
+    cwd: string,
+    args: Record<string, unknown> = {},
+  ): Promise<T> {
+    return this.send({ op: "git", action, cwd, args }) as Promise<T>;
   }
 
   close(): void {
