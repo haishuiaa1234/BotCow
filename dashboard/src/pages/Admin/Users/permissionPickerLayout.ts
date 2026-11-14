@@ -61,7 +61,7 @@ const NAV_PERMISSION_CHIPS: readonly {
   {
     key: "workbench",
     labelKey: "nav.workbench",
-    permissions: ["terminal", "browser"],
+    permissions: ["terminal", "browser", "codex_hub"],
   },
   {
     key: "remote-desktop",

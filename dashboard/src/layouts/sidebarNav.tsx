@@ -20,7 +20,6 @@ import {
   Shield,
   PanelsTopLeft,
   FlaskConical,
-  SquareTerminal,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
@@ -82,7 +81,6 @@ export const SIDEBAR_NAV_KEYS = [
   "workbench",
   "remote-desktop",
   "acp",
-  "codex-hub",
   "admin-users",
   "admin-feedback",
   "models",
@@ -138,7 +136,6 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "workbench",
   "remote-desktop",
   "acp",
-  "codex-hub",
   "admin-users",
   "admin-feedback",
   "models",
@@ -288,14 +285,6 @@ export function buildNavSections(
       labelKey: "nav.acp",
     });
   }
-  // Codex Hub: team-scoped (roles live per team), so every user may open it.
-  controlItems.push({
-    key: "codex-hub",
-    path: "/codex",
-    icon: <SquareTerminal size={iconSize} strokeWidth={iconStroke} />,
-    labelKey: "nav.codexHub",
-    badge: "Beta",
-  });
   if (controlItems.length > 0) {
     sections.push({
       id: "control",

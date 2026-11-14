@@ -1,6 +1,7 @@
-import { useCallback, useMemo } from "react";
+import { lazy, Suspense, useCallback, useMemo } from "react";
+import { Spin } from "antd";
 import { useTranslation } from "react-i18next";
-import { Globe, Server, TerminalSquare } from "lucide-react";
+import { Globe, Server, SquareTerminal, TerminalSquare } from "lucide-react";
 import PageShell from "../../../layouts/PageShell";
 import { usePathTabs } from "../../../hooks/usePathTabs";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
@@ -10,18 +11,22 @@ import RemoteBrowserPage from "../RemoteBrowser";
 import CloudHostsPage from "../CloudHosts";
 import styles from "./index.module.less";
 
-export type WorkbenchTab = "terminal" | "browser" | "cloud";
+const CodexHubPage = lazy(() => import("../../Codex"));
+
+export type WorkbenchTab = "terminal" | "browser" | "cloud" | "codex";
 
 const WORKBENCH_TABS = [
   "browser",
   "terminal",
   "cloud",
+  "codex",
 ] as const satisfies readonly WorkbenchTab[];
 
 const TAB_ICONS = {
   browser: Globe,
   terminal: TerminalSquare,
   cloud: Server,
+  codex: SquareTerminal,
 } as const;
 
 interface WorkbenchPageProps {
@@ -38,12 +43,13 @@ export default function WorkbenchPage({
     (tab: WorkbenchTab) =>
       tab === "cloud"
         ? userCanAny(user, ["browser", "terminal"])
+        : tab === "codex"
+        ? userCan(user, "codex_hub")
         : userCan(user, tab),
     [user],
   );
-  const defaultTab: WorkbenchTab = userCan(user, "browser")
-    ? "browser"
-    : "terminal";
+  const defaultTab: WorkbenchTab =
+    WORKBENCH_TABS.find((tab) => isAllowed(tab)) ?? "terminal";
 
   const { activeTab, handleTabChange, isMounted } = usePathTabs({
     basePath: "/workbench",
@@ -110,6 +116,20 @@ export default function WorkbenchPage({
             aria-hidden={activeTab !== "cloud"}
           >
             <CloudHostsPage isVisible={isVisible && activeTab === "cloud"} />
+          </div>
+        )}
+        {isMounted("codex") && (
+          <div
+            className={styles.panel}
+            style={{ display: activeTab === "codex" ? "flex" : "none" }}
+            aria-hidden={activeTab !== "codex"}
+          >
+            <Suspense fallback={<Spin />}>
+              <CodexHubPage
+                embedded
+                isVisible={isVisible && activeTab === "codex"}
+              />
+            </Suspense>
           </div>
         )}
       </div>

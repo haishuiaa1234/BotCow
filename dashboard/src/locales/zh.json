@@ -5428,7 +5428,8 @@
     "tabs": {
       "terminal": "终端",
       "browser": "浏览器",
-      "cloud": "云服务器"
+      "cloud": "云服务器",
+      "codex": "Codex 协作"
     }
   },
   "remoteDesktopHub": {

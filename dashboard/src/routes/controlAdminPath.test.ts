@@ -46,6 +46,22 @@ describe("pathPermissionKeys", () => {
     expect(pathPermissionKeys("/remote-browser")).toEqual([...PERM.browser]);
   });
 
+  it("puts Codex Hub in the workbench behind the codex_hub module", () => {
+    expect(pathPermissionKeys("/workbench/codex")).toEqual(["codex_hub"]);
+    expect(pathPermissionKeys("/codex")).toEqual(["codex_hub"]);
+    expect(resolveSelectedKey("/workbench/codex")).toBe("workbench");
+    expect(
+      routeConfigs.find((route) => route.path === "/codex")?.element,
+    ).toMatchObject({ props: { to: "/workbench/codex" } });
+    const onlyCodex = { role: "user", permissions: ["codex_hub"] };
+    expect(canAccessPath(onlyCodex, "/workbench/codex")).toBe(true);
+    expect(canAccessPath(onlyCodex, "/workbench")).toBe(true);
+    expect(canAccessPath(onlyCodex, "/workbench/terminal")).toBe(false);
+    expect(
+      canAccessPath({ role: "user", permissions: ["terminal"] }, "/codex"),
+    ).toBe(false);
+  });
+
   it("matches remote desktop hub tabs and acp", () => {
     expect(pathPermissionKeys("/remote-desktop")).toEqual([
       "desktop",

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from octop.api.deps import current_user, get_server, resolve_user_from_token
+from octop.api.deps import get_server, require_permission, resolve_user_from_token
 from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub import ops
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
@@ -37,10 +37,14 @@ from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.errors import OctopError
 from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Module permission (roles → "Workbench / Codex Hub"); team roles apply on top.
+_codex_user = require_permission("codex_hub")
 
 _AUDITED_METHODS = frozenset(
     {
@@ -149,14 +153,14 @@ def _node_out(server: Any, payload: dict[str, Any]) -> NodeOut:
 
 @router.get("/codex/teams", summary="List my Codex teams", response_model=list[TeamOut])
 async def list_teams(
-    user: User = Depends(current_user), server: Any = Depends(get_server)
+    user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> list[TeamOut]:
     return [TeamOut(**t) for t in _service(server).list_teams(user)]
 
 
 @router.post("/codex/teams", summary="Create a Codex team", response_model=TeamOut)
 async def create_team(
-    body: TeamBody, user: User = Depends(current_user), server: Any = Depends(get_server)
+    body: TeamBody, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> TeamOut:
     return TeamOut(
         **_service(server).create_team(user, name=body.name, description=body.description)
@@ -167,7 +171,7 @@ async def create_team(
 async def update_team(
     team_id: str,
     body: TeamBody,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> TeamOut:
     return TeamOut(
@@ -182,7 +186,7 @@ async def update_team(
     response_model=OkOut,
 )
 async def delete_team(
-    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+    team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> OkOut:
     for node_id in _service(server).delete_team(user, team_id):
         await _relay(server).disconnect_node(node_id)
@@ -198,7 +202,7 @@ async def delete_team(
     response_model=list[MemberOut],
 )
 async def list_members(
-    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+    team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> list[MemberOut]:
     return [MemberOut(**m) for m in _service(server).list_members(user, team_id)]
 
@@ -212,7 +216,7 @@ async def list_members(
 async def add_member(
     team_id: str,
     body: MemberAddBody,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> OkOut:
     _service(server).add_member(user, team_id, username=body.username, role=body.role)
@@ -228,7 +232,7 @@ async def update_member(
     team_id: str,
     user_id: int,
     body: MemberPatchBody,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> OkOut:
     _service(server).update_member(user, team_id, user_id, role=body.role)
@@ -243,7 +247,7 @@ async def update_member(
 async def remove_member(
     team_id: str,
     user_id: int,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> OkOut:
     _service(server).remove_member(user, team_id, user_id)
@@ -259,7 +263,7 @@ async def remove_member(
     response_model=list[NodeOut],
 )
 async def list_nodes(
-    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+    team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> list[NodeOut]:
     return [_node_out(server, n) for n in _service(server).list_nodes(user, team_id)]
 
@@ -276,7 +280,7 @@ async def list_nodes(
 async def create_node(
     team_id: str,
     body: NodeBody,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> NodeTokenOut:
     node, token = _service(server).create_node(user, team_id, name=body.name, shared=body.shared)
@@ -287,7 +291,7 @@ async def create_node(
 async def update_node(
     node_id: str,
     body: NodeBody,
-    user: User = Depends(current_user),
+    user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> NodeOut:
     node = _service(server).update_node(user, node_id, name=body.name, shared=body.shared)
@@ -301,7 +305,7 @@ async def update_node(
     response_model=NodeTokenOut,
 )
 async def rotate_node_token(
-    node_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+    node_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> NodeTokenOut:
     svc = _service(server)
     token = svc.rotate_token(user, node_id)
@@ -312,7 +316,7 @@ async def rotate_node_token(
 
 @router.delete("/codex/nodes/{node_id}", summary="Remove a machine", response_model=OkOut)
 async def delete_node(
-    node_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+    node_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> OkOut:
     _service(server).delete_node(user, node_id)
     await _relay(server).disconnect_node(node_id)
@@ -443,6 +447,9 @@ async def node_session_ws(
     server = websocket.app.state.octop_server
     try:
         user = resolve_user_from_token(server, _bearer(websocket, token))
+        if not user_has_permission(user, "codex_hub"):
+            await websocket.close(code=4003, reason="FORBIDDEN")
+            return
         ctx = await asyncio.to_thread(_service(server).node_context, user, node_id)
     except OctopError as exc:
         await websocket.close(code=4003, reason=exc.code.value)

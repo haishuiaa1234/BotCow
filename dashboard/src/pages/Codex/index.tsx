@@ -56,7 +56,15 @@ function writePref(value: string): void {
 const isManager = (role: CodexTeamRole | null | undefined) =>
   role === "owner" || role === "admin";
 
-export default function CodexHubPage() {
+export default function CodexHubPage({
+  embedded = false,
+  isVisible = true,
+}: {
+  /** Rendered as a workbench tab: no page shell, fills the panel. */
+  embedded?: boolean;
+  /** False while the workbench shows another tab (pauses machine polling). */
+  isVisible?: boolean;
+} = {}) {
   const { t } = useTranslation();
   const [teams, setTeams] = useState<CodexTeam[]>([]);
   const [teamId, setTeamId] = useState<string | null>(readPref());
@@ -113,10 +121,14 @@ export default function CodexHubPage() {
   useEffect(() => {
     if (teamId) writePref(teamId);
     setNodeId(null);
+  }, [teamId]);
+
+  useEffect(() => {
+    if (!isVisible) return;
     void loadNodes();
     const timer = setInterval(() => void loadNodes(), NODE_POLL_MS);
     return () => clearInterval(timer);
-  }, [teamId, loadNodes]);
+  }, [isVisible, loadNodes]);
 
   const canConnect = !!team && team.my_role !== "viewer";
 
@@ -230,49 +242,46 @@ export default function CodexHubPage() {
     />
   );
 
-  return (
-    <PageShell
-      title={t("pageShell.codexHub.title")}
-      subtitle={t("pageShell.codexHub.subtitle")}
-      actions={actions}
-    >
-      {!loading && teams.length === 0 ? (
-        <EmptyState
-          title={t("codexHub.team.emptyTitle")}
-          description={t("codexHub.team.emptyHint")}
-          actionLabel={t("codexHub.team.create")}
-          onAction={() => setTeamModal("create")}
-        />
-      ) : node ? (
-        <NodeWorkspace key={node.node_id} node={node} sidebarTop={switcher} />
-      ) : (
-        <div className={styles.app}>
-          <aside className={styles.sidebar}>{switcher}</aside>
-          <main className={styles.appMain}>
-            <div className={styles.workspaceEmpty}>
-              <Empty
-                description={
-                  nodes.length === 0
-                    ? t("codexHub.node.empty")
-                    : t("codexHub.node.pick")
-                }
-              >
-                {canConnect && (
-                  <Button
-                    type="primary"
-                    icon={<Zap size={14} />}
-                    loading={connecting}
-                    onClick={() => void connectThisMachine()}
-                  >
-                    {t("codexHub.connect.quick")}
-                  </Button>
-                )}
-              </Empty>
-            </div>
-          </main>
-        </div>
-      )}
+  const content =
+    !loading && teams.length === 0 ? (
+      <EmptyState
+        title={t("codexHub.team.emptyTitle")}
+        description={t("codexHub.team.emptyHint")}
+        actionLabel={t("codexHub.team.create")}
+        onAction={() => setTeamModal("create")}
+      />
+    ) : node ? (
+      <NodeWorkspace key={node.node_id} node={node} sidebarTop={switcher} />
+    ) : (
+      <div className={styles.app}>
+        <aside className={styles.sidebar}>{switcher}</aside>
+        <main className={styles.appMain}>
+          <div className={styles.workspaceEmpty}>
+            <Empty
+              description={
+                nodes.length === 0
+                  ? t("codexHub.node.empty")
+                  : t("codexHub.node.pick")
+              }
+            >
+              {canConnect && (
+                <Button
+                  type="primary"
+                  icon={<Zap size={14} />}
+                  loading={connecting}
+                  onClick={() => void connectThisMachine()}
+                >
+                  {t("codexHub.connect.quick")}
+                </Button>
+              )}
+            </Empty>
+          </div>
+        </main>
+      </div>
+    );
 
+  const dialogs = (
+    <>
       <TeamModal
         mode={teamModal}
         team={team}
@@ -321,6 +330,27 @@ export default function CodexHubPage() {
           onError={fail}
         />
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className={styles.embedded}>
+        <div className={styles.embeddedBar}>{actions}</div>
+        <div className={styles.embeddedBody}>{content}</div>
+        {dialogs}
+      </div>
+    );
+  }
+
+  return (
+    <PageShell
+      title={t("pageShell.codexHub.title")}
+      subtitle={t("pageShell.codexHub.subtitle")}
+      actions={actions}
+    >
+      {content}
+      {dialogs}
     </PageShell>
   );
 }

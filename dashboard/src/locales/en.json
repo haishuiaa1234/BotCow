@@ -5428,7 +5428,8 @@
     "tabs": {
       "terminal": "Terminal",
       "browser": "Browser",
-      "cloud": "Cloud Servers"
+      "cloud": "Cloud Servers",
+      "codex": "Codex Hub"
     }
   },
   "remoteDesktopHub": {

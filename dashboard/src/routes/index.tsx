@@ -12,7 +12,6 @@ const PersonalizationPage = lazy(
   () => import("../pages/Agent/Personalization"),
 );
 const ACPPage = lazy(() => import("../pages/Agent/ACP"));
-const CodexHubPage = lazy(() => import("../pages/Codex"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
 
 // Lazy-loaded pages — Control
@@ -76,12 +75,12 @@ export const pathToKey: Record<string, string> = {
   "/agent-config": "agent-config",
   // Control
   "/acp": "acp",
-  "/codex": "codex-hub",
   "/channels": "channels",
   "/workbench": "workbench",
   "/workbench/terminal": "workbench",
   "/workbench/browser": "workbench",
   "/workbench/cloud": "workbench",
+  "/workbench/codex": "workbench",
   "/terminal": "workbench",
   "/remote-browser": "workbench",
   "/remote-desktop": "remote-desktop",
@@ -116,6 +115,7 @@ export const FULLSCREEN_PATHS = new Set([
   "/workbench/terminal",
   "/workbench/browser",
   "/workbench/cloud",
+  "/workbench/codex",
   "/chat",
   "/remote-desktop",
   "/remote-desktop/desktop",
@@ -188,7 +188,8 @@ export const routeConfigs: RouteConfig[] = [
 
   // Control (RequirePermission via pathPermissionKeys in MainLayout)
   { path: "/acp", element: <ACPPage /> },
-  { path: "/codex", element: <CodexHubPage /> },
+  // Codex Hub now lives in the workbench.
+  { path: "/codex", element: <RedirectPreserveSearch to="/workbench/codex" /> },
   {
     path: "/channels",
     element: <RedirectPreserveSearch to="/personalization/channels" />,
@@ -198,6 +199,7 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/terminal", element: null },
   { path: "/workbench/browser", element: null },
   { path: "/workbench/cloud", element: null },
+  { path: "/workbench/codex", element: null },
   {
     path: "/terminal",
     element: <RedirectPreserveSearch to="/workbench/terminal" />,

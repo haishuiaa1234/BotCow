@@ -33,9 +33,10 @@ export const PERM = {
   knowledgeSettings: ["knowledge_settings"],
   knowledgeBasesPage: ["knowledge_bases", "knowledge_settings"],
   bridge: ["bridge"],
-  workbench: ["browser", "terminal"],
+  workbench: ["browser", "terminal", "codex_hub"],
   browser: ["browser"],
   terminal: ["terminal"],
+  codexHub: ["codex_hub"],
   desktop: ["desktop"],
   mobile: ["mobile"],
   usersPage: [
@@ -309,6 +310,9 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   }
   if (pathname === "/workbench/browser" || pathname === "/remote-browser") {
     return PERM.browser;
+  }
+  if (pathname === "/workbench/codex" || pathname === "/codex") {
+    return PERM.codexHub;
   }
   if (pathname === "/workbench" || pathname.startsWith("/workbench/")) {
     return PERM.workbench;

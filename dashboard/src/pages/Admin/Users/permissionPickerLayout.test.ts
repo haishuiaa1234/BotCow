@@ -22,6 +22,7 @@ const CATALOG = [
   "bridge",
   "terminal",
   "browser",
+  "codex_hub",
   "desktop",
   "mobile",
   "users",
@@ -154,7 +155,7 @@ describe("buildPermissionPickerGroups", () => {
             kind: "page",
             id: "workbench",
             title: "nav.workbench",
-            keys: ["terminal", "browser"],
+            keys: ["terminal", "browser", "codex_hub"],
           },
           {
             kind: "page",

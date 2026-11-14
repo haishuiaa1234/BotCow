@@ -388,7 +388,7 @@ export default function ChatComposer({
         }
         onPaste={onPaste}
         onKeyDown={onKeyDown}
-        autoSize={{ minRows: 1, maxRows: 10 }}
+        autoSize={{ minRows: 3, maxRows: 16 }}
         placeholder={
           running
             ? t("codexHub.composer.steerPlaceholder")

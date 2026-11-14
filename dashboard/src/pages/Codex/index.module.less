@@ -948,3 +948,32 @@
     word-break: break-all;
   }
 }
+
+/* Workbench tab: fill the panel instead of the page viewport. */
+.embedded {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+.embeddedBar {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.embeddedBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  .app {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}

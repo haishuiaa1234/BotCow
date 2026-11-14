@@ -13,15 +13,17 @@ from tests.support.auth import create_user
 from tests.support.http import ASGIWebSocketSession, ws_connect, ws_token
 
 Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
+# Codex Hub is a role-granted module ("Workbench / Codex Hub").
+_CODEX = ["codex_hub"]
 
 
 async def _team_with_node(
     client: httpx.AsyncClient, admin: dict[str, str], *, shared: bool = True
 ) -> dict[str, Any]:
-    alice = await create_user(client, admin, username="alice")
-    bob = await create_user(client, admin, username="bob")
-    carol = await create_user(client, admin, username="carol")
-    dave = await create_user(client, admin, username="dave")
+    alice = await create_user(client, admin, username="alice", permissions=_CODEX)
+    bob = await create_user(client, admin, username="bob", permissions=_CODEX)
+    carol = await create_user(client, admin, username="carol", permissions=_CODEX)
+    dave = await create_user(client, admin, username="dave", permissions=_CODEX)
     r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
     assert r.status_code == 200, r.text
     team = r.json()
@@ -115,6 +117,28 @@ async def test_team_roles_and_membership(env: Env) -> None:
     r = await client.delete(f"/api/codex/teams/{tid}/members/{bob_id}", headers=ctx["bob"])
     assert r.status_code == 200
     assert (await client.get("/api/codex/teams", headers=ctx["bob"])).json() == []
+
+
+@pytest.mark.asyncio
+async def test_module_permission_required(env: Env) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    erin = await create_user(client, admin, username="erin", permissions=[])
+    r = await client.get("/api/codex/teams", headers=erin)
+    assert r.status_code == 403
+    assert r.json()["error"]["details"]["permission"] == "codex_hub"
+    # Admins bypass module permissions.
+    assert (await client.get("/api/codex/teams", headers=admin)).status_code == 200
+    # Team membership alone is not enough: the machine socket is refused too.
+    r = await client.post(
+        f"/api/codex/teams/{ctx['team_id']}/members",
+        json={"username": "erin", "role": "member"},
+        headers=ctx["alice"],
+    )
+    assert r.status_code == 200
+    with pytest.raises(WebSocketDisconnect):
+        async with _browser(client, ctx["node_id"], erin):
+            pass
 
 
 @pytest.mark.asyncio
