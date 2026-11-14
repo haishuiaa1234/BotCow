@@ -1,0 +1,246 @@
+import { getWsUrl } from "../config";
+import { getAuthToken, request } from "../request";
+
+export type CodexTeamRole = "owner" | "admin" | "member" | "viewer";
+export type CodexNodeAccess = "operate" | "view" | "none";
+
+export interface CodexTeam {
+  team_id: string;
+  name: string;
+  description: string | null;
+  owner_user_id: number;
+  my_role: CodexTeamRole | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CodexMember {
+  user_id: number;
+  username: string;
+  display_name: string | null;
+  role: CodexTeamRole;
+  created_at: number;
+}
+
+export interface CodexNode {
+  node_id: string;
+  team_id: string;
+  name: string;
+  shared: boolean;
+  owner_user_id: number;
+  owner_username: string | null;
+  hostname: string | null;
+  platform: string | null;
+  codex_version: string | null;
+  last_seen_at: number | null;
+  access: CodexNodeAccess;
+  created_at: number;
+  online: boolean;
+  viewers: string[];
+}
+
+export interface CodexNodeToken {
+  node: CodexNode;
+  token: string;
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  body: JSON.stringify(body),
+});
+
+export const codexHubApi = {
+  listTeams: () => request<CodexTeam[]>("/codex/teams"),
+  createTeam: (body: { name: string; description?: string | null }) =>
+    request<CodexTeam>("/codex/teams", json(body)),
+  updateTeam: (
+    teamId: string,
+    body: { name: string; description?: string | null },
+  ) =>
+    request<CodexTeam>(`/codex/teams/${teamId}`, {
+      ...json(body),
+      method: "PATCH",
+    }),
+  deleteTeam: (teamId: string) =>
+    request(`/codex/teams/${teamId}`, { method: "DELETE" }),
+
+  listMembers: (teamId: string) =>
+    request<CodexMember[]>(`/codex/teams/${teamId}/members`),
+  addMember: (teamId: string, body: { username: string; role: string }) =>
+    request(`/codex/teams/${teamId}/members`, json(body)),
+  updateMember: (teamId: string, userId: number, role: string) =>
+    request(`/codex/teams/${teamId}/members/${userId}`, {
+      ...json({ role }),
+      method: "PATCH",
+    }),
+  removeMember: (teamId: string, userId: number) =>
+    request(`/codex/teams/${teamId}/members/${userId}`, { method: "DELETE" }),
+
+  listNodes: (teamId: string) =>
+    request<CodexNode[]>(`/codex/teams/${teamId}/nodes`),
+  createNode: (teamId: string, body: { name: string; shared: boolean }) =>
+    request<CodexNodeToken>(`/codex/teams/${teamId}/nodes`, json(body)),
+  updateNode: (nodeId: string, body: { name: string; shared: boolean }) =>
+    request<CodexNode>(`/codex/nodes/${nodeId}`, {
+      ...json(body),
+      method: "PATCH",
+    }),
+  rotateNodeToken: (nodeId: string) =>
+    request<CodexNodeToken>(`/codex/nodes/${nodeId}/token`, {
+      method: "POST",
+    }),
+  deleteNode: (nodeId: string) =>
+    request(`/codex/nodes/${nodeId}`, { method: "DELETE" }),
+};
+
+/** Shell command a member runs on their machine to bring it online. */
+export function codexConnectCommand(token: string): string {
+  const origin = new URL(getWsUrl("/"), window.location.href);
+  const server = `${origin.protocol === "wss:" ? "https:" : "http:"}//${
+    origin.host
+  }`;
+  return `octop codex connect --server ${server} --token ${token}`;
+}
+
+// ── live node session ───────────────────────────────────────────────────
+
+export interface CodexPendingRequest {
+  request_id: string;
+  method: string;
+  params: Record<string, unknown> | null;
+  thread_id: string | null;
+  created_at: number;
+}
+
+export type CodexSessionFrame =
+  | {
+      op: "hello" | "node";
+      online: boolean;
+      info: Record<string, unknown> | null;
+      requests: CodexPendingRequest[];
+      access?: CodexNodeAccess;
+      is_node_owner?: boolean;
+    }
+  | {
+      op: "event";
+      method: string;
+      params: Record<string, unknown> | null;
+      thread_id: string | null;
+    }
+  | ({ op: "request" } & CodexPendingRequest)
+  | { op: "resolved"; request_id: string };
+
+export class CodexRpcError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+type Waiter = {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+};
+
+/**
+ * One dashboard session for a Codex machine: allow-listed app-server calls,
+ * live events, and approval answers over `/api/codex/nodes/{id}/ws`.
+ */
+export class CodexNodeSession {
+  private ws: WebSocket | null = null;
+  private seq = 0;
+  private waiters = new Map<number, Waiter>();
+  private closed = false;
+  private retry = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly nodeId: string;
+  private readonly onFrame: (frame: CodexSessionFrame) => void;
+  private readonly onSocket: (open: boolean) => void;
+
+  constructor(
+    nodeId: string,
+    onFrame: (frame: CodexSessionFrame) => void,
+    onSocket: (open: boolean) => void,
+  ) {
+    this.nodeId = nodeId;
+    this.onFrame = onFrame;
+    this.onSocket = onSocket;
+    this.open();
+  }
+
+  private open(): void {
+    const token = getAuthToken() ?? "";
+    const base = getWsUrl(`/codex/nodes/${this.nodeId}/ws`);
+    const ws = new WebSocket(`${base}?${new URLSearchParams({ token })}`);
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0;
+      this.onSocket(true);
+    };
+    ws.onmessage = (ev) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (msg.op === "result" || msg.op === "error") {
+        const waiter = this.waiters.get(Number(msg.id));
+        if (!waiter) return;
+        this.waiters.delete(Number(msg.id));
+        if (msg.op === "result") waiter.resolve(msg.result);
+        else
+          waiter.reject(
+            new CodexRpcError(String(msg.code ?? ""), String(msg.message)),
+          );
+        return;
+      }
+      if (msg.op === "pong") return;
+      this.onFrame(msg as unknown as CodexSessionFrame);
+    };
+    ws.onclose = () => {
+      this.onSocket(false);
+      for (const waiter of this.waiters.values()) {
+        waiter.reject(new CodexRpcError("DISCONNECTED", "disconnected"));
+      }
+      this.waiters.clear();
+      if (this.closed) return;
+      const delay = Math.min(1000 * 2 ** this.retry, 15000);
+      this.retry += 1;
+      this.timer = setTimeout(() => this.open(), delay);
+    };
+  }
+
+  private send(payload: Record<string, unknown>): Promise<unknown> {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new CodexRpcError("DISCONNECTED", "not connected"));
+    }
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.waiters.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ ...payload, id }));
+    });
+  }
+
+  call<T = unknown>(
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<T> {
+    return this.send({ op: "call", method, params }) as Promise<T>;
+  }
+
+  respond(
+    requestId: string,
+    answer: { result?: unknown; error?: { code: number; message: string } },
+  ): Promise<unknown> {
+    return this.send({ op: "respond", request_id: requestId, ...answer });
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.ws?.close();
+  }
+}

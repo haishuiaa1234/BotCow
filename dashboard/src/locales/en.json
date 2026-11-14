@@ -278,7 +278,10 @@
     "MFA_LAST_FACTOR": "Cannot remove the last MFA factor.",
     "WEBAUTHN_CONFIG_INVALID": "Passkeys are not available on this address yet. An administrator needs to enter this site’s domain and full URL under App settings → Passkeys. If that is already saved, open the exact URL that was registered. localhost does not need this setup.",
     "WEBAUTHN_INVALID_DOMAIN": "Passkeys need a hostname. Open 智能工作台 via http://localhost (not an IP address such as 127.0.0.1).",
-    "WEBAUTHN_LOGIN_DISABLED": "Passkey sign-in on the login page is turned off. An administrator can enable it under App settings → Passkeys."
+    "WEBAUTHN_LOGIN_DISABLED": "Passkey sign-in on the login page is turned off. An administrator can enable it under App settings → Passkeys.",
+    "CODEX_TEAM_NOT_FOUND": "Codex team not found, or you are not a member.",
+    "CODEX_NODE_NOT_FOUND": "Codex machine not found, or you do not have access.",
+    "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again."
   },
   "nav": {
     "chat": "Conversation",
@@ -361,7 +364,8 @@
     "saveFailed": "Could not save the navigation layout",
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
-    "passkeys": "Passkeys"
+    "passkeys": "Passkeys",
+    "codexHub": "Codex Hub"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -7513,6 +7517,10 @@
     "adminSharedModels": {
       "title": "Shared Models",
       "subtitle": "Manage model presets shared with all users, so every expert uses the same setup"
+    },
+    "codexHub": {
+      "title": "Codex Hub",
+      "subtitle": "Bring teammates' local Codex online: same local sessions, shared from the web with team roles"
     }
   },
   "remoteAndroid": {
@@ -7898,5 +7906,91 @@
     "failed": "Polish failed. Please try again later.",
     "emptyResult": "The model returned an empty result"
   },
-  "desktopChrome": {}
+  "desktopChrome": {},
+  "codexHub": {
+    "failed": "Something went wrong",
+    "done": "Done",
+    "item": {
+      "plan": "Plan",
+      "reasoning": "Reasoning",
+      "fileChange": "File changes",
+      "tool": "Tool",
+      "webSearch": "Web search"
+    },
+    "node": {
+      "title": "Machines",
+      "add": "Add machine",
+      "empty": "No machines yet. Click Add machine and run the connector on your computer.",
+      "pick": "Pick a machine on the left to view and continue its Codex sessions.",
+      "offlineTitle": "Machine offline",
+      "offlineHint": "Run octop codex connect on that machine and it will come online here.",
+      "reconnecting": "Reconnecting",
+      "shared": "Team",
+      "private": "Only me",
+      "makeShared": "Share with team",
+      "makePrivate": "Make private",
+      "rotateToken": "Reset connector token",
+      "rotateConfirm": "The old token stops working and the current connection is dropped. Continue?",
+      "delete": "Remove machine",
+      "deleteConfirm": "Remove machine \"{{name}}\"? Local sessions are not deleted.",
+      "viewers": "Watching: {{names}}",
+      "tokenTitle": "Run the connector on that machine",
+      "tokenHint": "Copy this command and run it on the computer you are connecting. The token is shown only once.",
+      "installHint": "The machine needs the Codex CLI (codex, signed in) and Octop (pip install octop or uv tool install octop). Add --workspace-root <dir> to keep web sessions inside that directory.",
+      "name": "Machine name",
+      "namePlaceholder": "e.g. Alex's MacBook",
+      "shareLabel": "Share with team",
+      "shareHint": "Shared machines can be used by members and watched by viewers; otherwise only you can use it. Teammates always run under your local config.toml approval and sandbox policy."
+    },
+    "thread": {
+      "title": "Sessions",
+      "refresh": "Refresh",
+      "new": "New session",
+      "empty": "No sessions",
+      "current": "Session",
+      "draft": "New session",
+      "interrupt": "Stop",
+      "noItems": "This session is empty",
+      "draftHint": "Type a task to start a new session. It is saved in this machine's ~/.codex, so codex resume works locally too.",
+      "running": "Codex is working…",
+      "cwdPlaceholder": "Working directory (empty = machine default)",
+      "inputPlaceholder": "Message Codex — Enter to send, Shift+Enter for a new line"
+    },
+    "access": {
+      "operate": "Can operate",
+      "view": "View only",
+      "none": "No access"
+    },
+    "request": {
+      "title": "Codex is asking: {{method}}",
+      "accept": "Approve",
+      "acceptForSession": "Approve for this session",
+      "decline": "Decline",
+      "viewOnly": "Viewers cannot answer requests"
+    },
+    "team": {
+      "members": "Members",
+      "create": "New team",
+      "edit": "Edit team",
+      "delete": "Delete team",
+      "deleteConfirm": "Delete team \"{{name}}\"? Its machines are removed and disconnected.",
+      "emptyTitle": "No Codex teams yet",
+      "emptyHint": "Create a team, add members and their local Codex machines, and work together online.",
+      "name": "Team name",
+      "description": "Description",
+      "rolesHint": "Owner: everything. Admin: manage members and machines. Member: connect own machines and use shared ones. Viewer: watch shared machines only.",
+      "usernamePlaceholder": "Octop username",
+      "addMember": "Add",
+      "user": "User",
+      "role": "Role",
+      "remove": "Remove",
+      "leave": "Leave team"
+    },
+    "role": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "viewer": "Viewer"
+    }
+  }
 }

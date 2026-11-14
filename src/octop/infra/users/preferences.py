@@ -34,6 +34,7 @@ SIDEBAR_NAV_KEYS = frozenset(
         "workbench",
         "remote-desktop",
         "acp",
+        "codex-hub",
         "admin-users",
         "admin-feedback",
         "models",

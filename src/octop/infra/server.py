@@ -25,6 +25,7 @@ from octop.infra.agents.manager import AgentManager
 from octop.infra.agents.plugins.manager import PluginManager
 from octop.infra.agents.providers.store import sync_provider_preset_models
 from octop.infra.agents.subagents.catalog import SubagentCatalog, default_package_root
+from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.control.mobile.config_probe import ensure_mobile_capabilities_probed
 from octop.infra.cron.manager import CronManager
 from octop.infra.db.factory import open_database, should_defer_control_plane_db
@@ -327,6 +328,7 @@ class OctopServer:
         self.subagent_catalog: SubagentCatalog | None = None
         self.plugin_manager: PluginManager | None = None
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
+        self.codex_relay = CodexRelay()
         self._started = False
         self._started_at: int | None = None
         self.instance_id = uuid.uuid4().hex

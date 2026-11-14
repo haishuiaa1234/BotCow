@@ -1,0 +1,252 @@
+"""Codex Hub: teams, roles, machine registration and the relay sockets."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from octop.infra.server import OctopServer
+from tests.support.auth import create_user
+from tests.support.http import ASGIWebSocketSession, ws_connect, ws_token
+
+Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
+
+
+async def _team_with_node(
+    client: httpx.AsyncClient, admin: dict[str, str], *, shared: bool = True
+) -> dict[str, Any]:
+    alice = await create_user(client, admin, username="alice")
+    bob = await create_user(client, admin, username="bob")
+    carol = await create_user(client, admin, username="carol")
+    dave = await create_user(client, admin, username="dave")
+    r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
+    assert r.status_code == 200, r.text
+    team = r.json()
+    assert team["my_role"] == "owner"
+    tid = team["team_id"]
+    for username, role in (("bob", "member"), ("carol", "viewer")):
+        r = await client.post(
+            f"/api/codex/teams/{tid}/members",
+            json={"username": username, "role": role},
+            headers=alice,
+        )
+        assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/api/codex/teams/{tid}/nodes",
+        json={"name": "alice-laptop", "shared": shared},
+        headers=alice,
+    )
+    assert r.status_code == 200, r.text
+    created = r.json()
+    assert created["token"].startswith("cxn_")
+    return {
+        "team_id": tid,
+        "node_id": created["node"]["node_id"],
+        "token": created["token"],
+        "alice": alice,
+        "bob": bob,
+        "carol": carol,
+        "dave": dave,
+    }
+
+
+def _connector(client: httpx.AsyncClient, token: str) -> Any:
+    return ws_connect(client._octop_app, f"/api/codex/connector/ws?token={token}")  # type: ignore[attr-defined]
+
+
+def _browser(client: httpx.AsyncClient, node_id: str, auth: dict[str, str]) -> Any:
+    return ws_connect(
+        client._octop_app,  # type: ignore[attr-defined]
+        f"/api/codex/nodes/{node_id}/ws?token={ws_token(auth)}",
+    )
+
+
+async def _online(conn: ASGIWebSocketSession) -> None:
+    await conn.send_json({"t": "hello", "hostname": "box", "codex_version": "codex 9.9"})
+    welcome = await conn.receive_json()
+    assert welcome["t"] == "welcome"
+
+
+async def _next_op(ws: ASGIWebSocketSession, op: str) -> dict[str, Any]:
+    while True:
+        frame = await ws.receive_json()
+        if frame.get("op") == op:
+            return frame
+
+
+@pytest.mark.asyncio
+async def test_team_roles_and_membership(env: Env) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    tid = ctx["team_id"]
+
+    r = await client.get(f"/api/codex/teams/{tid}/members", headers=ctx["bob"])
+    assert {m["username"]: m["role"] for m in r.json()} == {
+        "alice": "owner",
+        "bob": "member",
+        "carol": "viewer",
+    }
+    # Members cannot manage the roster; outsiders cannot see the team.
+    r = await client.post(
+        f"/api/codex/teams/{tid}/members",
+        json={"username": "dave", "role": "member"},
+        headers=ctx["bob"],
+    )
+    assert r.status_code == 403
+    r = await client.get(f"/api/codex/teams/{tid}/nodes", headers=ctx["dave"])
+    assert r.status_code == 404
+    # Viewers cannot register machines.
+    r = await client.post(f"/api/codex/teams/{tid}/nodes", json={"name": "c"}, headers=ctx["carol"])
+    assert r.status_code == 403
+    # Bob can leave on his own; the owner cannot be removed.
+    me = await client.get("/api/codex/teams", headers=ctx["bob"])
+    assert [t["my_role"] for t in me.json()] == ["member"]
+    owner_id = bob_id = None
+    for m in (await client.get(f"/api/codex/teams/{tid}/members", headers=ctx["alice"])).json():
+        if m["username"] == "alice":
+            owner_id = m["user_id"]
+        if m["username"] == "bob":
+            bob_id = m["user_id"]
+    r = await client.delete(f"/api/codex/teams/{tid}/members/{owner_id}", headers=ctx["alice"])
+    assert r.status_code == 403
+    r = await client.delete(f"/api/codex/teams/{tid}/members/{bob_id}", headers=ctx["bob"])
+    assert r.status_code == 200
+    assert (await client.get("/api/codex/teams", headers=ctx["bob"])).json() == []
+
+
+@pytest.mark.asyncio
+async def test_relay_calls_events_and_approvals(env: Env) -> None:
+    client, srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    nid = ctx["node_id"]
+
+    async with _connector(client, ctx["token"]) as conn:
+        await _online(conn)
+        r = await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["bob"])
+        node = r.json()[0]
+        assert node["online"] is True
+        assert node["access"] == "operate"
+        assert node["codex_version"] == "codex 9.9"
+
+        async with (
+            _browser(client, nid, ctx["bob"]) as bob,
+            _browser(client, nid, ctx["carol"]) as carol,
+        ):
+            hello = await bob.receive_json()
+            assert hello["op"] == "hello" and hello["online"] is True
+            assert hello["access"] == "operate"
+            assert (await carol.receive_json())["access"] == "view"
+
+            # Allowed call: forwarded with execution-policy overrides stripped.
+            await bob.send_json(
+                {
+                    "op": "call",
+                    "id": 1,
+                    "method": "thread/start",
+                    "params": {"cwd": "/repo", "sandbox": "danger-full-access"},
+                }
+            )
+            frame = await conn.receive_json()
+            assert frame["t"] == "rpc"
+            rpc = frame["m"]
+            assert rpc["method"] == "thread/start"
+            assert rpc["params"] == {"cwd": "/repo"}
+            await conn.send_json(
+                {"t": "rpc", "m": {"id": rpc["id"], "result": {"thread": {"id": "t1"}}}}
+            )
+            res = await _next_op(bob, "result")
+            assert res == {"op": "result", "id": 1, "result": {"thread": {"id": "t1"}}}
+
+            # Blocked methods never reach the machine.
+            await bob.send_json({"op": "call", "id": 2, "method": "account/logout"})
+            err = await _next_op(bob, "error")
+            assert err["id"] == 2 and err["code"] == "FORBIDDEN"
+            await carol.send_json({"op": "call", "id": 3, "method": "turn/start", "params": {}})
+            err = await _next_op(carol, "error")
+            assert err["id"] == 3
+
+            # Notifications fan out to every viewer of the node.
+            await conn.send_json(
+                {
+                    "t": "rpc",
+                    "m": {
+                        "method": "item/agentMessage/delta",
+                        "params": {"threadId": "t1", "delta": "hi"},
+                    },
+                }
+            )
+            for ws in (bob, carol):
+                ev = await _next_op(ws, "event")
+                assert ev["method"] == "item/agentMessage/delta"
+                assert ev["thread_id"] == "t1"
+
+            # Approvals: viewers see them but cannot answer; first operator wins.
+            await conn.send_json(
+                {
+                    "t": "rpc",
+                    "m": {
+                        "id": 42,
+                        "method": "item/commandExecution/requestApproval",
+                        "params": {"threadId": "t1", "command": "rm -rf build"},
+                    },
+                }
+            )
+            req = await _next_op(bob, "request")
+            assert (await _next_op(carol, "request"))["request_id"] == req["request_id"]
+            await carol.send_json(
+                {
+                    "op": "respond",
+                    "id": 4,
+                    "request_id": req["request_id"],
+                    "result": {"decision": "accept"},
+                }
+            )
+            assert (await _next_op(carol, "error"))["id"] == 4
+            await bob.send_json(
+                {
+                    "op": "respond",
+                    "id": 5,
+                    "request_id": req["request_id"],
+                    "result": {"decision": "decline"},
+                }
+            )
+            reply = await conn.receive_json()
+            assert reply == {"t": "rpc", "m": {"id": 42, "result": {"decision": "decline"}}}
+            assert (await _next_op(bob, "result"))["id"] == 5
+
+    assert srv.services is not None
+    rows = srv.services.audit_repo.query(actor="bob", limit=50)
+    actions = {(row.actor, row.action) for row in rows}
+    assert ("bob", "codex_hub.rpc.thread/start") in actions
+    assert ("bob", "codex_hub.rpc.respond.item/commandExecution/requestApproval") in actions
+
+
+@pytest.mark.asyncio
+async def test_private_node_and_token_rotation(env: Env) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin, shared=False)
+    nid = ctx["node_id"]
+
+    # Private machine: hidden from members, still listed for the owner.
+    r = await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["bob"])
+    assert r.json() == []
+    with pytest.raises(WebSocketDisconnect):
+        async with _browser(client, nid, ctx["bob"]):
+            pass
+    with pytest.raises(WebSocketDisconnect):
+        async with _connector(client, "cxn_wrong"):
+            pass
+
+    async with _connector(client, ctx["token"]) as conn:
+        await _online(conn)
+        r = await client.post(f"/api/codex/nodes/{nid}/token", headers=ctx["alice"])
+        assert r.status_code == 200
+        assert r.json()["token"] != ctx["token"]
+        with pytest.raises(WebSocketDisconnect):
+            await conn.receive_json()
+    with pytest.raises(WebSocketDisconnect):
+        async with _connector(client, ctx["token"]):
+            pass

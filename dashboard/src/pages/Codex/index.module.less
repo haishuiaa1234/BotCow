@@ -1,0 +1,264 @@
+.layout {
+  display: flex;
+  gap: 12px;
+  min-height: 560px;
+  height: calc(100vh - 200px);
+  min-width: 0;
+}
+
+.columnHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+  min-height: 44px;
+}
+
+.hint {
+  display: block;
+  padding: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.nodeColumn {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-bg-primary);
+  padding-bottom: 8px;
+}
+
+.nodeCard {
+  margin: 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color var(--fn-transition-fast);
+
+  &:hover {
+    border-color: var(--fn-color-brand);
+  }
+}
+
+.nodeActive {
+  border-color: var(--fn-color-brand);
+  background: var(--fn-color-brand-bg);
+}
+
+.nodeHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nodeName {
+  flex: 1;
+  min-width: 0;
+}
+
+.nodeMeta {
+  font-size: 12px;
+}
+
+.dotOnline,
+.dotOffline {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+}
+
+.dotOnline {
+  background: #22c55e;
+}
+
+.dotOffline {
+  background: var(--fn-text-quaternary);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-bg-primary);
+  overflow: hidden;
+}
+
+.workspaceEmpty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.workspace {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+}
+
+.threadColumn {
+  flex: 0 0 240px;
+  border-right: 1px solid var(--fn-border-secondary);
+  overflow-y: auto;
+}
+
+.threadItem {
+  cursor: pointer;
+  padding: 8px 12px !important;
+
+  &:hover {
+    background: var(--fn-bg-hover);
+  }
+}
+
+.threadActive {
+  background: var(--fn-color-brand-bg);
+}
+
+.threadText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+
+.threadName {
+  max-width: 190px;
+}
+
+.threadTime {
+  font-size: 12px;
+}
+
+.conversation {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.userBubble {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 8px 12px;
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-color-brand-bg);
+  margin-left: auto;
+}
+
+.userText {
+  white-space: pre-wrap;
+}
+
+.agentBlock {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.toolBlock {
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  padding: 8px 10px;
+  background: var(--fn-bg-secondary);
+  min-width: 0;
+}
+
+.toolHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.command {
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.output {
+  margin: 6px 0 0;
+  max-height: 280px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--fn-bg-elevated);
+  padding: 6px 8px;
+  border-radius: var(--fn-radius-sm);
+}
+
+.approval {
+  max-width: 100%;
+}
+
+.composer {
+  border-top: 1px solid var(--fn-border-secondary);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.composerRow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.commandLine {
+  word-break: break-all;
+}
+
+.addMember {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .nodeColumn {
+    flex: none;
+    max-height: 240px;
+  }
+
+  .workspace {
+    flex-direction: column;
+    min-height: 560px;
+  }
+
+  .threadColumn {
+    flex: none;
+    max-height: 200px;
+    border-right: none;
+    border-bottom: 1px solid var(--fn-border-secondary);
+  }
+}

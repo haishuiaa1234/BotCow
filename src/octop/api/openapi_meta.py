@@ -94,6 +94,13 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         "description": "Link this 智能工作台 to remote 智能工作台 instances (HTTP tunnel + remote chat).",
     },
     {
+        "name": "codex-hub",
+        "description": (
+            "Team access to members' local Codex CLIs: teams, roles, registered machines, "
+            "and the connector / dashboard sockets relaying `codex app-server`."
+        ),
+    },
+    {
         "name": "knowledge",
         "description": "Private, shareable document knowledge bases and their indexing capability.",
     },

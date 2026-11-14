@@ -278,7 +278,10 @@
     "MFA_LAST_FACTOR": "无法移除最后一个二次验证方式。",
     "WEBAUTHN_CONFIG_INVALID": "还不能使用通行密钥。请管理员在「应用设置 → 通行密钥」填写本站域名和完整网址。如果已经填过，请改用登记的那个网址打开。用 localhost 打开则不用填。",
     "WEBAUTHN_INVALID_DOMAIN": "通行密钥需要有效域名。请通过 http://localhost 打开（不要用 127.0.0.1 等 IP 地址）。",
-    "WEBAUTHN_LOGIN_DISABLED": "登录页的通行密钥登录已关闭。管理员可在「应用设置 → 通行密钥」中开启。"
+    "WEBAUTHN_LOGIN_DISABLED": "登录页的通行密钥登录已关闭。管理员可在「应用设置 → 通行密钥」中开启。",
+    "CODEX_TEAM_NOT_FOUND": "Codex 团队不存在，或你不是该团队成员。",
+    "CODEX_NODE_NOT_FOUND": "Codex 机器不存在，或你无权访问。",
+    "CODEX_NODE_OFFLINE": "这台 Codex 机器当前离线。请在该机器上启动连接器后重试。"
   },
   "nav": {
     "chat": "对话",
@@ -361,7 +364,8 @@
     "saveFailed": "没能保存导航布局",
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
-    "passkeys": "通行密钥"
+    "passkeys": "通行密钥",
+    "codexHub": "Codex 协作"
   },
   "skillPackages": {
     "title": "技能包",
@@ -7513,6 +7517,10 @@
     "adminSharedModels": {
       "title": "共享模型",
       "subtitle": "管理面向全体用户共享的模型配置，供各专家统一使用"
+    },
+    "codexHub": {
+      "title": "Codex 协作",
+      "subtitle": "把团队成员本机的 Codex 接入线上：同一份本地会话，在线使用、团队管理"
     }
   },
   "remoteAndroid": {
@@ -7898,5 +7906,91 @@
     "failed": "润色失败，请稍后重试",
     "emptyResult": "模型未返回结果"
   },
-  "desktopChrome": {}
+  "desktopChrome": {},
+  "codexHub": {
+    "failed": "操作失败",
+    "done": "完成",
+    "item": {
+      "plan": "计划",
+      "reasoning": "思考过程",
+      "fileChange": "文件修改",
+      "tool": "工具",
+      "webSearch": "网页搜索"
+    },
+    "node": {
+      "title": "机器",
+      "add": "添加机器",
+      "empty": "还没有机器。点击「添加机器」，在你的电脑上运行连接器即可接入。",
+      "pick": "在左侧选择一台机器，查看并继续它的 Codex 会话。",
+      "offlineTitle": "机器离线",
+      "offlineHint": "在这台机器上运行 octop codex connect 后，这里会自动上线。",
+      "reconnecting": "重连中",
+      "shared": "团队共享",
+      "private": "仅自己",
+      "makeShared": "共享给团队",
+      "makePrivate": "设为仅自己可用",
+      "rotateToken": "重置连接令牌",
+      "rotateConfirm": "重置后旧令牌立即失效，当前连接会被断开。确定继续？",
+      "delete": "移除机器",
+      "deleteConfirm": "确定移除机器「{{name}}」？本地会话不会被删除。",
+      "viewers": "正在查看：{{names}}",
+      "tokenTitle": "在这台机器上运行连接器",
+      "tokenHint": "复制下面的命令，在要接入的电脑上执行。令牌只显示这一次，请妥善保存。",
+      "installHint": "需要本机已安装并登录 Codex CLI（codex），以及 Octop（pip install octop 或 uv tool install octop）。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
+      "name": "机器名称",
+      "namePlaceholder": "例如：张三的 MacBook",
+      "shareLabel": "共享给团队",
+      "shareHint": "共享后，成员可以使用、只读成员可以查看；关闭则只有你自己能用。团队成员只能沿用你本机 config.toml 中的审批与沙箱策略。"
+    },
+    "thread": {
+      "title": "会话",
+      "refresh": "刷新",
+      "new": "新会话",
+      "empty": "暂无会话",
+      "current": "会话",
+      "draft": "新会话",
+      "interrupt": "停止",
+      "noItems": "该会话暂无内容",
+      "draftHint": "输入任务开始新会话。会话保存在这台机器的 ~/.codex 中，本地用 codex resume 也能继续。",
+      "running": "Codex 正在处理…",
+      "cwdPlaceholder": "工作目录（留空使用机器默认目录）",
+      "inputPlaceholder": "给 Codex 发消息，Enter 发送，Shift+Enter 换行"
+    },
+    "access": {
+      "operate": "可操作",
+      "view": "只读",
+      "none": "无权限"
+    },
+    "request": {
+      "title": "Codex 请求确认：{{method}}",
+      "accept": "批准",
+      "acceptForSession": "本会话内都批准",
+      "decline": "拒绝",
+      "viewOnly": "只读成员不能处理确认请求"
+    },
+    "team": {
+      "members": "成员",
+      "create": "新建团队",
+      "edit": "编辑团队",
+      "delete": "删除团队",
+      "deleteConfirm": "确定删除团队「{{name}}」？团队下的机器会被移除并断开。",
+      "emptyTitle": "还没有 Codex 团队",
+      "emptyHint": "新建一个团队，把成员和各自电脑上的 Codex 接进来，在线协作、统一管理。",
+      "name": "团队名称",
+      "description": "说明",
+      "rolesHint": "所有者：全部权限；管理员：管理成员和机器；成员：接入自己的机器并使用共享机器；只读：只能查看共享机器的会话。",
+      "usernamePlaceholder": "Octop 用户名",
+      "addMember": "添加",
+      "user": "用户",
+      "role": "角色",
+      "remove": "移除",
+      "leave": "退出团队"
+    },
+    "role": {
+      "owner": "所有者",
+      "admin": "管理员",
+      "member": "成员",
+      "viewer": "只读"
+    }
+  }
 }

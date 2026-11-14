@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### 新增
+- Codex 协作（Codex Hub，Beta）：成员用 `octop codex connect` 把本机 Codex CLI（`codex app-server`）接入，网页端查看、继续、发起与本地 `~/.codex` 一致的会话；支持团队、角色（所有者/管理员/成员/只读）、共享/私有机器、在线审批与审计日志
+
 ## [1.0.3b5] - 2026-11-11
 
 ### 新增

@@ -1,0 +1,480 @@
+"""Codex Hub HTTP + WebSocket surface.
+
+REST manages teams, members and registered machines ("nodes"). Two sockets
+carry live traffic:
+
+* ``WS /api/codex/connector/ws`` — dialed by ``octop codex connect`` on a
+  member's machine (``Authorization: Bearer cxn_…``); relays that machine's
+  ``codex app-server`` JSON-RPC.
+* ``WS /api/codex/nodes/{node_id}/ws?token=<JWT>`` — dashboard session for one
+  machine: allow-listed JSON-RPC calls, live events, approval answers.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+
+from octop.api.deps import current_user, get_server, resolve_user_from_token
+from octop.infra.codex_hub.policy import (
+    NodeAccess,
+    method_allowed,
+    sanitize_params,
+    thread_id_of,
+)
+from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
+from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.errors import OctopError
+from octop.infra.users.identity import User
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+_AUDITED_METHODS = frozenset(
+    {
+        "thread/start",
+        "thread/fork",
+        "thread/archive",
+        "turn/start",
+        "turn/steer",
+        "turn/interrupt",
+        "review/start",
+    }
+)
+_HELLO_TIMEOUT = 15.0
+
+
+# ── models ───────────────────────────────────────────────────────────────
+
+
+class TeamBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class TeamOut(BaseModel):
+    team_id: str
+    name: str
+    description: str | None
+    owner_user_id: int
+    my_role: str | None = Field(description="Caller's role: owner / admin / member / viewer")
+    created_at: int
+    updated_at: int
+
+
+class MemberAddBody(BaseModel):
+    username: str = Field(..., min_length=1, description="Existing Octop username")
+    role: Literal["admin", "member", "viewer"] = "member"
+
+
+class MemberPatchBody(BaseModel):
+    role: Literal["admin", "member", "viewer"]
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    username: str
+    display_name: str | None
+    role: str
+    created_at: int
+
+
+class NodeBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    shared: bool = Field(
+        default=True,
+        description="Visible to the team (members operate, viewers watch); false = owner only",
+    )
+
+
+class NodeOut(BaseModel):
+    node_id: str
+    team_id: str
+    name: str
+    shared: bool
+    owner_user_id: int
+    owner_username: str | None
+    hostname: str | None
+    platform: str | None
+    codex_version: str | None
+    last_seen_at: int | None
+    access: str = Field(description="Caller's access: operate / view / none")
+    created_at: int
+    online: bool = False
+    viewers: list[str] = Field(default_factory=list)
+
+
+class NodeTokenOut(BaseModel):
+    node: NodeOut
+    token: str = Field(description="Connector token — shown once; store it on the machine")
+
+
+class OkOut(BaseModel):
+    ok: bool = True
+
+
+def _service(server: Any) -> CodexHubService:
+    return CodexHubService(server.services)
+
+
+def _relay(server: Any) -> CodexRelay:
+    relay: CodexRelay = server.codex_relay
+    return relay
+
+
+def _node_out(server: Any, payload: dict[str, Any]) -> NodeOut:
+    relay = _relay(server)
+    node_id = payload["node_id"]
+    return NodeOut(**payload, online=relay.is_online(node_id), viewers=relay.viewers(node_id))
+
+
+# ── teams ────────────────────────────────────────────────────────────────
+
+
+@router.get("/codex/teams", summary="List my Codex teams", response_model=list[TeamOut])
+async def list_teams(
+    user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> list[TeamOut]:
+    return [TeamOut(**t) for t in _service(server).list_teams(user)]
+
+
+@router.post("/codex/teams", summary="Create a Codex team", response_model=TeamOut)
+async def create_team(
+    body: TeamBody, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> TeamOut:
+    return TeamOut(
+        **_service(server).create_team(user, name=body.name, description=body.description)
+    )
+
+
+@router.patch("/codex/teams/{team_id}", summary="Rename a Codex team", response_model=TeamOut)
+async def update_team(
+    team_id: str,
+    body: TeamBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> TeamOut:
+    return TeamOut(
+        **_service(server).update_team(user, team_id, name=body.name, description=body.description)
+    )
+
+
+@router.delete(
+    "/codex/teams/{team_id}",
+    summary="Delete a Codex team",
+    description="Owner only. Registered machines are removed and disconnected.",
+    response_model=OkOut,
+)
+async def delete_team(
+    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> OkOut:
+    for node_id in _service(server).delete_team(user, team_id):
+        await _relay(server).disconnect_node(node_id)
+    return OkOut()
+
+
+# ── members ──────────────────────────────────────────────────────────────
+
+
+@router.get(
+    "/codex/teams/{team_id}/members",
+    summary="List team members",
+    response_model=list[MemberOut],
+)
+async def list_members(
+    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> list[MemberOut]:
+    return [MemberOut(**m) for m in _service(server).list_members(user, team_id)]
+
+
+@router.post(
+    "/codex/teams/{team_id}/members",
+    summary="Add or re-role a team member",
+    description="Owners and admins only; only the owner can grant admin.",
+    response_model=OkOut,
+)
+async def add_member(
+    team_id: str,
+    body: MemberAddBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> OkOut:
+    _service(server).add_member(user, team_id, username=body.username, role=body.role)
+    return OkOut()
+
+
+@router.patch(
+    "/codex/teams/{team_id}/members/{user_id}",
+    summary="Change a member's role",
+    response_model=OkOut,
+)
+async def update_member(
+    team_id: str,
+    user_id: int,
+    body: MemberPatchBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> OkOut:
+    _service(server).update_member(user, team_id, user_id, role=body.role)
+    return OkOut()
+
+
+@router.delete(
+    "/codex/teams/{team_id}/members/{user_id}",
+    summary="Remove a member (or leave the team)",
+    response_model=OkOut,
+)
+async def remove_member(
+    team_id: str,
+    user_id: int,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> OkOut:
+    _service(server).remove_member(user, team_id, user_id)
+    return OkOut()
+
+
+# ── nodes ────────────────────────────────────────────────────────────────
+
+
+@router.get(
+    "/codex/teams/{team_id}/nodes",
+    summary="List machines in a team",
+    response_model=list[NodeOut],
+)
+async def list_nodes(
+    team_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> list[NodeOut]:
+    return [_node_out(server, n) for n in _service(server).list_nodes(user, team_id)]
+
+
+@router.post(
+    "/codex/teams/{team_id}/nodes",
+    summary="Register one of my machines",
+    description=(
+        "Returns a one-time connector token. Run `octop codex connect --server <url> "
+        "--token <token>` on that machine to bring it online."
+    ),
+    response_model=NodeTokenOut,
+)
+async def create_node(
+    team_id: str,
+    body: NodeBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> NodeTokenOut:
+    node, token = _service(server).create_node(user, team_id, name=body.name, shared=body.shared)
+    return NodeTokenOut(node=_node_out(server, node), token=token)
+
+
+@router.patch("/codex/nodes/{node_id}", summary="Rename / share a machine", response_model=NodeOut)
+async def update_node(
+    node_id: str,
+    body: NodeBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> NodeOut:
+    node = _service(server).update_node(user, node_id, name=body.name, shared=body.shared)
+    return _node_out(server, node)
+
+
+@router.post(
+    "/codex/nodes/{node_id}/token",
+    summary="Rotate a machine's connector token",
+    description="The old token stops working and the live connection is dropped.",
+    response_model=NodeTokenOut,
+)
+async def rotate_node_token(
+    node_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> NodeTokenOut:
+    svc = _service(server)
+    token = svc.rotate_token(user, node_id)
+    await _relay(server).disconnect_node(node_id)
+    ctx = svc.node_context(user, node_id, manage=True)
+    return NodeTokenOut(node=_node_out(server, svc.node_dict(ctx.node, ctx.access)), token=token)
+
+
+@router.delete("/codex/nodes/{node_id}", summary="Remove a machine", response_model=OkOut)
+async def delete_node(
+    node_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> OkOut:
+    _service(server).delete_node(user, node_id)
+    await _relay(server).disconnect_node(node_id)
+    return OkOut()
+
+
+# ── sockets ──────────────────────────────────────────────────────────────
+
+
+class _LockedSender:
+    """Serialize sends on one WebSocket (relay fan-out + call replies)."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self._ws = websocket
+        self._lock = asyncio.Lock()
+
+    async def __call__(self, frame: dict[str, Any]) -> None:
+        async with self._lock:
+            await self._ws.send_text(json.dumps(frame, ensure_ascii=False))
+
+
+def _bearer(websocket: WebSocket, token: str | None) -> str:
+    header = websocket.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        return header[7:].strip()
+    return (token or "").strip()
+
+
+@router.websocket("/codex/connector/ws")
+async def connector_ws(websocket: WebSocket, token: str | None = Query(default=None)) -> None:
+    server = websocket.app.state.octop_server
+    raw = _bearer(websocket, token)
+    svc = _service(server)
+    node = await asyncio.to_thread(svc.authenticate_node, raw) if raw else None
+    if node is None:
+        await websocket.close(code=4001, reason="invalid connector token")
+        return
+    await websocket.accept()
+    send = _LockedSender(websocket)
+    relay = _relay(server)
+    try:
+        hello = json.loads(await asyncio.wait_for(websocket.receive_text(), timeout=_HELLO_TIMEOUT))
+    except (TimeoutError, WebSocketDisconnect, json.JSONDecodeError):
+        with contextlib.suppress(Exception):
+            await websocket.close(code=4400, reason="expected hello")
+        return
+    info = hello if isinstance(hello, dict) and hello.get("t") == "hello" else {}
+    info = {k: info.get(k) for k in ("hostname", "platform", "codex_version", "connector")}
+    await asyncio.to_thread(svc.touch_node, node.node_id, info)
+    link = await relay.attach_node(
+        node.node_id, send, info, close=lambda: websocket.close(code=4001, reason="revoked")
+    )
+    await send({"t": "welcome", "node_id": node.node_id, "name": node.name})
+    logger.info("codex hub: node %s online (%s)", node.node_id, info.get("hostname"))
+    try:
+        while True:
+            frame = json.loads(await websocket.receive_text())
+            if not isinstance(frame, dict):
+                continue
+            if frame.get("t") == "rpc":
+                await relay.on_node_message(link, frame.get("m"))
+            elif frame.get("t") == "ping":
+                await send({"t": "pong"})
+    except (WebSocketDisconnect, json.JSONDecodeError, RuntimeError):
+        pass
+    finally:
+        await relay.detach_node(link)
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(svc.touch_node, node.node_id, {})
+        logger.info("codex hub: node %s offline", node.node_id)
+
+
+@router.websocket("/codex/nodes/{node_id}/ws")
+async def node_session_ws(
+    websocket: WebSocket, node_id: str, token: str | None = Query(default=None)
+) -> None:
+    server = websocket.app.state.octop_server
+    try:
+        user = resolve_user_from_token(server, _bearer(websocket, token))
+        ctx = await asyncio.to_thread(_service(server).node_context, user, node_id)
+    except OctopError as exc:
+        await websocket.close(code=4003, reason=exc.code.value)
+        return
+    await websocket.accept()
+    send = _LockedSender(websocket)
+    relay = _relay(server)
+    client = BrowserClient(
+        node_id=node_id,
+        user_id=user.id,
+        username=user.username,
+        access=ctx.access,
+        is_node_owner=ctx.is_node_owner,
+        send=send,
+    )
+    frame = relay.add_client(client)
+    await send(
+        {
+            **frame,
+            "op": "hello",
+            "access": ctx.access.name.lower(),
+            "is_node_owner": ctx.is_node_owner,
+        }
+    )
+    tasks: set[asyncio.Task[None]] = set()
+    try:
+        while True:
+            try:
+                msg = json.loads(await websocket.receive_text())
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict) or msg.get("op") == "ping":
+                await send({"op": "pong"})
+                continue
+            task = asyncio.create_task(_handle_browser_op(server, user, client, msg))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        relay.remove_client(client)
+        for task in tasks:
+            task.cancel()
+
+
+async def _handle_browser_op(
+    server: Any, user: User, client: BrowserClient, msg: dict[str, Any]
+) -> None:
+    relay = _relay(server)
+    req_id = msg.get("id")
+    op = msg.get("op")
+    try:
+        if op == "call":
+            method = str(msg.get("method") or "")
+            if not method_allowed(method, client.access):
+                raise PermissionError(f"method not allowed: {method}")
+            params = sanitize_params(msg.get("params"), is_node_owner=client.is_node_owner)
+            if method in _AUDITED_METHODS:
+                await asyncio.to_thread(
+                    _service(server).audit_rpc, user, client.node_id, method, thread_id_of(params)
+                )
+            result = await relay.call(client.node_id, method, params)
+        elif op == "respond":
+            if client.access < NodeAccess.OPERATE:
+                raise PermissionError("view-only access cannot answer requests")
+            pending = await relay.respond(
+                client.node_id,
+                str(msg.get("request_id") or ""),
+                result=msg.get("result"),
+                error=msg.get("error") if isinstance(msg.get("error"), dict) else None,
+            )
+            await asyncio.to_thread(
+                _service(server).audit_rpc,
+                user,
+                client.node_id,
+                f"respond.{pending.method}",
+                pending.thread_id,
+            )
+            result = {}
+        else:
+            raise PermissionError(f"unknown op: {op}")
+        await client.send({"op": "result", "id": req_id, "result": result})
+    except asyncio.CancelledError:
+        raise
+    except (OctopError, PermissionError) as exc:
+        message = exc.message if isinstance(exc, OctopError) else str(exc)
+        code = exc.code.value if isinstance(exc, OctopError) else "FORBIDDEN"
+        with contextlib.suppress(Exception):
+            await client.send({"op": "error", "id": req_id, "code": code, "message": message})
+    except Exception as exc:
+        logger.exception("codex hub: browser op failed")
+        with contextlib.suppress(Exception):
+            await client.send(
+                {"op": "error", "id": req_id, "code": "INTERNAL_ERROR", "message": str(exc)}
+            )

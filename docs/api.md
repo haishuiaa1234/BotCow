@@ -515,6 +515,28 @@ this gate at production: it creates test namespaces and a temporary failure trig
 See [ACP integration](./acp.md) for the runner object schema and the
 Zed setup example.
 
+## Codex Hub
+
+| Method | Path | Auth | Notes |
+|--------|------|------|-------|
+| `GET`    | `/codex/teams` | user | teams I belong to, with `my_role` |
+| `POST`   | `/codex/teams` | user | create a team (caller becomes owner) |
+| `PATCH`  | `/codex/teams/{tid}` | owner/admin | rename |
+| `DELETE` | `/codex/teams/{tid}` | owner | delete team, remove + disconnect its machines |
+| `GET`    | `/codex/teams/{tid}/members` | member | roster |
+| `POST`   | `/codex/teams/{tid}/members` | owner/admin | add or re-role by username (`admin` needs owner) |
+| `PATCH`  | `/codex/teams/{tid}/members/{uid}` | owner/admin | change role |
+| `DELETE` | `/codex/teams/{tid}/members/{uid}` | owner/admin, or self | remove / leave |
+| `GET`    | `/codex/teams/{tid}/nodes` | member | machines visible to me, with `online` / `access` |
+| `POST`   | `/codex/teams/{tid}/nodes` | non-viewer | register my machine; returns one-time `token` |
+| `PATCH`  | `/codex/nodes/{nid}` | node owner, team owner/admin | rename / toggle `shared` |
+| `POST`   | `/codex/nodes/{nid}/token` | node owner, team owner/admin | rotate token, drop live link |
+| `DELETE` | `/codex/nodes/{nid}` | node owner, team owner/admin | remove machine |
+| `WS`     | `/codex/connector/ws` | `Bearer cxn_…` | `octop codex connect` relaying `codex app-server` |
+| `WS`     | `/codex/nodes/{nid}/ws?token=` | node access | browser session: `call` / `respond` / events |
+
+See [Codex Hub](./codex-hub.md) for the relay protocol and permission model.
+
 ## Storage backends
 
 | Method | Path | Auth | Notes |

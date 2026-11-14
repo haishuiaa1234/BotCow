@@ -1,0 +1,98 @@
+"""Local connector against a fake app-server and a fake hub socket."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+import websockets
+
+from octop.infra.codex_hub.connector import CodexConnector, connector_ws_url, cwd_allowed
+
+FAKE = Path(__file__).with_name("fake_app_server.py")
+
+
+def test_connector_ws_url() -> None:
+    assert connector_ws_url("https://a.example/") == "wss://a.example/api/codex/connector/ws"
+    assert connector_ws_url("http://h:8080/octop") == "ws://h:8080/octop/api/codex/connector/ws"
+
+
+def test_cwd_allowed(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    assert cwd_allowed(str(root / "a" / "b"), [root])
+    assert cwd_allowed(str(root), [root])
+    assert not cwd_allowed(str(root.parent), [root])
+    assert cwd_allowed(str(root.parent), [])
+
+
+@pytest.mark.asyncio
+async def test_connector_relays_and_enforces_roots(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    frames: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    sockets: list[Any] = []
+    seen_auth: list[str | None] = []
+
+    async def hub(ws: Any) -> None:
+        request = getattr(ws, "request", None)
+        headers = request.headers if request is not None else ws.request_headers
+        seen_auth.append(headers.get("Authorization"))
+        sockets.append(ws)
+        async for raw in ws:
+            await frames.put(json.loads(raw))
+
+    async with websockets.serve(hub, "127.0.0.1", 0) as srv:
+        port = list(srv.sockets)[0].getsockname()[1]
+        connector = CodexConnector(
+            server_url=f"http://127.0.0.1:{port}",
+            token="cxn_test",
+            codex_bin=sys.executable,
+            workspace_roots=[str(root)],
+        )
+        connector.argv = [sys.executable, str(FAKE)]
+        task = asyncio.create_task(connector.run_forever())
+        try:
+            hello = await asyncio.wait_for(frames.get(), 30)
+            assert hello["t"] == "hello"
+            assert seen_auth == ["Bearer cxn_test"]
+            ws = sockets[0]
+
+            async def rpc(m: dict[str, Any]) -> None:
+                await ws.send(json.dumps({"t": "rpc", "m": m}))
+
+            async def next_rpc() -> dict[str, Any]:
+                frame = await asyncio.wait_for(frames.get(), 10)
+                assert frame["t"] == "rpc"
+                msg: dict[str, Any] = frame["m"]
+                return msg
+
+            # The hub cannot re-initialize; ordinary calls pass straight through.
+            await rpc({"id": "x", "method": "initialize", "params": {}})
+            await rpc({"id": "h1", "method": "thread/list", "params": {}})
+            assert await next_rpc() == {
+                "id": "h1",
+                "result": {"data": [{"id": "t1"}], "nextCursor": None},
+            }
+
+            # cwd outside the allowed roots is rejected locally …
+            await rpc({"id": "h2", "method": "thread/start", "params": {"cwd": str(root.parent)}})
+            err = await next_rpc()
+            assert err["id"] == "h2" and err["error"]["code"] == -32602
+
+            # … and a missing cwd defaults to the first root.
+            await rpc({"id": "h3", "method": "thread/start", "params": {}})
+            assert (await next_rpc())["result"]["thread"]["cwd"] == str(root)
+            approval = await next_rpc()
+            assert approval["method"] == "item/fileChange/requestApproval"
+
+            # Answering a server request reaches app-server after initialized.
+            await rpc({"id": 7, "result": {"decision": "accept"}})
+            answered = await next_rpc()
+            assert answered == {"method": "test/answered", "params": {"id": 7, "ok": True}}
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task

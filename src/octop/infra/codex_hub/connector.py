@@ -1,0 +1,324 @@
+"""Local connector: bridge this machine's ``codex app-server`` to an Octop server.
+
+Runs on a team member's machine (``octop codex connect``). It spawns the
+official ``codex app-server`` over stdio — so every thread lives in the same
+``~/.codex`` the local CLI / IDE / desktop app use — and keeps one outbound
+WebSocket to the server's Codex Hub. JSON-RPC frames pass through unchanged
+apart from:
+
+* the ``initialize`` handshake, done once here per app-server process;
+* optional ``workspace_roots``: ``cwd`` sent from the web must stay under them;
+* server→client requests (approvals) are replayed after a reconnect until
+  answered, so a dropped socket never strands a running turn.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import platform
+import shutil
+import socket
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import websockets
+
+logger = logging.getLogger(__name__)
+
+CONNECTOR_VERSION = "1"
+_INIT_ID = "octop-init"
+_STDIO_LIMIT = 64 * 1024 * 1024
+_CWD_METHODS = frozenset({"thread/start", "turn/start", "thread/fork", "review/start"})
+
+
+def connector_ws_url(server_url: str) -> str:
+    parts = urlsplit(server_url.strip().rstrip("/"))
+    scheme = {"https": "wss", "http": "ws"}.get(parts.scheme, parts.scheme)
+    path = parts.path.rstrip("/") + "/api/codex/connector/ws"
+    return urlunsplit((scheme, parts.netloc, path, "", ""))
+
+
+def resolve_codex_bin(codex_bin: str | None) -> str:
+    found = shutil.which(codex_bin or "codex")
+    if not found:
+        raise FileNotFoundError(
+            f"codex executable not found ({codex_bin or 'codex'}); install the Codex CLI first"
+        )
+    return found
+
+
+def codex_version(codex_bin: str) -> str | None:
+    try:
+        out = subprocess.run(  # noqa: S603
+            [codex_bin, "--version"], capture_output=True, text=True, timeout=20, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = (out.stdout or out.stderr or "").strip()
+    return text.splitlines()[0][:128] if text else None
+
+
+def cwd_allowed(cwd: str, roots: Sequence[Path]) -> bool:
+    if not roots:
+        return True
+    try:
+        target = Path(cwd).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False
+    return any(target == root or root in target.parents for root in roots)
+
+
+class AppServerProcess:
+    """``codex app-server`` child process speaking line-delimited JSON-RPC."""
+
+    def __init__(self, argv: Sequence[str]) -> None:
+        self._argv = list(argv)
+        self._proc: asyncio.subprocess.Process | None = None
+        self._write_lock = asyncio.Lock()
+
+    async def start(self) -> None:
+        self._proc = await asyncio.create_subprocess_exec(
+            *self._argv,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=_STDIO_LIMIT,
+        )
+        asyncio.create_task(self._drain_stderr())
+
+    @property
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.returncode is None
+
+    async def send(self, msg: dict[str, Any]) -> None:
+        assert self._proc is not None and self._proc.stdin is not None  # noqa: S101
+        line = json.dumps(msg, ensure_ascii=False) + "\n"
+        async with self._write_lock:
+            self._proc.stdin.write(line.encode("utf-8"))
+            await self._proc.stdin.drain()
+
+    async def recv(self) -> dict[str, Any] | None:
+        """Next JSON message, or ``None`` when the process exits."""
+        assert self._proc is not None and self._proc.stdout is not None  # noqa: S101
+        while True:
+            raw = await self._proc.stdout.readline()
+            if not raw:
+                return None
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                logger.debug("app-server non-JSON line: %r", raw[:200])
+                continue
+            if isinstance(msg, dict):
+                return msg
+
+    async def stop(self) -> None:
+        if self._proc is None or self._proc.returncode is not None:
+            return
+        self._proc.terminate()
+        try:
+            await asyncio.wait_for(self._proc.wait(), timeout=5)
+        except TimeoutError:
+            self._proc.kill()
+
+    async def _drain_stderr(self) -> None:
+        assert self._proc is not None and self._proc.stderr is not None  # noqa: S101
+        while True:
+            line = await self._proc.stderr.readline()
+            if not line:
+                return
+            logger.debug("codex: %s", line.decode("utf-8", "replace").rstrip())
+
+
+class CodexConnector:
+    def __init__(
+        self,
+        *,
+        server_url: str,
+        token: str,
+        codex_bin: str | None = None,
+        workspace_roots: Sequence[str] = (),
+    ) -> None:
+        self.ws_url = connector_ws_url(server_url)
+        self._token = token
+        self._bin = resolve_codex_bin(codex_bin)
+        self.argv = [self._bin, "app-server"]
+        self._roots = [Path(r).expanduser().resolve() for r in workspace_roots]
+        self._app: AppServerProcess | None = None
+        self._ws: Any = None
+        self._ws_lock = asyncio.Lock()
+        self._unanswered: dict[str, dict[str, Any]] = {}
+        self._init_waiter: asyncio.Future[Any] | None = None
+
+    def hello(self) -> dict[str, Any]:
+        return {
+            "t": "hello",
+            "hostname": socket.gethostname(),
+            "platform": f"{platform.system()} {platform.machine()}".strip(),
+            "codex_version": codex_version(self._bin),
+            "connector": CONNECTOR_VERSION,
+        }
+
+    async def run_forever(self) -> None:
+        pump: asyncio.Task[None] | None = None
+        backoff = 1.0
+        try:
+            while True:
+                if self._app is None or not self._app.alive:
+                    if pump is not None:
+                        pump.cancel()
+                    await self._start_app_server()
+                    pump = asyncio.create_task(self._pump_app_server())
+                try:
+                    await self._serve_socket()
+                    backoff = 1.0
+                except (OSError, websockets.exceptions.WebSocketException) as exc:
+                    if _is_auth_rejection(exc):
+                        raise PermissionError("server rejected the connector token") from exc
+                    logger.warning("hub connection lost: %s", exc)
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 30.0)
+        finally:
+            if pump is not None:
+                pump.cancel()
+            if self._app is not None:
+                await self._app.stop()
+
+    async def _start_app_server(self) -> None:
+        self._unanswered.clear()
+        self._app = AppServerProcess(self.argv)
+        await self._app.start()
+        self._init_waiter = asyncio.get_running_loop().create_future()
+        reader = asyncio.create_task(self._read_until_initialized())
+        await self._app.send(
+            {
+                "id": _INIT_ID,
+                "method": "initialize",
+                "params": {
+                    "clientInfo": {
+                        "name": "octop_codex_hub",
+                        "title": "Octop Codex Hub",
+                        "version": CONNECTOR_VERSION,
+                    }
+                },
+            }
+        )
+        try:
+            await asyncio.wait_for(self._init_waiter, timeout=60)
+        finally:
+            reader.cancel()
+        await self._app.send({"method": "initialized", "params": {}})
+        logger.info("codex app-server ready (%s)", self._bin)
+
+    async def _read_until_initialized(self) -> None:
+        assert self._app is not None and self._init_waiter is not None  # noqa: S101
+        while not self._init_waiter.done():
+            msg = await self._app.recv()
+            if msg is None:
+                self._init_waiter.set_exception(RuntimeError("codex app-server exited"))
+                return
+            if msg.get("id") == _INIT_ID:
+                if msg.get("error"):
+                    self._init_waiter.set_exception(RuntimeError(str(msg["error"])))
+                else:
+                    self._init_waiter.set_result(msg.get("result"))
+
+    async def _pump_app_server(self) -> None:
+        """app-server stdout → hub (or buffered while the socket is down)."""
+        assert self._app is not None  # noqa: S101
+        while True:
+            msg = await self._app.recv()
+            if msg is None:
+                logger.warning("codex app-server exited; restarting")
+                await self._close_ws()
+                return
+            if "method" in msg and msg.get("id") is not None:
+                self._unanswered[str(msg["id"])] = msg
+            await self._to_hub(msg)
+
+    async def _serve_socket(self) -> None:
+        headers = {"Authorization": f"Bearer {self._token}"}
+        async with _ws_connect(self.ws_url, headers) as ws:
+            self._ws = ws
+            try:
+                await ws.send(json.dumps(self.hello()))
+                for pending in list(self._unanswered.values()):
+                    await self._to_hub(pending)
+                logger.info("connected to %s", self.ws_url)
+                async for raw in ws:
+                    frame = json.loads(raw)
+                    if isinstance(frame, dict) and frame.get("t") == "rpc":
+                        await self._from_hub(frame.get("m"))
+            finally:
+                self._ws = None
+
+    async def _from_hub(self, msg: Any) -> None:
+        if not isinstance(msg, dict) or self._app is None or not self._app.alive:
+            return
+        if msg.get("method") in ("initialize", "initialized"):
+            return
+        if "method" not in msg and msg.get("id") is not None:
+            self._unanswered.pop(str(msg["id"]), None)
+        rejection = self._check_cwd(msg)
+        if rejection is not None:
+            await self._to_hub(rejection)
+            return
+        await self._app.send(msg)
+
+    def _check_cwd(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        if not self._roots or msg.get("method") not in _CWD_METHODS:
+            return None
+        params = msg.get("params")
+        if not isinstance(params, dict):
+            params = {}
+            msg["params"] = params
+        cwd = params.get("cwd")
+        if not cwd:
+            if msg.get("method") == "thread/start":
+                params["cwd"] = str(self._roots[0])
+            return None
+        if cwd_allowed(str(cwd), self._roots):
+            return None
+        return {
+            "id": msg.get("id"),
+            "error": {"code": -32602, "message": f"cwd outside allowed workspace roots: {cwd}"},
+        }
+
+    async def _to_hub(self, msg: dict[str, Any]) -> None:
+        ws = self._ws
+        if ws is None:
+            return
+        async with self._ws_lock:
+            with contextlib.suppress(Exception):
+                await ws.send(json.dumps({"t": "rpc", "m": msg}, ensure_ascii=False))
+
+    async def _close_ws(self) -> None:
+        ws = self._ws
+        if ws is not None:
+            with contextlib.suppress(Exception):
+                await ws.close()
+
+
+def _ws_connect(url: str, headers: dict[str, str]) -> Any:
+    kwargs: dict[str, Any] = {"max_size": _STDIO_LIMIT, "ping_interval": 20}
+    try:
+        from websockets.asyncio.client import connect  # noqa: PLC0415
+
+        return connect(url, additional_headers=headers, **kwargs)
+    except ImportError:  # websockets < 14
+        return websockets.connect(url, extra_headers=headers, **kwargs)
+
+
+def _is_auth_rejection(exc: BaseException) -> bool:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
+    if status in (401, 403):
+        return True
+    rcvd = getattr(exc, "rcvd", None)
+    return getattr(rcvd, "code", None) == 4001

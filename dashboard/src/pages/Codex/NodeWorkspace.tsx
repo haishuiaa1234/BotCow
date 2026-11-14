@@ -1,0 +1,555 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Empty,
+  Input,
+  List,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import { Plus, RefreshCw, Send, Square } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  CodexNodeSession,
+  type CodexNode,
+  type CodexNodeAccess,
+  type CodexPendingRequest,
+  type CodexSessionFrame,
+} from "../../api/modules/codexHub";
+import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { formatServerDateTime } from "../../utils/formatMessageTime";
+import { message } from "@/utils/antdMessage";
+import ThreadItemView, { str, type CodexItem } from "./ThreadItemView";
+import styles from "./index.module.less";
+
+const { Text } = Typography;
+
+interface ThreadSummary {
+  id: string;
+  name?: string | null;
+  preview?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+type Turn = { id?: string; items?: CodexItem[] };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function upsert(items: CodexItem[], next: CodexItem): CodexItem[] {
+  const idx = items.findIndex((i) => i.id === next.id);
+  if (idx < 0) return [...items, next];
+  const copy = items.slice();
+  copy[idx] = { ...copy[idx], ...next };
+  return copy;
+}
+
+function appendField(
+  items: CodexItem[],
+  itemId: string,
+  type: string,
+  field: string,
+  delta: string,
+): CodexItem[] {
+  const idx = items.findIndex((i) => i.id === itemId);
+  if (idx < 0) return [...items, { id: itemId, type, [field]: delta }];
+  const copy = items.slice();
+  const prev = copy[idx][field];
+  copy[idx] = {
+    ...copy[idx],
+    [field]: `${typeof prev === "string" ? prev : ""}${delta}`,
+  };
+  return copy;
+}
+
+const APPROVAL_DECISIONS = ["accept", "acceptForSession", "decline"] as const;
+
+export default function NodeWorkspace({ node }: { node: CodexNode }) {
+  const { t } = useTranslation();
+  const timeZone = useServerTimezone();
+  const sessionRef = useRef<CodexNodeSession | null>(null);
+  const [socketOpen, setSocketOpen] = useState(false);
+  const [online, setOnline] = useState(node.online);
+  const [access, setAccess] = useState<CodexNodeAccess>(node.access);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(false);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [items, setItems] = useState<CodexItem[]>([]);
+  const [itemsLoading, setItemsLoading] = useState(false);
+  const [runningTurn, setRunningTurn] = useState<string | null>(null);
+  const [requests, setRequests] = useState<CodexPendingRequest[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [cwd, setCwd] = useState("");
+  const [sending, setSending] = useState(false);
+  const threadRef = useRef<string | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  threadRef.current = threadId;
+  const canOperate = access === "operate";
+
+  const onFrame = useCallback((frame: CodexSessionFrame) => {
+    if (frame.op === "hello" || frame.op === "node") {
+      setOnline(frame.online);
+      setRequests(frame.requests ?? []);
+      if (frame.access) setAccess(frame.access);
+      return;
+    }
+    if (frame.op === "request") {
+      setRequests((prev) => [
+        ...prev.filter((r) => r.request_id !== frame.request_id),
+        frame,
+      ]);
+      return;
+    }
+    if (frame.op === "resolved") {
+      setRequests((prev) =>
+        prev.filter((r) => r.request_id !== frame.request_id),
+      );
+      return;
+    }
+    if (frame.op !== "event") return;
+    if (frame.method === "thread/started") {
+      const thread = asRecord(asRecord(frame.params).thread);
+      if (typeof thread.id === "string") {
+        setThreads((prev) =>
+          prev.some((x) => x.id === thread.id)
+            ? prev
+            : [thread as unknown as ThreadSummary, ...prev],
+        );
+      }
+      return;
+    }
+    if (!frame.thread_id || frame.thread_id !== threadRef.current) return;
+    const params = asRecord(frame.params);
+    const itemId = typeof params.itemId === "string" ? params.itemId : "";
+    const delta = typeof params.delta === "string" ? params.delta : "";
+    switch (frame.method) {
+      case "item/started":
+      case "item/completed": {
+        const item = asRecord(params.item) as CodexItem;
+        if (!item.id) return;
+        setItems((prev) => {
+          const base =
+            item.type === "userMessage"
+              ? prev.filter((i) => !i.id.startsWith("local-"))
+              : prev;
+          return upsert(base, item);
+        });
+        return;
+      }
+      case "item/agentMessage/delta":
+        setItems((prev) =>
+          appendField(prev, itemId, "agentMessage", "text", delta),
+        );
+        return;
+      case "item/commandExecution/outputDelta":
+        setItems((prev) =>
+          appendField(
+            prev,
+            itemId,
+            "commandExecution",
+            "aggregatedOutput",
+            delta,
+          ),
+        );
+        return;
+      case "item/reasoning/summaryTextDelta":
+        setItems((prev) =>
+          appendField(prev, itemId, "reasoning", "summaryText", delta),
+        );
+        return;
+      case "turn/started":
+        setRunningTurn(str(asRecord(params.turn).id) || "running");
+        return;
+      case "turn/completed": {
+        setRunningTurn(null);
+        const turn = asRecord(params.turn);
+        if (turn.status === "failed") {
+          setError(str(asRecord(turn.error).message) || "turn failed");
+        }
+        return;
+      }
+      case "error":
+        setError(str(asRecord(params.error).message) || "error");
+        return;
+      default:
+        return;
+    }
+  }, []);
+
+  useEffect(() => {
+    const session = new CodexNodeSession(node.node_id, onFrame, setSocketOpen);
+    sessionRef.current = session;
+    setThreadId(null);
+    setItems([]);
+    setThreads([]);
+    return () => {
+      session.close();
+      sessionRef.current = null;
+    };
+  }, [node.node_id, onFrame]);
+
+  const loadThreads = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    setThreadsLoading(true);
+    try {
+      const res = await session.call<{ data?: ThreadSummary[] }>(
+        "thread/list",
+        { limit: 50 },
+      );
+      setThreads(res?.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setThreadsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (socketOpen && online) void loadThreads();
+  }, [socketOpen, online, loadThreads]);
+
+  const openThread = useCallback(async (id: string) => {
+    const session = sessionRef.current;
+    if (!session) return;
+    setThreadId(id);
+    setItems([]);
+    setError(null);
+    setRunningTurn(null);
+    setItemsLoading(true);
+    try {
+      const res = await session.call<{ thread?: { turns?: Turn[] } }>(
+        "thread/resume",
+        { threadId: id },
+      );
+      const turns = res?.thread?.turns ?? [];
+      if (threadRef.current === id) {
+        setItems(turns.flatMap((turn) => turn.items ?? []));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setItemsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [items.length, requests.length]);
+
+  const newThread = () => {
+    setThreadId(null);
+    setItems([]);
+    setError(null);
+    setRunningTurn(null);
+  };
+
+  const send = async () => {
+    const session = sessionRef.current;
+    const text = draft.trim();
+    if (!session || !text) return;
+    setSending(true);
+    setError(null);
+    try {
+      let id = threadId;
+      if (!id) {
+        const res = await session.call<{ thread?: { id?: string } }>(
+          "thread/start",
+          cwd.trim() ? { cwd: cwd.trim() } : {},
+        );
+        id = res?.thread?.id ?? null;
+        if (!id) throw new Error("thread/start returned no id");
+        setThreadId(id);
+        threadRef.current = id;
+      }
+      setItems((prev) => [
+        ...prev,
+        {
+          id: `local-${Date.now()}`,
+          type: "userMessage",
+          content: [{ type: "text", text }],
+        },
+      ]);
+      setDraft("");
+      await session.call("turn/start", {
+        threadId: id,
+        input: [{ type: "text", text }],
+      });
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const interrupt = async () => {
+    const session = sessionRef.current;
+    if (!session || !threadId || !runningTurn) return;
+    try {
+      await session.call("turn/interrupt", { threadId, turnId: runningTurn });
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const answer = async (req: CodexPendingRequest, decision: string) => {
+    const session = sessionRef.current;
+    if (!session) return;
+    const isApproval = req.method.endsWith("/requestApproval");
+    const isElicitation = req.method === "mcpServer/elicitation/request";
+    try {
+      if (isApproval && req.method !== "item/permissions/requestApproval") {
+        await session.respond(req.request_id, { result: { decision } });
+      } else if (isElicitation) {
+        await session.respond(req.request_id, {
+          result: { action: "decline", content: null },
+        });
+      } else {
+        await session.respond(req.request_id, {
+          error: { code: -32000, message: "declined from Octop web" },
+        });
+      }
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const visibleRequests = useMemo(
+    () =>
+      requests.filter(
+        (r) => !r.thread_id || !threadId || r.thread_id === threadId,
+      ),
+    [requests, threadId],
+  );
+
+  if (!online) {
+    return (
+      <div className={styles.workspaceEmpty}>
+        <Empty
+          description={
+            <Space direction="vertical" size={4}>
+              <Text strong>{t("codexHub.node.offlineTitle")}</Text>
+              <Text type="secondary">{t("codexHub.node.offlineHint")}</Text>
+            </Space>
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.workspace}>
+      <div className={styles.threadColumn}>
+        <div className={styles.columnHead}>
+          <Text strong>{t("codexHub.thread.title")}</Text>
+          <Space size={4}>
+            <Tooltip title={t("codexHub.thread.refresh")}>
+              <Button
+                size="small"
+                type="text"
+                icon={<RefreshCw size={14} />}
+                onClick={() => void loadThreads()}
+              />
+            </Tooltip>
+            {canOperate && (
+              <Button
+                size="small"
+                icon={<Plus size={14} />}
+                onClick={newThread}
+              >
+                {t("codexHub.thread.new")}
+              </Button>
+            )}
+          </Space>
+        </div>
+        <Spin spinning={threadsLoading}>
+          <List
+            size="small"
+            dataSource={threads}
+            locale={{ emptyText: t("codexHub.thread.empty") }}
+            renderItem={(thread) => {
+              const pending = requests.filter(
+                (r) => r.thread_id === thread.id,
+              ).length;
+              return (
+                <List.Item
+                  className={
+                    thread.id === threadId
+                      ? `${styles.threadItem} ${styles.threadActive}`
+                      : styles.threadItem
+                  }
+                  onClick={() => void openThread(thread.id)}
+                >
+                  <div className={styles.threadText}>
+                    <Badge count={pending} size="small" offset={[8, 0]}>
+                      <Text ellipsis className={styles.threadName}>
+                        {thread.name || thread.preview || thread.id}
+                      </Text>
+                    </Badge>
+                    <Text type="secondary" className={styles.threadTime}>
+                      {formatServerDateTime(
+                        thread.updatedAt ?? thread.createdAt ?? 0,
+                        timeZone,
+                      )}
+                    </Text>
+                  </div>
+                </List.Item>
+              );
+            }}
+          />
+        </Spin>
+      </div>
+
+      <div className={styles.conversation}>
+        <div className={styles.columnHead}>
+          <Space size={8} wrap>
+            <Text strong>
+              {threadId
+                ? t("codexHub.thread.current")
+                : t("codexHub.thread.draft")}
+            </Text>
+            {threadId && (
+              <Text type="secondary" copyable>
+                {threadId}
+              </Text>
+            )}
+            {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
+            {!socketOpen && (
+              <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
+            )}
+          </Space>
+          {runningTurn && canOperate && (
+            <Button
+              size="small"
+              danger
+              icon={<Square size={12} />}
+              onClick={() => void interrupt()}
+            >
+              {t("codexHub.thread.interrupt")}
+            </Button>
+          )}
+        </div>
+        <div className={styles.messages}>
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              closable
+              message={error}
+              onClose={() => setError(null)}
+            />
+          )}
+          <Spin spinning={itemsLoading}>
+            {items.length === 0 && !itemsLoading && (
+              <Text type="secondary" className={styles.hint}>
+                {threadId
+                  ? t("codexHub.thread.noItems")
+                  : t("codexHub.thread.draftHint")}
+              </Text>
+            )}
+            {items.map((item) => (
+              <ThreadItemView key={item.id} item={item} />
+            ))}
+          </Spin>
+          {visibleRequests.map((req) => (
+            <Alert
+              key={req.request_id}
+              type="warning"
+              className={styles.approval}
+              message={t("codexHub.request.title", { method: req.method })}
+              description={
+                <div>
+                  <pre className={styles.output}>
+                    {str(req.params?.command) ||
+                      str(req.params?.reason) ||
+                      JSON.stringify(req.params, null, 2)}
+                  </pre>
+                  {canOperate ? (
+                    <Space wrap>
+                      {req.method.endsWith("/requestApproval") &&
+                      req.method !== "item/permissions/requestApproval" ? (
+                        APPROVAL_DECISIONS.map((d) => (
+                          <Button
+                            key={d}
+                            size="small"
+                            type={d === "accept" ? "primary" : "default"}
+                            danger={d === "decline"}
+                            onClick={() => void answer(req, d)}
+                          >
+                            {t(`codexHub.request.${d}`)}
+                          </Button>
+                        ))
+                      ) : (
+                        <Button
+                          size="small"
+                          danger
+                          onClick={() => void answer(req, "decline")}
+                        >
+                          {t("codexHub.request.decline")}
+                        </Button>
+                      )}
+                    </Space>
+                  ) : (
+                    <Text type="secondary">
+                      {t("codexHub.request.viewOnly")}
+                    </Text>
+                  )}
+                </div>
+              }
+            />
+          ))}
+          {runningTurn && (
+            <Text type="secondary" className={styles.hint}>
+              <Spin size="small" /> {t("codexHub.thread.running")}
+            </Text>
+          )}
+          <div ref={bottomRef} />
+        </div>
+        {canOperate && (
+          <div className={styles.composer}>
+            {!threadId && (
+              <Input
+                size="small"
+                value={cwd}
+                onChange={(e) => setCwd(e.target.value)}
+                placeholder={t("codexHub.thread.cwdPlaceholder")}
+                addonBefore="cwd"
+              />
+            )}
+            <div className={styles.composerRow}>
+              <Input.TextArea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                autoSize={{ minRows: 1, maxRows: 8 }}
+                placeholder={t("codexHub.thread.inputPlaceholder")}
+                onPressEnter={(e) => {
+                  if (!e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <Button
+                type="primary"
+                icon={<Send size={14} />}
+                loading={sending}
+                disabled={!draft.trim() || !socketOpen}
+                onClick={() => void send()}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

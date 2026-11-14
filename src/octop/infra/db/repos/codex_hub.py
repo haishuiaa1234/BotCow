@@ -1,0 +1,262 @@
+"""Codex Hub rows — teams, team members, and registered local Codex nodes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from octop.infra.db.pool import DatabasePool
+from octop.infra.db.repos._base import DbRow, map_rows, now_ts
+
+
+@dataclass(frozen=True)
+class CodexTeamRow:
+    pk: int
+    team_id: str
+    name: str
+    description: str | None
+    owner_user_id: int
+    created_at: int
+    updated_at: int
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexTeamRow:
+        return cls(
+            pk=int(r["id"]),
+            team_id=str(r["team_id"]),
+            name=str(r["name"]),
+            description=r["description"],
+            owner_user_id=int(r["owner_user_id"]),
+            created_at=int(r["created_at"]),
+            updated_at=int(r["updated_at"]),
+        )
+
+
+@dataclass(frozen=True)
+class CodexMemberRow:
+    team_id: str
+    user_id: int
+    role: str
+    created_at: int
+    username: str
+    display_name: str | None
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexMemberRow:
+        return cls(
+            team_id=str(r["team_id"]),
+            user_id=int(r["user_id"]),
+            role=str(r["role"]),
+            created_at=int(r["created_at"]),
+            username=str(r["username"]),
+            display_name=r["display_name"],
+        )
+
+
+@dataclass(frozen=True)
+class CodexNodeRow:
+    pk: int
+    node_id: str
+    team_id: str
+    owner_user_id: int
+    name: str
+    token_hash: str
+    shared: bool
+    hostname: str | None
+    platform: str | None
+    codex_version: str | None
+    last_seen_at: int | None
+    created_at: int
+    updated_at: int
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexNodeRow:
+        return cls(
+            pk=int(r["id"]),
+            node_id=str(r["node_id"]),
+            team_id=str(r["team_id"]),
+            owner_user_id=int(r["owner_user_id"]),
+            name=str(r["name"]),
+            token_hash=str(r["token_hash"]),
+            shared=bool(int(r["shared"] or 0)),
+            hostname=r["hostname"],
+            platform=r["platform"],
+            codex_version=r["codex_version"],
+            last_seen_at=r["last_seen_at"],
+            created_at=int(r["created_at"]),
+            updated_at=int(r["updated_at"]),
+        )
+
+
+_MEMBER_SELECT = (
+    "SELECT m.team_id, m.user_id, m.role, m.created_at, u.username, u.display_name "
+    "FROM codex_team_members m JOIN users u ON u.id = m.user_id"
+)
+
+
+class CodexHubRepo:
+    def __init__(self, db: DatabasePool) -> None:
+        self._db = db
+
+    # ── teams ────────────────────────────────────────────────────────────
+
+    def create_team(
+        self, *, team_id: str, name: str, description: str | None, owner_user_id: int
+    ) -> CodexTeamRow:
+        ts = now_ts()
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO codex_teams(team_id, name, description, owner_user_id, "
+                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (team_id, name, description, owner_user_id, ts, ts),
+            )
+            conn.execute(
+                "INSERT INTO codex_team_members(team_id, user_id, role, created_at) "
+                "VALUES (?, ?, 'owner', ?)",
+                (team_id, owner_user_id, ts),
+            )
+        row = self.get_team(team_id)
+        assert row is not None  # noqa: S101
+        return row
+
+    def get_team(self, team_id: str) -> CodexTeamRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute("SELECT * FROM codex_teams WHERE team_id = ?", (team_id,)).fetchone()
+        return CodexTeamRow.from_row(r) if r else None
+
+    def list_teams_for_user(self, user_id: int) -> list[CodexTeamRow]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT t.* FROM codex_teams t JOIN codex_team_members m "
+                "ON m.team_id = t.team_id WHERE m.user_id = ? ORDER BY t.created_at, t.id",
+                (user_id,),
+            ).fetchall()
+        return map_rows(rows, CodexTeamRow)
+
+    def update_team(self, team_id: str, *, name: str, description: str | None) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_teams SET name = ?, description = ?, updated_at = ? "
+                "WHERE team_id = ?",
+                (name, description, now_ts(), team_id),
+            )
+
+    def delete_team(self, team_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM codex_nodes WHERE team_id = ?", (team_id,))
+            conn.execute("DELETE FROM codex_team_members WHERE team_id = ?", (team_id,))
+            conn.execute("DELETE FROM codex_teams WHERE team_id = ?", (team_id,))
+
+    # ── members ──────────────────────────────────────────────────────────
+
+    def list_members(self, team_id: str) -> list[CodexMemberRow]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                f"{_MEMBER_SELECT} WHERE m.team_id = ? ORDER BY m.created_at, u.username",
+                (team_id,),
+            ).fetchall()
+        return map_rows(rows, CodexMemberRow)
+
+    def get_member(self, team_id: str, user_id: int) -> CodexMemberRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute(
+                f"{_MEMBER_SELECT} WHERE m.team_id = ? AND m.user_id = ?",
+                (team_id, user_id),
+            ).fetchone()
+        return CodexMemberRow.from_row(r) if r else None
+
+    def upsert_member(self, team_id: str, user_id: int, role: str) -> None:
+        with self._db.transaction() as conn:
+            updated = conn.execute(
+                "UPDATE codex_team_members SET role = ? WHERE team_id = ? AND user_id = ?",
+                (role, team_id, user_id),
+            ).rowcount
+            if not updated:
+                conn.execute(
+                    "INSERT INTO codex_team_members(team_id, user_id, role, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (team_id, user_id, role, now_ts()),
+                )
+
+    def remove_member(self, team_id: str, user_id: int) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "DELETE FROM codex_team_members WHERE team_id = ? AND user_id = ?",
+                (team_id, user_id),
+            )
+
+    # ── nodes ────────────────────────────────────────────────────────────
+
+    def create_node(
+        self,
+        *,
+        node_id: str,
+        team_id: str,
+        owner_user_id: int,
+        name: str,
+        token_hash: str,
+        shared: bool,
+    ) -> CodexNodeRow:
+        ts = now_ts()
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO codex_nodes(node_id, team_id, owner_user_id, name, token_hash, "
+                "shared, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (node_id, team_id, owner_user_id, name, token_hash, 1 if shared else 0, ts, ts),
+            )
+        row = self.get_node(node_id)
+        assert row is not None  # noqa: S101
+        return row
+
+    def get_node(self, node_id: str) -> CodexNodeRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute("SELECT * FROM codex_nodes WHERE node_id = ?", (node_id,)).fetchone()
+        return CodexNodeRow.from_row(r) if r else None
+
+    def get_node_by_token_hash(self, token_hash: str) -> CodexNodeRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute(
+                "SELECT * FROM codex_nodes WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+        return CodexNodeRow.from_row(r) if r else None
+
+    def list_nodes(self, team_id: str) -> list[CodexNodeRow]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM codex_nodes WHERE team_id = ? ORDER BY created_at, id",
+                (team_id,),
+            ).fetchall()
+        return map_rows(rows, CodexNodeRow)
+
+    def update_node(self, node_id: str, *, name: str, shared: bool) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_nodes SET name = ?, shared = ?, updated_at = ? WHERE node_id = ?",
+                (name, 1 if shared else 0, now_ts(), node_id),
+            )
+
+    def set_node_token(self, node_id: str, token_hash: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_nodes SET token_hash = ?, updated_at = ? WHERE node_id = ?",
+                (token_hash, now_ts(), node_id),
+            )
+
+    def touch_node(
+        self,
+        node_id: str,
+        *,
+        hostname: str | None,
+        platform: str | None,
+        codex_version: str | None,
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_nodes SET hostname = COALESCE(?, hostname), "
+                "platform = COALESCE(?, platform), codex_version = COALESCE(?, codex_version), "
+                "last_seen_at = ? WHERE node_id = ?",
+                (hostname, platform, codex_version, now_ts(), node_id),
+            )
+
+    def delete_node(self, node_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM codex_nodes WHERE node_id = ?", (node_id,))

@@ -1,0 +1,67 @@
+# Codex Hub（Codex 协作）
+
+把团队成员**自己电脑上的 Codex CLI** 接入 Octop：在网页上查看、继续和发起 Codex 会话，与本地使用完全一致；在线按团队管理成员、机器和权限。
+
+## 为什么"在线 = 本地"
+
+连接器在成员本机运行官方的 `codex app-server`（Codex VS Code 扩展、Happy、vibe-kanban 用的也是这个 JSON-RPC 接口），**直接使用本机的 `~/.codex`**：
+
+- 会话（rollout）、`config.toml`、登录状态、MCP、`AGENTS.md` 都是本机那一份；
+- 网页上新开的会话，本地 `codex resume` 能看到并继续；本地 CLI / IDE 开的会话，网页上也能打开继续；
+- 命令和文件修改在本机执行，审批与沙箱沿用本机配置。
+
+服务端不理解 Codex 的内部逻辑，只负责：鉴权、按角色过滤 JSON-RPC 方法、把事件推给正在查看的成员、转发审批、写审计日志。
+
+```
+浏览器 ──WS──► Octop（团队 / 权限 / 审计 / 中继）◄──WS（出站）── octop codex connect ──stdio──► codex app-server ──► ~/.codex
+```
+
+机器只需能**出站**访问 Octop，无需公网 IP 或开放端口。
+
+## 快速开始
+
+1. 打开 **控制 → Codex 协作**，新建团队，在「成员」里按 Octop 用户名添加成员并分配角色。
+2. 点「添加机器」，填写名称，选择是否共享给团队，得到一条带一次性令牌的命令。
+3. 在那台电脑上（已安装并登录 `codex`，并安装 Octop：`pip install octop` 或 `uv tool install octop`）执行：
+
+   ```bash
+   octop codex connect --server https://octop.example.com --token cxn_xxx
+   ```
+
+   可选参数：
+   - `--workspace-root <目录>`（可重复）：网页端只能在这些目录下开会话；不传 `cwd` 时默认用第一个目录。
+   - `--codex-bin <路径>`：指定 codex 可执行文件。
+   - 也可用环境变量 `OCTOP_CODEX_SERVER` / `OCTOP_CODEX_TOKEN` 传参。
+
+4. 机器上线后，在网页左侧选中它：左栏是会话列表（与本地 `codex resume` 一致），右侧可继续对话、停止、处理审批。
+
+连接断开会自动重连；`codex app-server` 退出会自动重启。断线期间 Codex 发起的审批请求会在重连后重新推送。
+
+## 角色与权限
+
+| 角色 | 团队管理 | 接入自己的机器 | 共享机器 |
+|------|----------|----------------|----------|
+| 所有者 owner | 全部（含删除团队、任命管理员） | ✓ | 可操作 |
+| 管理员 admin | 管理成员（成员/只读）与所有机器 | ✓ | 可操作 |
+| 成员 member | — | ✓ | 可操作 |
+| 只读 viewer | — | — | 只能查看，不能发消息或处理审批 |
+
+- **私有机器**（关闭"共享给团队"）只有机器主人能使用；团队管理员只能改名、重置令牌或移除，不能使用。
+- 网页端只放行这些 app-server 方法：查看类 `thread/list`、`thread/read`、`thread/resume`、`thread/loaded/list`、`model/list`；操作类另加 `thread/start`、`thread/fork`、`thread/archive`、`thread/unarchive`、`thread/name/set`、`turn/start`、`turn/steer`、`turn/interrupt`、`review/start`。登录/登出、写配置、`command/exec` 等一律不经过网页。
+- 除机器主人外，其他人发出的 `approvalPolicy`、`sandbox`、`sandboxPolicy`、`permissions`、`config` 等执行策略参数会被丢弃，**一律沿用机器主人本机的 `config.toml`**。
+- 审批请求推送给所有正在查看该机器的人，第一个有操作权限的人的答复生效。
+- 团队/成员/机器变更、发起会话与轮次、审批答复都写入审计日志（`audit_log`，action 前缀 `codex_hub.`）。
+
+## 协议（供二次开发）
+
+**连接器 ↔ 服务端**（`WS /api/codex/connector/ws`，`Authorization: Bearer cxn_…`）
+
+- 连接器先发 `{"t":"hello","hostname","platform","codex_version","connector"}`，服务端回 `{"t":"welcome"}`。
+- 之后双向都是 `{"t":"rpc","m":<app-server JSON-RPC 消息>}`。服务端发出的请求 id 形如 `"h12"`；`initialize` 由连接器自己完成，服务端发来的会被忽略。
+
+**浏览器 ↔ 服务端**（`WS /api/codex/nodes/{node_id}/ws?token=<JWT>`）
+
+- 上行：`{"op":"call","id":1,"method":"thread/list","params":{}}`；`{"op":"respond","id":2,"request_id":"r3","result":{"decision":"accept"}}`。
+- 下行：`hello`（含 `access`、`online`、待处理 `requests`）、`result` / `error`（对应 `id`）、`event`（app-server 通知，带 `thread_id`）、`request` / `resolved`（审批）、`node`（机器上下线）。
+
+令牌只保存 SHA-256 摘要；重置令牌或移除机器会立即断开现有连接。

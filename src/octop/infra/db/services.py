@@ -21,6 +21,7 @@ from octop.infra.db.repos.benchmarks import BenchmarkRepo
 from octop.infra.db.repos.bridge_connections import BridgeConnectionRepo
 from octop.infra.db.repos.care_push import CarePushRepo
 from octop.infra.db.repos.channels import ChannelRepo
+from octop.infra.db.repos.codex_hub import CodexHubRepo
 from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.control_files import ControlFileRepo
 from octop.infra.db.repos.cron import CronJobRepo
@@ -75,6 +76,7 @@ class RepoBundle:
     settings_repo: SettingsRepo
     storage_backend_repo: SealedBackendRepo
     bridge_connection_repo: BridgeConnectionRepo
+    codex_hub_repo: CodexHubRepo
     connector_repo: ConnectorRepo
     skill_package_repo: SkillPackageRepo
     published_expert_repo: PublishedExpertRepo
@@ -118,6 +120,7 @@ class RepoBundle:
             settings_repo=SettingsRepo(db),
             storage_backend_repo=SealedBackendRepo(BackendRepo(db), secret_repo),
             bridge_connection_repo=BridgeConnectionRepo(db),
+            codex_hub_repo=CodexHubRepo(db),
             connector_repo=ConnectorRepo(db),
             skill_package_repo=SkillPackageRepo(db),
             published_expert_repo=PublishedExpertRepo(db),
@@ -233,6 +236,10 @@ class SharedServices:
     @property
     def bridge_connection_repo(self) -> BridgeConnectionRepo:
         return self.repos.bridge_connection_repo
+
+    @property
+    def codex_hub_repo(self) -> CodexHubRepo:
+        return self.repos.codex_hub_repo
 
     @property
     def connector_repo(self) -> ConnectorRepo:
