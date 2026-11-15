@@ -442,3 +442,50 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
     assert srv.services is not None
     actions = {row.action for row in srv.services.audit_repo.query(actor="alice", limit=50)}
     assert {"codex_hub.rpc.git.commit", "codex_hub.rpc.process/spawn"} <= actions
+
+
+@pytest.mark.asyncio
+async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement"
+
+    r = await client.get(path, headers=ctx["bob"])
+    assert r.status_code == 200 and r.json() is None
+    r = await client.put(path, json={"title": "x", "content": "y"}, headers=ctx["bob"])
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
+    # Viewers watch but cannot submit; outsiders cannot see the machine.
+    r = await client.post(path, json={"title": "x", "content": "y"}, headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.get(path, headers=ctx["dave"])
+    assert r.status_code == 404
+
+    r = await client.post(
+        path, json={"title": "Export CSV", "content": "Add CSV export"}, headers=ctx["bob"]
+    )
+    assert r.status_code == 200, r.text
+    req = r.json()
+    assert req["number"].startswith("REQ-")
+    assert (req["status"], req["progress"], req["result"]) == ("submitted", 0, None)
+    assert [(e["kind"], e["by"]) for e in req["events"]] == [("submitted", "bob")]
+    r = await client.post(path, json={"title": "again", "content": "y"}, headers=ctx["bob"])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_EXISTS"
+
+    r = await client.put(
+        path, json={"title": "Export CSV + XLSX", "content": "Both formats"}, headers=ctx["alice"]
+    )
+    assert r.status_code == 200, r.text
+    updated = r.json()
+    assert updated["number"] == req["number"]
+    assert updated["title"] == "Export CSV + XLSX"
+    assert [e["kind"] for e in updated["events"]] == ["submitted", "updated"]
+    r = await client.get(path, headers=ctx["carol"])
+    assert r.json()["content"] == "Both formats"
+    # Another thread on the same machine starts clean.
+    r = await client.get(path.replace("/t1/", "/t2/"), headers=ctx["bob"])
+    assert r.json() is None
+
+    r = await client.delete(f"/api/codex/nodes/{ctx['node_id']}", headers=ctx["alice"])
+    assert r.status_code == 200, r.text

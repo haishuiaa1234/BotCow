@@ -281,7 +281,9 @@
     "WEBAUTHN_LOGIN_DISABLED": "Passkey sign-in on the login page is turned off. An administrator can enable it under App settings → Passkeys.",
     "CODEX_TEAM_NOT_FOUND": "Codex team not found, or you are not a member.",
     "CODEX_NODE_NOT_FOUND": "Codex machine not found, or you do not have access.",
-    "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again."
+    "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again.",
+    "CODEX_REQUIREMENT_NOT_FOUND": "No requirement has been submitted from this thread yet.",
+    "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead."
   },
   "nav": {
     "chat": "Conversation",
@@ -7909,6 +7911,43 @@
   },
   "desktopChrome": {},
   "codexHub": {
+    "requirement": {
+      "submit": "Submit requirement",
+      "update": "Update requirement",
+      "submitTitle": "Submit to the requirement platform",
+      "updateTitle": "Update requirement {{number}}",
+      "fieldTitle": "Title",
+      "fieldContent": "Details",
+      "contentPlaceholder": "What should be built, why, and how to accept it",
+      "required": "Required",
+      "submitted": "Requirement submitted: {{number}}",
+      "updated": "Requirement updated",
+      "viewProgress": "View progress and result",
+      "viewOnly": "View-only access cannot submit or update requirements",
+      "needSubmit": "No requirement has been submitted from this thread yet",
+      "detailTitle": "Requirement {{number}}",
+      "status": "Status",
+      "progress": "Progress",
+      "result": "Result",
+      "noResult": "The result appears here once the requirement is done",
+      "content": "Details",
+      "createdBy": "Submitted by",
+      "updatedAt": "Last updated",
+      "history": "History",
+      "platformPending": "The requirement platform is not connected yet; the number and progress are tracked here for now.",
+      "statuses": {
+        "submitted": "Submitted",
+        "accepted": "Accepted",
+        "developing": "In development",
+        "testing": "Testing",
+        "done": "Done",
+        "rejected": "Rejected"
+      },
+      "events": {
+        "submitted": "Submitted",
+        "updated": "Updated"
+      }
+    },
     "failed": "Something went wrong",
     "done": "Done",
     "item": {

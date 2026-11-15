@@ -281,7 +281,9 @@
     "WEBAUTHN_LOGIN_DISABLED": "登录页的通行密钥登录已关闭。管理员可在「应用设置 → 通行密钥」中开启。",
     "CODEX_TEAM_NOT_FOUND": "Codex 团队不存在，或你不是该团队成员。",
     "CODEX_NODE_NOT_FOUND": "Codex 机器不存在，或你无权访问。",
-    "CODEX_NODE_OFFLINE": "这台 Codex 机器当前离线。请在该机器上启动连接器后重试。"
+    "CODEX_NODE_OFFLINE": "这台 Codex 机器当前离线。请在该机器上启动连接器后重试。",
+    "CODEX_REQUIREMENT_NOT_FOUND": "该会话还没有提交需求。",
+    "CODEX_REQUIREMENT_EXISTS": "该会话已提交过需求，请使用“更新需求”。"
   },
   "nav": {
     "chat": "对话",
@@ -7909,6 +7911,43 @@
   },
   "desktopChrome": {},
   "codexHub": {
+    "requirement": {
+      "submit": "提交需求",
+      "update": "更新需求",
+      "submitTitle": "提交需求到需求平台",
+      "updateTitle": "更新需求 {{number}}",
+      "fieldTitle": "需求标题",
+      "fieldContent": "需求描述",
+      "contentPlaceholder": "描述要实现的功能、背景和验收标准",
+      "required": "必填",
+      "submitted": "需求已提交，单号 {{number}}",
+      "updated": "需求已更新",
+      "viewProgress": "点击查看需求进度和完成结果",
+      "viewOnly": "只读权限不能提交或更新需求",
+      "needSubmit": "该会话还没有提交需求",
+      "detailTitle": "需求 {{number}}",
+      "status": "状态",
+      "progress": "进度",
+      "result": "完成结果",
+      "noResult": "需求完成后在这里显示结果",
+      "content": "需求描述",
+      "createdBy": "提交人",
+      "updatedAt": "最近更新",
+      "history": "处理记录",
+      "platformPending": "需求平台尚未对接，单号和进度暂由本系统记录。",
+      "statuses": {
+        "submitted": "已提交",
+        "accepted": "已受理",
+        "developing": "开发中",
+        "testing": "测试中",
+        "done": "已完成",
+        "rejected": "已驳回"
+      },
+      "events": {
+        "submitted": "提交需求",
+        "updated": "更新需求"
+      }
+    },
     "failed": "操作失败",
     "done": "完成",
     "item": {

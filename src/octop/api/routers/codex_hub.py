@@ -34,6 +34,7 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
+from octop.infra.codex_hub.requirements import RequirementService
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.errors import OctopError
 from octop.infra.users.identity import User
@@ -136,6 +137,33 @@ class NodeOut(BaseModel):
 class NodeTokenOut(BaseModel):
     node: NodeOut
     token: str = Field(description="Connector token — shown once; store it on the machine")
+
+
+class RequirementBody(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=10000, description="Requirement details")
+
+
+class RequirementEventOut(BaseModel):
+    at: int = Field(description="Unix seconds")
+    kind: str = Field(description="submitted / updated, or a platform status change")
+    by: str | None = None
+
+
+class RequirementOut(BaseModel):
+    requirement_id: str
+    number: str = Field(description="Ticket number on the requirement platform")
+    node_id: str
+    thread_id: str
+    title: str
+    content: str
+    status: str = Field(description="submitted / accepted / developing / testing / done / rejected")
+    progress: int = Field(description="0-100")
+    result: str | None = Field(description="Completion result once done")
+    events: list[RequirementEventOut]
+    created_by: str | None
+    created_at: int
+    updated_at: int
 
 
 class OkOut(BaseModel):
@@ -342,6 +370,66 @@ async def delete_node(
     _service(server).delete_node(user, node_id)
     await _relay(server).disconnect_node(node_id)
     return OkOut()
+
+
+# ── requirements ─────────────────────────────────────────────────────────
+
+_REQ_PATH = "/codex/nodes/{node_id}/threads/{thread_id}/requirement"
+
+
+@router.get(
+    _REQ_PATH,
+    summary="Get the requirement submitted from a thread",
+    description="Returns null when the thread has no requirement yet.",
+    response_model=RequirementOut | None,
+)
+async def get_requirement(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    req = RequirementService(server.services).get(user, node_id, thread_id)
+    return RequirementOut(**req) if req else None
+
+
+@router.post(
+    _REQ_PATH,
+    summary="Submit a requirement from a thread",
+    description="Operate access required. One requirement per thread (409 if it exists). "
+    "The requirement platform is not connected yet: the ticket number is issued locally.",
+    response_model=RequirementOut,
+)
+async def submit_requirement(
+    node_id: str,
+    thread_id: str,
+    body: RequirementBody,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementOut:
+    req = RequirementService(server.services).submit(
+        user, node_id, thread_id, title=body.title, content=body.content
+    )
+    return RequirementOut(**req)
+
+
+@router.put(
+    _REQ_PATH,
+    summary="Update a thread's requirement",
+    description="Operate access required. Replaces the title and details.",
+    response_model=RequirementOut,
+)
+async def update_requirement(
+    node_id: str,
+    thread_id: str,
+    body: RequirementBody,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementOut:
+    req = RequirementService(server.services).update(
+        user, node_id, thread_id, title=body.title, content=body.content
+    )
+    return RequirementOut(**req)
 
 
 # ── one-click connect scripts (public: they carry no secrets) ─────────────

@@ -1721,6 +1721,26 @@ def _ensure_control_blobs_schema(db: DatabasePool) -> None:
         )
 
 
+def _ensure_codex_requirements_schema(db: DatabasePool) -> None:
+    """``codex_requirements`` (v29). Idempotent: databases already at v29 lack it.
+
+    Runs the table's statement from the v29 SQL file so both stay identical.
+    """
+    if not _table_exists(db, "codex_nodes") or _table_exists(db, "codex_requirements"):
+        return
+    name = "029_codex_hub.pg.sql" if db.dialect == "postgresql" else "029_codex_hub.sql"
+    sql = (_MIGRATIONS_DIR / name).read_text(encoding="utf-8")
+    match = re.search(r"CREATE TABLE IF NOT EXISTS codex_requirements \(.*?\n\);", sql, re.S)
+    if match is None:
+        raise RuntimeError(f"codex_requirements DDL missing from {name}")
+    if db.dialect == "postgresql":
+        with db.connect() as conn, conn.transaction():
+            conn.execute(match.group(0))
+        return
+    with db.connect() as conn:
+        conn.execute(match.group(0))
+
+
 def _ensure_thread_contributed_schema(db: DatabasePool) -> None:
     """``threads.contributed`` (v25). Idempotent for SQLite, which skips the SQL file."""
     if not _table_exists(db, "threads"):
@@ -2586,6 +2606,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_instance_lease_schema(db)
     _ensure_control_blobs_schema(db)
     _ensure_thread_contributed_schema(db)
+    _ensure_codex_requirements_schema(db)
     _grant_default_nav_permissions(db)
     _grant_personalization_tab_permissions(db)
     _grant_bridge_permission(db)

@@ -63,6 +63,7 @@ import ThreadItemView, {
   type UserMessageAction,
 } from "./ThreadItemView";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
+import ThreadRequirement from "./ThreadRequirement";
 import {
   contextLeftPercent,
   dataUrlBase64,
@@ -1255,6 +1256,14 @@ export default function NodeWorkspace({
             <Text strong ellipsis className={styles.crumbTitle}>
               {tab === "chat" ? title : ""}
             </Text>
+            {tab === "chat" && threadId && (
+              <ThreadRequirement
+                nodeId={node.node_id}
+                threadId={threadId}
+                canOperate={canOperate}
+                defaultTitle={title}
+              />
+            )}
             {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
             {!socketOpen && (
               <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>

@@ -481,6 +481,8 @@
     "CODEX_TEAM_NOT_FOUND": "Codex team not found, or you are not a member.",
     "CODEX_NODE_NOT_FOUND": "Codex machine not found, or you do not have access.",
     "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again.",
+    "CODEX_REQUIREMENT_NOT_FOUND": "No requirement has been submitted from this thread yet.",
+    "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead.",
     "BRIDGE_SELF_CONNECT": "Cannot add this 智能工作台 instance as a peer of itself.",
     "BRIDGE_INBOUND_PASSIVE": "This link was opened by the peer. This side cannot change the address or dial out. After disconnect, the peer must reopen it.",
     "BRIDGE_PEER_FORBIDDEN": "The account you signed in with on the peer does not have Cloud collab permission. This is not limited to admins — grant that account Cloud collab on the peer, or sign in with an account that already has it.",

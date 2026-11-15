@@ -53,6 +53,42 @@ export interface CodexNodeToken {
   token: string;
 }
 
+export type CodexRequirementStatus =
+  | "submitted"
+  | "accepted"
+  | "developing"
+  | "testing"
+  | "done"
+  | "rejected";
+
+/** Requirement ticket submitted from a Codex thread (one per thread). */
+export interface CodexRequirement {
+  requirement_id: string;
+  /** Ticket number on the requirement platform. */
+  number: string;
+  node_id: string;
+  thread_id: string;
+  title: string;
+  content: string;
+  status: CodexRequirementStatus;
+  /** 0-100 */
+  progress: number;
+  /** Completion result once done. */
+  result: string | null;
+  events: { at: number; kind: string; by: string | null }[];
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CodexRequirementBody {
+  title: string;
+  content: string;
+}
+
+const requirementPath = (nodeId: string, threadId: string) =>
+  `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;
+
 const json = (body: unknown): RequestInit => ({
   method: "POST",
   body: JSON.stringify(body),
@@ -102,6 +138,23 @@ export const codexHubApi = {
     }),
   deleteNode: (nodeId: string) =>
     request(`/codex/nodes/${nodeId}`, { method: "DELETE" }),
+
+  getRequirement: (nodeId: string, threadId: string) =>
+    request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  submitRequirement: (
+    nodeId: string,
+    threadId: string,
+    body: CodexRequirementBody,
+  ) => request<CodexRequirement>(requirementPath(nodeId, threadId), json(body)),
+  updateRequirement: (
+    nodeId: string,
+    threadId: string,
+    body: CodexRequirementBody,
+  ) =>
+    request<CodexRequirement>(requirementPath(nodeId, threadId), {
+      ...json(body),
+      method: "PUT",
+    }),
 };
 
 /** Base URL a member's machine uses to reach this Octop server. */

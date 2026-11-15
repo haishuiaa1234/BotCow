@@ -1,4 +1,4 @@
-"""Codex Hub rows — teams, team members, and registered local Codex nodes."""
+"""Codex Hub rows — teams, members, registered local Codex nodes, requirement tickets."""
 
 from __future__ import annotations
 
@@ -87,6 +87,43 @@ class CodexNodeRow:
         )
 
 
+@dataclass(frozen=True)
+class CodexRequirementRow:
+    pk: int
+    requirement_id: str
+    number: str
+    node_id: str
+    thread_id: str
+    title: str
+    content: str
+    status: str
+    progress: int
+    result: str | None
+    events: str
+    created_by: int
+    created_at: int
+    updated_at: int
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexRequirementRow:
+        return cls(
+            pk=int(r["id"]),
+            requirement_id=str(r["requirement_id"]),
+            number=str(r["number"]),
+            node_id=str(r["node_id"]),
+            thread_id=str(r["thread_id"]),
+            title=str(r["title"]),
+            content=str(r["content"]),
+            status=str(r["status"]),
+            progress=int(r["progress"] or 0),
+            result=r["result"],
+            events=str(r["events"] or "[]"),
+            created_by=int(r["created_by"]),
+            created_at=int(r["created_at"]),
+            updated_at=int(r["updated_at"]),
+        )
+
+
 _MEMBER_SELECT = (
     "SELECT m.team_id, m.user_id, m.role, m.created_at, u.username, u.display_name "
     "FROM codex_team_members m JOIN users u ON u.id = m.user_id"
@@ -142,6 +179,11 @@ class CodexHubRepo:
 
     def delete_team(self, team_id: str) -> None:
         with self._db.transaction() as conn:
+            conn.execute(
+                "DELETE FROM codex_requirements WHERE node_id IN "
+                "(SELECT node_id FROM codex_nodes WHERE team_id = ?)",
+                (team_id,),
+            )
             conn.execute("DELETE FROM codex_nodes WHERE team_id = ?", (team_id,))
             conn.execute("DELETE FROM codex_team_members WHERE team_id = ?", (team_id,))
             conn.execute("DELETE FROM codex_teams WHERE team_id = ?", (team_id,))
@@ -259,4 +301,60 @@ class CodexHubRepo:
 
     def delete_node(self, node_id: str) -> None:
         with self._db.transaction() as conn:
+            conn.execute("DELETE FROM codex_requirements WHERE node_id = ?", (node_id,))
             conn.execute("DELETE FROM codex_nodes WHERE node_id = ?", (node_id,))
+
+    # ── requirements ─────────────────────────────────────────────────────
+
+    def create_requirement(
+        self,
+        *,
+        requirement_id: str,
+        number: str,
+        node_id: str,
+        thread_id: str,
+        title: str,
+        content: str,
+        events: str,
+        created_by: int,
+    ) -> CodexRequirementRow:
+        ts = now_ts()
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO codex_requirements(requirement_id, number, node_id, thread_id, "
+                "title, content, events, created_by, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    requirement_id,
+                    number,
+                    node_id,
+                    thread_id,
+                    title,
+                    content,
+                    events,
+                    created_by,
+                    ts,
+                    ts,
+                ),
+            )
+        row = self.get_requirement(node_id, thread_id)
+        assert row is not None  # noqa: S101
+        return row
+
+    def get_requirement(self, node_id: str, thread_id: str) -> CodexRequirementRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute(
+                "SELECT * FROM codex_requirements WHERE node_id = ? AND thread_id = ?",
+                (node_id, thread_id),
+            ).fetchone()
+        return CodexRequirementRow.from_row(r) if r else None
+
+    def update_requirement(
+        self, requirement_id: str, *, title: str, content: str, events: str
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_requirements SET title = ?, content = ?, events = ?, "
+                "updated_at = ? WHERE requirement_id = ?",
+                (title, content, events, now_ts(), requirement_id),
+            )
