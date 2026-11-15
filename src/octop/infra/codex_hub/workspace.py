@@ -34,16 +34,19 @@ SENSITIVE_NAMES = frozenset(
     }
 )
 _DRIVE = re.compile(r"^[A-Za-z]:")
+_URL_DRIVE = re.compile(r"^/+[A-Za-z]:")
 INDEX_TTL = 30.0
 
 
 def _windowsish(path: str) -> bool:
-    return bool(_DRIVE.match(path)) or path.startswith("\\\\")
+    return bool(_DRIVE.match(path)) or bool(_URL_DRIVE.match(path)) or path.startswith("\\\\")
 
 
 def normalize_path(path: str) -> str:
     """Forward slashes, no duplicate/trailing separators, lower-case drive letter."""
     norm = re.sub(r"/+", "/", path.replace("\\", "/"))
+    if _URL_DRIVE.match(norm):
+        norm = norm.lstrip("/")
     if len(norm) > 1:
         norm = norm.rstrip("/")
     if _DRIVE.match(norm):

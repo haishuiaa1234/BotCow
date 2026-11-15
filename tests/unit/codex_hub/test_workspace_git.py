@@ -32,6 +32,10 @@ def test_path_within_posix_and_windows() -> None:
     assert not path_within("/home/me/web/../.ssh/id_rsa", ["/home/me/web"])
     # Windows paths: separators and drive-letter case do not matter.
     assert path_within("d:/Code/Web/src", ["D:\\code\\web"])
+    # Browser URLs may add a leading slash before a Windows drive letter.
+    assert path_within(
+        "/D:/work/code/GENESIS-Agent/docs/report.md", ["D:\\work\\code\\GENESIS-Agent"]
+    )
     assert not path_within("D:\\code\\other", ["D:\\code\\web"])
 
 
