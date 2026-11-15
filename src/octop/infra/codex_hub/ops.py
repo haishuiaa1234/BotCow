@@ -18,6 +18,7 @@ from octop.infra.codex_hub.git import (
     build_git,
     shape_result,
 )
+from octop.infra.codex_hub.mentions import THREAD_PARAM, resolve_dots
 from octop.infra.codex_hub.policy import PATH_METHODS, NodeAccess
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
 from octop.infra.codex_hub.workspace import is_sensitive, readable
@@ -37,13 +38,30 @@ def _paths_of(method: str, params: dict[str, Any]) -> list[Any]:
 async def guard_paths(
     relay: CodexRelay, client: BrowserClient, method: str, params: dict[str, Any]
 ) -> None:
-    """Teammates may only read inside the node's workspaces, never secrets."""
+    """Teammates may only read inside the node's workspaces, never secrets.
+
+    A preview may also name the thread it comes from (``octopThreadId``): a
+    path that thread mentions is readable even outside the workspaces.
+    """
+    thread_id = params.pop(THREAD_PARAM, None)
     if client.is_node_owner or method not in PATH_METHODS:
         return
     roots = await relay.workspaces.roots(relay, client.node_id)
     for path in _paths_of(method, params):
-        if not isinstance(path, str) or not readable(path, roots):
-            raise PermissionError(f"path outside shared workspaces: {path}")
+        if isinstance(path, str) and readable(path, roots):
+            continue
+        if (
+            isinstance(path, str)
+            and isinstance(thread_id, str)
+            and thread_id
+            and method != "fuzzyFileSearch"
+            and not is_sensitive(path)
+            and await relay.mentions.allows(relay, client.node_id, thread_id, path)
+        ):
+            # ".." is folded so the node reads exactly the path that was checked.
+            params["path"] = resolve_dots(path)
+            continue
+        raise PermissionError(f"path outside shared workspaces: {path}")
 
 
 def filter_result(client: BrowserClient, method: str, result: Any) -> Any:

@@ -1561,6 +1561,7 @@ export default function NodeWorkspace({
       <FilePreview
         session={session}
         target={preview}
+        threadId={threadId}
         onClose={() => setPreview(null)}
       />
       <ShareThreadModal

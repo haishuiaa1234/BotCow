@@ -348,6 +348,51 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
                     {"op": "call", "id": i, "method": "fs/readFile", "params": {"path": path}}
                 )
                 assert (await _next_op(carol, "error"))["code"] == "FORBIDDEN"
+            # ...unless the thread being viewed mentions that exact path.
+            await carol.send_json(
+                {
+                    "op": "call",
+                    "id": 20,
+                    "method": "fs/readFile",
+                    "params": {"path": "D:/repo/../docs/spec.md", "octopThreadId": "t1"},
+                }
+            )
+            rpc = await _expect_rpc(conn, "thread/read")
+            assert rpc["params"] == {"threadId": "t1", "includeTurns": True}
+            await _reply(
+                conn,
+                rpc,
+                {
+                    "thread": {
+                        "id": "t1",
+                        "cwd": "D:\\repo",
+                        "turns": [
+                            {
+                                "items": [
+                                    {
+                                        "type": "agentMessage",
+                                        "text": "See [spec](D:\\docs\\spec.md:3)",
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                },
+            )
+            rpc = await _expect_rpc(conn, "fs/readFile")
+            assert rpc["params"] == {"path": "d:/docs/spec.md"}
+            await _reply(conn, rpc, {"dataBase64": "aGk="})
+            assert (await _next_op(carol, "result"))["result"] == {"dataBase64": "aGk="}
+            for i, path in ((21, "D:/docs/other.md"), (22, "D:/docs")):
+                await carol.send_json(
+                    {
+                        "op": "call",
+                        "id": i,
+                        "method": "fs/readFile",
+                        "params": {"path": path, "octopThreadId": "t1"},
+                    }
+                )
+                assert (await _next_op(carol, "error"))["code"] == "FORBIDDEN"
             # Listings hide credential-like entries from teammates.
             await carol.send_json(
                 {"op": "call", "id": 4, "method": "fs/readDirectory", "params": {"path": "D:/repo"}}

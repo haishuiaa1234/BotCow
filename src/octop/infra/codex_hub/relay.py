@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from octop.infra.codex_hub.mentions import ThreadMentions
 from octop.infra.codex_hub.policy import NodeAccess, thread_id_of
 from octop.infra.codex_hub.workspace import WorkspaceIndex
 from octop.infra.errors import ErrorCode, OctopError
@@ -85,6 +86,7 @@ class CodexRelay:
         self._procs: dict[tuple[str, str], BrowserClient] = {}
         self._seq = itertools.count(1)
         self.workspaces = WorkspaceIndex()
+        self.mentions = ThreadMentions()
 
     # ── node side ────────────────────────────────────────────────────────
 
@@ -119,6 +121,7 @@ class CodexRelay:
             return
         del self._links[link.node_id]
         self.workspaces.forget(link.node_id)
+        self.mentions.forget(link.node_id)
         self._procs = {k: c for k, c in self._procs.items() if k[0] != link.node_id}
         self._fail_link(link, "node disconnected")
         await self._broadcast(link.node_id, self._node_frame(link.node_id))

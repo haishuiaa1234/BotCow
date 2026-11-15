@@ -659,6 +659,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === "fs/readFile")?.params).toEqual({
         path: "/home/me/etl/docs/notes.md",
+        octopThreadId: "t3",
       }),
     );
     expect(await screen.findByText("hello notes")).toBeTruthy();

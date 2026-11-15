@@ -29,10 +29,13 @@ function isBinary(bytes: Uint8Array): boolean {
 export default function FilePreview({
   session,
   target,
+  threadId,
   onClose,
 }: {
   session: CodexNodeSession | null;
   target: FileRef | null;
+  /** Thread the link came from: teammates may open paths it mentions. */
+  threadId?: string | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -44,7 +47,10 @@ export default function FilePreview({
     let cancelled = false;
     setLoaded(null);
     session
-      .call<{ dataBase64?: string }>("fs/readFile", { path })
+      .call<{ dataBase64?: string }>(
+        "fs/readFile",
+        threadId ? { path, octopThreadId: threadId } : { path },
+      )
       .then((res) => {
         if (!cancelled) {
           setLoaded({
@@ -64,7 +70,7 @@ export default function FilePreview({
     return () => {
       cancelled = true;
     };
-  }, [session, path]);
+  }, [session, path, threadId]);
 
   const blobUrl = useMemo(() => {
     if (loaded?.kind !== "data") return null;
