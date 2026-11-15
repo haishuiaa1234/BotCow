@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,12 @@ def test_cwd_allowed(tmp_path: Path) -> None:
     assert cwd_allowed(str(root), [root])
     assert not cwd_allowed(str(root.parent), [root])
     assert cwd_allowed(str(root.parent), [])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows URL paths are Windows-only")
+def test_cwd_allowed_accepts_url_style_windows_path() -> None:
+    root = Path("D:/work/code/GENESIS-Agent").resolve()
+    assert cwd_allowed("/D:/work/code/GENESIS-Agent/docs/report.md", [root])
 
 
 @pytest.mark.asyncio

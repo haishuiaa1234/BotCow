@@ -52,6 +52,7 @@ _CWD_DEFAULT_METHODS = frozenset({"thread/start", "command/exec", "process/spawn
 _PATH_METHODS = frozenset(
     {"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile", "fs/createDirectory"}
 )
+_URL_DRIVE = re.compile(r"^[/\\]+(?=[A-Za-z]:)")
 
 
 def connector_ws_url(server_url: str) -> str:
@@ -111,7 +112,11 @@ def cwd_allowed(cwd: str, roots: Sequence[Path]) -> bool:
     if not roots:
         return True
     try:
-        target = Path(cwd).expanduser().resolve()
+        # Browser URLs encode an absolute Windows path as ``/D:/...``.  On
+        # Windows ``Path('/D:/...')`` is interpreted as a drive-relative path
+        # (``D:...``), so normalize the URL-style leading slash first.
+        local = _URL_DRIVE.sub("", cwd) if os.name == "nt" else cwd
+        target = Path(local).expanduser().resolve()
     except (OSError, RuntimeError):
         return False
     return any(target == root or root in target.parents for root in roots)
