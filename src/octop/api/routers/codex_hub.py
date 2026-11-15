@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import get_server, require_permission, resolve_user_from_token
 from octop.infra.codex_hub import connector as connector_module
-from octop.infra.codex_hub import ops
+from octop.infra.codex_hub import ops, share
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
 from octop.infra.codex_hub.policy import (
     NodeAccess,
@@ -168,6 +168,72 @@ class RequirementOut(BaseModel):
 
 class OkOut(BaseModel):
     ok: bool = True
+
+
+class ShareBody(BaseModel):
+    node_id: str = Field(..., description="Machine the thread lives on (must be yours)")
+    thread_id: str = Field(..., min_length=1, description="Codex thread id on that machine")
+    title: str | None = Field(
+        default=None, max_length=120, description="Defaults to the thread name / preview"
+    )
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class SharePatchBody(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class ShareOut(BaseModel):
+    share_id: str
+    title: str
+    description: str | None
+    owner_user_id: int
+    owner_username: str | None
+    owner_display_name: str | None
+    node_id: str = Field(description="Machine the session was shared from")
+    node_name: str | None = Field(description="Null once that machine is removed")
+    thread_id: str
+    cwd: str | None
+    model: str | None
+    turn_count: int
+    fork_count: int
+    mine: bool = Field(description="Shared by the caller")
+    can_manage: bool = Field(description="Caller may rename or unshare (sharer or admin)")
+    created_at: int
+    updated_at: int = Field(description="Last time the snapshot was taken or edited")
+
+
+class ShareDetailOut(ShareOut):
+    snapshot: dict[str, Any] = Field(
+        description="`{thread: {id, name, preview, cwd, model, ...}, turns: [...]}` as "
+        "read from Codex when the session was shared"
+    )
+
+
+class ShareLookupOut(BaseModel):
+    share: ShareOut | None = Field(description="This thread's own share, if it is shared")
+    fork_origin: ShareOut | None = Field(
+        description="The shared session this thread was forked from, if any"
+    )
+
+
+class ForkBody(BaseModel):
+    node_id: str = Field(..., description="One of your machines; must be online")
+    cwd: str | None = Field(
+        default=None,
+        max_length=1024,
+        description="Working directory on that machine (default: the connector's first "
+        "workspace root, else Codex's default)",
+    )
+
+
+class ForkOut(BaseModel):
+    node_id: str
+    team_id: str
+    thread_id: str = Field(description="The new thread on your machine")
+    name: str | None
+    cwd: str | None
 
 
 def _service(server: Any) -> CodexHubService:
@@ -430,6 +496,132 @@ async def update_requirement(
         user, node_id, thread_id, title=body.title, content=body.content
     )
     return RequirementOut(**req)
+
+
+# ── shared sessions ──────────────────────────────────────────────────────
+
+
+@router.get(
+    "/codex/shares",
+    summary="List shared Codex sessions",
+    description="Every session shared by anyone with Codex Mirror access, newest first. "
+    "Snapshots are omitted; fetch one share for its full history.",
+    response_model=list[ShareOut],
+)
+async def list_shares(
+    user: User = Depends(_codex_user), server: Any = Depends(get_server)
+) -> list[ShareOut]:
+    rows = await asyncio.to_thread(_service(server).list_shares, user)
+    return [ShareOut(**r) for r in rows]
+
+
+@router.post(
+    "/codex/shares",
+    summary="Share one of my Codex sessions",
+    description="Machine owner only; the machine must be online. Takes a snapshot of the "
+    "thread's full history so others can read it while the machine is offline. Sharing "
+    "the same thread again refreshes the snapshot.",
+    response_model=ShareOut,
+)
+async def create_share(
+    body: ShareBody, user: User = Depends(_codex_user), server: Any = Depends(get_server)
+) -> ShareOut:
+    out = await share.share_thread(
+        _service(server),
+        _relay(server),
+        user,
+        body.node_id,
+        body.thread_id,
+        title=body.title,
+        description=body.description,
+    )
+    return ShareOut(**out)
+
+
+@router.get(
+    "/codex/shares/lookup",
+    summary="Share status of a thread",
+    description="Whether a thread is shared, and which shared session it was forked from.",
+    response_model=ShareLookupOut,
+)
+async def lookup_share(
+    node_id: str = Query(...),
+    thread_id: str = Query(...),
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> ShareLookupOut:
+    svc = _service(server)
+    own = await asyncio.to_thread(svc.find_share, user, node_id, thread_id)
+    origin = await asyncio.to_thread(svc.fork_origin, user, node_id, thread_id)
+    return ShareLookupOut(
+        share=ShareOut(**own) if own else None,
+        fork_origin=ShareOut(**origin) if origin else None,
+    )
+
+
+@router.get(
+    "/codex/shares/{share_id}",
+    summary="Read a shared session",
+    response_model=ShareDetailOut,
+)
+async def get_share(
+    share_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
+) -> ShareDetailOut:
+    return ShareDetailOut(**await asyncio.to_thread(_service(server).get_share, user, share_id))
+
+
+@router.patch(
+    "/codex/shares/{share_id}",
+    summary="Rename a shared session",
+    description="Sharer or system admin.",
+    response_model=ShareOut,
+)
+async def update_share(
+    share_id: str,
+    body: SharePatchBody,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> ShareOut:
+    out = await asyncio.to_thread(
+        _service(server).update_share,
+        user,
+        share_id,
+        title=body.title,
+        description=body.description,
+    )
+    return ShareOut(**out)
+
+
+@router.delete(
+    "/codex/shares/{share_id}",
+    summary="Stop sharing a session",
+    description="Sharer or system admin. Threads already forked from it are kept.",
+    response_model=OkOut,
+)
+async def delete_share(
+    share_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
+) -> OkOut:
+    await asyncio.to_thread(_service(server).delete_share, user, share_id)
+    return OkOut()
+
+
+@router.post(
+    "/codex/shares/{share_id}/fork",
+    summary="Fork a shared session onto my machine",
+    description="Starts a new Codex thread on one of your online machines that carries the "
+    "shared conversation as context (developer instructions), so you can continue it there.",
+    response_model=ForkOut,
+)
+async def fork_share(
+    share_id: str,
+    body: ForkBody,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> ForkOut:
+    out = await share.fork_share(
+        _service(server), _relay(server), user, share_id, body.node_id, cwd=body.cwd
+    )
+    return ForkOut(**out)
 
 
 # ── one-click connect scripts (public: they carry no secrets) ─────────────

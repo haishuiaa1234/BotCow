@@ -534,6 +534,13 @@ Zed setup example.
 | `DELETE` | `/codex/nodes/{nid}` | node owner, team owner/admin | remove machine |
 | `WS`     | `/codex/connector/ws` | `Bearer cxn_…` | `octop codex connect` relaying `codex app-server` |
 | `WS`     | `/codex/nodes/{nid}/ws?token=` | node access | browser session: `call` / `respond` / events |
+| `GET`    | `/codex/shares` | user | everyone's shared sessions (no snapshot), newest first |
+| `POST`   | `/codex/shares` | node owner | `{node_id, thread_id, title?, description?}`: snapshot a thread and share it; again = refresh |
+| `GET`    | `/codex/shares/lookup?node_id=&thread_id=` | node access | `{share, fork_origin}` for one thread |
+| `GET`    | `/codex/shares/{sid}` | user | one share with its `snapshot` (`thread` + `turns`) |
+| `PATCH`  | `/codex/shares/{sid}` | sharer, admin | edit title / description |
+| `DELETE` | `/codex/shares/{sid}` | sharer, admin | stop sharing (forks are kept) |
+| `POST`   | `/codex/shares/{sid}/fork` | owner of target node | `{node_id, cwd?}`: new thread on my machine carrying the shared conversation |
 
 See [Codex Mirror](./codex-hub.md) for the relay protocol and permission model.
 

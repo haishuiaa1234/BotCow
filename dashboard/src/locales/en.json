@@ -283,7 +283,9 @@
     "CODEX_NODE_NOT_FOUND": "Codex machine not found, or you do not have access.",
     "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again.",
     "CODEX_REQUIREMENT_NOT_FOUND": "No requirement has been submitted from this thread yet.",
-    "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead."
+    "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead.",
+    "CODEX_SHARE_NOT_FOUND": "That shared Codex session does not exist or was removed.",
+    "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB)."
   },
   "nav": {
     "chat": "Conversation",
@@ -8177,6 +8179,54 @@
       "editTitle": "Go back to this message?",
       "editHint": "This message and everything after it are removed from the session and the text is put back in the box. Files Codex already changed are not restored.",
       "editOk": "Go back and edit"
+    },
+    "view": {
+      "machines": "Machines",
+      "shared": "Shared sessions"
+    },
+    "share": {
+      "button": "Share",
+      "refreshShort": "Update share",
+      "sharedTag": "Shared",
+      "sharedTip": "This session is shared. Others see the snapshot from when you last shared or updated it.",
+      "title": "Share this session",
+      "refreshTitle": "Update shared session",
+      "ok": "Share",
+      "refreshOk": "Update snapshot",
+      "hint": "Everyone with Codex Mirror access can read a snapshot of this session (even while this machine is offline) and fork it onto their own machine to keep going. Later messages are not shared until you update the share.",
+      "name": "Title",
+      "description": "Description",
+      "descriptionPlaceholder": "What is this session about? (optional)",
+      "shared": "Session shared",
+      "refreshed": "Shared snapshot updated",
+      "listTitle": "Shared sessions",
+      "filterAll": "All",
+      "filterMine": "Shared by me",
+      "search": "Search title, author, machine",
+      "empty": "Nobody has shared a session yet. Open a session and click \"Share\".",
+      "emptyMine": "You have not shared any sessions yet.",
+      "pick": "Pick a shared session on the left",
+      "forkCount": "{{count}} forks",
+      "turns": "{{count}} turns",
+      "snapshotAt": "Snapshot from {{time}}",
+      "nodeRemoved": "Machine removed",
+      "fork": "Fork and continue",
+      "edit": "Edit title",
+      "delete": "Stop sharing",
+      "deleteConfirm": "Stop sharing \"{{title}}\"?",
+      "deleteHint": "Others will no longer see it. Sessions already forked from it are kept.",
+      "forkTitle": "Fork \"{{title}}\"",
+      "forkOk": "Fork",
+      "forkHint": "Starts a new session on your machine with this conversation as context, so you can continue it there. Files from the original machine are not copied.",
+      "forkMachine": "Your machine",
+      "forkNoMachine": "You have no connected machine yet. Connect this computer under \"Machines\" first.",
+      "offline": "offline",
+      "forkCwd": "Working directory",
+      "forkCwdHint": "Folder on that machine to run in, usually your checkout of the same project.",
+      "forked": "Forked. Send a message to continue.",
+      "forkedFrom": "Forked from \"{{title}}\" shared by {{author}}",
+      "forkedFromHint": "Codex has the shared conversation as context; it is not shown as messages here.",
+      "viewOriginal": "View original"
     }
   }
 }

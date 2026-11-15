@@ -17,7 +17,12 @@ from octop.infra.codex_hub.policy import (
     is_manager,
     node_access,
 )
-from octop.infra.db.repos.codex_hub import CodexHubRepo, CodexNodeRow, CodexTeamRow
+from octop.infra.db.repos.codex_hub import (
+    CodexHubRepo,
+    CodexNodeRow,
+    CodexShareRow,
+    CodexTeamRow,
+)
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
@@ -25,6 +30,7 @@ from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
 NODE_TOKEN_PREFIX = "cxn_"
+SHARE_TITLE_MAX = 120
 
 
 def hash_node_token(token: str) -> str:
@@ -321,6 +327,128 @@ class CodexHubService:
             "created_at": node.created_at,
         }
 
+    # ── shared sessions ──────────────────────────────────────────────────
+    # Shares are visible to every user with the codex_hub permission; only
+    # the machine owner can share its threads, and forks land on a machine
+    # the forker owns.
+
+    def own_node(self, user: User, node_id: str) -> NodeContext:
+        ctx = self.node_context(user, node_id)
+        _require(ctx.is_node_owner)
+        return ctx
+
+    def save_share(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        *,
+        title: str | None,
+        description: str | None,
+        snapshot: dict[str, Any],
+        snapshot_json: str,
+    ) -> dict[str, Any]:
+        self.own_node(user, node_id)
+        raw_meta, raw_turns = snapshot.get("thread"), snapshot.get("turns")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+        turns: list[Any] = raw_turns if isinstance(raw_turns, list) else []
+        fallback = meta.get("name") or meta.get("preview") or "Codex"
+        share_id = self._repo.upsert_share(
+            share_id=new_short_id(),
+            owner_user_id=user.id,
+            node_id=node_id,
+            thread_id=thread_id,
+            title=_share_title(title or str(fallback)),
+            description=(description or "").strip()[:2000] or None,
+            cwd=_short(meta.get("cwd"), 1024),
+            model=_short(meta.get("model")),
+            turn_count=len(turns),
+            snapshot=snapshot_json,
+        )
+        self._audit(user, "share.save", share_id, node_id=node_id, thread_id=thread_id)
+        return self.get_share(user, share_id, with_snapshot=False)
+
+    def list_shares(self, user: User) -> list[dict[str, Any]]:
+        return [self._share_dict(user, row) for row in self._repo.list_shares()]
+
+    def get_share(self, user: User, share_id: str, *, with_snapshot: bool = True) -> dict[str, Any]:
+        row = self._require_share(share_id, with_snapshot=with_snapshot)
+        out = self._share_dict(user, row)
+        if with_snapshot:
+            out["snapshot"] = json.loads(row.snapshot or "{}")
+        return out
+
+    def share_snapshot(self, share_id: str) -> tuple[CodexShareRow, dict[str, Any]]:
+        row = self._require_share(share_id, with_snapshot=True)
+        return row, json.loads(row.snapshot or "{}")
+
+    def find_share(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+        """The share of a thread on a node the caller can see, if any."""
+        self.node_context(user, node_id)
+        row = self._repo.find_share(node_id, thread_id)
+        return self._share_dict(user, row) if row else None
+
+    def update_share(
+        self, user: User, share_id: str, *, title: str, description: str | None
+    ) -> dict[str, Any]:
+        row = self._require_share(share_id)
+        _require(self._can_manage_share(user, row))
+        self._repo.update_share(
+            share_id,
+            title=_share_title(title),
+            description=(description or "").strip()[:2000] or None,
+        )
+        self._audit(user, "share.update", share_id)
+        return self.get_share(user, share_id, with_snapshot=False)
+
+    def delete_share(self, user: User, share_id: str) -> None:
+        row = self._require_share(share_id)
+        _require(self._can_manage_share(user, row))
+        self._repo.delete_share(share_id)
+        self._audit(user, "share.delete", share_id)
+
+    def record_fork(self, user: User, share_id: str, node_id: str, thread_id: str) -> None:
+        self._repo.record_fork(
+            share_id=share_id, user_id=user.id, node_id=node_id, thread_id=thread_id
+        )
+        self._audit(user, "share.fork", share_id, node_id=node_id, thread_id=thread_id)
+
+    def fork_origin(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+        self.node_context(user, node_id)
+        row = self._repo.fork_origin(node_id, thread_id)
+        return self._share_dict(user, row) if row else None
+
+    def _require_share(self, share_id: str, *, with_snapshot: bool = False) -> CodexShareRow:
+        row = self._repo.get_share(share_id, with_snapshot=with_snapshot)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_SHARE_NOT_FOUND, "share not found")
+        return row
+
+    @staticmethod
+    def _can_manage_share(user: User, row: CodexShareRow) -> bool:
+        return row.owner_user_id == user.id or user.is_admin
+
+    def _share_dict(self, user: User, row: CodexShareRow) -> dict[str, Any]:
+        return {
+            "share_id": row.share_id,
+            "title": row.title,
+            "description": row.description,
+            "owner_user_id": row.owner_user_id,
+            "owner_username": row.owner_username,
+            "owner_display_name": row.owner_display_name,
+            "node_id": row.node_id,
+            "node_name": row.node_name,
+            "thread_id": row.thread_id,
+            "cwd": row.cwd,
+            "model": row.model,
+            "turn_count": row.turn_count,
+            "fork_count": row.fork_count,
+            "mine": row.owner_user_id == user.id,
+            "can_manage": self._can_manage_share(user, row),
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
+        }
+
 
 def _require(ok: bool) -> None:
     if not ok:
@@ -334,7 +462,14 @@ def _clean_name(name: str) -> str:
     return cleaned
 
 
-def _short(value: Any) -> str | None:
+def _short(value: Any, limit: int = 128) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
-    return value.strip()[:128]
+    return value.strip()[:limit]
+
+
+def _share_title(title: str) -> str:
+    cleaned = " ".join((title or "").split())
+    if not cleaned:
+        raise OctopError(ErrorCode.FORBIDDEN, "title must not be empty", status=400)
+    return cleaned[:SHARE_TITLE_MAX]

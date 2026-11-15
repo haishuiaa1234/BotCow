@@ -1,4 +1,4 @@
-"""Codex Hub rows — teams, members, registered local Codex nodes, requirement tickets."""
+"""Codex Hub rows — teams, members, local Codex nodes, requirement tickets, shared sessions."""
 
 from __future__ import annotations
 
@@ -123,6 +123,63 @@ class CodexRequirementRow:
             updated_at=int(r["updated_at"]),
         )
 
+
+@dataclass(frozen=True)
+class CodexShareRow:
+    """A shared session; ``snapshot`` (JSON) is only loaded by ``get_share``."""
+
+    pk: int
+    share_id: str
+    owner_user_id: int
+    owner_username: str | None
+    owner_display_name: str | None
+    node_id: str
+    node_name: str | None
+    thread_id: str
+    title: str
+    description: str | None
+    cwd: str | None
+    model: str | None
+    turn_count: int
+    fork_count: int
+    created_at: int
+    updated_at: int
+    snapshot: str | None = None
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexShareRow:
+        keys = r.keys()
+        return cls(
+            pk=int(r["id"]),
+            share_id=str(r["share_id"]),
+            owner_user_id=int(r["owner_user_id"]),
+            owner_username=r["owner_username"],
+            owner_display_name=r["owner_display_name"],
+            node_id=str(r["node_id"]),
+            node_name=r["node_name"],
+            thread_id=str(r["thread_id"]),
+            title=str(r["title"]),
+            description=r["description"],
+            cwd=r["cwd"],
+            model=r["model"],
+            turn_count=int(r["turn_count"] or 0),
+            fork_count=int(r["fork_count"] or 0),
+            created_at=int(r["created_at"]),
+            updated_at=int(r["updated_at"]),
+            snapshot=r["snapshot"] if "snapshot" in keys else None,
+        )
+
+
+_SHARE_COLUMNS = (
+    "s.id, s.share_id, s.owner_user_id, u.username AS owner_username, "
+    "u.display_name AS owner_display_name, s.node_id, n.name AS node_name, s.thread_id, "
+    "s.title, s.description, s.cwd, s.model, s.turn_count, s.fork_count, "
+    "s.created_at, s.updated_at"
+)
+_SHARE_FROM = (
+    "FROM codex_shares s JOIN users u ON u.id = s.owner_user_id "
+    "LEFT JOIN codex_nodes n ON n.node_id = s.node_id"
+)
 
 _MEMBER_SELECT = (
     "SELECT m.team_id, m.user_id, m.role, m.created_at, u.username, u.display_name "
@@ -358,3 +415,123 @@ class CodexHubRepo:
                 "updated_at = ? WHERE requirement_id = ?",
                 (title, content, events, now_ts(), requirement_id),
             )
+
+    # ── shared sessions ──────────────────────────────────────────────────
+
+    def upsert_share(
+        self,
+        *,
+        share_id: str,
+        owner_user_id: int,
+        node_id: str,
+        thread_id: str,
+        title: str,
+        description: str | None,
+        cwd: str | None,
+        model: str | None,
+        turn_count: int,
+        snapshot: str,
+    ) -> str:
+        """Create a share, or refresh the existing one for this thread; returns its id."""
+        ts = now_ts()
+        with self._db.transaction() as conn:
+            existing = conn.execute(
+                "SELECT share_id FROM codex_shares WHERE node_id = ? AND thread_id = ?",
+                (node_id, thread_id),
+            ).fetchone()
+            if existing is not None:
+                conn.execute(
+                    "UPDATE codex_shares SET owner_user_id = ?, title = ?, description = ?, "
+                    "cwd = ?, model = ?, turn_count = ?, snapshot = ?, updated_at = ? "
+                    "WHERE share_id = ?",
+                    (
+                        owner_user_id,
+                        title,
+                        description,
+                        cwd,
+                        model,
+                        turn_count,
+                        snapshot,
+                        ts,
+                        existing["share_id"],
+                    ),
+                )
+                return str(existing["share_id"])
+            conn.execute(
+                "INSERT INTO codex_shares(share_id, owner_user_id, node_id, thread_id, title, "
+                "description, cwd, model, turn_count, snapshot, fork_count, created_at, "
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                (
+                    share_id,
+                    owner_user_id,
+                    node_id,
+                    thread_id,
+                    title,
+                    description,
+                    cwd,
+                    model,
+                    turn_count,
+                    snapshot,
+                    ts,
+                    ts,
+                ),
+            )
+        return share_id
+
+    def list_shares(self) -> list[CodexShareRow]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                f"SELECT {_SHARE_COLUMNS} {_SHARE_FROM} ORDER BY s.updated_at DESC, s.id DESC"
+            ).fetchall()
+        return map_rows(rows, CodexShareRow)
+
+    def get_share(self, share_id: str, *, with_snapshot: bool = False) -> CodexShareRow | None:
+        cols = f"{_SHARE_COLUMNS}, s.snapshot" if with_snapshot else _SHARE_COLUMNS
+        with self._db.connect() as conn:
+            r = conn.execute(
+                f"SELECT {cols} {_SHARE_FROM} WHERE s.share_id = ?", (share_id,)
+            ).fetchone()
+        return CodexShareRow.from_row(r) if r else None
+
+    def find_share(self, node_id: str, thread_id: str) -> CodexShareRow | None:
+        with self._db.connect() as conn:
+            r = conn.execute(
+                f"SELECT {_SHARE_COLUMNS} {_SHARE_FROM} WHERE s.node_id = ? AND s.thread_id = ?",
+                (node_id, thread_id),
+            ).fetchone()
+        return CodexShareRow.from_row(r) if r else None
+
+    def update_share(self, share_id: str, *, title: str, description: str | None) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_shares SET title = ?, description = ?, updated_at = ? "
+                "WHERE share_id = ?",
+                (title, description, now_ts(), share_id),
+            )
+
+    def delete_share(self, share_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM codex_share_forks WHERE share_id = ?", (share_id,))
+            conn.execute("DELETE FROM codex_shares WHERE share_id = ?", (share_id,))
+
+    def record_fork(self, *, share_id: str, user_id: int, node_id: str, thread_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO codex_share_forks(node_id, thread_id, share_id, user_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (node_id, thread_id, share_id, user_id, now_ts()),
+            )
+            conn.execute(
+                "UPDATE codex_shares SET fork_count = fork_count + 1 WHERE share_id = ?",
+                (share_id,),
+            )
+
+    def fork_origin(self, node_id: str, thread_id: str) -> CodexShareRow | None:
+        """The share a forked thread was started from, if it still exists."""
+        with self._db.connect() as conn:
+            r = conn.execute(
+                f"SELECT {_SHARE_COLUMNS} {_SHARE_FROM} JOIN codex_share_forks f "
+                "ON f.share_id = s.share_id WHERE f.node_id = ? AND f.thread_id = ?",
+                (node_id, thread_id),
+            ).fetchone()
+        return CodexShareRow.from_row(r) if r else None
