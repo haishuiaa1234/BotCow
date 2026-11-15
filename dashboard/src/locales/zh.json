@@ -7923,7 +7923,6 @@
       "submitted": "需求已提交，单号 {{number}}",
       "updated": "需求已更新",
       "viewProgress": "点击查看需求进度和完成结果",
-      "viewOnly": "只读权限不能提交或更新需求",
       "needSubmit": "该会话还没有提交需求",
       "detailTitle": "需求 {{number}}",
       "status": "状态",

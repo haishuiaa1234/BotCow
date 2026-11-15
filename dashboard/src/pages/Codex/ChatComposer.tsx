@@ -5,6 +5,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Button, Image, Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
@@ -118,6 +119,7 @@ export default function ChatComposer({
   onSubmit,
   onCommand,
   onInterrupt,
+  tools,
 }: {
   models: CodexModel[];
   /** Explicit choice for the next turns; null follows the thread / config. */
@@ -141,6 +143,8 @@ export default function ChatComposer({
   onSubmit: (input: ComposerSubmit) => Promise<boolean>;
   onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
+  /** Extra controls shown right after the model / effort pickers. */
+  tools?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
@@ -549,6 +553,7 @@ export default function ChatComposer({
               }))}
             />
           )}
+          {tools}
           {usage && (
             <Tooltip
               title={t("codexHub.composer.usageDetail", {

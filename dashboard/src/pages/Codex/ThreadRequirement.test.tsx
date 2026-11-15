@@ -149,8 +149,9 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         defaultTitle="x"
       />,
     );
+    // View-only members see the ticket (and its progress), not the buttons.
     await screen.findByText(/REQ-20261115-ABC123/);
-    expect(button("codexHub.requirement.submit").disabled).toBe(true);
-    expect(button("codexHub.requirement.update").disabled).toBe(true);
+    expect(screen.queryByText("codexHub.requirement.submit")).toBeNull();
+    expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
   });
 });

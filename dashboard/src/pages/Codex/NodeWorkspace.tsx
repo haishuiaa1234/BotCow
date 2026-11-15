@@ -956,6 +956,10 @@ export default function NodeWorkspace({
     />
   );
 
+  const currentThread = threads.find((x) => x.id === threadId);
+  const title = threadId
+    ? currentThread?.name || currentThread?.preview || threadId
+    : t("codexHub.thread.draft");
   const chatPane = (
     <>
       <div className={styles.messages}>
@@ -1047,16 +1051,22 @@ export default function NodeWorkspace({
             onSubmit={send}
             onCommand={runCommand}
             onInterrupt={() => void interrupt()}
+            tools={
+              threadId ? (
+                <ThreadRequirement
+                  nodeId={node.node_id}
+                  threadId={threadId}
+                  canOperate
+                  defaultTitle={title}
+                />
+              ) : null
+            }
           />
         </div>
       )}
     </>
   );
 
-  const currentThread = threads.find((x) => x.id === threadId);
-  const title = threadId
-    ? currentThread?.name || currentThread?.preview || threadId
-    : t("codexHub.thread.draft");
   const tabs: { value: WorkspaceTab; label: string; icon: ReactNode }[] = [
     {
       value: "chat",
@@ -1256,11 +1266,11 @@ export default function NodeWorkspace({
             <Text strong ellipsis className={styles.crumbTitle}>
               {tab === "chat" ? title : ""}
             </Text>
-            {tab === "chat" && threadId && (
+            {tab === "chat" && threadId && !canOperate && (
               <ThreadRequirement
                 nodeId={node.node_id}
                 threadId={threadId}
-                canOperate={canOperate}
+                canOperate={false}
                 defaultTitle={title}
               />
             )}

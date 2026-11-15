@@ -334,6 +334,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
     expect(screen.getByText("3 passed")).toBeTruthy();
+    // Requirement buttons sit in the composer, after the model picker.
+    expect(screen.getByText("codexHub.requirement.submit")).toBeTruthy();
+    expect(screen.getByText("codexHub.requirement.update")).toBeTruthy();
     expect(
       calls
         .map((c) => c.method)

@@ -56,7 +56,10 @@ interface Props {
   defaultTitle: string;
 }
 
-/** Submit / update the thread's requirement and show its ticket number + progress. */
+/**
+ * The thread's requirement ticket number (opens progress / result) and, for
+ * operators, Submit / Update buttons. Sits after the composer's model picker.
+ */
 export default function ThreadRequirement({
   nodeId,
   threadId,
@@ -133,36 +136,32 @@ export default function ThreadRequirement({
           </Tag>
         </Tooltip>
       )}
-      <Tooltip
-        title={!canOperate ? t("codexHub.requirement.viewOnly") : undefined}
-      >
-        <Button
-          size="small"
-          icon={<FilePlus2 size={14} />}
-          disabled={!canOperate || !!req}
-          onClick={() => open("submit")}
-        >
-          {t("codexHub.requirement.submit")}
-        </Button>
-      </Tooltip>
-      <Tooltip
-        title={
-          !canOperate
-            ? t("codexHub.requirement.viewOnly")
-            : !req
-            ? t("codexHub.requirement.needSubmit")
-            : undefined
-        }
-      >
-        <Button
-          size="small"
-          icon={<FilePen size={14} />}
-          disabled={!canOperate || !req}
-          onClick={() => open("update")}
-        >
-          {t("codexHub.requirement.update")}
-        </Button>
-      </Tooltip>
+      {canOperate && (
+        <>
+          <Button
+            size="small"
+            type="text"
+            icon={<FilePlus2 size={14} />}
+            disabled={!!req}
+            onClick={() => open("submit")}
+          >
+            {t("codexHub.requirement.submit")}
+          </Button>
+          <Tooltip
+            title={!req ? t("codexHub.requirement.needSubmit") : undefined}
+          >
+            <Button
+              size="small"
+              type="text"
+              icon={<FilePen size={14} />}
+              disabled={!req}
+              onClick={() => open("update")}
+            >
+              {t("codexHub.requirement.update")}
+            </Button>
+          </Tooltip>
+        </>
+      )}
 
       <Modal
         open={mode !== null}

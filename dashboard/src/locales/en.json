@@ -7923,7 +7923,6 @@
       "submitted": "Requirement submitted: {{number}}",
       "updated": "Requirement updated",
       "viewProgress": "View progress and result",
-      "viewOnly": "View-only access cannot submit or update requirements",
       "needSubmit": "No requirement has been submitted from this thread yet",
       "detailTitle": "Requirement {{number}}",
       "status": "Status",
