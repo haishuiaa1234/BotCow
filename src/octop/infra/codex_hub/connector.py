@@ -112,14 +112,38 @@ def cwd_allowed(cwd: str, roots: Sequence[Path]) -> bool:
     if not roots:
         return True
     try:
-        # Browser URLs encode an absolute Windows path as ``/D:/...``.  On
-        # Windows ``Path('/D:/...')`` is interpreted as a drive-relative path
-        # (``D:...``), so normalize the URL-style leading slash first.
-        local = _URL_DRIVE.sub("", cwd) if os.name == "nt" else cwd
+        local = _local_path(cwd)
         target = Path(local).expanduser().resolve()
     except (OSError, RuntimeError):
         return False
     return any(target == root or root in target.parents for root in roots)
+
+
+def _local_path(path: str) -> str:
+    """Convert browser URL-style Windows paths to paths for app-server."""
+    if os.name == "nt":
+        # ``/D:/...`` is a valid browser/URL spelling but is not an absolute
+        # Windows path to Rust's ``AbsolutePathBuf`` deserializer.
+        return _URL_DRIVE.sub("", path)
+    return path
+
+
+def _normalize_message_paths(msg: dict[str, Any]) -> None:
+    """Normalize remote path parameters before forwarding to local Codex."""
+    method = msg.get("method")
+    params = msg.get("params")
+    if not isinstance(params, dict):
+        return
+    if method in _PATH_METHODS and isinstance(params.get("path"), str):
+        params["path"] = _local_path(params["path"])
+    elif method == "fuzzyFileSearch":
+        roots = params.get("roots")
+        if isinstance(roots, list):
+            params["roots"] = [
+                _local_path(root) if isinstance(root, str) else root for root in roots
+            ]
+    elif method in _CWD_METHODS and isinstance(params.get("cwd"), str):
+        params["cwd"] = _local_path(params["cwd"])
 
 
 class AppServerProcess:
@@ -315,6 +339,7 @@ class CodexConnector:
             return
         if msg.get("method") in ("initialize", "initialized"):
             return
+        _normalize_message_paths(msg)
         if "method" not in msg and msg.get("id") is not None:
             self._unanswered.pop(str(msg["id"]), None)
         rejection = self._check_cwd(msg)

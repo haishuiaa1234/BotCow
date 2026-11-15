@@ -16,6 +16,8 @@ from octop.infra.codex_hub.connector import (
     _STDIO_LIMIT,
     AppServerProcess,
     CodexConnector,
+    _local_path,
+    _normalize_message_paths,
     connector_ws_url,
     cwd_allowed,
 )
@@ -40,6 +42,17 @@ def test_cwd_allowed(tmp_path: Path) -> None:
 def test_cwd_allowed_accepts_url_style_windows_path() -> None:
     root = Path("D:/work/code/GENESIS-Agent").resolve()
     assert cwd_allowed("/D:/work/code/GENESIS-Agent/docs/report.md", [root])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows URL paths are Windows-only")
+def test_normalize_message_paths_before_app_server() -> None:
+    msg = {
+        "method": "fs/readFile",
+        "params": {"path": "/D:/work/code/GENESIS-Agent/docs/report.md"},
+    }
+    _normalize_message_paths(msg)
+    assert msg["params"]["path"] == "D:/work/code/GENESIS-Agent/docs/report.md"
+    assert _local_path("/D:/work/code/GENESIS-Agent") == "D:/work/code/GENESIS-Agent"
 
 
 @pytest.mark.asyncio
