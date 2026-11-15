@@ -444,6 +444,24 @@ _REQ_PATH = "/codex/nodes/{node_id}/threads/{thread_id}/requirement"
 
 
 @router.get(
+    "/codex/nodes/{node_id}/requirements",
+    summary="List requirements submitted from a machine's threads",
+    description="View access required. Newest update first; the session list shows "
+    "each thread's requirement status and progress.",
+    response_model=list[RequirementOut],
+)
+async def list_requirements(
+    node_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> list[RequirementOut]:
+    return [
+        RequirementOut(**r)
+        for r in RequirementService(server.services).list_for_node(user, node_id)
+    ]
+
+
+@router.get(
     _REQ_PATH,
     summary="Get the requirement submitted from a thread",
     description="Returns null when the thread has no requirement yet.",

@@ -483,6 +483,13 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     assert [e["kind"] for e in updated["events"]] == ["submitted", "updated"]
     r = await client.get(path, headers=ctx["carol"])
     assert r.json()["content"] == "Both formats"
+    # The session list reads every requirement on the machine at once.
+    listing = f"/api/codex/nodes/{ctx['node_id']}/requirements"
+    r = await client.get(listing, headers=ctx["carol"])
+    assert r.status_code == 200, r.text
+    assert [(x["thread_id"], x["number"]) for x in r.json()] == [("t1", req["number"])]
+    r = await client.get(listing, headers=ctx["dave"])
+    assert r.status_code == 404
     # Another thread on the same machine starts clean.
     r = await client.get(path.replace("/t1/", "/t2/"), headers=ctx["bob"])
     assert r.json() is None

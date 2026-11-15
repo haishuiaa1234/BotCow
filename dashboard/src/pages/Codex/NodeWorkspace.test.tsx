@@ -40,6 +40,25 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
     codexHubApi: {
       ...actual.codexHubApi,
       lookupShare: async () => shareLookup,
+      // t1 has a requirement in development; the session list shows it.
+      listRequirements: async () => [
+        {
+          requirement_id: "r1",
+          number: "REQ-20261115-ABC123",
+          node_id: "n1",
+          thread_id: "t1",
+          title: "Fix login",
+          content: "details",
+          status: "developing",
+          progress: 40,
+          result: null,
+          events: [],
+          created_by: "alice",
+          created_at: 1,
+          updated_at: 1,
+        },
+      ],
+      getRequirement: async () => null,
     },
     CodexNodeSession: class {
       constructor(
@@ -411,6 +430,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
     expect(screen.getByText("3 passed")).toBeTruthy();
+    // The session list tracks each thread's requirement progress.
+    const badge = screen.getByTestId("thread-requirement");
+    expect(badge.textContent).toContain(
+      "codexHub.requirement.statuses.developing",
+    );
+    expect(badge.textContent).toContain("40%");
     // Requirement buttons sit in the composer, after the model picker.
     expect(screen.getByText("codexHub.requirement.submit")).toBeTruthy();
     expect(screen.getByText("codexHub.requirement.update")).toBeTruthy();
