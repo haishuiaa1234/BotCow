@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Alert, Button, Drawer, Empty, Spin, Typography } from "antd";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,10 +14,16 @@ import {
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
 import Markdown from "../../components/Markdown/LazyMarkdown";
+import { getDocKind } from "../../utils/docKind";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { fileName, mimeType, previewKind, type FileRef } from "./chatUtils";
 import styles from "./index.module.less";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
+// Same Word / Excel / PowerPoint / PDF viewer as the agent workspace.
+const DocumentPreviewCore = lazy(
+  () => import("../../components/DocumentPreviewCore"),
+);
 
 const { Text } = Typography;
 /** Larger files are offered as a download only. */
@@ -72,11 +85,23 @@ export default function FilePreview({
     };
   }, [session, path, threadId]);
 
-  const blobUrl = useMemo(() => {
+  const blob = useMemo(() => {
     if (loaded?.kind !== "data") return null;
     const copy = new Uint8Array(loaded.bytes);
-    return URL.createObjectURL(new Blob([copy], { type: mimeType(path) }));
+    return new Blob([copy], { type: mimeType(path) });
   }, [loaded, path]);
+  const blobUrl = useMemo(
+    () => (blob ? URL.createObjectURL(blob) : null),
+    [blob],
+  );
+  const fetchBlob = useCallback(
+    () => (blob ? Promise.resolve(blob) : Promise.reject(new Error("empty"))),
+    [blob],
+  );
+  const download = useCallback(
+    () => (blob ? saveBlobAsFile(blob, fileName(path)) : undefined),
+    [blob, path],
+  );
 
   useEffect(
     () => () => {
@@ -86,6 +111,7 @@ export default function FilePreview({
   );
 
   const kind = previewKind(path);
+  const docKind = getDocKind(path);
 
   const body = () => {
     if (!loaded) return <Spin className={styles.previewSpin} />;
@@ -103,9 +129,19 @@ export default function FilePreview({
         </div>
       );
     }
-    if (kind === "pdf" && blobUrl) {
+    if (docKind && blob) {
       return (
-        <iframe className={styles.previewFrame} src={blobUrl} title={path} />
+        <div className={styles.previewDocument} data-testid="codex-doc-preview">
+          <Suspense fallback={<Spin className={styles.previewSpin} />}>
+            <DocumentPreviewCore
+              key={path}
+              kind={docKind}
+              filename={fileName(path)}
+              fetchBlob={fetchBlob}
+              onDownload={download}
+            />
+          </Suspense>
+        </div>
       );
     }
     if (isBinary(bytes)) {
