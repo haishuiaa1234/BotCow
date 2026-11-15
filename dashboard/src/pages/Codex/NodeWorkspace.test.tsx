@@ -12,6 +12,8 @@ const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 const responds: Array<{ id: string; answer: unknown }> = [];
 const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
+// Newer Codex rejects full-history reads of paginated threads.
+let paginatedRead = false;
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
 // jsdom has no blob URLs; the file preview offers a download link.
@@ -65,6 +67,9 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
         };
       }
       if (method === "thread/read") {
+        if (paginatedRead) {
+          throw new Error("paginated_threads is not supported yet");
+        }
         return {
           thread: {
             id: "t1",
@@ -89,6 +94,39 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
             ],
           },
         };
+      }
+      if (method === "thread/turns/list") {
+        return params.cursor
+          ? {
+              data: [
+                {
+                  id: "turn2",
+                  items: [
+                    {
+                      id: "u2",
+                      type: "userMessage",
+                      content: [{ type: "text", text: "second page" }],
+                    },
+                  ],
+                },
+              ],
+              nextCursor: null,
+            }
+          : {
+              data: [
+                {
+                  id: "turn1",
+                  items: [
+                    {
+                      id: "u1",
+                      type: "userMessage",
+                      content: [{ type: "text", text: "first page" }],
+                    },
+                  ],
+                },
+              ],
+              nextCursor: "c2",
+            };
       }
       if (method === "project/list") {
         return {
@@ -211,6 +249,21 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     calls.length = 0;
     responds.length = 0;
     gits.length = 0;
+    paginatedRead = false;
+  });
+
+  it("pages turns when Codex rejects a full-history read", async () => {
+    paginatedRead = true;
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    expect(await screen.findByText("second page")).toBeTruthy();
+    expect(screen.getByText("first page")).toBeTruthy();
+    expect(screen.queryByText(/paginated_threads/)).toBeNull();
+    expect(
+      calls
+        .filter((c) => c.method === "thread/turns/list")
+        .map((c) => c.params.cursor),
+    ).toEqual([null, "c2"]);
   });
 
   it("opens history read-only, streams deltas and answers approvals", async () => {

@@ -30,6 +30,7 @@ def test_node_access_matrix() -> None:
 
 def test_method_allowlist() -> None:
     assert method_allowed("thread/list", NodeAccess.VIEW)
+    assert method_allowed("thread/turns/list", NodeAccess.VIEW)
     assert not method_allowed("turn/start", NodeAccess.VIEW)
     assert method_allowed("turn/start", NodeAccess.OPERATE)
     for chat in ("thread/revert", "thread/compact/start", "review/start", "turn/steer"):

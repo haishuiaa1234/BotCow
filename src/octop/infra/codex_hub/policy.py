@@ -29,6 +29,7 @@ VIEW_METHODS = frozenset(
     {
         "thread/list",
         "thread/read",
+        "thread/turns/list",
         "thread/resume",
         "thread/loaded/list",
         "model/list",

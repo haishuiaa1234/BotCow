@@ -151,6 +151,28 @@ function appendField(
 }
 
 /** Flatten turns, tagging user messages with their turn (fork / edit). */
+/** Oldest-first full history of a paginated thread via `thread/turns/list`. */
+async function listAllTurns(
+  session: CodexNodeSession,
+  threadId: string,
+): Promise<Turn[]> {
+  const turns: Turn[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { data?: Turn[]; nextCursor?: string | null } =
+      await session.call("thread/turns/list", {
+        threadId,
+        cursor,
+        limit: 100,
+        sortDirection: "asc",
+        itemsView: "full",
+      });
+    turns.push(...(page?.data ?? []));
+    cursor = page?.nextCursor ?? null;
+  } while (cursor);
+  return turns;
+}
+
 function turnItems(turns: Turn[]): CodexItem[] {
   return turns.flatMap((turn) =>
     (turn.items ?? []).map((item) =>
@@ -447,11 +469,25 @@ export default function NodeWorkspace({
     try {
       // Read-only snapshot: works even while the local IDE / desktop app holds
       // the thread. Resuming (taking the writer slot) waits until we send.
-      const res = await session.call<{ thread?: { turns?: Turn[] } }>(
-        "thread/read",
-        { threadId: id, includeTurns: true },
-      );
-      const turns = res?.thread?.turns ?? [];
+      let turns: Turn[];
+      try {
+        const res = await session.call<{ thread?: { turns?: Turn[] } }>(
+          "thread/read",
+          { threadId: id, includeTurns: true },
+        );
+        turns = res?.thread?.turns ?? [];
+      } catch (err) {
+        // Newer Codex stores long threads paginated and rejects full-history
+        // reads ("paginated_threads is not supported yet"); page turns instead.
+        if (
+          !String(err instanceof Error ? err.message : err).includes(
+            "paginated",
+          )
+        ) {
+          throw err;
+        }
+        turns = await listAllTurns(session, id);
+      }
       if (threadRef.current === id) {
         setItems(turnItems(turns));
       }
