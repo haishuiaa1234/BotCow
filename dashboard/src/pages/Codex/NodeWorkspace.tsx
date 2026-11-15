@@ -41,6 +41,7 @@ import {
   remotePathWithin,
   type CodexNode,
   type CodexNodeAccess,
+  type CodexRequirement,
   type CodexPendingRequest,
   type CodexSessionFrame,
   type CodexShareLookup,
@@ -69,6 +70,7 @@ import ThreadItemView, {
 } from "./ThreadItemView";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import ThreadRequirement from "./ThreadRequirement";
+import RequirementBadge from "./RequirementBadge";
 import {
   contextLeftPercent,
   dataUrlBase64,
@@ -417,6 +419,26 @@ export default function NodeWorkspace({
       setSession(null);
     };
   }, [node.node_id, onFrame]);
+
+  /** Requirement per thread id, for progress in the session list. */
+  const [requirements, setRequirements] = useState<
+    Record<string, CodexRequirement>
+  >({});
+  const loadRequirements = useCallback(() => {
+    codexHubApi
+      .listRequirements(node.node_id)
+      .then((list) =>
+        setRequirements(Object.fromEntries(list.map((r) => [r.thread_id, r]))),
+      )
+      .catch(() => setRequirements({}));
+  }, [node.node_id]);
+  useEffect(() => {
+    setRequirements({});
+    loadRequirements();
+  }, [loadRequirements]);
+  const requirementChanged = useCallback((req: CodexRequirement) => {
+    setRequirements((prev) => ({ ...prev, [req.thread_id]: req }));
+  }, []);
 
   const loadThreads = useCallback(async (cursor?: string) => {
     const session = sessionRef.current;
@@ -1151,6 +1173,7 @@ export default function NodeWorkspace({
                   threadId={threadId}
                   canOperate
                   defaultTitle={title}
+                  onChange={requirementChanged}
                 />
               ) : null
             }
@@ -1206,7 +1229,10 @@ export default function NodeWorkspace({
                   size="small"
                   type="text"
                   icon={<RefreshCw size={14} />}
-                  onClick={() => void loadThreads()}
+                  onClick={() => {
+                    void loadThreads();
+                    loadRequirements();
+                  }}
                 />
               </Tooltip>
               {canOperate && online && (
@@ -1323,6 +1349,9 @@ export default function NodeWorkspace({
                                 timeZone,
                               )}
                             </Text>
+                            {requirements[thread.id] && (
+                              <RequirementBadge req={requirements[thread.id]} />
+                            )}
                           </div>
                         </div>
                       );

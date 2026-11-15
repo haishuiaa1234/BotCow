@@ -59,6 +59,11 @@ class RequirementService:
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(row) if row else None
 
+    def list_for_node(self, user: User, node_id: str) -> list[dict[str, Any]]:
+        """Every requirement on a machine — the session list shows their progress."""
+        self._hub.node_context(user, node_id)
+        return [self._dict(r) for r in self._services.codex_hub_repo.list_requirements(node_id)]
+
     def submit(
         self, user: User, node_id: str, thread_id: str, *, title: str, content: str
     ) -> dict[str, Any]:

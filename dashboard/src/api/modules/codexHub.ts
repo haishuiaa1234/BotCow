@@ -181,6 +181,8 @@ export const codexHubApi = {
   deleteNode: (nodeId: string) =>
     request(`/codex/nodes/${nodeId}`, { method: "DELETE" }),
 
+  listRequirements: (nodeId: string) =>
+    request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
   submitRequirement: (

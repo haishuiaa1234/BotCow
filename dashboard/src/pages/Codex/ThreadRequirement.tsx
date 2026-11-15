@@ -27,6 +27,7 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import { REQUIREMENT_STATUS_COLOR } from "./requirementStatus";
 
 const { Paragraph, Text } = Typography;
 
@@ -39,21 +40,14 @@ const FLOW: CodexRequirementStatus[] = [
   "done",
 ];
 
-const STATUS_COLOR: Record<CodexRequirementStatus, string> = {
-  submitted: "blue",
-  accepted: "cyan",
-  developing: "processing",
-  testing: "purple",
-  done: "success",
-  rejected: "error",
-};
-
 interface Props {
   nodeId: string;
   threadId: string;
   canOperate: boolean;
   /** Prefills the title of a new requirement (the thread name). */
   defaultTitle: string;
+  /** Called after a submit / update so the session list can refresh. */
+  onChange?: (req: CodexRequirement) => void;
 }
 
 /**
@@ -65,6 +59,7 @@ export default function ThreadRequirement({
   threadId,
   canOperate,
   defaultTitle,
+  onChange,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -104,6 +99,7 @@ export default function ThreadRequirement({
           ? await codexHubApi.updateRequirement(nodeId, threadId, body)
           : await codexHubApi.submitRequirement(nodeId, threadId, body);
       setReq(saved);
+      onChange?.(saved);
       setMode(null);
       message.success(
         mode === "update"
@@ -126,7 +122,7 @@ export default function ThreadRequirement({
       {req && (
         <Tooltip title={t("codexHub.requirement.viewProgress")}>
           <Tag
-            color={STATUS_COLOR[req.status]}
+            color={REQUIREMENT_STATUS_COLOR[req.status]}
             icon={<ClipboardList size={12} />}
             style={{ cursor: "pointer", marginInlineEnd: 0 }}
             onClick={() => setDetailOpen(true)}
@@ -257,7 +253,7 @@ export default function ThreadRequirement({
             </div>
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label={t("codexHub.requirement.status")}>
-                <Tag color={STATUS_COLOR[req.status]}>
+                <Tag color={REQUIREMENT_STATUS_COLOR[req.status]}>
                   {statusLabel(req.status)}
                 </Tag>
               </Descriptions.Item>

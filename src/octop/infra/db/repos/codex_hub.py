@@ -406,6 +406,14 @@ class CodexHubRepo:
             ).fetchone()
         return CodexRequirementRow.from_row(r) if r else None
 
+    def list_requirements(self, node_id: str) -> list[CodexRequirementRow]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM codex_requirements WHERE node_id = ? ORDER BY updated_at DESC, id",
+                (node_id,),
+            ).fetchall()
+        return map_rows(rows, CodexRequirementRow)
+
     def update_requirement(
         self, requirement_id: str, *, title: str, content: str, events: str
     ) -> None:
