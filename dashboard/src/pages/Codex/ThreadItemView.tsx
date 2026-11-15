@@ -84,7 +84,7 @@ export function mcpResultText(item: CodexItem): string {
   return parts.join("\n");
 }
 
-/** Turn a user message belongs to (set by the workbench when loading). */
+/** Turn an item belongs to (set by the workbench when loading or streaming). */
 export const TURN_ID = "_turnId";
 
 export type UserMessageAction = "fork" | "edit";

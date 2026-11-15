@@ -180,6 +180,148 @@
   padding: 0 12px 10px 34px !important;
 }
 
+/* Keep thinking and tool activity in one per-turn fold, like local Chat. */
+.processSummary {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 2px 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.025);
+}
+
+.processSummaryToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--fn-text-secondary);
+  }
+}
+
+.processSummaryToggleLive {
+  color: var(--fn-text-secondary);
+
+  &:hover {
+    color: var(--fn-text-primary);
+  }
+}
+
+.processSummaryText {
+  flex: 1;
+  min-width: 0;
+}
+
+.processLiveHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fn-color-brand);
+}
+
+.processLiveLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.processLiveDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.thinkingDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fn-color-brand, var(--fn-text-tertiary));
+  opacity: 0.6;
+  animation: thinkingPulse 1.4s ease-in-out infinite;
+}
+
+.processLiveDots .thinkingDot {
+  width: 5px;
+  height: 5px;
+}
+
+.processLiveDots .thinkingDot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.processLiveDots .thinkingDot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.processSummaryChevron {
+  flex-shrink: 0;
+  color: var(--fn-text-quaternary);
+  transition: transform 0.2s ease;
+}
+
+.processSummaryChevronOpen {
+  transform: rotate(90deg);
+}
+
+.processSummaryBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.06));
+}
+
+.processThinkingItem {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-left: 2px solid var(--fn-border-secondary);
+  border-radius: 8px;
+  background: var(--fn-bg-subtle, rgba(0, 0, 0, 0.02));
+  color: var(--fn-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.processToolItem {
+  min-width: 0;
+}
+
+@keyframes thinkingPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .toolBlock {
   width: 100%;
   border: 1px solid var(--fn-border-secondary);

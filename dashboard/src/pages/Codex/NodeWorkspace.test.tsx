@@ -278,6 +278,15 @@ const pressEnter = () =>
 const button = (key: string) =>
   screen.getAllByRole("button").find((b) => b.textContent === key);
 
+const expandProcessSummary = () => {
+  const toggles = document.querySelectorAll<HTMLButtonElement>(
+    "[data-codex-process-summary] button",
+  );
+  const toggle = toggles[toggles.length - 1];
+  if (!toggle) throw new Error("Codex process summary is not rendered");
+  fireEvent.click(toggle);
+};
+
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
@@ -429,6 +438,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
+    expandProcessSummary();
     expect(screen.getByText("3 passed")).toBeTruthy();
     // The session list tracks each thread's requirement progress.
     const badge = screen.getByTestId("thread-requirement");
@@ -777,6 +787,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ]),
     );
 
+    expandProcessSummary();
     fireEvent.click(screen.getByText(/crm\.\s*lookup/));
     expect(await screen.findByText("customer found")).toBeTruthy();
     expect(screen.getByTestId("codex-usage").textContent).toBe(

@@ -68,6 +68,11 @@ import ThreadItemView, {
   type CodexItem,
   type UserMessageAction,
 } from "./ThreadItemView";
+import CodexProcessSummary, {
+  codexProcessKey,
+  isCodexProcessItem,
+  processIsStreaming,
+} from "./CodexProcessSummary";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
@@ -153,19 +158,32 @@ function appendField(
   type: string,
   field: string,
   delta: string,
+  turnId?: string,
 ): CodexItem[] {
   const idx = items.findIndex((i) => i.id === itemId);
-  if (idx < 0) return [...items, { id: itemId, type, [field]: delta }];
+  if (idx < 0) {
+    return [
+      ...items,
+      {
+        id: itemId,
+        type,
+        [field]: delta,
+        ...(turnId ? { [TURN_ID]: turnId } : {}),
+      },
+    ];
+  }
   const copy = items.slice();
   const prev = copy[idx][field];
   copy[idx] = {
     ...copy[idx],
     [field]: `${typeof prev === "string" ? prev : ""}${delta}`,
+    ...(turnId && typeof copy[idx][TURN_ID] !== "string"
+      ? { [TURN_ID]: turnId }
+      : {}),
   };
   return copy;
 }
 
-/** Flatten turns, tagging user messages with their turn (fork / edit). */
 /** Oldest-first full history of a paginated thread via `thread/turns/list`. */
 async function listAllTurns(
   session: CodexNodeSession,
@@ -188,12 +206,11 @@ async function listAllTurns(
   return turns;
 }
 
+/** Flatten turns, tagging every item with its turn for process grouping. */
 export function turnItems(turns: Turn[]): CodexItem[] {
   return turns.flatMap((turn) =>
     (turn.items ?? []).map((item) =>
-      item.type === "userMessage" && turn.id
-        ? { ...item, [TURN_ID]: turn.id }
-        : item,
+      turn.id ? { ...item, [TURN_ID]: turn.id } : item,
     ),
   );
 }
@@ -247,6 +264,7 @@ export default function NodeWorkspace({
   const [items, setItems] = useState<CodexItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [runningTurn, setRunningTurn] = useState<string | null>(null);
+  const runningTurnRef = useRef<string | null>(null);
   const [requests, setRequests] = useState<CodexPendingRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [cwd, setCwd] = useState("");
@@ -319,15 +337,16 @@ export default function NodeWorkspace({
     const params = asRecord(frame.params);
     const itemId = typeof params.itemId === "string" ? params.itemId : "";
     const delta = typeof params.delta === "string" ? params.delta : "";
+    const eventTurnId =
+      typeof params.turnId === "string"
+        ? params.turnId
+        : runningTurnRef.current ?? undefined;
     switch (frame.method) {
       case "item/started":
       case "item/completed": {
         const raw = asRecord(params.item) as CodexItem;
         if (!raw.id) return;
-        const item =
-          raw.type === "userMessage" && typeof params.turnId === "string"
-            ? { ...raw, [TURN_ID]: params.turnId }
-            : raw;
+        const item = eventTurnId ? { ...raw, [TURN_ID]: eventTurnId } : raw;
         setItems((prev) => {
           const base =
             item.type === "userMessage"
@@ -339,7 +358,7 @@ export default function NodeWorkspace({
       }
       case "item/agentMessage/delta":
         setItems((prev) =>
-          appendField(prev, itemId, "agentMessage", "text", delta),
+          appendField(prev, itemId, "agentMessage", "text", delta, eventTurnId),
         );
         return;
       case "item/commandExecution/outputDelta":
@@ -350,16 +369,26 @@ export default function NodeWorkspace({
             "commandExecution",
             "aggregatedOutput",
             delta,
+            eventTurnId,
           ),
         );
         return;
       case "item/reasoning/summaryTextDelta":
         setItems((prev) =>
-          appendField(prev, itemId, "reasoning", "summaryText", delta),
+          appendField(
+            prev,
+            itemId,
+            "reasoning",
+            "summaryText",
+            delta,
+            eventTurnId,
+          ),
         );
         return;
       case "item/plan/delta":
-        setItems((prev) => appendField(prev, itemId, "plan", "text", delta));
+        setItems((prev) =>
+          appendField(prev, itemId, "plan", "text", delta, eventTurnId),
+        );
         return;
       case "turn/plan/updated": {
         const steps = Array.isArray(params.plan) ? params.plan : [];
@@ -380,11 +409,13 @@ export default function NodeWorkspace({
         setTurnDiff(typeof params.diff === "string" ? params.diff : "");
         return;
       case "turn/started":
-        setRunningTurn(str(asRecord(params.turn).id) || "running");
+        runningTurnRef.current = str(asRecord(params.turn).id) || "running";
+        setRunningTurn(runningTurnRef.current);
         setPlan(null);
         setTurnDiff("");
         return;
       case "turn/completed": {
+        runningTurnRef.current = null;
         setRunningTurn(null);
         const turn = asRecord(params.turn);
         if (turn.status === "failed") {
@@ -506,6 +537,7 @@ export default function NodeWorkspace({
   };
 
   const resetTurnState = () => {
+    runningTurnRef.current = null;
     setRunningTurn(null);
     setPlan(null);
     setTurnDiff("");
@@ -841,7 +873,10 @@ export default function NodeWorkspace({
         ...(effort ? { effort } : {}),
       });
       const turnId = res?.turn?.id;
-      if (turnId) setRunningTurn(turnId);
+      if (turnId) {
+        runningTurnRef.current = turnId;
+        setRunningTurn(turnId);
+      }
       if (model) setActiveModel(model);
       if (effort) setActiveEffort(effort);
       return true;
@@ -987,7 +1022,10 @@ export default function NodeWorkspace({
             : { type: "uncommittedChanges" },
         },
       );
-      if (res?.turn?.id) setRunningTurn(res.turn.id);
+      if (res?.turn?.id) {
+        runningTurnRef.current = res.turn.id;
+        setRunningTurn(res.turn.id);
+      }
       return true;
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
@@ -1050,6 +1088,17 @@ export default function NodeWorkspace({
   const title = threadId
     ? currentThread?.name || currentThread?.preview || threadId
     : t("codexHub.thread.draft");
+  const processGroups = useMemo(() => {
+    const groups = new Map<string, CodexItem[]>();
+    items.forEach((item) => {
+      if (!isCodexProcessItem(item)) return;
+      const key = codexProcessKey(item);
+      const group = groups.get(key) ?? [];
+      group.push(item);
+      groups.set(key, group);
+    });
+    return groups;
+  }, [items]);
   const chatPane = (
     <>
       <div className={styles.messages}>
@@ -1110,15 +1159,34 @@ export default function NodeWorkspace({
                 : t("codexHub.thread.draftHint")}
             </Text>
           )}
-          {items.map((item) => (
-            <ThreadItemView
-              key={item.id}
-              item={item}
-              session={session}
-              onOpenFile={openFile}
-              onUserAction={canOperate ? onUserAction : undefined}
-            />
-          ))}
+          {(() => {
+            const renderedProcesses = new Set<string>();
+            return items.map((item) => {
+              if (isCodexProcessItem(item)) {
+                const processKey = codexProcessKey(item);
+                if (renderedProcesses.has(processKey)) return null;
+                renderedProcesses.add(processKey);
+                return (
+                  <CodexProcessSummary
+                    key={`process-${processKey}`}
+                    items={processGroups.get(processKey) ?? [item]}
+                    session={session}
+                    onOpenFile={openFile}
+                    isStreaming={processIsStreaming(processKey, runningTurn)}
+                  />
+                );
+              }
+              return (
+                <ThreadItemView
+                  key={item.id}
+                  item={item}
+                  session={session}
+                  onOpenFile={openFile}
+                  onUserAction={canOperate ? onUserAction : undefined}
+                />
+              );
+            });
+          })()}
         </Spin>
         {visibleRequests.map((req) => (
           <RequestCard
