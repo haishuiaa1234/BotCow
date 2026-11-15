@@ -8083,6 +8083,12 @@
       "addImage": "添加图片（也可以直接粘贴或拖入）",
       "removeImage": "移除图片",
       "imageTooLarge": "图片不能超过 10 MB",
+      "addFile": "上传文件（仅机器主人；保存到会话目录下的 .codex-uploads，也可以粘贴或拖进来）",
+      "addFileLabel": "上传文件",
+      "removeFile": "移除文件",
+      "fileTooLarge": "文件最大 20 MB",
+      "fileOwnerOnly": "只有这台机器的主人能上传文件，团队成员可以发图片",
+      "fileNeedCwd": "上传文件前请先设置工作目录",
       "modelDefault": "默认模型",
       "effort": {
         "minimal": "极低",

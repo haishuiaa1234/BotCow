@@ -14,6 +14,7 @@ const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
 // Newer Codex rejects full-history reads of paginated threads.
 let paginatedRead = false;
+let isOwner = false;
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
 // jsdom has no blob URLs; the file preview offers a download link.
@@ -42,6 +43,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
           info: null,
           requests: [],
           access: "operate",
+          is_node_owner: isOwner,
         });
       }, 0);
     }
@@ -250,6 +252,66 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     responds.length = 0;
     gits.length = 0;
     paginatedRead = false;
+    isOwner = false;
+  });
+
+  it("uploads files to the session folder for the machine owner", async () => {
+    isOwner = true;
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("etl"));
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    const notes = new File(["hi"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(await screen.findByTestId("codex-file-input"), {
+      target: { files: [notes] },
+    });
+    expect(await screen.findByText("notes.txt")).toBeTruthy();
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      { target: { value: "summarize it" } },
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "turn/start")).toBe(true),
+    );
+    expect(
+      calls.find((c) => c.method === "fs/createDirectory")?.params,
+    ).toEqual({ path: "/home/me/etl/.codex-uploads", recursive: true });
+    const write = calls.find((c) => c.method === "fs/writeFile")!.params;
+    expect(write.dataBase64).toBe("aGk=");
+    expect(String(write.path)).toMatch(
+      /^\/home\/me\/etl\/\.codex-uploads\/\d+-notes\.txt$/,
+    );
+    const start = calls.find((c) => c.method === "turn/start")!;
+    expect(start.params.input).toEqual([
+      {
+        type: "text",
+        text: `summarize it\n\nAttached files (uploaded to this machine):\n- ${String(
+          write.path,
+        )}`,
+      },
+    ]);
+    await waitFor(() => expect(screen.queryByText("notes.txt")).toBeNull());
+  });
+
+  it("keeps file upload away from teammates", async () => {
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("etl"));
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    await screen.findByTestId("codex-image-input");
+    expect(screen.queryByTestId("codex-file-input")).toBeNull();
+    // Dropping a non-image file is refused rather than uploaded.
+    const box = screen
+      .getByPlaceholderText("codexHub.thread.inputPlaceholder")
+      .closest("div")!;
+    fireEvent.drop(box, {
+      dataTransfer: {
+        files: [new File(["hi"], "notes.txt", { type: "text/plain" })],
+        types: ["Files"],
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("notes.txt")).toBeNull();
+    expect(calls.some((c) => c.method.startsWith("fs/write"))).toBe(false);
   });
 
   it("pages turns when Codex rejects a full-history read", async () => {

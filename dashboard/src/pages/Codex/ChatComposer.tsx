@@ -8,10 +8,18 @@ import {
 } from "react";
 import { Button, Image, Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { File as FileIcon, ImagePlus, Send, Square, X } from "lucide-react";
+import {
+  File as FileIcon,
+  ImagePlus,
+  Paperclip,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { message } from "@/utils/antdMessage";
 import {
+  MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   contextLeftPercent,
   mentionAt,
@@ -40,6 +48,14 @@ export interface ComposerSubmit {
   text: string;
   /** `data:` URLs, sent as app-server `image` inputs. */
   images: string[];
+  /** Other files, written into the session directory before the turn. */
+  files: UploadFile[];
+}
+
+export interface UploadFile {
+  name: string;
+  /** `data:` URL of the file content. */
+  dataUrl: string;
 }
 
 /** Slash commands handled by the workbench (`/model` stays in here). */
@@ -71,6 +87,10 @@ interface Attachment {
   url: string;
 }
 
+interface PendingFile extends UploadFile {
+  id: string;
+}
+
 type Suggestion =
   | { kind: "slash"; name: SlashCommandName; takesArg?: boolean }
   | { kind: "file"; match: FileMatch };
@@ -94,6 +114,7 @@ export default function ChatComposer({
   usage,
   prefill,
   searchFiles,
+  canUploadFiles = false,
   onSubmit,
   onCommand,
   onInterrupt,
@@ -115,6 +136,8 @@ export default function ChatComposer({
   prefill?: { text: string; seq: number } | null;
   /** Fuzzy file search under the session directory; null disables `@`. */
   searchFiles: ((query: string) => Promise<FileMatch[]>) | null;
+  /** Machine owner: non-image files may be uploaded to the machine. */
+  canUploadFiles?: boolean;
   onSubmit: (input: ComposerSubmit) => Promise<boolean>;
   onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
@@ -124,10 +147,12 @@ export default function ChatComposer({
   const [caret, setCaret] = useState(0);
   const [images, setImages] = useState<Attachment[]>([]);
   const [files, setFiles] = useState<FileMatch[]>([]);
+  const [uploads, setUploads] = useState<PendingFile[]>([]);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
 
   useEffect(() => {
@@ -190,7 +215,30 @@ export default function ChatComposer({
 
   const addFiles = async (picked: Iterable<File>) => {
     for (const file of picked) {
-      if (!file.type.startsWith("image/")) continue;
+      if (!file.type.startsWith("image/")) {
+        if (!canUploadFiles) {
+          message.warning(t("codexHub.composer.fileOwnerOnly"));
+          continue;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+          message.warning(t("codexHub.composer.fileTooLarge"));
+          continue;
+        }
+        try {
+          const dataUrl = await readAsDataUrl(file);
+          setUploads((prev) => [
+            ...prev,
+            {
+              id: `${Date.now()}-${prev.length}`,
+              name: file.name || "file",
+              dataUrl,
+            },
+          ]);
+        } catch (err) {
+          message.error(err instanceof Error ? err.message : String(err));
+        }
+        continue;
+      }
       if (file.size > MAX_IMAGE_BYTES) {
         message.warning(t("codexHub.composer.imageTooLarge"));
         continue;
@@ -208,8 +256,8 @@ export default function ChatComposer({
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = Array.from(e.clipboardData.files).filter((f) =>
-      f.type.startsWith("image/"),
+    const pasted = Array.from(e.clipboardData.files).filter(
+      (f) => canUploadFiles || f.type.startsWith("image/"),
     );
     if (pasted.length === 0) return;
     e.preventDefault();
@@ -222,7 +270,8 @@ export default function ChatComposer({
     void addFiles(Array.from(e.dataTransfer.files));
   };
 
-  const canSend = !disabled && (!!draft.trim() || images.length > 0);
+  const canSend =
+    !disabled && (!!draft.trim() || images.length > 0 || uploads.length > 0);
 
   const runCommand = async (name: SlashCommandName, arg: string) => {
     setDraft("");
@@ -238,17 +287,19 @@ export default function ChatComposer({
     if (!canSend || sending) return;
     const cmd = parseSlash(draft.trim());
     const known = cmd && SLASH_COMMANDS.find((c) => c.name === cmd.name);
-    if (cmd && known && images.length === 0) {
+    if (cmd && known && images.length === 0 && uploads.length === 0) {
       await runCommand(known.name, cmd.arg);
       return;
     }
     const ok = await onSubmit({
       text: draft.trim(),
       images: images.map((x) => x.url),
+      files: uploads.map(({ name, dataUrl }) => ({ name, dataUrl })),
     });
     if (ok) {
       setDraft("");
       setImages([]);
+      setUploads([]);
     }
   };
 
@@ -374,6 +425,26 @@ export default function ChatComposer({
           </div>
         </Image.PreviewGroup>
       )}
+      {uploads.length > 0 && (
+        <div className={styles.attachRow}>
+          {uploads.map((f) => (
+            <span key={f.id} className={styles.fileChip}>
+              <FileIcon size={13} />
+              <span className={styles.fileChipName}>{f.name}</span>
+              <button
+                type="button"
+                className={styles.fileChipRemove}
+                aria-label={t("codexHub.composer.removeFile")}
+                onClick={() =>
+                  setUploads((prev) => prev.filter((x) => x.id !== f.id))
+                }
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <Input.TextArea
         ref={areaRef}
         value={draft}
@@ -418,6 +489,31 @@ export default function ChatComposer({
               void addFiles(picked);
             }}
           />
+          {canUploadFiles && (
+            <>
+              <Tooltip title={t("codexHub.composer.addFile")}>
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label={t("codexHub.composer.addFileLabel")}
+                  icon={<Paperclip size={15} />}
+                  onClick={() => uploadRef.current?.click()}
+                />
+              </Tooltip>
+              <input
+                ref={uploadRef}
+                type="file"
+                multiple
+                hidden
+                data-testid="codex-file-input"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  void addFiles(picked);
+                }}
+              />
+            </>
+          )}
           <Select
             size="small"
             variant="borderless"

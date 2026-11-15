@@ -85,6 +85,10 @@ async def test_connector_relays_and_enforces_roots(tmp_path: Path) -> None:
             outside = str(root.parent / "secret.txt")
             await rpc({"id": "h2b", "method": "fs/readFile", "params": {"path": outside}})
             assert (await next_rpc())["error"]["code"] == -32602
+            await rpc(
+                {"id": "h2d", "method": "fs/createDirectory", "params": {"path": str(root.parent)}}
+            )
+            assert (await next_rpc())["error"]["code"] == -32602
             await rpc({"id": "h2c", "method": "command/exec", "params": {"cwd": str(root.parent)}})
             assert (await next_rpc())["error"]["code"] == -32602
 

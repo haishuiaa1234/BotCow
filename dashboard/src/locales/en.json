@@ -8083,6 +8083,12 @@
       "addImage": "Attach image (paste or drop also works)",
       "removeImage": "Remove image",
       "imageTooLarge": "Images must be 10 MB or smaller",
+      "addFile": "Attach files for the machine owner (saved under .codex-uploads in the session folder; paste or drop also works)",
+      "addFileLabel": "Attach file",
+      "removeFile": "Remove file",
+      "fileTooLarge": "Files must be 20 MB or smaller",
+      "fileOwnerOnly": "Only the machine owner can upload files; teammates can attach images",
+      "fileNeedCwd": "Set a working directory before uploading files",
       "modelDefault": "Default model",
       "effort": {
         "minimal": "Minimal",

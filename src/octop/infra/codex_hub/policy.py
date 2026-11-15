@@ -66,6 +66,7 @@ OPERATE_METHODS = VIEW_METHODS | frozenset(
 OWNER_METHODS = frozenset(
     {
         "fs/writeFile",
+        "fs/createDirectory",
         "process/spawn",
         "process/writeStdin",
         "process/resizePty",

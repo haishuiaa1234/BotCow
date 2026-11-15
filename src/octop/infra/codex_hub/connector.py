@@ -45,7 +45,9 @@ _CWD_METHODS = frozenset(
 )
 # cwd defaults to the first workspace root when omitted.
 _CWD_DEFAULT_METHODS = frozenset({"thread/start", "command/exec", "process/spawn"})
-_PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile"})
+_PATH_METHODS = frozenset(
+    {"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile", "fs/createDirectory"}
+)
 
 
 def connector_ws_url(server_url: str) -> str:

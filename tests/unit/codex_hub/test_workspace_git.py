@@ -130,6 +130,9 @@ def test_owner_only_methods_and_shell() -> None:
     assert method_allowed("fs/readFile", NodeAccess.VIEW)
     assert not method_allowed("fs/writeFile", NodeAccess.OPERATE)
     assert method_allowed("fs/writeFile", NodeAccess.OPERATE, is_node_owner=True)
+    # Chat file attachments create an upload folder on the owner's machine only.
+    assert not method_allowed("fs/createDirectory", NodeAccess.OPERATE)
+    assert method_allowed("fs/createDirectory", NodeAccess.OPERATE, is_node_owner=True)
     assert not method_allowed("process/spawn", NodeAccess.OPERATE)
     assert not method_allowed("command/exec", NodeAccess.OPERATE, is_node_owner=True)
     assert default_shell("Windows AMD64")[0] == "powershell.exe"

@@ -144,6 +144,39 @@ export function splitDiff(diff: string): DiffFile[] {
 }
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** Non-image attachments, written to the machine with one fs/writeFile each. */
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** Folder under the session directory that receives uploaded files. */
+export const UPLOAD_DIR = ".codex-uploads";
+
+/** Base64 payload of a `data:` URL. */
+export function dataUrlBase64(dataUrl: string): string {
+  const comma = dataUrl.indexOf(",");
+  return comma < 0 ? "" : dataUrl.slice(comma + 1);
+}
+
+/** File name safe on Windows and POSIX, prefixed so uploads never overwrite. */
+export function uploadFileName(
+  name: string,
+  stamp: number = Date.now(),
+): string {
+  const safe =
+    Array.from(name, (ch) => (ch.charCodeAt(0) < 32 ? "_" : ch))
+      .join("")
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .replace(/^\.+/, "")
+      .trim() || "file";
+  return `${stamp}-${safe}`;
+}
+
+/** Appended to the prompt so Codex knows where uploaded files landed. */
+export function uploadedFilesNote(paths: string[]): string {
+  if (paths.length === 0) return "";
+  return [
+    "Attached files (uploaded to this machine):",
+    ...paths.map((p) => `- ${p}`),
+  ].join("\n");
+}
 
 export function readAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

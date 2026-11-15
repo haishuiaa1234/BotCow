@@ -34,6 +34,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   CodexNodeSession,
+  joinRemotePath,
   remotePathWithin,
   type CodexNode,
   type CodexNodeAccess,
@@ -49,6 +50,7 @@ import ChatComposer, {
   type ComposerSubmit,
   type FileMatch,
   type SlashCommandName,
+  type UploadFile,
 } from "./ChatComposer";
 import FilePreview from "./FilePreview";
 import { ShareBadge } from "./MachineSwitcher";
@@ -63,8 +65,12 @@ import ThreadItemView, {
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import {
   contextLeftPercent,
+  dataUrlBase64,
   parseFileRef,
   toTokenUsage,
+  UPLOAD_DIR,
+  uploadedFilesNote,
+  uploadFileName,
   type FileRef,
   type TokenUsageInfo,
 } from "./chatUtils";
@@ -655,38 +661,75 @@ export default function NodeWorkspace({
     }
   };
 
-  /** Current thread, writable; starts a new one in `cwd` when none is open. */
+  /**
+   * Current thread, writable; starts a new one in `cwd` when none is open.
+   * Also returns the thread's working directory (where uploads go).
+   */
   const ensureThread = async (
     session: CodexNodeSession,
-  ): Promise<string | null> => {
+  ): Promise<{ id: string; cwd: string | null } | null> => {
     if (threadId) {
-      return (await ensureWritable(session, threadId)) ? threadId : null;
+      if (!(await ensureWritable(session, threadId))) return null;
+      const known = threads.find((x) => x.id === threadId)?.cwd ?? null;
+      return { id: threadId, cwd: known };
     }
-    const res = await session.call<{ thread?: { id?: string } }>(
-      "thread/start",
-      cwd.trim() ? { cwd: cwd.trim() } : {},
-    );
+    const res = await session.call<{
+      thread?: { id?: string; cwd?: string | null };
+    }>("thread/start", cwd.trim() ? { cwd: cwd.trim() } : {});
     const id = res?.thread?.id ?? null;
     if (!id) throw new Error("thread/start returned no id");
     applyThreadSettings(res);
     resumedRef.current.add(id);
     setThreadId(id);
     threadRef.current = id;
-    return id;
+    return { id, cwd: res?.thread?.cwd ?? (cwd.trim() || null) };
   };
 
-  const send = async ({ text, images }: ComposerSubmit): Promise<boolean> => {
+  /** Write uploads under `<cwd>/.codex-uploads/` on the machine (owner only). */
+  const uploadFiles = async (
+    session: CodexNodeSession,
+    dir: string | null,
+    files: UploadFile[],
+  ): Promise<string[]> => {
+    if (files.length === 0) return [];
+    if (!dir) throw new Error(t("codexHub.composer.fileNeedCwd"));
+    const target = joinRemotePath(dir, UPLOAD_DIR);
+    await session.call("fs/createDirectory", { path: target, recursive: true });
+    const paths: string[] = [];
+    for (const file of files) {
+      const path = joinRemotePath(target, uploadFileName(file.name));
+      await session.call("fs/writeFile", {
+        path,
+        dataBase64: dataUrlBase64(file.dataUrl),
+      });
+      paths.push(path);
+    }
+    return paths;
+  };
+
+  const send = async ({
+    text: typed,
+    images,
+    files,
+  }: ComposerSubmit): Promise<boolean> => {
     const session = sessionRef.current;
-    if (!session || (!text && images.length === 0)) return false;
-    const input = [
-      ...(text ? [{ type: "text", text }] : []),
-      ...images.map((url) => ({ type: "image", url })),
-    ];
+    if (!session || (!typed && images.length === 0 && files.length === 0)) {
+      return false;
+    }
     setSending(true);
     setError(null);
     try {
-      const id = await ensureThread(session);
-      if (!id) return false;
+      const thread = await ensureThread(session);
+      if (!thread) return false;
+      const { id } = thread;
+      const uploaded = await uploadFiles(session, thread.cwd, files);
+      const text = [typed, uploadedFilesNote(uploaded)]
+        .filter(Boolean)
+        .join("\n\n");
+      const input = [
+        ...(text ? [{ type: "text", text }] : []),
+        ...images.map((url) => ({ type: "image", url })),
+      ];
       setItems((prev) => [
         ...prev,
         { id: `local-${Date.now()}`, type: "userMessage", content: input },
@@ -835,14 +878,14 @@ export default function NodeWorkspace({
           message.info(t("codexHub.slash.needThread"));
           return false;
         }
-        const id = await ensureThread(session);
+        const id = (await ensureThread(session))?.id;
         if (!id) return false;
         await session.call("thread/compact/start", { threadId: id });
         message.success(t("codexHub.slash.compacting"));
         return true;
       }
       // review
-      const id = await ensureThread(session);
+      const id = (await ensureThread(session))?.id;
       if (!id) return false;
       const res = await session.call<{ turn?: { id?: string } }>(
         "review/start",
@@ -999,6 +1042,7 @@ export default function NodeWorkspace({
             usage={usage}
             prefill={prefill}
             searchFiles={searchFiles}
+            canUploadFiles={isOwner}
             onSubmit={send}
             onCommand={runCommand}
             onInterrupt={() => void interrupt()}
