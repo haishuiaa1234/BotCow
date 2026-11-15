@@ -106,10 +106,15 @@
   }
 }
 
+// Like the Codex app: the question hugs its text and sits at the right edge
+// of the 960px reading column (not the full pane), left-aligned inside.
 .userBubble {
   position: relative;
   align-self: flex-end;
+  width: fit-content;
   max-width: min(74%, 720px);
+  margin-right: max(0px, calc((100% - 960px) / 2));
+  text-align: left;
   padding: 10px 14px;
   border: 1px solid var(--fn-border-secondary);
   border-radius: 16px 16px 4px 16px;
