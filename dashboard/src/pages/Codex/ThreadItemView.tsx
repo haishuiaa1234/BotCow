@@ -215,14 +215,24 @@ export default function ThreadItemView({
     case "agentMessage":
       return (
         <div className={styles.agentBlock}>
-          <Markdown content={str(item.text)} onLocalLinkClick={onOpenFile} />
+          <Markdown
+            className={styles.agentMarkdown}
+            content={str(item.text)}
+            onLocalLinkClick={onOpenFile}
+          />
         </div>
       );
     case "plan":
       return (
-        <div className={styles.agentBlock}>
-          <Text type="secondary">{t("codexHub.item.plan")}</Text>
-          <Markdown content={str(item.text)} onLocalLinkClick={onOpenFile} />
+        <div className={`${styles.agentBlock} ${styles.planBlock}`}>
+          <Text type="secondary" className={styles.itemLabel}>
+            {t("codexHub.item.plan")}
+          </Text>
+          <Markdown
+            className={styles.agentMarkdown}
+            content={str(item.text)}
+            onLocalLinkClick={onOpenFile}
+          />
         </div>
       );
     case "reasoning": {
@@ -232,13 +242,16 @@ export default function ThreadItemView({
         <Collapse
           size="small"
           ghost
+          className={styles.reasoningBlock}
           items={[
             {
               key: "r",
               label: (
                 <Text type="secondary">{t("codexHub.item.reasoning")}</Text>
               ),
-              children: <Markdown content={text} />,
+              children: (
+                <Markdown className={styles.agentMarkdown} content={text} />
+              ),
             },
           ]}
         />
@@ -247,7 +260,7 @@ export default function ThreadItemView({
     case "commandExecution": {
       const output = str(item.aggregatedOutput);
       return (
-        <div className={styles.toolBlock}>
+        <div className={`${styles.toolBlock} ${styles.commandBlock}`}>
           <div className={styles.toolHead}>
             <code className={styles.command}>$ {str(item.command)}</code>
             {statusTag(item.status)}
@@ -262,7 +275,7 @@ export default function ThreadItemView({
     case "fileChange": {
       const changes = Array.isArray(item.changes) ? item.changes : [];
       return (
-        <div className={styles.toolBlock}>
+        <div className={`${styles.toolBlock} ${styles.fileChangeBlock}`}>
           <div className={styles.toolHead}>
             <Text strong>{t("codexHub.item.fileChange")}</Text>
             {statusTag(item.status)}
@@ -315,7 +328,7 @@ export default function ThreadItemView({
         item.arguments == null ? "" : JSON.stringify(item.arguments, null, 2);
       const output = mcpResultText(item);
       return (
-        <div className={styles.toolBlock}>
+        <div className={`${styles.toolBlock} ${styles.mcpBlock}`}>
           <Collapse
             size="small"
             ghost
@@ -373,14 +386,20 @@ export default function ThreadItemView({
       );
     case "exitedReviewMode":
       return (
-        <div className={styles.agentBlock}>
-          <Text type="secondary">{t("codexHub.item.review")}</Text>
-          <Markdown content={str(item.review)} onLocalLinkClick={onOpenFile} />
+        <div className={`${styles.agentBlock} ${styles.reviewBlock}`}>
+          <Text type="secondary" className={styles.itemLabel}>
+            {t("codexHub.item.review")}
+          </Text>
+          <Markdown
+            className={styles.agentMarkdown}
+            content={str(item.review)}
+            onLocalLinkClick={onOpenFile}
+          />
         </div>
       );
     case "imageView":
       return (
-        <div className={styles.toolBlock}>
+        <div className={`${styles.toolBlock} ${styles.imageBlock}`}>
           <Text type="secondary">
             {t("codexHub.item.imageView")}:{" "}
             {onOpenFile ? (
@@ -398,7 +417,7 @@ export default function ThreadItemView({
       );
     case "webSearch":
       return (
-        <div className={styles.toolBlock}>
+        <div className={`${styles.toolBlock} ${styles.webSearchBlock}`}>
           <Text type="secondary">
             {t("codexHub.item.webSearch")}: {str(item.query)}
           </Text>
@@ -409,6 +428,7 @@ export default function ThreadItemView({
         <Collapse
           size="small"
           ghost
+          className={styles.unknownBlock}
           items={[
             {
               key: "x",
