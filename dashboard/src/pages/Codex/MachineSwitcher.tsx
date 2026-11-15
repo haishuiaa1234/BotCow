@@ -1,10 +1,36 @@
-import { Button, Dropdown, Tooltip, Typography, type MenuProps } from "antd";
-import { Eye, Monitor, MoreHorizontal, Zap } from "lucide-react";
+import {
+  Button,
+  Dropdown,
+  Tag,
+  Tooltip,
+  Typography,
+  type MenuProps,
+} from "antd";
+import { Eye, Lock, Monitor, MoreHorizontal, Users, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CodexNode } from "../../api/modules/codexHub";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
+
+/** "Team" / "Only me" badge telling who can use a machine. */
+export function ShareBadge({ shared }: { shared: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <Tooltip
+      title={t(shared ? "codexHub.node.sharedTip" : "codexHub.node.privateTip")}
+    >
+      <Tag
+        bordered={false}
+        color={shared ? "blue" : "default"}
+        icon={shared ? <Users size={10} /> : <Lock size={10} />}
+        className={styles.shareBadge}
+      >
+        {t(shared ? "codexHub.node.shared" : "codexHub.node.private")}
+      </Tag>
+    </Tooltip>
+  );
+}
 
 /** Sidebar section listing the team's machines (CloudCLI-style project rail). */
 export default function MachineSwitcher({
@@ -80,13 +106,15 @@ export default function MachineSwitcher({
                 />
               </span>
               <div className={styles.machineText}>
-                <Text strong ellipsis>
-                  {n.name}
-                </Text>
+                <span className={styles.machineName}>
+                  <Text strong ellipsis>
+                    {n.name}
+                  </Text>
+                  <ShareBadge shared={n.shared} />
+                </span>
                 <Text type="secondary" ellipsis className={styles.machineMeta}>
                   {n.owner_username}
                   {n.hostname ? ` · ${n.hostname}` : ""}
-                  {n.shared ? "" : ` · ${t("codexHub.node.private")}`}
                 </Text>
               </div>
               {n.viewers.length > 0 && (

@@ -51,6 +51,7 @@ import ChatComposer, {
   type SlashCommandName,
 } from "./ChatComposer";
 import FilePreview from "./FilePreview";
+import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
 import ThreadItemView, {
   TURN_ID,
@@ -1201,6 +1202,7 @@ export default function NodeWorkspace({
             <Text type="secondary" className={styles.crumbMachine}>
               {node.name}
             </Text>
+            <ShareBadge shared={node.shared} />
             {activeRoot && (
               <Tag icon={<Folder size={12} />} className={styles.crumbProject}>
                 {workspaceLabel(activeRoot)}

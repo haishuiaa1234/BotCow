@@ -48,4 +48,20 @@ describe("MachineSwitcher", () => {
     expect(onConnect).toHaveBeenCalled();
     expect(screen.getAllByText(/alice · mbp/)).toHaveLength(3);
   });
+
+  it("marks shared and private machines", () => {
+    render(
+      <MachineSwitcher
+        nodes={[base, { ...base, node_id: "n2", shared: false }]}
+        nodeId="n1"
+        onSelect={() => {}}
+        menuFor={() => null}
+        canConnect={false}
+        connecting={false}
+        onConnect={() => {}}
+      />,
+    );
+    expect(screen.getAllByText("codexHub.node.shared")).toHaveLength(1);
+    expect(screen.getAllByText("codexHub.node.private")).toHaveLength(1);
+  });
 });

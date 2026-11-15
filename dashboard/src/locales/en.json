@@ -7949,7 +7949,9 @@
       "shareLabel": "Share with team",
       "shareHint": "Shared machines can be used by members and watched by viewers; otherwise only you can use it. Teammates always run under your local config.toml approval and sandbox policy.",
       "rename": "Rename",
-      "renameHint": "Shown to the team so several Codex machines can be told apart."
+      "renameHint": "Shown to the team so several Codex machines can be told apart.",
+      "sharedTip": "Shared with the team: members can use it, viewers can watch.",
+      "privateTip": "Private: only the owner can use it."
     },
     "thread": {
       "title": "Sessions",
