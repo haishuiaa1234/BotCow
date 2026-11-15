@@ -38,6 +38,25 @@
         return $null
     }
 
+    function Stop-Connector {
+        # This install's connector (matched by its full path) and the codex
+        # app-server it spawned, so their files are not in use. Children are
+        # collected first: ending the task does not end them.
+        $target = Join-Path $dir 'octop_codex_connector.py'
+        $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+        $ids = @($all | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -and $_.CommandLine.Contains($target) } |
+            ForEach-Object { $_.ProcessId })
+        for ($i = 0; $i -lt $ids.Count; $i++) {
+            $ids += @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] } | ForEach-Object { $_.ProcessId })
+        }
+        schtasks /End /TN 'OctopCodexConnector' *> $null
+        foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
+    function Version-Of($text) {
+        if ("$text" -match '(\d+)\.(\d+)\.(\d+)') { return [version]$Matches[0] }
+        return $null
+    }
+
     $server = $env:OCTOP_CODEX_SERVER
     $token = $env:OCTOP_CODEX_TOKEN
     if (-not $server -or -not $token) { Fail 'OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN are required' }
@@ -56,6 +75,21 @@
         npm install -g @openai/codex
         Refresh-Path
         if (-not (Have codex)) { Fail 'codex is installed but not on PATH; open a new window and run this again.' }
+    } elseif (Have npm) {
+        # Keep an npm-installed CLI current: an old one cannot open threads
+        # written by the Codex desktop app ("paginated_threads is not supported yet").
+        cmd /c "npm ls -g @openai/codex --depth=0 >nul 2>&1"
+        if ($LASTEXITCODE -eq 0) {
+            $current = Version-Of (cmd /c "codex --version 2>nul")
+            $latest = Version-Of (cmd /c "npm view @openai/codex version 2>nul")
+            if ($current -and $latest -and $current -lt $latest) {
+                Say "Updating Codex CLI $current -> $latest"
+                Stop-Connector
+                npm install -g @openai/codex@latest
+                if ($LASTEXITCODE -ne 0) { Say "Could not update Codex CLI (close any running codex and run this again); continuing with $current." }
+                Refresh-Path
+            }
+        }
     }
 
     # 2. Sign in (ChatGPT account) if needed
@@ -96,11 +130,7 @@
     $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
 
     # Stop an older copy first so its files are not in use.
-    schtasks /End /TN $taskName *> $null
-    # Only this install's connector (matched by its full path), never others.
-    Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($script) } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-Connector
 
     Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/connector.py" -OutFile $script -ErrorAction Stop
     # npm also installs codex.ps1, which PowerShell prefers; Python needs codex.cmd/.exe.

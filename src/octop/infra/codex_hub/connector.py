@@ -19,7 +19,9 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -57,13 +59,34 @@ def connector_ws_url(server_url: str) -> str:
     return urlunsplit((scheme, parts.netloc, path, "", ""))
 
 
+def _desktop_codex_bins() -> list[str]:
+    """``codex`` binaries bundled with the Codex desktop app (Windows)."""
+    if sys.platform != "win32":
+        return []
+    base = Path(os.environ.get("LOCALAPPDATA", "")) / "OpenAI" / "Codex" / "bin"
+    return [str(p) for p in base.glob("*/codex.exe")] if base.is_dir() else []
+
+
+def _version_key(version: str | None) -> tuple[int, ...]:
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", version or "")
+    return tuple(int(x) for x in match.groups()) if match else ()
+
+
 def resolve_codex_bin(codex_bin: str | None) -> str:
-    found = shutil.which(codex_bin or "codex")
-    if not found:
+    """Newest of the configured / PATH ``codex`` and the desktop app's bundled one.
+
+    The desktop app writes threads in formats an older CLI cannot open
+    (``paginated_threads is not supported yet``), so a stale npm install must
+    not win over the app's own up-to-date binary.
+    """
+    candidates = [b for b in [shutil.which(codex_bin or "codex"), *_desktop_codex_bins()] if b]
+    if not candidates:
         raise FileNotFoundError(
             f"codex executable not found ({codex_bin or 'codex'}); install the Codex CLI first"
         )
-    return found
+    if len(candidates) == 1:
+        return candidates[0]
+    return max(candidates, key=lambda b: _version_key(codex_version(b)))
 
 
 def codex_version(codex_bin: str) -> str | None:

@@ -30,6 +30,16 @@ main() {
       die "Codex CLI not found. Install Node.js 18+ (https://nodejs.org), then run this command again."
     fi
     command -v codex >/dev/null 2>&1 || die "codex is installed but not on PATH; open a new terminal and run this command again."
+  elif command -v npm >/dev/null 2>&1 && npm ls -g @openai/codex --depth=0 >/dev/null 2>&1 </dev/null; then
+    # Keep an npm-installed CLI current: an old one cannot open threads
+    # written by the Codex desktop app ("paginated_threads is not supported yet").
+    current=$(codex --version 2>/dev/null </dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)
+    latest=$(npm view @openai/codex version 2>/dev/null </dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)
+    if [ -n "$current" ] && [ -n "$latest" ] && version_lt "$current" "$latest"; then
+      say "Updating Codex CLI $current -> $latest"
+      npm install -g @openai/codex@latest </dev/null ||
+        say "Could not update Codex CLI (try: sudo npm install -g @openai/codex@latest); continuing with $current."
+    fi
   fi
 
   # 2. Sign in (ChatGPT account) if needed
@@ -160,6 +170,14 @@ UNIT
     *) say "Running in the background until reboot (no launchd/systemd user service available)." ;;
   esac
   say "Stop: $dir/stop.sh    Restart: $dir/restart.sh"
+}
+
+version_lt() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+    exit 1
+  }'
 }
 
 stop_existing() {
