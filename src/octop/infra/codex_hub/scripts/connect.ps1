@@ -210,4 +210,30 @@
     $how = if ($registered) { 'starts automatically when you sign in to Windows' } else { 'starts from the Startup folder' }
     Say "It $how. You can close this window."
     Say "Stop: $dir\stop.cmd    Restart: $dir\restart.cmd"
+
+    # Confirm in a dialog; the launcher window closes once it is dismissed.
+    # Chinese is \u-escaped: PowerShell 5.1 reads a BOM-less file as ANSI.
+    $stopCmd = Join-Path $dir 'stop.cmd'
+    $restartCmd = Join-Path $dir 'restart.cmd'
+    if ((Get-UICulture).Name -like 'zh*') {
+        $head = if ($state -eq 'ok') {
+            'Codex \u5df2\u63a5\u5165\uff0c\u6b63\u5728\u540e\u53f0\u8fd0\u884c\uff0c\u5f00\u673a\u540e\u4f1a\u81ea\u52a8\u542f\u52a8\u3002'
+        } else {
+            '\u63a5\u5165\u7a0b\u5e8f\u5df2\u5728\u540e\u53f0\u542f\u52a8\uff0c\u6b63\u5728\u8fde\u63a5\uff0c\u8bf7\u7a0d\u540e\u5728\u7f51\u9875\u4e0a\u67e5\u770b\u3002'
+        }
+        $msg = [regex]::Unescape($head + '\n\n\u505c\u6b62\uff1a') + $stopCmd +
+            [regex]::Unescape('\n\u91cd\u542f\uff1a') + $restartCmd +
+            [regex]::Unescape('\n\n\u70b9\u51fb\u201c\u786e\u5b9a\u201d\u5173\u95ed\u6b64\u7a97\u53e3\uff0c\u4e0d\u5f71\u54cd\u540e\u53f0\u8fd0\u884c\u3002')
+    } else {
+        $head = if ($state -eq 'ok') {
+            "Codex on this computer is connected and runs in the background. It $how."
+        } else {
+            'The connector is starting in the background; check the page in a moment.'
+        }
+        $msg = "$head`n`nStop: $stopCmd`nRestart: $restartCmd`n`nClick OK to close this window; the connector keeps running."
+    }
+    try {
+        # 64 = information icon, 4096 = keep the dialog on top.
+        (New-Object -ComObject WScript.Shell).Popup($msg, 0, 'Octop Codex', 64 + 4096) | Out-Null
+    } catch { }
 }

@@ -149,8 +149,8 @@ export function codexWindowsLauncher(token: string): string {
     'curl.exe -fsSL -o "%OCTOP_PS1%" "%OCTOP_CODEX_SERVER%/api/codex/connect.ps1" || goto :fail',
     'powershell -NoProfile -ExecutionPolicy Bypass -File "%OCTOP_PS1%" || goto :fail',
     'del "%OCTOP_PS1%" >nul 2>&1',
-    // On success the connector already runs as a hidden background task.
-    "ping -n 9 127.0.0.1 >nul",
+    // On success connect.ps1 has shown a confirmation dialog and the
+    // connector runs as a hidden background task: close right away.
     "exit /b 0",
     ":fail",
     "pause",
