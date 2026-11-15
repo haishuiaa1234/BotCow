@@ -7947,7 +7947,9 @@
       "name": "机器名称",
       "namePlaceholder": "例如：张三的 MacBook",
       "shareLabel": "共享给团队",
-      "shareHint": "共享后，成员可以使用、只读成员可以查看；关闭则只有你自己能用。团队成员只能沿用你本机 config.toml 中的审批与沙箱策略。"
+      "shareHint": "共享后，成员可以使用、只读成员可以查看；关闭则只有你自己能用。团队成员只能沿用你本机 config.toml 中的审批与沙箱策略。",
+      "rename": "重命名",
+      "renameHint": "团队成员会看到这个名称，用来区分多台 Codex 机器。"
     },
     "thread": {
       "title": "会话",

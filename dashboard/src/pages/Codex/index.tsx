@@ -78,6 +78,7 @@ export default function CodexHubPage({
   const [membersOpen, setMembersOpen] = useState(false);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [renaming, setRenaming] = useState<CodexNode | null>(null);
   const me = useCurrentUser();
 
   const team = teams.find((x) => x.team_id === teamId) ?? null;
@@ -149,7 +150,10 @@ export default function CodexHubPage({
     setConnecting(true);
     try {
       const res = await codexHubApi.createNode(teamId, {
-        name: who ? `${who} · ${osName}` : osName,
+        name: uniqueNodeName(
+          who ? `${who} · ${osName}` : osName,
+          nodes.map((n) => n.name),
+        ),
         shared: true,
       });
       setIssuedToken(res.token);
@@ -164,6 +168,7 @@ export default function CodexHubPage({
 
   const nodeMenu = (n: CodexNode) => ({
     items: [
+      { key: "rename", label: t("codexHub.node.rename") },
       {
         key: "share",
         label: n.shared
@@ -181,7 +186,9 @@ export default function CodexHubPage({
       domEvent: { stopPropagation: () => void };
     }) => {
       domEvent.stopPropagation();
-      if (key === "share") {
+      if (key === "rename") {
+        setRenaming(n);
+      } else if (key === "share") {
         void codexHubApi
           .updateNode(n.node_id, { name: n.name, shared: !n.shared })
           .then(loadNodes, fail);
@@ -236,7 +243,9 @@ export default function CodexHubPage({
       nodeId={nodeId}
       onSelect={setNodeId}
       menuFor={(n) =>
-        n.access === "operate" || isManager(team?.my_role) ? nodeMenu(n) : null
+        n.owner_user_id === me?.id || isManager(team?.my_role)
+          ? nodeMenu(n)
+          : null
       }
       canConnect={canConnect}
       connecting={connecting}
@@ -302,6 +311,15 @@ export default function CodexHubPage({
         onCreated={(token) => {
           setNodeModal(false);
           setIssuedToken(token);
+          void loadNodes();
+        }}
+        onError={fail}
+      />
+      <RenameNodeModal
+        node={renaming}
+        onClose={() => setRenaming(null)}
+        onSaved={() => {
+          setRenaming(null);
           void loadNodes();
         }}
         onError={fail}
@@ -468,6 +486,68 @@ function NodeModal({
           extra={t("codexHub.node.shareHint")}
         >
           <Switch />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+/** Appends " 2", " 3", … so quick-connected machines stay distinguishable. */
+export function uniqueNodeName(base: string, taken: string[]): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  let i = 2;
+  while (used.has(`${base} ${i}`)) i += 1;
+  return `${base} ${i}`;
+}
+
+function RenameNodeModal({
+  node,
+  onClose,
+  onSaved,
+  onError,
+}: {
+  node: CodexNode | null;
+  onClose: () => void;
+  onSaved: () => void;
+  onError: (err: unknown) => void;
+}) {
+  const { t } = useTranslation();
+  const [form] = Form.useForm<{ name: string }>();
+  const submit = async () => {
+    if (!node) return;
+    const { name } = await form.validateFields();
+    try {
+      await codexHubApi.updateNode(node.node_id, {
+        name: name.trim(),
+        shared: node.shared,
+      });
+      onSaved();
+    } catch (err) {
+      onError(err);
+    }
+  };
+  return (
+    <Modal
+      open={node !== null}
+      title={t("codexHub.node.rename")}
+      onCancel={onClose}
+      onOk={() => void submit()}
+      destroyOnHidden
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ name: node?.name }}
+        onFinish={() => void submit()}
+      >
+        <Form.Item
+          name="name"
+          label={t("codexHub.node.name")}
+          extra={t("codexHub.node.renameHint")}
+          rules={[{ required: true, whitespace: true, max: 64 }]}
+        >
+          <Input autoFocus placeholder={t("codexHub.node.namePlaceholder")} />
         </Form.Item>
       </Form>
     </Modal>

@@ -7947,7 +7947,9 @@
       "name": "Machine name",
       "namePlaceholder": "e.g. Alex's MacBook",
       "shareLabel": "Share with team",
-      "shareHint": "Shared machines can be used by members and watched by viewers; otherwise only you can use it. Teammates always run under your local config.toml approval and sandbox policy."
+      "shareHint": "Shared machines can be used by members and watched by viewers; otherwise only you can use it. Teammates always run under your local config.toml approval and sandbox policy.",
+      "rename": "Rename",
+      "renameHint": "Shown to the team so several Codex machines can be told apart."
     },
     "thread": {
       "title": "Sessions",
