@@ -7,7 +7,16 @@ import json
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from octop.infra.bridge.transport import BridgeSession, bridge_json_default
+from octop.infra.bridge.transport import (
+    BRIDGE_WS_MAX_BYTES,
+    BridgeSession,
+    bridge_json_default,
+)
+from octop.infra.codex_hub.connector import _STDIO_LIMIT
+
+
+def test_websocket_frame_limit_covers_codex_thread_reads() -> None:
+    assert BRIDGE_WS_MAX_BYTES >= _STDIO_LIMIT
 
 
 @pytest.mark.asyncio

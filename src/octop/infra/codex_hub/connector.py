@@ -38,7 +38,9 @@ logger = logging.getLogger(__name__)
 # 2: experimentalApi (project/list, process/spawn) + workspace roots in hello.
 CONNECTOR_VERSION = "2"
 _INIT_ID = "octop-init"
-_STDIO_LIMIT = 64 * 1024 * 1024
+# A single thread/read response can include hundreds of turns and exceed the
+# default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
+_STDIO_LIMIT = 128 * 1024 * 1024
 # Background service (pythonw / launchd / systemd): never flash a console
 # window for the codex child processes on Windows.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0

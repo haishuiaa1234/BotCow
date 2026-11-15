@@ -21,8 +21,10 @@ TurnHandler = Callable[[dict[str, Any]], Awaitable[None]]
 BrowserHandler = Callable[[dict[str, Any]], Awaitable[None]]
 JsonHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
-# One JSON frame (base64 body included). Keep the uvicorn server limit in sync.
-BRIDGE_WS_MAX_BYTES = 32 * 1024 * 1024
+# One JSON frame (base64 body included). Keep the uvicorn server limit in sync
+# with the Codex app-server response limit; large thread/read responses can
+# contain hundreds of turns and exceed 64 MiB.
+BRIDGE_WS_MAX_BYTES = 128 * 1024 * 1024
 # Raw bytes that still fit in one frame on a peer using uvicorn's 16MB default.
 BRIDGE_TUNNEL_MAX_BODY_BYTES = 8 * 1024 * 1024
 # Advertised when both sides can split an upload across several frames.

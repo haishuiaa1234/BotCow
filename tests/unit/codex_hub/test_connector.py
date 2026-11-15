@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 import websockets
 
-from octop.infra.codex_hub.connector import CodexConnector, connector_ws_url, cwd_allowed
+from octop.infra.codex_hub.connector import (
+    _STDIO_LIMIT,
+    AppServerProcess,
+    CodexConnector,
+    connector_ws_url,
+    cwd_allowed,
+)
 
 FAKE = Path(__file__).with_name("fake_app_server.py")
 
@@ -27,6 +33,18 @@ def test_cwd_allowed(tmp_path: Path) -> None:
     assert cwd_allowed(str(root), [root])
     assert not cwd_allowed(str(root.parent), [root])
     assert cwd_allowed(str(root.parent), [])
+
+
+@pytest.mark.asyncio
+async def test_app_server_recv_handles_large_json_line() -> None:
+    reader = asyncio.StreamReader(limit=_STDIO_LIMIT)
+    process = AppServerProcess([sys.executable])
+    process._proc = type("Proc", (), {"stdout": reader, "stdin": None, "returncode": None})()
+    payload = {"id": "large", "result": {"data": "x" * (64 * 1024 * 1024)}}
+    reader.feed_data((json.dumps(payload) + "\n").encode())
+    reader.feed_eof()
+
+    assert await process.recv() == payload
 
 
 @pytest.mark.asyncio
