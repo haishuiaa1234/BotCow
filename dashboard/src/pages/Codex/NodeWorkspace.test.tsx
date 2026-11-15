@@ -6,7 +6,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CodexNode, CodexSessionFrame } from "../../api/modules/codexHub";
+import type {
+  CodexNode,
+  CodexSessionFrame,
+  CodexShareLookup,
+} from "../../api/modules/codexHub";
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 const responds: Array<{ id: string; answer: unknown }> = [];
@@ -15,6 +19,7 @@ let emit: (frame: CodexSessionFrame) => void = () => {};
 // Newer Codex rejects full-history reads of paginated threads.
 let paginatedRead = false;
 let isOwner = false;
+let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
 // jsdom has no blob URLs; the file preview offers a download link.
@@ -26,196 +31,205 @@ vi.mock("../../hooks/useServerTimezone", () => ({
 }));
 
 // Shapes follow a real `codex app-server` (codex-cli 0.169).
-vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
-  CodexNodeSession: class {
-    constructor(
-      _nodeId: string,
-      onFrame: (frame: CodexSessionFrame) => void,
-      onSocket: (open: boolean) => void,
-    ) {
-      emit = onFrame;
-      setTimeout(() => {
-        onSocket(true);
-        onFrame({
-          op: "hello",
-          online: true,
-          info: null,
-          requests: [],
-          access: "operate",
-          is_node_owner: isOwner,
-        });
-      }, 0);
-    }
-    async call(method: string, params: Record<string, unknown> = {}) {
-      calls.push({ method, params });
-      if (method === "thread/list") {
-        return {
-          data: [
-            {
-              id: "t1",
-              preview: "Fix the login bug",
-              cwd: "D:\\code\\web",
-              updatedAt: 2,
-            },
-            {
-              id: "t3",
-              preview: "Tune the importer",
-              cwd: "/home/me/etl",
-              updatedAt: 1,
-            },
-          ],
-          nextCursor: null,
-        };
+vi.mock("../../api/modules/codexHub", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../api/modules/codexHub")
+  >();
+  return {
+    ...actual,
+    codexHubApi: {
+      ...actual.codexHubApi,
+      lookupShare: async () => shareLookup,
+    },
+    CodexNodeSession: class {
+      constructor(
+        _nodeId: string,
+        onFrame: (frame: CodexSessionFrame) => void,
+        onSocket: (open: boolean) => void,
+      ) {
+        emit = onFrame;
+        setTimeout(() => {
+          onSocket(true);
+          onFrame({
+            op: "hello",
+            online: true,
+            info: null,
+            requests: [],
+            access: "operate",
+            is_node_owner: isOwner,
+          });
+        }, 0);
       }
-      if (method === "thread/read") {
-        if (paginatedRead) {
-          throw new Error("paginated_threads is not supported yet");
-        }
-        return {
-          thread: {
-            id: "t1",
-            turns: [
+      async call(method: string, params: Record<string, unknown> = {}) {
+        calls.push({ method, params });
+        if (method === "thread/list") {
+          return {
+            data: [
               {
-                id: "turn1",
-                items: [
-                  {
-                    id: "u1",
-                    type: "userMessage",
-                    content: [{ type: "text", text: "please fix" }],
-                  },
-                  {
-                    id: "c1",
-                    type: "commandExecution",
-                    command: "pytest -q",
-                    status: "completed",
-                    aggregatedOutput: "3 passed",
-                  },
-                ],
+                id: "t1",
+                preview: "Fix the login bug",
+                cwd: "D:\\code\\web",
+                updatedAt: 2,
+              },
+              {
+                id: "t3",
+                preview: "Tune the importer",
+                cwd: "/home/me/etl",
+                updatedAt: 1,
               },
             ],
-          },
-        };
-      }
-      if (method === "thread/turns/list") {
-        return params.cursor
-          ? {
-              data: [
-                {
-                  id: "turn2",
-                  items: [
-                    {
-                      id: "u2",
-                      type: "userMessage",
-                      content: [{ type: "text", text: "second page" }],
-                    },
-                  ],
-                },
-              ],
-              nextCursor: null,
-            }
-          : {
-              data: [
+            nextCursor: null,
+          };
+        }
+        if (method === "thread/read") {
+          if (paginatedRead) {
+            throw new Error("paginated_threads is not supported yet");
+          }
+          return {
+            thread: {
+              id: "t1",
+              turns: [
                 {
                   id: "turn1",
                   items: [
                     {
                       id: "u1",
                       type: "userMessage",
-                      content: [{ type: "text", text: "first page" }],
+                      content: [{ type: "text", text: "please fix" }],
+                    },
+                    {
+                      id: "c1",
+                      type: "commandExecution",
+                      command: "pytest -q",
+                      status: "completed",
+                      aggregatedOutput: "3 passed",
                     },
                   ],
                 },
               ],
-              nextCursor: "c2",
-            };
-      }
-      if (method === "project/list") {
-        return {
-          data: [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
-        };
-      }
-      if (method === "fs/readDirectory") {
-        return {
-          entries: [
-            { fileName: ".git", isDirectory: true, isFile: false },
-            { fileName: "src", isDirectory: true, isFile: false },
-            { fileName: "README.md", isDirectory: false, isFile: true },
-          ],
-        };
-      }
-      if (method === "thread/resume") {
-        if (params.threadId === "t3") {
-          return {
-            thread: { id: "t3" },
-            model: "gpt-5.5",
-            reasoningEffort: "high",
+            },
           };
         }
-        throw new Error("thread t1 already has an active writer");
-      }
-      if (method === "model/list") {
-        return {
-          data: [
-            {
-              id: "gpt-5.5",
+        if (method === "thread/turns/list") {
+          return params.cursor
+            ? {
+                data: [
+                  {
+                    id: "turn2",
+                    items: [
+                      {
+                        id: "u2",
+                        type: "userMessage",
+                        content: [{ type: "text", text: "second page" }],
+                      },
+                    ],
+                  },
+                ],
+                nextCursor: null,
+              }
+            : {
+                data: [
+                  {
+                    id: "turn1",
+                    items: [
+                      {
+                        id: "u1",
+                        type: "userMessage",
+                        content: [{ type: "text", text: "first page" }],
+                      },
+                    ],
+                  },
+                ],
+                nextCursor: "c2",
+              };
+        }
+        if (method === "project/list") {
+          return {
+            data: [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
+          };
+        }
+        if (method === "fs/readDirectory") {
+          return {
+            entries: [
+              { fileName: ".git", isDirectory: true, isFile: false },
+              { fileName: "src", isDirectory: true, isFile: false },
+              { fileName: "README.md", isDirectory: false, isFile: true },
+            ],
+          };
+        }
+        if (method === "thread/resume") {
+          if (params.threadId === "t3") {
+            return {
+              thread: { id: "t3" },
               model: "gpt-5.5",
-              displayName: "GPT-5.5",
-              isDefault: true,
-              defaultReasoningEffort: "medium",
-              supportedReasoningEfforts: [
-                { reasoningEffort: "medium", description: "" },
-                { reasoningEffort: "high", description: "" },
-              ],
-            },
-          ],
-        };
+              reasoningEffort: "high",
+            };
+          }
+          throw new Error("thread t1 already has an active writer");
+        }
+        if (method === "model/list") {
+          return {
+            data: [
+              {
+                id: "gpt-5.5",
+                model: "gpt-5.5",
+                displayName: "GPT-5.5",
+                isDefault: true,
+                defaultReasoningEffort: "medium",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "medium", description: "" },
+                  { reasoningEffort: "high", description: "" },
+                ],
+              },
+            ],
+          };
+        }
+        if (method === "turn/start") return { turn: { id: "turn9" } };
+        if (method === "review/start") return { turn: { id: "rv1" } };
+        if (method === "fuzzyFileSearch") {
+          return {
+            files: [
+              {
+                root: "/home/me/etl",
+                path: "src/app.ts",
+                file_name: "app.ts",
+                score: 1,
+              },
+            ],
+          };
+        }
+        if (method === "fs/readFile") {
+          return { dataBase64: btoa("hello notes") };
+        }
+        if (method === "thread/fork") {
+          return { thread: { id: "t2", cwd: "D:\\code\\web", turns: [] } };
+        }
+        return {};
       }
-      if (method === "turn/start") return { turn: { id: "turn9" } };
-      if (method === "review/start") return { turn: { id: "rv1" } };
-      if (method === "fuzzyFileSearch") {
-        return {
-          files: [
-            {
-              root: "/home/me/etl",
-              path: "src/app.ts",
-              file_name: "app.ts",
-              score: 1,
-            },
-          ],
-        };
+      async respond(id: string, answer: unknown) {
+        responds.push({ id, answer });
+        return {};
       }
-      if (method === "fs/readFile") {
-        return { dataBase64: btoa("hello notes") };
+      async git(action: string, cwd: string) {
+        gits.push({ action, cwd });
+        if (action === "status") {
+          return {
+            branch: "main",
+            upstream: null,
+            ahead: 0,
+            behind: 0,
+            files: [{ index: " ", worktree: "M", path: "src/a.py" }],
+            truncated: false,
+            root: cwd,
+          };
+        }
+        if (action === "branches") return { branches: [{ name: "main" }] };
+        return { commits: [] };
       }
-      if (method === "thread/fork") {
-        return { thread: { id: "t2", cwd: "D:\\code\\web", turns: [] } };
-      }
-      return {};
-    }
-    async respond(id: string, answer: unknown) {
-      responds.push({ id, answer });
-      return {};
-    }
-    async git(action: string, cwd: string) {
-      gits.push({ action, cwd });
-      if (action === "status") {
-        return {
-          branch: "main",
-          upstream: null,
-          ahead: 0,
-          behind: 0,
-          files: [{ index: " ", worktree: "M", path: "src/a.py" }],
-          truncated: false,
-          root: cwd,
-        };
-      }
-      if (action === "branches") return { branches: [{ name: "main" }] };
-      return { commits: [] };
-    }
-    close() {}
-  },
-}));
+      close() {}
+    },
+  };
+});
 
 import NodeWorkspace, { workspaceLabel } from "./NodeWorkspace";
 
@@ -253,6 +267,69 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     gits.length = 0;
     paginatedRead = false;
     isOwner = false;
+    shareLookup = { share: null, fork_origin: null };
+  });
+
+  it("opens a thread just forked from a shared session without reading it", async () => {
+    isOwner = true;
+    shareLookup = {
+      share: null,
+      fork_origin: {
+        share_id: "s1",
+        title: "Fix login bug",
+        description: null,
+        owner_user_id: 2,
+        owner_username: "bob",
+        owner_display_name: "Bob",
+        node_id: "n2",
+        node_name: "Bob · Mac",
+        thread_id: "t1",
+        cwd: "/repo",
+        model: null,
+        turn_count: 1,
+        fork_count: 1,
+        mine: false,
+        can_manage: false,
+        created_at: 0,
+        updated_at: 0,
+      },
+    };
+    const onViewShare = vi.fn();
+    render(
+      <NodeWorkspace
+        node={node}
+        initialThread={{
+          id: "f1",
+          name: "Fork · Fix login bug",
+          cwd: "D:\repo",
+        }}
+        onViewShare={onViewShare}
+      />,
+    );
+    expect(
+      (await screen.findAllByText("Fork · Fix login bug")).length,
+    ).toBeGreaterThan(0);
+    expect(await screen.findByText("codexHub.share.forkedFrom")).toBeTruthy();
+    fireEvent.click(button("codexHub.share.viewOriginal")!);
+    expect(onViewShare).toHaveBeenCalledWith("s1");
+
+    // No turns yet: Codex cannot read or resume it, but it is already loaded.
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      { target: { value: "carry on" } },
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "turn/start")).toBe(true),
+    );
+    const methods = calls.map((c) => c.method);
+    expect(methods).not.toContain("thread/read");
+    expect(methods).not.toContain("thread/resume");
+    expect(calls.find((c) => c.method === "turn/start")!.params.threadId).toBe(
+      "f1",
+    );
+    // The owner can share the open thread.
+    expect(button("codexHub.share.button")).toBeTruthy();
   });
 
   it("uploads files to the session folder for the machine owner", async () => {

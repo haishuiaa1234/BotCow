@@ -88,6 +88,48 @@ export interface CodexRequirementBody {
 
 const requirementPath = (nodeId: string, threadId: string) =>
   `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;
+/** A session someone shared (`/codex/shares`); a server-side snapshot. */
+export interface CodexShare {
+  share_id: string;
+  title: string;
+  description: string | null;
+  owner_user_id: number;
+  owner_username: string | null;
+  owner_display_name: string | null;
+  /** Machine it was shared from; `node_name` is null once that machine is removed. */
+  node_id: string;
+  node_name: string | null;
+  thread_id: string;
+  cwd: string | null;
+  model: string | null;
+  turn_count: number;
+  fork_count: number;
+  mine: boolean;
+  can_manage: boolean;
+  created_at: number;
+  /** When the snapshot was last taken or edited. */
+  updated_at: number;
+}
+
+export interface CodexShareDetail extends CodexShare {
+  snapshot: {
+    thread?: Record<string, unknown>;
+    turns?: { id?: string; items?: Record<string, unknown>[] }[];
+  };
+}
+
+export interface CodexShareLookup {
+  share: CodexShare | null;
+  fork_origin: CodexShare | null;
+}
+
+export interface CodexForkResult {
+  node_id: string;
+  team_id: string;
+  thread_id: string;
+  name: string | null;
+  cwd: string | null;
+}
 
 const json = (body: unknown): RequestInit => ({
   method: "POST",
@@ -155,6 +197,37 @@ export const codexHubApi = {
       ...json(body),
       method: "PUT",
     }),
+  listShares: () => request<CodexShare[]>("/codex/shares"),
+  getShare: (shareId: string) =>
+    request<CodexShareDetail>(`/codex/shares/${shareId}`),
+  /** Share (or re-snapshot) one of my threads. */
+  shareThread: (body: {
+    node_id: string;
+    thread_id: string;
+    title?: string | null;
+    description?: string | null;
+  }) => request<CodexShare>("/codex/shares", json(body)),
+  lookupShare: (nodeId: string, threadId: string) =>
+    request<CodexShareLookup>(
+      `/codex/shares/lookup?${new URLSearchParams({
+        node_id: nodeId,
+        thread_id: threadId,
+      })}`,
+    ),
+  updateShare: (
+    shareId: string,
+    body: { title: string; description?: string | null },
+  ) =>
+    request<CodexShare>(`/codex/shares/${shareId}`, {
+      ...json(body),
+      method: "PATCH",
+    }),
+  deleteShare: (shareId: string) =>
+    request(`/codex/shares/${shareId}`, { method: "DELETE" }),
+  forkShare: (
+    shareId: string,
+    body: { node_id: string; cwd?: string | null },
+  ) => request<CodexForkResult>(`/codex/shares/${shareId}/fork`, json(body)),
 };
 
 /** Base URL a member's machine uses to reach this Octop server. */

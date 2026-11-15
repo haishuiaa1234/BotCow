@@ -283,7 +283,9 @@
     "CODEX_NODE_NOT_FOUND": "Codex 机器不存在，或你无权访问。",
     "CODEX_NODE_OFFLINE": "这台 Codex 机器当前离线。请在该机器上启动连接器后重试。",
     "CODEX_REQUIREMENT_NOT_FOUND": "该会话还没有提交需求。",
-    "CODEX_REQUIREMENT_EXISTS": "该会话已提交过需求，请使用“更新需求”。"
+    "CODEX_REQUIREMENT_EXISTS": "该会话已提交过需求，请使用“更新需求”。",
+    "CODEX_SHARE_NOT_FOUND": "该共享的 Codex 会话不存在或已被取消共享。",
+    "CODEX_SHARE_TOO_LARGE": "这个 Codex 会话太大，无法共享（上限 20 MB）。"
   },
   "nav": {
     "chat": "对话",
@@ -8177,6 +8179,54 @@
       "editTitle": "回到这条消息重新编辑？",
       "editHint": "这条消息及之后的对话会从会话中移除，文字会放回输入框。Codex 已经改动的文件不会还原。",
       "editOk": "回退并编辑"
+    },
+    "view": {
+      "machines": "机器",
+      "shared": "共享会话"
+    },
+    "share": {
+      "button": "共享",
+      "refreshShort": "更新共享",
+      "sharedTag": "已共享",
+      "sharedTip": "这个会话已共享。别人看到的是你上次共享或更新时的快照。",
+      "title": "共享这个会话",
+      "refreshTitle": "更新共享会话",
+      "ok": "共享",
+      "refreshOk": "更新快照",
+      "hint": "所有有 Codex 镜像权限的人都能查看这个会话的快照（本机离线也能看），并可 fork 到自己的机器上继续对话。之后的新消息需要你点「更新共享」才会同步。",
+      "name": "标题",
+      "description": "说明",
+      "descriptionPlaceholder": "这个会话在做什么？（可选）",
+      "shared": "已共享会话",
+      "refreshed": "已更新共享快照",
+      "listTitle": "共享会话",
+      "filterAll": "全部",
+      "filterMine": "我共享的",
+      "search": "搜索标题、作者、机器",
+      "empty": "还没有人共享会话。打开一个会话，点「共享」即可。",
+      "emptyMine": "你还没有共享过会话。",
+      "pick": "在左侧选择一个共享会话",
+      "forkCount": "{{count}} 次 fork",
+      "turns": "{{count}} 轮对话",
+      "snapshotAt": "快照时间 {{time}}",
+      "nodeRemoved": "机器已移除",
+      "fork": "Fork 并继续",
+      "edit": "修改标题",
+      "delete": "取消共享",
+      "deleteConfirm": "取消共享「{{title}}」？",
+      "deleteHint": "别人将看不到它；已经 fork 出去的会话不受影响。",
+      "forkTitle": "Fork「{{title}}」",
+      "forkOk": "Fork",
+      "forkHint": "在你的机器上新建一个会话，并把这段对话作为上下文带上，你可以接着往下聊。原机器上的文件不会被复制。",
+      "forkMachine": "你的机器",
+      "forkNoMachine": "你还没有接入的机器。请先在「机器」里接入本机。",
+      "offline": "离线",
+      "forkCwd": "工作目录",
+      "forkCwdHint": "新会话在这台机器上运行的目录，一般是你本地同一项目的目录。",
+      "forked": "已 fork，发送消息即可继续对话",
+      "forkedFrom": "fork 自 {{author}} 共享的「{{title}}」",
+      "forkedFromHint": "Codex 已带上共享会话的内容作为上下文，这里不会以消息形式显示。",
+      "viewOriginal": "查看原对话"
     }
   }
 }

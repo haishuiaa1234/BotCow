@@ -25,14 +25,17 @@ import {
   Folder,
   FolderTree,
   GitBranch,
+  GitFork,
   MessageSquare,
   Plus,
   RefreshCw,
   Search,
+  Share2,
   SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  codexHubApi,
   CodexNodeSession,
   joinRemotePath,
   remotePathWithin,
@@ -40,6 +43,7 @@ import {
   type CodexNodeAccess,
   type CodexPendingRequest,
   type CodexSessionFrame,
+  type CodexShareLookup,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
@@ -55,6 +59,7 @@ import ChatComposer, {
 import FilePreview from "./FilePreview";
 import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
+import { ShareThreadModal } from "./ShareDialogs";
 import ThreadItemView, {
   TURN_ID,
   str,
@@ -124,7 +129,7 @@ function isWriterLock(err: unknown): boolean {
   );
 }
 
-type Turn = { id?: string; items?: CodexItem[] };
+export type Turn = { id?: string; items?: CodexItem[] };
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object"
@@ -181,7 +186,7 @@ async function listAllTurns(
   return turns;
 }
 
-function turnItems(turns: Turn[]): CodexItem[] {
+export function turnItems(turns: Turn[]): CodexItem[] {
   return turns.flatMap((turn) =>
     (turn.items ?? []).map((item) =>
       item.type === "userMessage" && turn.id
@@ -197,12 +202,24 @@ const NO_CWD = "__none__";
  * CloudCLI-style workbench for one machine: sidebar (machines, then projects
  * with their sessions) and a main area with Chat / Terminal / Files / Git.
  */
+/** A thread to open on arrival (just forked from a shared session). */
+export interface InitialThread {
+  id: string;
+  name: string | null;
+  cwd: string | null;
+}
+
 export default function NodeWorkspace({
   node,
   sidebarTop,
+  initialThread,
+  onViewShare,
 }: {
   node: CodexNode;
   sidebarTop?: ReactNode;
+  initialThread?: InitialThread | null;
+  /** Show a shared session in the shared-sessions view. */
+  onViewShare?: (shareId: string) => void;
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -244,6 +261,12 @@ export default function NodeWorkspace({
   const [prefill, setPrefill] = useState<{ text: string; seq: number } | null>(
     null,
   );
+  const [shareInfo, setShareInfo] = useState<CodexShareLookup | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  // Forked threads have no turns yet, so `thread/list` omits them until the
+  // first message; keep them in the sidebar meanwhile.
+  const pinnedRef = useRef<ThreadSummary[]>([]);
+  const initialRef = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   threadRef.current = threadId;
@@ -409,7 +432,12 @@ export default function NodeWorkspace({
       );
       const page = res?.data ?? [];
       setThreads((prev) => {
-        if (!cursor) return page;
+        if (!cursor) {
+          const pinned = pinnedRef.current.filter(
+            (p) => !page.some((x) => x.id === p.id),
+          );
+          return [...pinned, ...page];
+        }
         const seen = new Set(prev.map((x) => x.id));
         return [...prev, ...page.filter((x) => !seen.has(x.id))];
       });
@@ -505,6 +533,46 @@ export default function NodeWorkspace({
       setItemsLoading(false);
     }
   }, []);
+
+  // A thread just forked from a shared session: started by the server, it
+  // has no turns yet (so it cannot be read or resumed) and is already loaded.
+  useEffect(() => {
+    if (!initialThread || !socketOpen || !online) return;
+    if (initialRef.current === initialThread.id) return;
+    initialRef.current = initialThread.id;
+    const summary: ThreadSummary = {
+      id: initialThread.id,
+      name: initialThread.name,
+      cwd: initialThread.cwd,
+      createdAt: Math.floor(Date.now() / 1000),
+    };
+    pinnedRef.current = [summary, ...pinnedRef.current];
+    setThreads((prev) =>
+      prev.some((x) => x.id === summary.id) ? prev : [summary, ...prev],
+    );
+    if (initialThread.cwd) setWorkspace(initialThread.cwd);
+    resumedRef.current.add(initialThread.id);
+    setTab("chat");
+    setThreadId(initialThread.id);
+    setItems([]);
+    setError(null);
+    setLocked(false);
+  }, [initialThread, socketOpen, online]);
+
+  useEffect(() => {
+    setShareInfo(null);
+    if (!threadId) return;
+    let cancelled = false;
+    codexHubApi
+      .lookupShare(node.node_id, threadId)
+      .then((info) => {
+        if (!cancelled) setShareInfo(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [node.node_id, threadId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -972,6 +1040,31 @@ export default function NodeWorkspace({
             onClose={() => setError(null)}
           />
         )}
+        {shareInfo?.fork_origin && (
+          <Alert
+            type="info"
+            showIcon
+            icon={<GitFork size={16} />}
+            message={t("codexHub.share.forkedFrom", {
+              title: shareInfo.fork_origin.title,
+              author:
+                shareInfo.fork_origin.owner_display_name ||
+                shareInfo.fork_origin.owner_username ||
+                "—",
+            })}
+            description={t("codexHub.share.forkedFromHint")}
+            action={
+              onViewShare ? (
+                <Button
+                  size="small"
+                  onClick={() => onViewShare(shareInfo.fork_origin!.share_id)}
+                >
+                  {t("codexHub.share.viewOriginal")}
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
         {locked && (
           <Alert
             type="info"
@@ -1274,6 +1367,26 @@ export default function NodeWorkspace({
                 defaultTitle={title}
               />
             )}
+            {tab === "chat" && shareInfo?.share && (
+              <Tooltip title={t("codexHub.share.sharedTip")}>
+                <Tag color="green" icon={<Share2 size={10} />}>
+                  {t("codexHub.share.sharedTag")}
+                </Tag>
+              </Tooltip>
+            )}
+            {tab === "chat" && threadId && isOwner && online && (
+              <Button
+                size="small"
+                icon={<Share2 size={12} />}
+                onClick={() => setShareOpen(true)}
+              >
+                {t(
+                  shareInfo?.share
+                    ? "codexHub.share.refreshShort"
+                    : "codexHub.share.button",
+                )}
+              </Button>
+            )}
             {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
             {!socketOpen && (
               <Tag color="orange">{t("codexHub.node.reconnecting")}</Tag>
@@ -1352,6 +1465,21 @@ export default function NodeWorkspace({
         session={session}
         target={preview}
         onClose={() => setPreview(null)}
+      />
+      <ShareThreadModal
+        open={shareOpen}
+        nodeId={node.node_id}
+        threadId={threadId}
+        defaultTitle={typeof title === "string" ? title : ""}
+        existing={shareInfo?.share ?? null}
+        onClose={() => setShareOpen(false)}
+        onShared={(share) => {
+          setShareOpen(false);
+          setShareInfo((prev) => ({
+            share,
+            fork_origin: prev?.fork_origin ?? null,
+          }));
+        }}
       />
     </div>
   );

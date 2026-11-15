@@ -6,6 +6,7 @@ import {
   Form,
   Input,
   Modal,
+  Segmented,
   Select,
   Space,
   Switch,
@@ -14,7 +15,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { Plus, Users, Zap } from "lucide-react";
+import { Monitor, Plus, Share2, Users, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
@@ -32,7 +33,8 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import ConnectGuide from "./ConnectGuide";
 import MachineSwitcher from "./MachineSwitcher";
-import NodeWorkspace from "./NodeWorkspace";
+import NodeWorkspace, { type InitialThread } from "./NodeWorkspace";
+import SharedSessions from "./SharedSessions";
 import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
@@ -58,6 +60,14 @@ function writePref(value: string): void {
 const isManager = (role: CodexTeamRole | null | undefined) =>
   role === "owner" || role === "admin";
 
+type View = "machines" | "shared";
+
+/** A thread to open once its machine is selected (after a fork). */
+interface PendingOpen {
+  nodeId: string;
+  thread: InitialThread;
+}
+
 export default function CodexHubPage({
   embedded = false,
   isVisible = true,
@@ -79,6 +89,9 @@ export default function CodexHubPage({
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
+  const [view, setView] = useState<View>("machines");
+  const [focusShare, setFocusShare] = useState<string | null>(null);
+  const [pendingOpen, setPendingOpen] = useState<PendingOpen | null>(null);
   const me = useCurrentUser();
 
   const team = teams.find((x) => x.team_id === teamId) ?? null;
@@ -136,11 +149,20 @@ export default function CodexHubPage({
   const canConnect = !!team && team.my_role !== "viewer";
 
   useEffect(() => {
+    if (pendingOpen && nodes.some((n) => n.node_id === pendingOpen.nodeId)) {
+      setNodeId(pendingOpen.nodeId);
+      return;
+    }
     if (nodeId && nodes.some((n) => n.node_id === nodeId)) return;
     const usable = nodes.filter((n) => n.access !== "none");
     const pick = usable.find((n) => n.online) ?? usable[0];
     if (pick) setNodeId(pick.node_id);
-  }, [nodes, nodeId]);
+  }, [nodes, nodeId, pendingOpen]);
+
+  const selectNode = (next: string) => {
+    setPendingOpen(null);
+    setNodeId(next);
+  };
   const connectThisMachine = async () => {
     if (!teamId) return;
     const os = detectCodexOs();
@@ -211,9 +233,37 @@ export default function CodexHubPage({
     },
   });
 
+  const viewSwitch = (
+    <Segmented<View>
+      value={view}
+      onChange={setView}
+      options={[
+        {
+          value: "machines",
+          label: (
+            <span className={styles.tabLabel}>
+              <Monitor size={14} />
+              <span>{t("codexHub.view.machines")}</span>
+            </span>
+          ),
+        },
+        {
+          value: "shared",
+          label: (
+            <span className={styles.tabLabel}>
+              <Share2 size={14} />
+              <span>{t("codexHub.view.shared")}</span>
+            </span>
+          ),
+        },
+      ]}
+    />
+  );
+
   const actions = (
     <Space wrap>
-      {teams.length > 0 && (
+      {viewSwitch}
+      {view === "machines" && teams.length > 0 && (
         <Select
           value={teamId ?? undefined}
           onChange={setTeamId}
@@ -221,19 +271,21 @@ export default function CodexHubPage({
           options={teams.map((x) => ({ value: x.team_id, label: x.name }))}
         />
       )}
-      {team && (
+      {view === "machines" && team && (
         <Button icon={<Users size={14} />} onClick={() => setMembersOpen(true)}>
           {t("codexHub.team.members")}
         </Button>
       )}
-      {team && team.my_role !== "viewer" && (
+      {view === "machines" && team && team.my_role !== "viewer" && (
         <Button icon={<Plus size={14} />} onClick={() => setNodeModal(true)}>
           {t("codexHub.node.add")}
         </Button>
       )}
-      <Button onClick={() => setTeamModal("create")}>
-        {t("codexHub.team.create")}
-      </Button>
+      {view === "machines" && (
+        <Button onClick={() => setTeamModal("create")}>
+          {t("codexHub.team.create")}
+        </Button>
+      )}
     </Space>
   );
 
@@ -241,7 +293,7 @@ export default function CodexHubPage({
     <MachineSwitcher
       nodes={nodes}
       nodeId={nodeId}
-      onSelect={setNodeId}
+      onSelect={selectNode}
       menuFor={(n) =>
         n.owner_user_id === me?.id || isManager(team?.my_role)
           ? nodeMenu(n)
@@ -262,7 +314,18 @@ export default function CodexHubPage({
         onAction={() => setTeamModal("create")}
       />
     ) : node ? (
-      <NodeWorkspace key={node.node_id} node={node} sidebarTop={switcher} />
+      <NodeWorkspace
+        key={node.node_id}
+        node={node}
+        sidebarTop={switcher}
+        initialThread={
+          pendingOpen?.nodeId === node.node_id ? pendingOpen.thread : null
+        }
+        onViewShare={(shareId) => {
+          setFocusShare(shareId);
+          setView("shared");
+        }}
+      />
     ) : (
       <div className={styles.app}>
         <aside className={styles.sidebar}>{switcher}</aside>
@@ -290,6 +353,37 @@ export default function CodexHubPage({
         </main>
       </div>
     );
+
+  const body = (
+    <>
+      <div
+        className={view === "machines" ? styles.viewPane : styles.paneHidden}
+      >
+        {content}
+      </div>
+      {view === "shared" && (
+        <div className={styles.viewPane}>
+          <SharedSessions
+            teams={teams}
+            focusShareId={focusShare}
+            onForked={(result) => {
+              setPendingOpen({
+                nodeId: result.node_id,
+                thread: {
+                  id: result.thread_id,
+                  name: result.name,
+                  cwd: result.cwd,
+                },
+              });
+              if (result.team_id !== teamId) setTeamId(result.team_id);
+              setFocusShare(null);
+              setView("machines");
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
 
   const dialogs = (
     <>
@@ -357,7 +451,7 @@ export default function CodexHubPage({
     return (
       <div className={styles.embedded}>
         <div className={styles.embeddedBar}>{actions}</div>
-        <div className={styles.embeddedBody}>{content}</div>
+        <div className={styles.embeddedBody}>{body}</div>
         {dialogs}
       </div>
     );
@@ -369,7 +463,7 @@ export default function CodexHubPage({
       subtitle={t("pageShell.codexHub.subtitle")}
       actions={actions}
     >
-      {content}
+      {body}
       {dialogs}
     </PageShell>
   );
