@@ -258,3 +258,32 @@ export function toTokenUsage(params: unknown): TokenUsageInfo | null {
         : null,
   };
 }
+
+export type AnswerPart =
+  | { kind: "text"; text: string }
+  | { kind: "file"; path: string };
+
+const CITATION = /:codex-file-citation\{([^}]*)\}/g;
+
+/** Split an answer around Codex `:codex-file-citation{path="…"}` directives. */
+export function splitFileCitations(text: string): AnswerPart[] {
+  const parts: AnswerPart[] = [];
+  let last = 0;
+  for (const m of text.matchAll(CITATION)) {
+    const attrs = Object.fromEntries(
+      Array.from(m[1].matchAll(/([\w-]+)\s*=\s*"([^"]*)"/g), (a) => [
+        a[1],
+        a[2],
+      ]),
+    );
+    if (!attrs.path) continue;
+    const before = text.slice(last, m.index);
+    if (before.trim()) parts.push({ kind: "text", text: before });
+    parts.push({ kind: "file", path: attrs.path });
+    last = m.index + m[0].length;
+  }
+  const rest = text.slice(last);
+  if (rest.trim() || parts.length === 0)
+    parts.push({ kind: "text", text: rest });
+  return parts;
+}

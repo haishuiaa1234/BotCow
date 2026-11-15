@@ -16,7 +16,8 @@ import {
 } from "../../api/modules/codexHub";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { DiffLines, DiffStat } from "./DiffView";
-import { fileName, mimeType, splitDiff } from "./chatUtils";
+import { fileName, mimeType, splitDiff, splitFileCitations } from "./chatUtils";
+import FileCitation from "./FileCitation";
 import styles from "./index.module.less";
 
 /** One app-server ThreadItem (shape varies by `type`). */
@@ -153,9 +154,12 @@ export default function ThreadItemView({
   session,
   onOpenFile,
   onUserAction,
+  threadId,
 }: {
   item: CodexItem;
   session?: CodexNodeSession | null;
+  /** Thread shown: lets teammates download files the answer cites. */
+  threadId?: string | null;
   /** Open a file link / path from this item in the preview drawer. */
   onOpenFile?: (href: string) => void;
   /** Fork from / edit and resend a user message (needs its turn id). */
@@ -215,11 +219,24 @@ export default function ThreadItemView({
     case "agentMessage":
       return (
         <div className={styles.agentBlock}>
-          <Markdown
-            className={styles.agentMarkdown}
-            content={str(item.text)}
-            onLocalLinkClick={onOpenFile}
-          />
+          {splitFileCitations(str(item.text)).map((part, idx) =>
+            part.kind === "file" ? (
+              <FileCitation
+                key={idx}
+                path={part.path}
+                session={session}
+                threadId={threadId}
+                onOpenFile={onOpenFile}
+              />
+            ) : (
+              <Markdown
+                key={idx}
+                className={styles.agentMarkdown}
+                content={part.text}
+                onLocalLinkClick={onOpenFile}
+              />
+            ),
+          )}
         </div>
       );
     case "plan":

@@ -671,6 +671,53 @@
   background: #fff;
 }
 
+// Codex `:codex-file-citation` — a file card inside an answer.
+.fileCitation {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 520px;
+  margin: 6px 0 10px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-bg-secondary);
+}
+
+.fileCitationMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--fn-radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--fn-bg-tertiary, rgba(0, 0, 0, 0.04));
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.fileCitationText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.fileCitationPath {
+  font-size: 12px;
+}
+
 .previewDocument {
   position: relative;
   display: flex;

@@ -1181,6 +1181,7 @@ export default function NodeWorkspace({
                   key={item.id}
                   item={item}
                   session={session}
+                  threadId={threadId}
                   onOpenFile={openFile}
                   onUserAction={canOperate ? onUserAction : undefined}
                 />
