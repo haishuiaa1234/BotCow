@@ -5,8 +5,7 @@ import CreateImGroupModal from "./CreateImGroupModal";
 const createGroup = vi.fn();
 
 // A stable `t`, like react-i18next's (the modal reloads contacts when it changes).
-const t = (k: string, o?: Record<string, string>) =>
-  o?.label ? `${k}:${o.label}` : k;
+const t = (k: string) => k;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 
 vi.mock("../hooks/useCurrentUser", () => ({
@@ -34,11 +33,6 @@ vi.mock("../api/modules/im", () => ({
   },
 }));
 
-async function pickBob() {
-  fireEvent.mouseDown(screen.getByRole("combobox"));
-  fireEvent.click(await screen.findByText("Bob (bob)"));
-}
-
 describe("CreateImGroupModal", () => {
   it("starts a topic group with the picked members", async () => {
     createGroup.mockResolvedValue({
@@ -65,40 +59,6 @@ describe("CreateImGroupModal", () => {
       name: undefined,
       topic: "Export CSV",
       description: undefined,
-      requirement: undefined,
     });
-  });
-
-  it("starts a group for a Codex requirement without asking for a topic", async () => {
-    createGroup.mockResolvedValue({
-      group_id: "g2",
-      conversation_id: "sg_g2",
-      name: "REQ-1 Export",
-      member_count: 2,
-    });
-    const onCreated = vi.fn();
-    render(
-      <CreateImGroupModal
-        open
-        onClose={vi.fn()}
-        onCreated={onCreated}
-        requirement={{ nodeId: "n1", threadId: "t1", label: "REQ-1 Export" }}
-      />,
-    );
-    expect(
-      screen.getByText("messages.requirementGroupHint:REQ-1 Export"),
-    ).toBeTruthy();
-    expect(
-      screen.queryByPlaceholderText("messages.topicPlaceholder"),
-    ).toBeNull();
-    await pickBob();
-    fireEvent.click(screen.getByText("messages.createGroup"));
-    await waitFor(() => expect(onCreated).toHaveBeenCalled());
-    expect(createGroup).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        member_user_ids: [2],
-        requirement: { node_id: "n1", thread_id: "t1" },
-      }),
-    );
   });
 });

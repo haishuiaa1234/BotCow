@@ -402,3 +402,43 @@ async def test_codex_discussion_needs_operate_access(env: Env) -> None:
         node_id,
         "Refactor exports",
     )
+
+
+async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
+    client, srv, admin = env
+    fake = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
+    tid = r.json()["team_id"]
+    r = await client.post(
+        f"/api/codex/teams/{tid}/nodes", json={"name": "laptop", "shared": True}, headers=alice
+    )
+    node_id = r.json()["node"]["node_id"]
+    r = await client.post(
+        f"/api/codex/nodes/{node_id}/threads/t1/requirement",
+        json={"title": "Export CSV", "content": "Add CSV export"},
+        headers=alice,
+    )
+    number = r.json()["number"]
+
+    r = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "codex",
+            "node_id": node_id,
+            "thread_id": "t1",
+            "title": "session name",
+            "member_user_ids": [ids["bob"]],
+        },
+        headers={**alice, "Accept-Language": "zh"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == f"{number} Export CSV"
+    info = fake.groups[0]["groupInfo"]
+    assert info["groupName"] == f"{number} Export CSV"
+    assert info["introduction"] == "Add CSV export"
+    assert json.loads(info["ex"])["number"] == number
+    kickoff = fake.messages[-1]["content"]["content"]
+    assert kickoff == f"需求 {number}：Export CSV\n\nAdd CSV export"

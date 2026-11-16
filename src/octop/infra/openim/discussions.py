@@ -15,13 +15,21 @@ from typing import Any, Literal
 from octop.i18n import tr
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
+from octop.infra.codex_hub.requirements import RequirementService
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.codex_hub.share import snapshot_thread
 from octop.infra.db.repos.im_discussions import ImDiscussionRow
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.threads import ThreadRegistry
-from octop.infra.openim.service import GROUP_NAME_LIMIT, OpenIMService, clip, im_user_id
+from octop.infra.openim.service import (
+    GROUP_NAME_LIMIT,
+    INTRO_LIMIT,
+    KICKOFF_CONTENT_LIMIT,
+    OpenIMService,
+    clip,
+    im_user_id,
+)
 from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_short_id
 
@@ -91,17 +99,43 @@ class DiscussionService:
         name = await self._authorize_start(
             user, kind=kind, thread_id=thread_id, agent_id=agent_id, node_id=node_id
         )
-        name = clip(title or name or tr("im.untitled_conversation", locale), GROUP_NAME_LIMIT)
         discussion_id = new_short_id()
+        ex: dict[str, Any] = {
+            "source": "octop",
+            "kind": "discussion",
+            "discussion_id": discussion_id,
+        }
+        # A Codex session with a requirement ticket is discussed under that ticket.
+        req = (
+            await asyncio.to_thread(
+                RequirementService(self._services).get, user, node_id or "", thread_id
+            )
+            if kind == "codex"
+            else None
+        )
+        if req is not None:
+            name = f"{req['number']} {req['title']}"
+            kickoff = tr(
+                "im.requirement_kickoff",
+                locale,
+                number=req["number"],
+                title=req["title"],
+                content=clip(req["content"], KICKOFF_CONTENT_LIMIT),
+            )
+            ex.update(requirement_id=req["requirement_id"], number=req["number"])
+        name = clip(
+            name if req else title or name or tr("im.untitled_conversation", locale),
+            GROUP_NAME_LIMIT,
+        )
+        if req is None:
+            kickoff = tr("im.discussion_kickoff", locale, title=name)
         owner_im, *member_ims = await self._im.ensure_users([user.id, *others])
         info = await self._im.client.create_group(
             owner_user_id=owner_im,
             member_user_ids=member_ims,
             name=name,
-            ex=json.dumps(
-                {"source": "octop", "kind": "discussion", "discussion_id": discussion_id},
-                ensure_ascii=False,
-            ),
+            introduction=clip(req["content"], INTRO_LIMIT) if req else "",
+            ex=json.dumps(ex, ensure_ascii=False),
         )
         group_id = str(info["groupID"])
         row = await asyncio.to_thread(
@@ -120,7 +154,7 @@ class DiscussionService:
             sender_user_id=owner_im,
             sender_nickname=user.display_name or user.username,
             group_id=group_id,
-            text=tr("im.discussion_kickoff", locale, title=name),
+            text=kickoff.strip(),
         )
         return await self._dict(user, row)
 

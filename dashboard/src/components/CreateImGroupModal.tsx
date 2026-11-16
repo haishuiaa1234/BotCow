@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Form, Input, Modal, Select } from "antd";
+import { Form, Input, Modal, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import { imApi, type ImContact, type ImGroup } from "../api/modules/im";
 import { useCurrentUser } from "../hooks/useCurrentUser";
@@ -10,8 +10,6 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onCreated: (group: ImGroup) => void;
-  /** Start the group for a Codex requirement (named after its ticket). */
-  requirement?: { nodeId: string; threadId: string; label: string };
 }
 
 interface Values {
@@ -21,15 +19,11 @@ interface Values {
   members: number[];
 }
 
-/**
- * Pick people and start a group chat about a requirement: either a Codex
- * requirement ticket or an ad-hoc topic typed here.
- */
+/** Pick people and start a group chat about a requirement typed here. */
 export default function CreateImGroupModal({
   open,
   onClose,
   onCreated,
-  requirement,
 }: Props) {
   const { t } = useTranslation();
   const me = useCurrentUser();
@@ -60,9 +54,6 @@ export default function CreateImGroupModal({
         name: v.name?.trim() || undefined,
         topic: v.topic?.trim() || undefined,
         description: v.description?.trim() || undefined,
-        requirement: requirement
-          ? { node_id: requirement.nodeId, thread_id: requirement.threadId }
-          : undefined,
       });
       message.success(t("messages.groupCreated", { name: group.name }));
       onCreated(group);
@@ -94,42 +85,26 @@ export default function CreateImGroupModal({
       destroyOnHidden
     >
       <Form form={form} layout="vertical" preserve={false}>
-        {requirement ? (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message={t("messages.requirementGroupHint", {
-              label: requirement.label,
-            })}
+        <Form.Item
+          name="topic"
+          label={t("messages.topic")}
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              message: t("messages.topicRequired"),
+            },
+          ]}
+        >
+          <Input maxLength={200} placeholder={t("messages.topicPlaceholder")} />
+        </Form.Item>
+        <Form.Item name="description" label={t("messages.description")}>
+          <Input.TextArea
+            rows={4}
+            maxLength={10000}
+            placeholder={t("messages.descriptionPlaceholder")}
           />
-        ) : (
-          <>
-            <Form.Item
-              name="topic"
-              label={t("messages.topic")}
-              rules={[
-                {
-                  required: true,
-                  whitespace: true,
-                  message: t("messages.topicRequired"),
-                },
-              ]}
-            >
-              <Input
-                maxLength={200}
-                placeholder={t("messages.topicPlaceholder")}
-              />
-            </Form.Item>
-            <Form.Item name="description" label={t("messages.description")}>
-              <Input.TextArea
-                rows={4}
-                maxLength={10000}
-                placeholder={t("messages.descriptionPlaceholder")}
-              />
-            </Form.Item>
-          </>
-        )}
+        </Form.Item>
         <Form.Item
           name="members"
           label={t("messages.members")}

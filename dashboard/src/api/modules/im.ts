@@ -23,8 +23,6 @@ export interface ImGroupBody {
   /** Requirement being discussed (ad-hoc groups). */
   topic?: string;
   description?: string;
-  /** Codex thread whose requirement the group discusses. */
-  requirement?: { node_id: string; thread_id: string };
 }
 
 export interface ImGroup {

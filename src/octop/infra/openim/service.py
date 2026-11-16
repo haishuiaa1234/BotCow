@@ -23,8 +23,8 @@ from octop.infra.users.identity import User
 
 _USER_PREFIX = "octop_"
 GROUP_NAME_LIMIT = 60
-_INTRO_LIMIT = 500
-_KICKOFF_CONTENT_LIMIT = 2000
+INTRO_LIMIT = 500
+KICKOFF_CONTENT_LIMIT = 2000
 
 
 def im_user_id(user_id: int) -> str:
@@ -145,7 +145,7 @@ class OpenIMService:
                 locale,
                 number=req["number"],
                 title=req["title"],
-                content=clip(req["content"], _KICKOFF_CONTENT_LIMIT),
+                content=clip(req["content"], KICKOFF_CONTENT_LIMIT),
             )
             ex.update(
                 kind="codex_requirement",
@@ -160,7 +160,7 @@ class OpenIMService:
                 "im.topic_kickoff",
                 locale,
                 title=topic.strip(),
-                content=clip(description, _KICKOFF_CONTENT_LIMIT),
+                content=clip(description, KICKOFF_CONTENT_LIMIT),
             )
             ex["kind"] = "topic"
         name = clip(name, GROUP_NAME_LIMIT)
@@ -175,7 +175,7 @@ class OpenIMService:
             owner_user_id=owner_im,
             member_user_ids=member_ims,
             name=name,
-            introduction=clip(description, _INTRO_LIMIT),
+            introduction=clip(description, INTRO_LIMIT),
             ex=json.dumps(ex, ensure_ascii=False),
         )
         group_id = str(info["groupID"])

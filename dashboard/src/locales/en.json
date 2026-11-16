@@ -318,7 +318,6 @@
     "membersPlaceholder": "Search and pick colleagues",
     "groupName": "Group name",
     "groupNameHint": "Defaults to the requirement title",
-    "requirementGroupHint": "Creates a group for requirement {{label}}. It is named after the ticket number and title and opens with the requirement summary.",
     "discuss": "Discuss",
     "closeDiscussion": "Hide discussion",
     "discussion": "Discussion",
@@ -7976,8 +7975,6 @@
     "requirement": {
       "submit": "Submit requirement",
       "update": "Update requirement",
-      "startGroup": "Group chat",
-      "startGroupHint": "Start a group chat about this requirement",
       "submitTitle": "Submit to the requirement platform",
       "updateTitle": "Update requirement {{number}}",
       "fieldTitle": "Title",

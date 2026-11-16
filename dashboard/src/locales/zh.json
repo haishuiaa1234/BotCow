@@ -318,7 +318,6 @@
     "membersPlaceholder": "搜索并选择同事",
     "groupName": "群名称",
     "groupNameHint": "留空则使用需求标题",
-    "requirementGroupHint": "将为需求 {{label}} 创建群聊，群名默认为需求编号和标题，群里第一条消息为需求摘要。",
     "discuss": "拉人讨论",
     "closeDiscussion": "收起讨论",
     "discussion": "讨论",
@@ -7976,8 +7975,6 @@
     "requirement": {
       "submit": "提交需求",
       "update": "更新需求",
-      "startGroup": "发起群聊",
-      "startGroupHint": "为该需求拉人建群沟通",
       "submitTitle": "提交需求到需求平台",
       "updateTitle": "更新需求 {{number}}",
       "fieldTitle": "需求标题",
