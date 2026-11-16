@@ -485,6 +485,9 @@
     "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead.",
     "CODEX_SHARE_NOT_FOUND": "That shared Codex session does not exist or was removed.",
     "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB).",
+    "IM_NOT_CONFIGURED": "Instant messaging (OpenIM) is not configured. Contact your administrator.",
+    "IM_UPSTREAM_ERROR": "The instant messaging service (OpenIM) request failed: {reason}",
+    "IM_GROUP_INVALID": "A group needs a name and at least one other member.",
     "BRIDGE_SELF_CONNECT": "Cannot add this 智能工作台 instance as a peer of itself.",
     "BRIDGE_INBOUND_PASSIVE": "This link was opened by the peer. This side cannot change the address or dial out. After disconnect, the peer must reopen it.",
     "BRIDGE_PEER_FORBIDDEN": "The account you signed in with on the peer does not have Cloud collab permission. This is not limited to admins — grant that account Cloud collab on the peer, or sign in with an account that already has it.",
@@ -1231,5 +1234,9 @@
     "summary_dry_run": "{migrated} to migrate, {skipped} skipped, {failed} failed.",
     "dry_run_hint": "Dry run: nothing was written. Run again without --dry-run to apply.",
     "restart_hint": "If `octop run` is running, restart it to load the migrated providers and channels."
+  },
+  "im": {
+    "requirement_kickoff": "Requirement {number}: {title}\n\n{content}",
+    "topic_kickoff": "Requirement: {title}\n\n{content}"
   }
 }

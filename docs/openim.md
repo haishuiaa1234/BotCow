@@ -1,0 +1,102 @@
+# 工作台消息（OpenIM）
+
+工作台的「消息」页基于 [OpenIM](https://github.com/openimsdk/open-im-server) v3.8 提供即时通讯：
+
+- 单聊：任意两位工作台用户。
+- 群聊与 @ 提及：群里输入 `@` 选择成员或「所有人」；被 @ 的会话在列表里显示「有人@我」。
+- 需求群聊：在「消息」页点「发起需求群聊」，填写需求标题/描述并选人；或在 Codex 镜像会话的需求单旁点「发起群聊」，群名为需求编号和标题，群里第一条消息是需求摘要。
+
+工作台只负责账号与建群，消息收发由浏览器内的 OpenIM Web SDK 直连 OpenIM 服务：
+
+```
+浏览器 ──(用户 token)── OpenIM API :10002 / 消息网关 WS :10001
+   │                              ▲
+   └── /api/im/* ── 工作台后端 ──(管理员 secret)──┘
+```
+
+- 工作台用户映射为 OpenIM 用户 `octop_<用户ID>`，首次使用时自动注册，昵称取显示名（为空时取用户名）。
+- `POST /api/im/session` 为当前用户签发 Web 端（platformID 5）登录 token。
+- `POST /api/im/groups` 由后端用管理员身份建群，所有成员会先被注册。
+- 未配置 OpenIM 时，侧边栏不显示「消息」，Codex 需求单也不显示「发起群聊」。
+
+## 1. 部署 OpenIM 服务端
+
+使用官方 [openim-docker](https://github.com/openimsdk/openim-docker)，工作台按 Server v3.8.3 与 Web SDK `@openim/wasm-client-sdk@3.8.3-patch.15.1` 验证接口。
+
+```bash
+git clone https://github.com/openimsdk/openim-docker.git
+cd openim-docker
+```
+
+部署前修改 `.env`：
+
+| 变量 | 说明 |
+|---|---|
+| `OPENIM_SECRET` | 管理员密钥，工作台用它换取管理员 token。默认 `openIM123`，**必须改掉** |
+| `MONGO_PASSWORD` / `REDIS_PASSWORD` / `MINIO_SECRET_KEY` 等 | 默认也是 `openIM123`，一并修改 |
+| `OPENIM_SERVER_IMAGE` | 保持 v3.8.x |
+
+```bash
+docker compose up -d
+```
+
+默认端口：API `10002`、消息网关 WebSocket `10001`。工作台只用这两个；openim-chat（10008）、管理后台（10009）、官方 Web 前端（11001）不是必需的，可以不暴露到外网。
+
+## 2. 反向代理（推荐）
+
+浏览器需要直接访问 OpenIM。工作台走 HTTPS 时，OpenIM 也必须走 HTTPS/WSS（否则会被浏览器的混合内容策略拦截）。在工作台已有的 nginx 上加两段：
+
+```nginx
+location /openim-api/ {
+    proxy_pass http://127.0.0.1:10002/;
+    proxy_set_header Host $host;
+}
+
+location /openim-ws {
+    proxy_pass http://127.0.0.1:10001/;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 3600s;
+}
+```
+
+## 3. 配置工作台
+
+在 `~/.octop/config.json` 增加 `openim` 段（或用环境变量，环境变量优先）：
+
+```json
+{
+  "openim": {
+    "api_url": "http://127.0.0.1:10002",
+    "ws_url": "ws://127.0.0.1:10001",
+    "client_api_url": "https://workspace.example.com/openim-api",
+    "client_ws_url": "wss://workspace.example.com/openim-ws",
+    "secret": "<与 OPENIM_SECRET 相同>"
+  }
+}
+```
+
+| 字段 | 环境变量 | 说明 |
+|---|---|---|
+| `api_url` | `OCTOP_OPENIM_API_URL` | 工作台后端访问 OpenIM API 的地址（可走内网） |
+| `ws_url` | `OCTOP_OPENIM_WS_URL` | 消息网关地址；浏览器地址未单独配置时使用它 |
+| `client_api_url` | `OCTOP_OPENIM_CLIENT_API_URL` | 浏览器访问的 API 地址，默认同 `api_url` |
+| `client_ws_url` | `OCTOP_OPENIM_CLIENT_WS_URL` | 浏览器访问的 WS 地址，默认同 `ws_url` |
+| `secret` | `OCTOP_OPENIM_SECRET` | OpenIM 管理员密钥 |
+| `admin_user_id` | `OCTOP_OPENIM_ADMIN_USER_ID` | 管理员用户 ID，默认 `imAdmin`（OpenIM `share.yml` 的 `imAdminUserID`） |
+
+`api_url`、`ws_url`、`secret` 三项都配置后功能才启用。修改后重启工作台。`secret` 属于凭据，不要提交到仓库；新建的 `config.json` 不会写入 `openim` 段。
+
+## 4. 验证
+
+1. 登录工作台，侧边栏出现「消息」。首次打开会下载约 40 MB 的 SDK 运行文件（`/openim/<版本>/openIM.wasm`，之后长期缓存）。
+2. 点「发起单聊」选一位同事发消息，对方打开「消息」即可看到，侧边栏显示未读数。
+3. 点「发起需求群聊」，填写需求并选人，群里第一条消息为需求摘要；输入 `@` 提及成员。
+4. 在 Codex 镜像中打开已提交需求的会话，点需求编号旁的「发起群聊」。
+
+常见问题：
+
+- 页面提示「无法连接消息服务」：检查浏览器能否访问 `client_api_url` / `client_ws_url`，以及 HTTPS 页面下是否使用了 `wss://`。
+- 接口报 `IM_UPSTREAM_ERROR`：工作台后端访问 `api_url` 失败或 `secret` 不匹配，错误信息里带 OpenIM 的 errCode。
+- 图片、文件、语音等消息暂只显示为「暂不支持的消息类型」，需要时可在 OpenIM 官方客户端查看。

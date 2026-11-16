@@ -20,6 +20,7 @@ import {
   Shield,
   PanelsTopLeft,
   FlaskConical,
+  MessagesSquare,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
@@ -69,6 +70,7 @@ export interface NavSection {
 /** Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS` in `octop.infra.users.preferences`. */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
+  "messages",
   "experts",
   "tasks",
   "token-usage",
@@ -154,7 +156,7 @@ export function isGroupedNavKey(key: string): boolean {
 
 export function buildNavSections(
   user: OctopUser | null,
-  opts?: { mobileEnabled?: boolean },
+  opts?: { mobileEnabled?: boolean; imEnabled?: boolean; imUnread?: number },
 ): NavSection[] {
   const topItems: NavItem[] = [
     {
@@ -164,6 +166,17 @@ export function buildNavSections(
       labelKey: "nav.chat",
     },
   ];
+  // Workspace messaging (OpenIM): every user, once the server has it configured.
+  if (opts?.imEnabled) {
+    const unread = opts.imUnread ?? 0;
+    topItems.push({
+      key: "messages",
+      path: "/messages",
+      icon: <MessagesSquare size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.messages",
+      badge: unread > 0 ? (unread > 99 ? "99+" : String(unread)) : undefined,
+    });
+  }
   if (navAllowed(user, "experts")) {
     topItems.push({
       key: "experts",

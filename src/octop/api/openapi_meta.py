@@ -101,6 +101,13 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         ),
     },
     {
+        "name": "im",
+        "description": (
+            "Workspace instant messaging on an OpenIM server: web SDK logins, contacts "
+            "and group chats started for a requirement."
+        ),
+    },
+    {
         "name": "knowledge",
         "description": "Private, shareable document knowledge bases and their indexing capability.",
     },

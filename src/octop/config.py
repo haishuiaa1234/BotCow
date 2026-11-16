@@ -125,6 +125,58 @@ class CapabilitiesConfig:
 
 
 @dataclass(frozen=True)
+class OpenIMConfig:
+    """OpenIM server used for workspace instant messaging (``openim`` in config.json).
+
+    ``api_url`` is what Octop calls with the admin secret; ``client_api_url`` /
+    ``client_ws_url`` are what browsers use (defaults: ``api_url`` / ``ws_url``).
+    Messaging stays hidden until ``api_url``, ``ws_url`` and ``secret`` are set.
+    """
+
+    api_url: str = ""
+    ws_url: str = ""
+    client_api_url: str = ""
+    client_ws_url: str = ""
+    secret: str = ""
+    admin_user_id: str = "imAdmin"
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.api_url and self.ws_url and self.secret)
+
+    @property
+    def browser_api_url(self) -> str:
+        return self.client_api_url or self.api_url
+
+    @property
+    def browser_ws_url(self) -> str:
+        return self.client_ws_url or self.ws_url
+
+
+_OPENIM_ENV = {
+    "api_url": "OCTOP_OPENIM_API_URL",
+    "ws_url": "OCTOP_OPENIM_WS_URL",
+    "client_api_url": "OCTOP_OPENIM_CLIENT_API_URL",
+    "client_ws_url": "OCTOP_OPENIM_CLIENT_WS_URL",
+    "secret": "OCTOP_OPENIM_SECRET",
+    "admin_user_id": "OCTOP_OPENIM_ADMIN_USER_ID",
+}
+
+
+def _parse_openim_section(raw: object) -> OpenIMConfig:
+    """Read ``openim`` from config.json, then let ``OCTOP_OPENIM_*`` env vars win."""
+    section = raw if isinstance(raw, dict) else {}
+    values: dict[str, str] = {}
+    for key, env_name in _OPENIM_ENV.items():
+        value = os.environ.get(env_name)
+        if value is None:
+            value = section.get(key)
+        if isinstance(value, str) and value.strip():
+            values[key] = value.strip().rstrip("/") if key.endswith("_url") else value.strip()
+    return OpenIMConfig(**values)
+
+
+@dataclass(frozen=True)
 class OctopConfig:
     bind_host: str = "127.0.0.1"
     port: int = 8088
@@ -147,6 +199,7 @@ class OctopConfig:
     capabilities: CapabilitiesConfig = field(default_factory=CapabilitiesConfig)
     max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB
     browser_idle_timeout_minutes: int = DEFAULT_BROWSER_IDLE_TIMEOUT_MINUTES
+    openim: OpenIMConfig = field(default_factory=OpenIMConfig)
 
     @property
     def max_upload_bytes(self) -> int:
@@ -156,6 +209,8 @@ class OctopConfig:
 def _defaults_for_file() -> dict[str, Any]:
     data = asdict(OctopConfig())
     data.pop("database_in_file", None)
+    # Optional integration: holds a secret, so it is never written as a default.
+    data.pop("openim", None)
     db = dict(data["database"])
     db.pop("password", None)
     db.pop("url", None)
@@ -656,6 +711,7 @@ def load_config(path: Path) -> OctopConfig:
         database=parse_database_config(merged_db),
         database_in_file=database_in_file,
         tls=_parse_tls_section(raw.get("tls")),
+        openim=_parse_openim_section(raw.get("openim")),
         backup=backup,
         capabilities=capabilities,
         max_upload_mb=int(merged.get("max_upload_mb", DEFAULT_MAX_UPLOAD_MB)),

@@ -5,6 +5,7 @@ import svgr from "vite-plugin-svgr";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 import { excalidrawAssets } from "./scripts/excalidrawAssets";
+import { openimAssets } from "./scripts/openimAssets";
 
 import { monacoSameOrigin } from "./vite/monaco.ts";
 import { suppressViteDisconnectReload } from "./vite/suppress-disconnect-reload.ts";
@@ -152,6 +153,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       excalidrawAssets(),
+      openimAssets(),
       monacoSameOrigin(__dirname),
       suppressViteDisconnectReload(),
       react(),

@@ -31,7 +31,10 @@ from octop.infra.cron.manager import CronManager
 from octop.infra.db.factory import open_database, should_defer_control_plane_db
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.services import SharedServices, build_shared_services
+from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.gateway import Gateway
+from octop.infra.openim.client import OpenIMClient
+from octop.infra.openim.service import OpenIMService
 from octop.infra.proactive.scheduler import ProactiveCareScheduler
 from octop.infra.proactive.service import ProactiveCareService
 from octop.infra.setup import password_file as _wizard_pw
@@ -329,6 +332,7 @@ class OctopServer:
         self.plugin_manager: PluginManager | None = None
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
         self.codex_relay = CodexRelay()
+        self._openim: OpenIMService | None = None
         self._started = False
         self._started_at: int | None = None
         self.instance_id = uuid.uuid4().hex
@@ -337,6 +341,16 @@ class OctopServer:
         self._ldap_service: LdapAuthService | None = None
         self._ldap_bind_throttle: LdapBindThrottle | None = None
         self._ldap_bind_throttle_services: SharedServices | None = None
+
+    def openim(self) -> OpenIMService:
+        """Workspace messaging; raises ``IM_NOT_CONFIGURED`` without an OpenIM server."""
+        if self._openim is None:
+            cfg = self.config.openim if self.config else None
+            if cfg is None or not cfg.enabled or self.services is None:
+                raise OctopError(ErrorCode.IM_NOT_CONFIGURED, "OpenIM is not configured")
+            client = OpenIMClient(cfg.api_url, cfg.secret, cfg.admin_user_id)
+            self._openim = OpenIMService(cfg, self.services, client)
+        return self._openim
 
     # Backward compat: expose user_manager directly
     @property
@@ -804,6 +818,9 @@ class OctopServer:
                 await self.benchmark_runner.close()
                 self.benchmark_runner = None
             await agently_auth.close()
+            if self._openim is not None:
+                await self._openim.aclose()
+                self._openim = None
             if self.app_runtime is not None:
                 rt = self.app_runtime
                 await rt.proactive_scheduler.shutdown()

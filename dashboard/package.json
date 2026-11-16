@@ -28,6 +28,7 @@
     "@excalidraw/excalidraw": "0.18.1",
     "@mermaid-js/parser": "^1.1.0",
     "@monaco-editor/react": "^4.7.0",
+    "@openim/wasm-client-sdk": "3.8.3-patch.15.1",
     "@uiw/react-codemirror": "^4.23.14",
     "@wecom/jssdk": "2.4.4",
     "@xterm/addon-fit": "0.10.0",

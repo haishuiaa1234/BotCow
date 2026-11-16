@@ -22,6 +22,13 @@ def test_hashed_assets_are_immutable() -> None:
     )
 
 
+def test_versioned_openim_sdk_assets_are_immutable() -> None:
+    assert (
+        dashboard_cache_control("openim/v3.8.3-patch.15/openIM.wasm")
+        == "public, max-age=31536000, immutable"
+    )
+
+
 def test_other_static_files_leave_cache_unset() -> None:
     assert dashboard_cache_control("logo_vertical_dark.svg") is None
     assert dashboard_cache_control("offline.html") is None
@@ -35,5 +42,6 @@ def test_vendored_monaco_is_revalidated() -> None:
 def test_only_hashed_assets_skip_the_spa_fallback() -> None:
     assert is_dashboard_asset_path("assets/index.abc123.js") is True
     assert is_dashboard_asset_path("monaco/vs/loader.js") is True
+    assert is_dashboard_asset_path("openim/v3.8.3-patch.15/openIM.wasm") is True
     assert is_dashboard_asset_path("chat") is False
     assert is_dashboard_asset_path("") is False

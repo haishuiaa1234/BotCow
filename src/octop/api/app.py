@@ -45,6 +45,9 @@ def dashboard_cache_control(full_path: str) -> str | None:
     # does not keep an editor.main.js that points at removed worker names.
     if full_path.startswith("monaco/"):
         return "no-cache"
+    # OpenIM web SDK assets live under a versioned directory.
+    if full_path.startswith("openim/"):
+        return "public, max-age=31536000, immutable"
     return None
 
 
@@ -63,7 +66,7 @@ def is_dashboard_asset_path(full_path: str) -> bool:
     editor tree. Returning ``index.html`` for either makes the browser treat
     HTML as a script or worker.
     """
-    return full_path.startswith(("assets/", "monaco/"))
+    return full_path.startswith(("assets/", "monaco/", "openim/"))
 
 
 def _dashboard_fallback(index_file: Path, full_path: str) -> FileResponse:
@@ -195,6 +198,7 @@ def build_app(server: OctopServer) -> FastAPI:
         feedback,
         health,
         i18n,
+        im,
         internal_mcp,
         invites,
         knowledge_bases,
@@ -270,6 +274,7 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(connectors.router, "/api", ["connectors"]),
             _RouterMount(bridge.router, "/api", ["bridge"]),
             _RouterMount(codex_hub.router, "/api", ["codex-hub"]),
+            _RouterMount(im.router, "/api", ["im"]),
             _RouterMount(knowledge_bases.router, "/api", ["knowledge"]),
             _RouterMount(internal_mcp.router, "/api", ["internal-mcp"]),
             _RouterMount(channels.router, "/api", ["channels"]),

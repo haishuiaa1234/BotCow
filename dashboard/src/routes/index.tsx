@@ -13,6 +13,7 @@ const PersonalizationPage = lazy(
 );
 const ACPPage = lazy(() => import("../pages/Agent/ACP"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
+const MessagesPage = lazy(() => import("../pages/Messages"));
 
 // Lazy-loaded pages — Control
 const RemoteDesktopPage = lazy(() => import("../pages/Control/RemoteDesktop"));
@@ -54,6 +55,7 @@ export interface RouteConfig {
 
 export const pathToKey: Record<string, string> = {
   "/chat": "chat",
+  "/messages": "messages",
   // Common
   "/experts": "experts",
   "/tasks": "tasks",
@@ -117,6 +119,7 @@ export const FULLSCREEN_PATHS = new Set([
   "/workbench/cloud",
   "/workbench/codex",
   "/chat",
+  "/messages",
   "/remote-desktop",
   "/remote-desktop/desktop",
   "/remote-desktop/phone",
@@ -167,6 +170,8 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/chat", element: null, useWrapper: true },
   { path: "/chat/:agentId", element: null, useWrapper: true },
   { path: "/chat/:agentId/:threadId", element: null, useWrapper: true },
+
+  { path: "/messages", element: <MessagesPage /> },
 
   // Common
   { path: "/experts", element: <ExpertsPage /> },

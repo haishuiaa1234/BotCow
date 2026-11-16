@@ -23,10 +23,12 @@ import {
   type CodexRequirementBody,
   type CodexRequirementStatus,
 } from "../../api/modules/codexHub";
+import { useImEnabled } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import RequirementGroupButton from "./RequirementGroupButton";
 import { REQUIREMENT_STATUS_COLOR } from "./requirementStatus";
 
 const { Paragraph, Text } = Typography;
@@ -67,6 +69,7 @@ export default function ThreadRequirement({
   const [mode, setMode] = useState<"submit" | "update" | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const imEnabled = useImEnabled();
   const [form] = Form.useForm<CodexRequirementBody>();
 
   useEffect(() => {
@@ -131,6 +134,13 @@ export default function ThreadRequirement({
             {req.number} · {statusLabel(req.status)}
           </Tag>
         </Tooltip>
+      )}
+      {req && imEnabled && (
+        <RequirementGroupButton
+          nodeId={nodeId}
+          threadId={threadId}
+          label={`${req.number} ${req.title}`}
+        />
       )}
       {canOperate && (
         <>
