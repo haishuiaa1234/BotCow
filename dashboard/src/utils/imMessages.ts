@@ -11,12 +11,14 @@ export const SESSION_SINGLE = 1;
 export const SESSION_GROUP = 3;
 
 const TEXT = 101;
+const PICTURE = 102;
+const FILE = 105;
 const AT_TEXT = 106;
 const QUOTE = 114;
 /** Group / friend / system notifications start here. */
 const NOTIFICATION_MIN = 1000;
 
-export type MessageKind = "text" | "notice" | "unsupported";
+export type MessageKind = "text" | "image" | "file" | "notice" | "unsupported";
 
 /** Plain text of a message (mentions still encoded as `@<userID>`). */
 export function messageText(msg: MessageItem): string {
@@ -34,6 +36,8 @@ export function messageText(msg: MessageItem): string {
 
 export function messageKind(msg: MessageItem): MessageKind {
   if ([TEXT, AT_TEXT, QUOTE].includes(msg.contentType)) return "text";
+  if (msg.contentType === PICTURE) return "image";
+  if (msg.contentType === FILE) return "file";
   if (msg.contentType >= NOTIFICATION_MIN) return "notice";
   return "unsupported";
 }
@@ -68,6 +72,13 @@ export function mentionSegments(
   }
   if (last < text.length) out.push({ text: text.slice(last), mention: false });
   return out;
+}
+
+/** Human-readable file size. */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /** Display text of a message, mentions rendered as names. */

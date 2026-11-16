@@ -74,6 +74,7 @@ import CodexProcessSummary, {
   processIsStreaming,
 } from "./CodexProcessSummary";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
+import DiscussionButton from "../Messages/DiscussionButton";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
 import {
@@ -1237,13 +1238,22 @@ export default function NodeWorkspace({
             onInterrupt={() => void interrupt()}
             tools={
               threadId ? (
-                <ThreadRequirement
-                  nodeId={node.node_id}
-                  threadId={threadId}
-                  canOperate
-                  defaultTitle={title}
-                  onChange={requirementChanged}
-                />
+                <>
+                  <ThreadRequirement
+                    nodeId={node.node_id}
+                    threadId={threadId}
+                    canOperate
+                    defaultTitle={title}
+                    onChange={requirementChanged}
+                  />
+                  <DiscussionButton
+                    kind="codex"
+                    nodeId={node.node_id}
+                    threadId={threadId}
+                    title={title}
+                    canStart
+                  />
+                </>
               ) : null
             }
           />
@@ -1458,12 +1468,21 @@ export default function NodeWorkspace({
               {tab === "chat" ? title : ""}
             </Text>
             {tab === "chat" && threadId && !canOperate && (
-              <ThreadRequirement
-                nodeId={node.node_id}
-                threadId={threadId}
-                canOperate={false}
-                defaultTitle={title}
-              />
+              <>
+                <ThreadRequirement
+                  nodeId={node.node_id}
+                  threadId={threadId}
+                  canOperate={false}
+                  defaultTitle={title}
+                />
+                <DiscussionButton
+                  kind="codex"
+                  nodeId={node.node_id}
+                  threadId={threadId}
+                  title={title}
+                  canStart={false}
+                />
+              </>
             )}
             {tab === "chat" && shareInfo?.share && (
               <Tooltip title={t("codexHub.share.sharedTip")}>

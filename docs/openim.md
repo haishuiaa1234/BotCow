@@ -5,6 +5,8 @@
 - 单聊：任意两位工作台用户。
 - 群聊与 @ 提及：群里输入 `@` 选择成员或「所有人」；被 @ 的会话在列表里显示「有人@我」。
 - 需求群聊：在「消息」页点「发起需求群聊」，填写需求标题/描述并选人；或在 Codex 镜像会话的需求单旁点「发起群聊」，群名为需求编号和标题，群里第一条消息是需求摘要。
+- 对话内讨论：在任意 AI 专家对话（标题栏的讨论图标）或 Codex 会话（输入框下方「拉人讨论」）里拉同事进来，右侧弹出这段对话专属的群聊，同一个群也出现在「消息」页。被拉进来的同事可以点「查看原对话」只读查看整段对话，即使他们没有这个专家或这台 Codex 机器的权限。
+- 图片与文件：输入框左侧可以发送图片和文件，图片也可以直接粘贴。
 
 工作台只负责账号与建群，消息收发由浏览器内的 OpenIM Web SDK 直连 OpenIM 服务：
 
@@ -17,7 +19,10 @@
 - 工作台用户映射为 OpenIM 用户 `octop_<用户ID>`，首次使用时自动注册，昵称取显示名（为空时取用户名）。
 - `POST /api/im/session` 为当前用户签发 Web 端（platformID 5）登录 token。
 - `POST /api/im/groups` 由后端用管理员身份建群，所有成员会先被注册。
-- 未配置 OpenIM 时，侧边栏不显示「消息」，Codex 需求单也不显示「发起群聊」。
+- `POST /api/im/discussions` 为一段对话建立（或往里拉人）专属讨论群，绑定关系存在 `im_discussions` 表（数据库 schema v31）。只有 AI 对话的主人、或 Codex 机器上有操作权限的人能首次发起；之后群成员都可以继续拉人。
+- 「查看原对话」（`GET /api/im/discussions/{id}/transcript`）按 OpenIM 里的实时群成员身份授权：被移出群就看不到了。Codex 会话是实时从那台机器读取的，机器离线时看不了。
+- 图片、文件由浏览器里的 SDK 直接上传到 OpenIM 自带的 MinIO，不经过工作台。
+- 未配置 OpenIM 时，侧边栏不显示「消息」，对话里也不显示讨论按钮。
 
 ## 1. 部署 OpenIM 服务端
 
@@ -34,6 +39,7 @@ cd openim-docker
 |---|---|
 | `OPENIM_SECRET` | 管理员密钥，工作台用它换取管理员 token。默认 `openIM123`，**必须改掉** |
 | `MONGO_PASSWORD` / `REDIS_PASSWORD` / `MINIO_SECRET_KEY` 等 | 默认也是 `openIM123`，一并修改 |
+| `MINIO_EXTERNAL_ADDRESS` | 浏览器上传、下载图片和文件的地址，见第 2 节，例如 `https://workspace.example.com:10443` |
 | `OPENIM_SERVER_IMAGE` | 保持 v3.8.x |
 
 ```bash
@@ -60,6 +66,26 @@ location /openim-ws {
     proxy_read_timeout 3600s;
 }
 ```
+
+**图片和文件（MinIO）**：上传地址是 MinIO 签名过的 URL，签名里包含域名和路径，所以 MinIO 不能挂在子路径下，要单独占一个 HTTPS 端口（或子域名），并原样转发 `Host`：
+
+```nginx
+server {
+    listen 10443 ssl;
+    server_name workspace.example.com;
+    ssl_certificate     /path/to/fullchain.pem;   # 与工作台相同的证书
+    ssl_certificate_key /path/to/privkey.pem;
+    client_max_body_size 200m;
+
+    location / {
+        proxy_pass http://127.0.0.1:10005;
+        proxy_set_header Host $http_host;
+        proxy_request_buffering off;
+    }
+}
+```
+
+然后把 openim-docker `.env` 里的 `MINIO_EXTERNAL_ADDRESS` 设为 `https://workspace.example.com:10443`，执行 `docker compose up -d` 重建，防火墙放行 10443。不做这一步时文字消息照常可用，只有发图片、文件会失败。
 
 ## 3. 配置工作台
 
@@ -94,9 +120,13 @@ location /openim-ws {
 2. 点「发起单聊」选一位同事发消息，对方打开「消息」即可看到，侧边栏显示未读数。
 3. 点「发起需求群聊」，填写需求并选人，群里第一条消息为需求摘要；输入 `@` 提及成员。
 4. 在 Codex 镜像中打开已提交需求的会话，点需求编号旁的「发起群聊」。
+5. 在一个 AI 专家对话的标题栏点讨论图标，拉一位没有这个专家权限的同事；对方在「消息」里打开这个群，点「查看原对话」应能看到整段对话。
+6. 在群里发一张图片和一个文件，对方能预览图片、下载文件。
 
 常见问题：
 
 - 页面提示「无法连接消息服务」：检查浏览器能否访问 `client_api_url` / `client_ws_url`，以及 HTTPS 页面下是否使用了 `wss://`。
 - 接口报 `IM_UPSTREAM_ERROR`：工作台后端访问 `api_url` 失败或 `secret` 不匹配，错误信息里带 OpenIM 的 errCode。
-- 图片、文件、语音等消息暂只显示为「暂不支持的消息类型」，需要时可在 OpenIM 官方客户端查看。
+- 图片、文件发送失败：检查 `MINIO_EXTERNAL_ADDRESS` 是否为浏览器能访问的 HTTPS 地址，nginx 是否原样转发了 `Host`。
+- 「查看原对话」提示还在整理中：老对话的历史需要先在工作台里被主人打开一次才会生成，稍后重试即可。
+- 语音、视频等其他消息类型显示为「暂不支持的消息类型」，需要时可在 OpenIM 官方客户端查看。

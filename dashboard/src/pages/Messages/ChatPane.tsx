@@ -1,12 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Mentions, Spin, Typography } from "antd";
-import { SendHorizontal, Users } from "lucide-react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button, Image, Mentions, Spin, Tooltip, Typography } from "antd";
+import {
+  FileText,
+  ImagePlus,
+  Paperclip,
+  ScrollText,
+  SendHorizontal,
+  Users,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ConversationItem,
   GroupMemberItem,
   MessageItem,
 } from "@openim/wasm-client-sdk";
+import { imApi, type ImDiscussion } from "../../api/modules/im";
 import { imStore } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatMessageTime } from "../../utils/formatMessageTime";
@@ -16,6 +31,7 @@ import {
   appendMessages,
   belongsTo,
   encodeMentions,
+  formatBytes,
   mentionSegments,
   messageKind,
   messageText,
@@ -23,10 +39,33 @@ import {
 import { message as toast } from "@/utils/antdMessage";
 import styles from "./index.module.less";
 
+// Pulls in the Codex thread renderer; load it only when opened.
+const TranscriptDrawer = lazy(() => import("./TranscriptDrawer"));
+
 const { Text } = Typography;
 const PAGE = 30;
 /** `MessageViewType.History`; the SDK module itself loads lazily. */
 const HISTORY_VIEW = 0;
+
+/** Upload key for the SDK; `crypto.randomUUID` needs a secure context. */
+function uploadId(): string {
+  return `${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+}
+
+function imageSize(file: File): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => resolve({ width: 0, height: 0 });
+    img.src = url;
+  });
+}
 
 interface Props {
   conversation: ConversationItem;
@@ -47,6 +86,10 @@ export default function ChatPane({ conversation, selfID }: Props) {
   const mentioning = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const everyone = t("messages.everyone");
   const convId = conversation.conversationID;
 
@@ -106,6 +149,20 @@ export default function ChatPane({ conversation, selfID }: Props) {
     };
   }, [isGroup, conversation.groupID]);
 
+  // A group bound to a conversation links back to it (read-only).
+  useEffect(() => {
+    setDiscussion(null);
+    if (!isGroup) return;
+    let alive = true;
+    imApi
+      .discussionByGroup(conversation.groupID)
+      .then((d) => alive && setDiscussion(d))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [isGroup, conversation.groupID]);
+
   // Live messages for this conversation.
   useEffect(
     () =>
@@ -142,6 +199,23 @@ export default function ChatPane({ conversation, selfID }: Props) {
     });
   };
 
+  /** Show a created message right away, then swap in the sent one. */
+  const deliver = async (msg: MessageItem) => {
+    stickToBottom.current = true;
+    setMessages((prev) => appendMessages(prev, [msg]));
+    const { data: sent } = await imStore.sdk().sendMessage({
+      recvID: isGroup ? "" : conversation.userID,
+      groupID: isGroup ? conversation.groupID : "",
+      message: msg,
+    });
+    setMessages((prev) => appendMessages(prev, [sent]));
+  };
+
+  const failed = (err: unknown) => {
+    const e = err as { errMsg?: string };
+    toast.error(e?.errMsg || t("messages.sendFailed"));
+  };
+
   const send = async () => {
     const text = draft.trim();
     if (!text || sending) return;
@@ -156,21 +230,58 @@ export default function ChatPane({ conversation, selfID }: Props) {
             atUsersInfo: at.atUsersInfo,
           })
         : await sdk.createTextMessage(text);
-      stickToBottom.current = true;
-      setMessages((prev) => appendMessages(prev, [msg]));
       setDraft("");
       picked.current.clear();
-      const { data: sent } = await sdk.sendMessage({
-        recvID: isGroup ? "" : conversation.userID,
-        groupID: isGroup ? conversation.groupID : "",
-        message: msg,
-      });
-      setMessages((prev) => appendMessages(prev, [sent]));
+      await deliver(msg);
     } catch (err) {
-      const e = err as { errMsg?: string };
-      toast.error(e?.errMsg || t("messages.sendFailed"));
+      failed(err);
     } finally {
       setSending(false);
+    }
+  };
+
+  /** Images go as pictures (previewed inline), everything else as files. */
+  const sendFile = async (file: File, asImage: boolean) => {
+    try {
+      const sdk = imStore.sdk();
+      if (asImage) {
+        const { width, height } = await imageSize(file);
+        const picture = {
+          uuid: uploadId(),
+          type: file.type,
+          size: file.size,
+          width,
+          height,
+          url: URL.createObjectURL(file),
+        };
+        const { data } = await sdk.createImageMessageByFile({
+          sourcePicture: picture,
+          bigPicture: picture,
+          snapshotPicture: picture,
+          sourcePath: "",
+          file,
+        });
+        await deliver(data);
+      } else {
+        const { data } = await sdk.createFileMessageByFile({
+          filePath: "",
+          fileName: file.name,
+          uuid: uploadId(),
+          sourceUrl: "",
+          fileSize: file.size,
+          fileType: file.type,
+          file,
+        });
+        await deliver(data);
+      }
+    } catch (err) {
+      failed(err);
+    }
+  };
+
+  const pickFiles = (files: FileList | null, asImage: boolean) => {
+    for (const f of Array.from(files ?? [])) {
+      void sendFile(f, asImage && f.type.startsWith("image/"));
     }
   };
 
@@ -198,7 +309,26 @@ export default function ChatPane({ conversation, selfID }: Props) {
             <Users size={14} /> {members.length}
           </Text>
         )}
+        {discussion && (
+          <Button
+            size="small"
+            type="link"
+            icon={<ScrollText size={14} />}
+            className={styles.headAction}
+            onClick={() => setTranscriptOpen(true)}
+          >
+            {t("messages.viewConversation")}
+          </Button>
+        )}
       </div>
+      {transcriptOpen && (
+        <Suspense fallback={null}>
+          <TranscriptDrawer
+            discussion={discussion}
+            onClose={() => setTranscriptOpen(false)}
+          />
+        </Suspense>
+      )}
       <div
         className={styles.messageList}
         ref={listRef}
@@ -234,7 +364,57 @@ export default function ChatPane({ conversation, selfID }: Props) {
           </>
         )}
       </div>
-      <div className={styles.composer}>
+      <div
+        className={styles.composer}
+        onPaste={(e) => {
+          const files = e.clipboardData?.files;
+          if (files?.length) {
+            e.preventDefault();
+            pickFiles(files, true);
+          }
+        }}
+      >
+        <div className={styles.attach}>
+          <Tooltip title={t("messages.sendImage")}>
+            <Button
+              type="text"
+              size="small"
+              icon={<ImagePlus size={16} />}
+              onClick={() => imageInput.current?.click()}
+              aria-label={t("messages.sendImage")}
+            />
+          </Tooltip>
+          <Tooltip title={t("messages.sendFile")}>
+            <Button
+              type="text"
+              size="small"
+              icon={<Paperclip size={16} />}
+              onClick={() => fileInput.current?.click()}
+              aria-label={t("messages.sendFile")}
+            />
+          </Tooltip>
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              pickFiles(e.target.files, true);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              pickFiles(e.target.files, false);
+              e.target.value = "";
+            }}
+          />
+        </div>
         <Mentions
           value={draft}
           autoSize={{ minRows: 2, maxRows: 8 }}
@@ -320,7 +500,30 @@ function MessageRow({
           atMe ? styles.bubbleAtMe : ""
         }`}
       >
-        {kind === "text" ? (
+        {kind === "image" ? (
+          <Image
+            width={200}
+            src={
+              msg.pictureElem?.snapshotPicture?.url ||
+              msg.pictureElem?.sourcePicture?.url
+            }
+            preview={{ src: msg.pictureElem?.sourcePicture?.url }}
+          />
+        ) : kind === "file" ? (
+          <a
+            className={styles.fileCard}
+            href={msg.fileElem?.sourceUrl || undefined}
+            target="_blank"
+            rel="noreferrer"
+            download={msg.fileElem?.fileName}
+          >
+            <FileText size={20} />
+            <span className={styles.fileName}>{msg.fileElem?.fileName}</span>
+            <Text type="secondary">
+              {formatBytes(msg.fileElem?.fileSize ?? 0)}
+            </Text>
+          </a>
+        ) : kind === "text" ? (
           mentionSegments(
             messageText(msg),
             msg.atTextElem?.atUsersInfo,

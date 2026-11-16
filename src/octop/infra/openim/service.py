@@ -35,7 +35,7 @@ def _nickname(row: UserRow) -> str:
     return (row.display_name or "").strip() or row.username
 
 
-def _clip(text: str, limit: int) -> str:
+def clip(text: str, limit: int) -> str:
     text = text.strip()
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -50,6 +50,10 @@ class OpenIMService:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    @property
+    def client(self) -> OpenIMClient:
+        return self._client
 
     # ── session & directory ──────────────────────────────────────────────
 
@@ -141,7 +145,7 @@ class OpenIMService:
                 locale,
                 number=req["number"],
                 title=req["title"],
-                content=_clip(req["content"], _KICKOFF_CONTENT_LIMIT),
+                content=clip(req["content"], _KICKOFF_CONTENT_LIMIT),
             )
             ex.update(
                 kind="codex_requirement",
@@ -156,10 +160,10 @@ class OpenIMService:
                 "im.topic_kickoff",
                 locale,
                 title=topic.strip(),
-                content=_clip(description, _KICKOFF_CONTENT_LIMIT),
+                content=clip(description, _KICKOFF_CONTENT_LIMIT),
             )
             ex["kind"] = "topic"
-        name = _clip(name, GROUP_NAME_LIMIT)
+        name = clip(name, GROUP_NAME_LIMIT)
         if not name:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "group name is required")
 
@@ -171,7 +175,7 @@ class OpenIMService:
             owner_user_id=owner_im,
             member_user_ids=member_ims,
             name=name,
-            introduction=_clip(description, _INTRO_LIMIT),
+            introduction=clip(description, _INTRO_LIMIT),
             ex=json.dumps(ex, ensure_ascii=False),
         )
         group_id = str(info["groupID"])

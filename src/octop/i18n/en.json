@@ -1237,6 +1237,8 @@
   },
   "im": {
     "requirement_kickoff": "Requirement {number}: {title}\n\n{content}",
-    "topic_kickoff": "Requirement: {title}\n\n{content}"
+    "topic_kickoff": "Requirement: {title}\n\n{content}",
+    "discussion_kickoff": "Discussion: {title}\n\nOpen \"View conversation\" in this group to read the original conversation (read-only).",
+    "untitled_conversation": "Untitled conversation"
   }
 }

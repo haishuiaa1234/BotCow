@@ -97,6 +97,7 @@ import {
 } from "./ChatToolDockContext";
 import ChatSidebarPanel from "./components/ChatSidebarPanel";
 import ChatTitleBar from "./components/ChatTitleBar";
+import DiscussionButton from "../Messages/DiscussionButton";
 import SessionShareMark from "./components/SessionShareMark";
 import TeamChatBadge from "./components/TeamChatBadge";
 import RemoteExpertHint from "./components/RemoteExpertHint";
@@ -1580,6 +1581,18 @@ function ChatPageInner() {
                   onDelete={handleDeleteSession}
                   forkDisabled={sessionForkDisabled}
                   forkDisabledHint={sessionForkDisabledHint}
+                  extraActions={
+                    resolvedAgentId ? (
+                      <DiscussionButton
+                        kind="chat"
+                        agentId={resolvedAgentId}
+                        threadId={activeSession.threadId}
+                        title={activeSessionTitle}
+                        canStart={activeSession.owned !== false}
+                        compact
+                      />
+                    ) : null
+                  }
                   isTeam={isTeamChat}
                   agent={activeAgent}
                 />

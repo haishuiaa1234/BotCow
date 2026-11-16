@@ -93,6 +93,19 @@ class OpenIMClient:
         info: dict[str, Any] = data["groupInfo"]
         return info
 
+    async def group_member_ids(self, group_id: str, user_ids: list[str]) -> set[str]:
+        """Which of ``user_ids`` are currently in the group."""
+        data = await self._call(
+            "/group/get_group_members_info", {"groupID": group_id, "userIDs": user_ids}
+        )
+        return {str(m["userID"]) for m in (data or {}).get("members") or []}
+
+    async def invite_to_group(self, group_id: str, user_ids: list[str]) -> None:
+        await self._call(
+            "/group/invite_user_to_group",
+            {"groupID": group_id, "invitedUserIDs": user_ids, "reason": ""},
+        )
+
     async def send_group_text(
         self, *, sender_user_id: str, sender_nickname: str, group_id: str, text: str
     ) -> None:

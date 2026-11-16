@@ -26,6 +26,7 @@ from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.control_files import ControlFileRepo
 from octop.infra.db.repos.cron import CronJobRepo
 from octop.infra.db.repos.feedback import FeedbackRepo
+from octop.infra.db.repos.im_discussions import ImDiscussionRepo
 from octop.infra.db.repos.invites import InviteRepo
 from octop.infra.db.repos.knowledge import KnowledgeRepo
 from octop.infra.db.repos.proactive_care_config import ProactiveCareConfigRepo
@@ -77,6 +78,7 @@ class RepoBundle:
     storage_backend_repo: SealedBackendRepo
     bridge_connection_repo: BridgeConnectionRepo
     codex_hub_repo: CodexHubRepo
+    im_discussion_repo: ImDiscussionRepo
     connector_repo: ConnectorRepo
     skill_package_repo: SkillPackageRepo
     published_expert_repo: PublishedExpertRepo
@@ -121,6 +123,7 @@ class RepoBundle:
             storage_backend_repo=SealedBackendRepo(BackendRepo(db), secret_repo),
             bridge_connection_repo=BridgeConnectionRepo(db),
             codex_hub_repo=CodexHubRepo(db),
+            im_discussion_repo=ImDiscussionRepo(db),
             connector_repo=ConnectorRepo(db),
             skill_package_repo=SkillPackageRepo(db),
             published_expert_repo=PublishedExpertRepo(db),
@@ -240,6 +243,10 @@ class SharedServices:
     @property
     def codex_hub_repo(self) -> CodexHubRepo:
         return self.repos.codex_hub_repo
+
+    @property
+    def im_discussion_repo(self) -> ImDiscussionRepo:
+        return self.repos.im_discussion_repo
 
     @property
     def connector_repo(self) -> ConnectorRepo:

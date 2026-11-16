@@ -1,0 +1,190 @@
+"""Group chats bound to one conversation: an expert chat thread or a Codex session.
+
+The first time someone pulls colleagues into a conversation, a group is
+created and recorded in ``im_discussions``; later invites add people to it.
+Group members (checked live in OpenIM) may read the conversation itself, even
+without access to the expert or the Codex machine.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any, Literal
+
+from octop.i18n import tr
+from octop.infra.codex_hub.policy import NodeAccess
+from octop.infra.codex_hub.relay import CodexRelay
+from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.share import snapshot_thread
+from octop.infra.db.repos.im_discussions import ImDiscussionRow
+from octop.infra.db.services import SharedServices
+from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.gateway.threads import ThreadRegistry
+from octop.infra.openim.service import GROUP_NAME_LIMIT, OpenIMService, clip, im_user_id
+from octop.infra.users.identity import User
+from octop.infra.utils.ulid import new_short_id
+
+Kind = Literal["chat", "codex"]
+
+
+class DiscussionService:
+    def __init__(
+        self,
+        im: OpenIMService,
+        services: SharedServices,
+        threads: ThreadRegistry,
+        relay: CodexRelay,
+    ) -> None:
+        self._im = im
+        self._services = services
+        self._threads = threads
+        self._relay = relay
+        self._repo = services.im_discussion_repo
+
+    # ── lookup ───────────────────────────────────────────────────────────
+
+    async def find(self, user: User, kind: Kind, thread_id: str) -> dict[str, Any] | None:
+        """The conversation's discussion, if one exists and the caller may see it."""
+        row = await asyncio.to_thread(self._repo.find, kind, thread_id)
+        if row is None:
+            return None
+        if not await self._may_open(user, row):
+            return None
+        return await self._dict(user, row)
+
+    async def by_group(self, user: User, group_id: str) -> dict[str, Any] | None:
+        row = await asyncio.to_thread(self._repo.by_group, group_id)
+        if row is None or not await self._is_member(user, row):
+            return None
+        return await self._dict(user, row)
+
+    # ── start / invite ───────────────────────────────────────────────────
+
+    async def start(
+        self,
+        user: User,
+        *,
+        kind: Kind,
+        thread_id: str,
+        member_user_ids: list[int],
+        agent_id: str | None = None,
+        node_id: str | None = None,
+        title: str = "",
+        locale: str = "zh",
+    ) -> dict[str, Any]:
+        """Create the conversation's group, or add people to the existing one."""
+        others = [uid for uid in dict.fromkeys(member_user_ids) if uid != user.id]
+        if not others:
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "pick at least one other member")
+        row = await asyncio.to_thread(self._repo.find, kind, thread_id)
+        if row is not None:
+            if not (await self._may_manage(user, row) or await self._is_member(user, row)):
+                raise OctopError(ErrorCode.FORBIDDEN, "not part of this discussion")
+            im_ids = await self._im.ensure_users(others)
+            present = await self._im.client.group_member_ids(row.group_id, im_ids)
+            missing = [i for i in im_ids if i not in present]
+            if missing:
+                await self._im.client.invite_to_group(row.group_id, missing)
+            return await self._dict(user, row)
+
+        name = await self._authorize_start(
+            user, kind=kind, thread_id=thread_id, agent_id=agent_id, node_id=node_id
+        )
+        name = clip(title or name or tr("im.untitled_conversation", locale), GROUP_NAME_LIMIT)
+        discussion_id = new_short_id()
+        owner_im, *member_ims = await self._im.ensure_users([user.id, *others])
+        info = await self._im.client.create_group(
+            owner_user_id=owner_im,
+            member_user_ids=member_ims,
+            name=name,
+            ex=json.dumps(
+                {"source": "octop", "kind": "discussion", "discussion_id": discussion_id},
+                ensure_ascii=False,
+            ),
+        )
+        group_id = str(info["groupID"])
+        row = await asyncio.to_thread(
+            lambda: self._repo.create(
+                discussion_id=discussion_id,
+                kind=kind,
+                agent_id=agent_id if kind == "chat" else None,
+                node_id=node_id if kind == "codex" else None,
+                thread_id=thread_id,
+                group_id=group_id,
+                owner_user_id=user.id,
+                title=name,
+            )
+        )
+        await self._im.client.send_group_text(
+            sender_user_id=owner_im,
+            sender_nickname=user.display_name or user.username,
+            group_id=group_id,
+            text=tr("im.discussion_kickoff", locale, title=name),
+        )
+        return await self._dict(user, row)
+
+    # ── read-only transcript ─────────────────────────────────────────────
+
+    async def require_reader(self, user: User, discussion_id: str) -> ImDiscussionRow:
+        """The discussion, if the caller may read its conversation."""
+        row = await asyncio.to_thread(self._repo.get, discussion_id)
+        if row is None or not await self._may_open(user, row):
+            raise OctopError(ErrorCode.NOT_FOUND, "discussion not found")
+        return row
+
+    async def codex_transcript(self, row: ImDiscussionRow) -> dict[str, Any]:
+        """The Codex session read live from its machine (must be online)."""
+        assert row.node_id is not None
+        return await snapshot_thread(self._relay, row.node_id, row.thread_id)
+
+    # ── access ───────────────────────────────────────────────────────────
+
+    async def _authorize_start(
+        self,
+        user: User,
+        *,
+        kind: Kind,
+        thread_id: str,
+        agent_id: str | None,
+        node_id: str | None,
+    ) -> str:
+        """Only the conversation's owner (chat) or an operator (Codex) opens it up.
+
+        Returns the conversation's own title, if it has one.
+        """
+        if kind == "chat":
+            thread = await asyncio.to_thread(self._threads.get_thread, thread_id)
+            if thread is None or thread.agent_id != agent_id or thread.user_id != user.id:
+                raise OctopError(ErrorCode.FORBIDDEN, "only the conversation owner can do this")
+            return thread.title or ""
+        if not node_id:
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "node_id is required")
+        ctx = await asyncio.to_thread(CodexHubService(self._services).node_context, user, node_id)
+        if ctx.access < NodeAccess.OPERATE:
+            raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
+        return ""
+
+    async def _may_manage(self, user: User, row: ImDiscussionRow) -> bool:
+        return row.owner_user_id == user.id
+
+    async def _is_member(self, user: User, row: ImDiscussionRow) -> bool:
+        uid = im_user_id(user.id)
+        return uid in await self._im.client.group_member_ids(row.group_id, [uid])
+
+    async def _may_open(self, user: User, row: ImDiscussionRow) -> bool:
+        return await self._may_manage(user, row) or await self._is_member(user, row)
+
+    async def _dict(self, user: User, row: ImDiscussionRow) -> dict[str, Any]:
+        return {
+            "discussion_id": row.discussion_id,
+            "kind": row.kind,
+            "agent_id": row.agent_id,
+            "node_id": row.node_id,
+            "thread_id": row.thread_id,
+            "group_id": row.group_id,
+            "conversation_id": f"sg_{row.group_id}",
+            "title": row.title,
+            "owner_user_id": row.owner_user_id,
+            "is_owner": row.owner_user_id == user.id,
+        }

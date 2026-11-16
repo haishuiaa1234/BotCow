@@ -1237,6 +1237,8 @@
   },
   "im": {
     "requirement_kickoff": "需求 {number}：{title}\n\n{content}",
-    "topic_kickoff": "需求：{title}\n\n{content}"
+    "topic_kickoff": "需求：{title}\n\n{content}",
+    "discussion_kickoff": "讨论：{title}\n\n在本群点「查看原对话」可只读查看完整对话。",
+    "untitled_conversation": "未命名对话"
   }
 }

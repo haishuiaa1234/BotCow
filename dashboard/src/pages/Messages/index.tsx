@@ -27,6 +27,7 @@ import {
   SESSION_SINGLE,
   displayText,
   latestMessage,
+  messageKind,
 } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
@@ -230,9 +231,14 @@ function ConversationRow({
 }) {
   const { t } = useTranslation();
   const latest = latestMessage(conv);
-  const preview = latest
-    ? displayText(latest, t("messages.everyone")) || t("messages.groupNotice")
-    : "";
+  const kind = latest ? messageKind(latest) : null;
+  const preview = !latest
+    ? ""
+    : kind === "image"
+    ? t("messages.imagePreview")
+    : kind === "file"
+    ? `${t("messages.filePreview")} ${latest.fileElem?.fileName ?? ""}`
+    : displayText(latest, t("messages.everyone")) || t("messages.groupNotice");
   const isGroup = conv.conversationType === SESSION_GROUP;
   return (
     <div

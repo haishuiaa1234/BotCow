@@ -7,8 +7,10 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
+from langchain_core.messages import AIMessage, HumanMessage
 
 from octop.config import OpenIMConfig
+from octop.infra.history.projection import message_inputs
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.service import OpenIMService
 from octop.infra.server import OctopServer
@@ -24,6 +26,7 @@ class FakeOpenIM:
         self.users: dict[str, str] = {}
         self.groups: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
+        self.members: dict[str, set[str]] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
@@ -53,7 +56,17 @@ class FakeOpenIM:
             assert all(m in self.users for m in members)
             group = {**body["groupInfo"], "groupID": f"g{len(self.groups) + 1}"}
             self.groups.append({**body, "groupInfo": group})
+            self.members[group["groupID"]] = set(members)
             return self._ok({"groupInfo": group})
+        if path == "/group/get_group_members_info":
+            present = self.members.get(body["groupID"], set())
+            return self._ok({"members": [{"userID": u} for u in body["userIDs"] if u in present]})
+        if path == "/group/invite_user_to_group":
+            current = self.members[body["groupID"]]
+            assert not current & set(body["invitedUserIDs"]), "already a member"
+            assert all(u in self.users for u in body["invitedUserIDs"])
+            current.update(body["invitedUserIDs"])
+            return self._ok(None)
         if path == "/msg/send_msg":
             self.messages.append(body)
             return self._ok({"serverMsgID": "m1"})
@@ -219,3 +232,173 @@ async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
         number,
     )
     assert fake.messages[-1]["content"]["content"] == f"需求 {number}：Export CSV\n\nAdd CSV export"
+
+
+async def _chat_thread(
+    client: httpx.AsyncClient, srv: OctopServer, owner: dict[str, str]
+) -> tuple[str, str]:
+    """An expert chat thread with two messages of published history."""
+    r = await client.post(
+        "/api/agents/from-expert/default", headers=owner, json={"name": "private-bot"}
+    )
+    assert r.status_code == 201, r.text
+    agent_id = r.json()["agent_id"]
+    r = await client.post(f"/api/agents/{agent_id}/threads", headers=owner)
+    assert r.status_code == 201, r.text
+    thread_id = r.json()["thread_id"]
+    assert srv.services is not None
+    repo = srv.services.thread_message_repo
+    repo.replace_all(
+        thread_id,
+        message_inputs(
+            [
+                HumanMessage(content="How do we export CSV?", id="h1"),
+                AIMessage(content="Add an export button.", id="a1"),
+            ]
+        ),
+    )
+    repo.mark_projection(thread_id, "ready")
+    return agent_id, thread_id
+
+
+async def test_chat_discussion_members_read_the_private_conversation(
+    env_with_provider: Env,
+) -> None:
+    client, srv, admin = env_with_provider
+    fake = _enable(srv)
+    alice = await create_user(client, admin, username="alice")
+    bob = await create_user(client, admin, username="bob")
+    carol = await create_user(client, admin, username="carol")
+    erin = await create_user(client, admin, username="erin")
+    ids = await _ids(client, alice)
+    agent_id, thread_id = await _chat_thread(client, srv, alice)
+
+    # Bob cannot open the private expert or its thread directly.
+    r = await client.get(f"/api/agents/{agent_id}/threads/{thread_id}/history", headers=bob)
+    assert r.status_code in (403, 404)
+    lookup = {"kind": "chat", "thread_id": thread_id}
+    r = await client.get("/api/im/discussions/lookup", params=lookup, headers=alice)
+    assert r.status_code == 200 and r.json() is None
+
+    body = {
+        "kind": "chat",
+        "agent_id": agent_id,
+        "thread_id": thread_id,
+        "member_user_ids": [ids["bob"]],
+    }
+    # Only the conversation owner can open it up.
+    r = await client.post(
+        "/api/im/discussions", json={**body, "member_user_ids": [ids["carol"]]}, headers=bob
+    )
+    assert r.status_code == 403
+    r = await client.post("/api/im/discussions", json=body, headers=alice)
+    assert r.status_code == 200, r.text
+    disc = r.json()
+    assert (disc["kind"], disc["thread_id"], disc["is_owner"]) == ("chat", thread_id, True)
+    assert disc["conversation_id"] == f"sg_{disc['group_id']}"
+    ex = json.loads(fake.groups[0]["groupInfo"]["ex"])
+    assert ex["discussion_id"] == disc["discussion_id"]
+    assert fake.messages[-1]["groupID"] == disc["group_id"]
+
+    # Bob, now a member, finds it and reads the conversation read-only.
+    r = await client.get("/api/im/discussions/lookup", params=lookup, headers=bob)
+    assert r.json()["discussion_id"] == disc["discussion_id"]
+    assert r.json()["is_owner"] is False
+    r = await client.get(f"/api/im/discussions/by-group/{disc['group_id']}", headers=bob)
+    assert r.json()["thread_id"] == thread_id
+    transcript = f"/api/im/discussions/{disc['discussion_id']}/transcript"
+    r = await client.get(transcript, headers=bob)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["kind"], out["loading"], out["has_more"]) == ("chat", False, False)
+    texts = json.dumps(out["messages"], ensure_ascii=False)
+    assert "How do we export CSV?" in texts
+    assert "Add an export button." in texts
+
+    # Outsiders see nothing.
+    r = await client.get(transcript, headers=erin)
+    assert r.status_code == 404
+    r = await client.get("/api/im/discussions/lookup", params=lookup, headers=erin)
+    assert r.json() is None
+
+    # A member pulls in Carol: same group, Bob is not invited twice.
+    r = await client.post(
+        "/api/im/discussions",
+        json={**body, "member_user_ids": [ids["carol"], ids["bob"]]},
+        headers=bob,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["group_id"] == disc["group_id"]
+    assert len(fake.groups) == 1
+    r = await client.get(transcript, headers=carol)
+    assert r.status_code == 200
+
+    # Erin, not a member, cannot add people (or reach the conversation that way).
+    r = await client.post(
+        "/api/im/discussions", json={**body, "member_user_ids": [ids["carol"]]}, headers=erin
+    )
+    assert r.status_code == 403
+
+
+async def test_chat_transcript_waits_for_history(env_with_provider: Env) -> None:
+    client, srv, admin = env_with_provider
+    _enable(srv)
+    alice = await create_user(client, admin, username="alice")
+    await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    agent_id, thread_id = await _chat_thread(client, srv, alice)
+    assert srv.services is not None
+    srv.services.thread_message_repo.mark_projection(thread_id, "running")
+    r = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "chat",
+            "agent_id": agent_id,
+            "thread_id": thread_id,
+            "member_user_ids": [ids["bob"]],
+        },
+        headers=alice,
+    )
+    discussion_id = r.json()["discussion_id"]
+    r = await client.get(f"/api/im/discussions/{discussion_id}/transcript", headers=alice)
+    assert r.json()["loading"] is True
+    assert r.json()["messages"] == []
+
+
+async def test_codex_discussion_needs_operate_access(env: Env) -> None:
+    client, srv, admin = env
+    _enable(srv)
+    codex = ["codex_hub"]
+    alice = await create_user(client, admin, username="alice", permissions=codex)
+    carol = await create_user(client, admin, username="carol", permissions=codex)
+    await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
+    tid = r.json()["team_id"]
+    r = await client.post(
+        f"/api/codex/teams/{tid}/members",
+        json={"username": "carol", "role": "viewer"},
+        headers=alice,
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/api/codex/teams/{tid}/nodes", json={"name": "laptop", "shared": True}, headers=alice
+    )
+    node_id = r.json()["node"]["node_id"]
+    body = {
+        "kind": "codex",
+        "node_id": node_id,
+        "thread_id": "t1",
+        "title": "Refactor exports",
+        "member_user_ids": [ids["bob"]],
+    }
+    # Viewers watch the machine but cannot open its sessions to others.
+    r = await client.post("/api/im/discussions", json=body, headers=carol)
+    assert r.status_code == 403
+    r = await client.post("/api/im/discussions", json=body, headers=alice)
+    assert r.status_code == 200, r.text
+    assert (r.json()["kind"], r.json()["node_id"], r.json()["title"]) == (
+        "codex",
+        node_id,
+        "Refactor exports",
+    )
