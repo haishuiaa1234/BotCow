@@ -39,7 +39,7 @@ export default function RequirementGroupButton({
         requirement={{ nodeId, threadId, label }}
         onCreated={(g) => {
           setOpen(false);
-          navigate(`/messages?group=${encodeURIComponent(g.group_id)}`);
+          navigate(`/chat?im=${encodeURIComponent(`group:${g.group_id}`)}`);
         }}
       />
     </>

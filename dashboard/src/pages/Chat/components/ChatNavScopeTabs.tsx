@@ -1,6 +1,8 @@
+import { Badge } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import cx from "classnames";
+import { useImEnabled, useImSnapshot } from "../../../context/imStore";
 import { CHAT_NAV_SCOPES, type ChatNavScope } from "../utils/chatNavScope";
 import styles from "../index.module.less";
 
@@ -25,6 +27,12 @@ const NAV_SCOPE_LABELS: Record<
     fallback: "云端",
     emptyKey: "chat.navScopeEmptyCloud",
     emptyFallback: "还没有云端协同",
+  },
+  colleagues: {
+    key: "chat.navScopeColleagues",
+    fallback: "同事",
+    emptyKey: "messages.noColleagues",
+    emptyFallback: "还没有其他同事",
   },
 };
 
@@ -84,9 +92,15 @@ export default function ChatNavScopeTabs({
   onChange: (scope: ChatNavScope) => void;
 }) {
   const { t } = useTranslation();
+  // Colleagues (workspace messaging) only once an OpenIM server is configured.
+  const imEnabled = useImEnabled();
+  const unread = useImSnapshot().unread;
+  const scopes: ChatNavScope[] = imEnabled
+    ? [...CHAT_NAV_SCOPES, "colleagues"]
+    : [...CHAT_NAV_SCOPES];
   return (
     <div className={styles.sessionScopeTabs} role="tablist">
-      {CHAT_NAV_SCOPES.map((scope) => {
+      {scopes.map((scope) => {
         const meta = NAV_SCOPE_LABELS[scope];
         const selected = value === scope;
         return (
@@ -102,6 +116,14 @@ export default function ChatNavScopeTabs({
             onClick={() => onChange(scope)}
           >
             {t(meta.key, meta.fallback)}
+            {scope === "colleagues" && unread > 0 ? (
+              <Badge
+                count={unread}
+                size="small"
+                overflowCount={99}
+                style={{ marginInlineStart: 4 }}
+              />
+            ) : null}
           </button>
         );
       })}

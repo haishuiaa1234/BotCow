@@ -13,7 +13,7 @@ import { useCurrentUser, useSetCurrentUser } from "../hooks/useCurrentUser";
 import { useUpdateStatus } from "../hooks/useUpdateStatus";
 import { prefetchRoute } from "../routes/prefetch";
 import { useServerCapabilities } from "../hooks/useServerCapabilities";
-import { useImEnabled, useImSnapshot } from "../context/imStore";
+import { useImSnapshot } from "../context/imStore";
 import { EXPAND_CHAT_RAIL_EVENT } from "../pages/Chat/chatRailEvents";
 import {
   CHAT_HISTORY_RAIL_ID,
@@ -426,7 +426,6 @@ export default function Sidebar({
   const setUser = useSetCurrentUser();
   const { hasUpdate } = useUpdateStatus();
   const { mobileEnabled } = useServerCapabilities();
-  const imEnabled = useImEnabled();
   const imUnread = useImSnapshot().unread;
   const { layoutMode, minimalPane, setMinimalPane } = useLayoutMode();
   const isMinimal = layoutMode === "minimal";
@@ -436,8 +435,8 @@ export default function Sidebar({
   const showChatRailToggle = !isMinimal;
   const chatRailOpen = showChatRailToggle && onChatPath && chatSidebarOpen;
   const catalog = useMemo(
-    () => buildNavSections(user, { mobileEnabled, imEnabled, imUnread }),
-    [user, mobileEnabled, imEnabled, imUnread],
+    () => buildNavSections(user, { mobileEnabled, imUnread }),
+    [user, mobileEnabled, imUnread],
   );
   const [savedLayout, setSavedLayout] = useState<SidebarNavLayout | null>(null);
   const [customizerOpen, setCustomizerOpen] = useState(false);

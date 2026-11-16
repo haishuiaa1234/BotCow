@@ -98,6 +98,10 @@ import {
 import ChatSidebarPanel from "./components/ChatSidebarPanel";
 import ChatTitleBar from "./components/ChatTitleBar";
 import DiscussionButton from "../Messages/DiscussionButton";
+import DiscussionDock from "../Messages/DiscussionDock";
+import ChatPane from "../Messages/ChatPane";
+import { imView, useImView } from "../Messages/dockStore";
+import { imStore, useImEnabled, useImSnapshot } from "../../context/imStore";
 import SessionShareMark from "./components/SessionShareMark";
 import TeamChatBadge from "./components/TeamChatBadge";
 import RemoteExpertHint from "./components/RemoteExpertHint";
@@ -210,6 +214,21 @@ function ChatPageInner() {
     loading: agentsLoading,
   } = useAgent();
   const resolvedAgentId = routeAgentId || activeAgentId;
+  const imConversation = useImView();
+  const imSelfID = useImSnapshot().selfID;
+  const imEnabled = useImEnabled();
+  // Colleague messages: connect up front so unread counts show in the nav.
+  useEffect(() => {
+    if (imEnabled && user) void imStore.start(user.id);
+  }, [imEnabled, user]);
+  // Phones: the nav is a drawer; close it once a colleague chat is picked.
+  useEffect(() => {
+    if (imConversation && isMobile) setSidebarOpen(false);
+  }, [imConversation, isMobile, setSidebarOpen]);
+  // Opening an expert conversation gives the main area back to it.
+  useEffect(() => {
+    imView.show(null);
+  }, [routeAgentId, threadId]);
   const hitlEnabled = useHitlEnabled(resolvedAgentId);
   const activeAgent = useMemo(
     () => agents.find((a) => a.agent_id === resolvedAgentId) ?? null,
@@ -1479,12 +1498,31 @@ function ChatPageInner() {
             dockOpen && dockMode === "bottom" && styles.chatPageWithBottomDock,
           )}
         >
+          {/* A colleague chat picked in the 同事 tab takes the main area;
+              the expert conversation stays mounted underneath. */}
+          {imConversation && imSelfID ? (
+            <div className={styles.chatMain}>
+              {isMobile && (
+                <div className={styles.mobileToolbar}>
+                  <button
+                    className={styles.menuBtn}
+                    onClick={() => setSidebarOpen(true)}
+                    aria-label={t("chat.navScopeColleagues", "同事")}
+                  >
+                    <PanelLeftOpen size={18} strokeWidth={1.8} />
+                  </button>
+                </div>
+              )}
+              <ChatPane conversation={imConversation} selfID={imSelfID} />
+            </div>
+          ) : null}
           {/* Main chat area */}
           <div
             className={cx(
               styles.chatMain,
               turnRailVisible && styles.chatMainWithTurnRail,
             )}
+            style={imConversation ? { display: "none" } : undefined}
           >
             {/* Mobile toolbar — session list + optional title + agent profile */}
             {isMobile && (
@@ -2023,6 +2061,8 @@ function ChatPageInner() {
               decisionSaved={decisionSaved}
             />
           </div>
+
+          {!imConversation && <DiscussionDock kind="chat" />}
 
           <ChatDockPanels
             isMobile={isMobile}

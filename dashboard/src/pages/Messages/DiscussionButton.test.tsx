@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import DiscussionButton from "./DiscussionButton";
+import DiscussionDock from "./DiscussionDock";
+import { discussionDock } from "./dockStore";
 
 const api = vi.hoisted(() => ({
   findDiscussion: vi.fn(),
@@ -38,6 +40,7 @@ const discussion = {
 describe("DiscussionButton", () => {
   beforeEach(() => {
     state.enabled = true;
+    discussionDock.close();
     api.findDiscussion.mockReset();
     api.startDiscussion.mockReset();
     api.contacts.mockResolvedValue([
@@ -98,8 +101,15 @@ describe("DiscussionButton", () => {
         member_user_ids: [2],
       }),
     );
-    // Opens the group chat drawer, which offers adding more people.
-    expect(await screen.findByText("messages.addPeople")).toBeTruthy();
+    // The new discussion is docked right away.
+    expect(discussionDock.get()?.discussion.discussion_id).toBe("d1");
+    expect(discussionDock.get()?.target).toEqual({
+      kind: "chat",
+      threadId: "t1",
+      agentId: "a1",
+      nodeId: undefined,
+      title: "Export CSV",
+    });
   });
 
   it("stays hidden for viewers of a conversation without a discussion", async () => {
@@ -117,18 +127,49 @@ describe("DiscussionButton", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("opens an existing discussion for its members", async () => {
+  it("docks an existing discussion beside the conversation and hides it again", async () => {
     api.findDiscussion.mockResolvedValue({ ...discussion, is_owner: false });
     render(
+      <>
+        <DiscussionButton
+          kind="codex"
+          nodeId="n1"
+          threadId="t1"
+          title="x"
+          canStart={false}
+        />
+        <DiscussionDock kind="codex" />
+        <DiscussionDock kind="chat" />
+      </>,
+    );
+    const button = await screen.findByRole("button", {
+      name: "messages.discussion",
+    });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(button);
+    // Only the Codex page's column shows it.
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByLabelText("messages.closeDiscussion"));
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("does not keep another conversation's discussion docked", async () => {
+    api.findDiscussion.mockResolvedValue(discussion);
+    discussionDock.open({
+      discussion: { ...discussion, discussion_id: "d0", thread_id: "t0" },
+      target: { kind: "chat", threadId: "t0", agentId: "a1", title: "old" },
+    });
+    render(
       <DiscussionButton
-        kind="codex"
-        nodeId="n1"
+        kind="chat"
+        agentId="a1"
         threadId="t1"
         title="x"
-        canStart={false}
+        canStart
       />,
     );
-    fireEvent.click(await screen.findByText("messages.discussion"));
-    expect(await screen.findByText("Export CSV")).toBeTruthy();
+    await waitFor(() => expect(api.findDiscussion).toHaveBeenCalled());
+    expect(discussionDock.get()).toBeNull();
   });
 });

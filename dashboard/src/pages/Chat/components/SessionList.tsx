@@ -49,6 +49,8 @@ import {
   type ChatNavScope,
 } from "../utils/chatNavScope";
 import ChatNavScopeTabs, { ChatNavScopeEmpty } from "./ChatNavScopeTabs";
+import ColleaguesPanel from "../../Messages/ColleaguesPanel";
+import { useImEnabled } from "../../../context/imStore";
 import AgentUnreadBadge from "./AgentUnreadBadge";
 import ExpertNameLabel from "./ExpertNameLabel";
 import ExpertNavActions, { ExpertPinMark } from "./ExpertNavActions";
@@ -650,6 +652,7 @@ export default function SessionList({
   const liveWorkingIds = useSessionWorkIds();
   const [searchQuery, setSearchQuery] = useState("");
   const [showingHidden, setShowingHidden] = useState(false);
+  const imEnabled = useImEnabled();
   const [editAgent, setEditAgent] = useState<OctopAgent | null>(null);
   const [navScope, setNavScope] = useState<ChatNavScope>(() =>
     initialChatNavScope(
@@ -909,11 +912,15 @@ export default function SessionList({
         </div>
       ) : null}
 
-      {agents.length > 0 ? (
+      {agents.length > 0 || imEnabled ? (
         <ChatNavScopeTabs value={navScope} onChange={setNavScope} />
       ) : null}
 
-      {agents.length === 0 ? (
+      {navScope === "colleagues" ? (
+        <div className={styles.sessionItems}>
+          <ColleaguesPanel query={searchQuery} />
+        </div>
+      ) : agents.length === 0 ? (
         <div className={styles.sessionEmptyAgents}>
           <p className={styles.sessionEmptyAgentsText}>
             {emptyAgentsCopy.text}

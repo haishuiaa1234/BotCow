@@ -86,10 +86,9 @@ describe("sidebarNav", () => {
   });
 
   it("covers every catalog key from the admin nav", () => {
-    const keys = buildNavSections(adminUser, {
-      mobileEnabled: true,
-      imEnabled: true,
-    }).flatMap((section) => section.items.map((item) => item.key));
+    const keys = buildNavSections(adminUser, { mobileEnabled: true }).flatMap(
+      (section) => section.items.map((item) => item.key),
+    );
     expect(new Set(keys)).toEqual(new Set(SIDEBAR_NAV_KEYS));
     const grouped = buildNavSections(adminUser, { mobileEnabled: true }).filter(
       (section) => section.id,

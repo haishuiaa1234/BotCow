@@ -832,6 +832,18 @@
   min-height: 0;
 }
 
+/* The session narrows when its discussion is docked on the right. */
+.chatWithDock {
+  height: 100%;
+  display: flex;
+  min-height: 0;
+
+  > .chatPane {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 .panelSplit {
   height: 100%;
   display: flex;

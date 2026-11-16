@@ -1,39 +1,9 @@
-.page {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  background: var(--fn-bg-primary);
-}
-
-.loading,
 .centered {
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-}
-
-.sidebar {
-  width: 300px;
-  flex: 0 0 300px;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--fn-border-secondary);
-  min-height: 0;
-}
-
-.sidebarHead {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--fn-border-secondary);
-}
-
-.convList {
-  flex: 1;
-  overflow-y: auto;
 }
 
 .convItem {
@@ -92,19 +62,6 @@
 .atBadge {
   color: var(--fn-color-danger);
   margin-right: 4px;
-}
-
-.main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.back {
-  display: none;
-  align-self: flex-start;
 }
 
 .chat {
@@ -247,29 +204,96 @@
   }
 }
 
+/* 同事 tab in the chat nav */
+.colleagues {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.colleaguesHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 8px;
+}
+
+.colleaguesAlert {
+  margin: 8px;
+}
+
+.titleBarBtnActive {
+  background: var(--fn-color-brand-bg);
+  color: var(--fn-color-brand);
+}
+
 .transcript {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-@media (max-width: 767px) {
-  .sidebar {
-    width: 100%;
-    flex: 1;
-    border-right: none;
+/* Discussion docked beside its conversation; the conversation narrows. */
+.dock {
+  flex: 0 0 380px;
+  width: 380px;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--fn-border-secondary);
+  background: var(--fn-bg-primary);
+  position: relative;
+  z-index: 2;
+
+  .chatHead {
+    padding: 8px 12px;
   }
 
-  .hideNarrow {
-    display: none;
+  .messageList {
+    padding: 10px 12px;
   }
 
-  .back {
-    display: inline-block;
+  .composer {
+    padding: 8px 10px 10px;
   }
 
   .row,
   .rowMine {
+    max-width: 88%;
+  }
+}
+
+.dockHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.dockActions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 767px) {
+  .row,
+  .rowMine {
     max-width: 90%;
+  }
+
+  /* No room beside the conversation on phones: cover the screen instead. */
+  .dock {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    z-index: 1000;
+    border-left: none;
   }
 }

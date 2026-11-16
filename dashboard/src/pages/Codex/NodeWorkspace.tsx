@@ -75,6 +75,7 @@ import CodexProcessSummary, {
 } from "./CodexProcessSummary";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import DiscussionButton from "../Messages/DiscussionButton";
+import DiscussionDock from "../Messages/DiscussionDock";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
 import {
@@ -1537,7 +1538,13 @@ export default function NodeWorkspace({
           </div>
         ) : (
           <div className={styles.mainBody}>
-            {pane("chat", <div className={styles.chatPane}>{chatPane}</div>)}
+            {pane(
+              "chat",
+              <div className={styles.chatWithDock}>
+                <div className={styles.chatPane}>{chatPane}</div>
+                <DiscussionDock kind="codex" />
+              </div>,
+            )}
             {pane(
               "terminal",
               session && activeRoot && isOwner ? (

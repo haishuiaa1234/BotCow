@@ -13,7 +13,6 @@ const PersonalizationPage = lazy(
 );
 const ACPPage = lazy(() => import("../pages/Agent/ACP"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
-const MessagesPage = lazy(() => import("../pages/Messages"));
 
 // Lazy-loaded pages — Control
 const RemoteDesktopPage = lazy(() => import("../pages/Control/RemoteDesktop"));
@@ -46,6 +45,16 @@ function RedirectPreserveSearch({ to }: { to: string }) {
   return <Navigate to={`${to}${location.search}${location.hash}`} replace />;
 }
 
+/** Old `/messages?group=` / `?user=` links open the 同事 tab of the chat page. */
+function MessagesRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const group = params.get("group");
+  const user = params.get("user");
+  const im = group ? `group:${group}` : user ? `user:${user}` : "people";
+  return <Navigate to={`/chat?im=${encodeURIComponent(im)}`} replace />;
+}
+
 export interface RouteConfig {
   path: string;
   element: React.ReactNode;
@@ -55,7 +64,7 @@ export interface RouteConfig {
 
 export const pathToKey: Record<string, string> = {
   "/chat": "chat",
-  "/messages": "messages",
+  "/messages": "chat",
   // Common
   "/experts": "experts",
   "/tasks": "tasks",
@@ -119,7 +128,6 @@ export const FULLSCREEN_PATHS = new Set([
   "/workbench/cloud",
   "/workbench/codex",
   "/chat",
-  "/messages",
   "/remote-desktop",
   "/remote-desktop/desktop",
   "/remote-desktop/phone",
@@ -171,7 +179,8 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/chat/:agentId", element: null, useWrapper: true },
   { path: "/chat/:agentId/:threadId", element: null, useWrapper: true },
 
-  { path: "/messages", element: <MessagesPage /> },
+  // Colleague messages moved into the chat page's 同事 tab.
+  { path: "/messages", element: <MessagesRedirect /> },
 
   // Common
   { path: "/experts", element: <ExpertsPage /> },

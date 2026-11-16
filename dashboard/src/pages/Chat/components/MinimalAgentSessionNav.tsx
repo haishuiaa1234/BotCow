@@ -42,6 +42,7 @@ import {
 } from "../utils/chatNavScope";
 import AgentUnreadBadge from "./AgentUnreadBadge";
 import ChatNavScopeTabs, { ChatNavScopeEmpty } from "./ChatNavScopeTabs";
+import ColleaguesPanel from "../../Messages/ColleaguesPanel";
 import {
   expertVisibleInNavSearch,
   matchesNavQuery,
@@ -753,8 +754,10 @@ export default function MinimalAgentSessionNav({
         />
       </div>
       <ChatNavScopeTabs value={navScope} onChange={setNavScope} />
-      {visibleAgents.length === 0 &&
-      (searching || loading || hiddenAgents.length === 0) ? (
+      {navScope === "colleagues" ? (
+        <ColleaguesPanel query={searchQuery} />
+      ) : visibleAgents.length === 0 &&
+        (searching || loading || hiddenAgents.length === 0) ? (
         searching ? (
           <div className={styles.minimalAgentEmpty}>
             {catalog.loading
