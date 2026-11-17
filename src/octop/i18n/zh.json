@@ -484,6 +484,7 @@
     "CODEX_REQUIREMENT_NOT_FOUND": "该会话还没有提交需求。",
     "CODEX_REQUIREMENT_EXISTS": "该会话已提交过需求，请使用“更新需求”。",
     "CODEX_REQUIREMENT_PLATFORM_ERROR": "需求平台提交失败。",
+    "CODEX_REQUIREMENT_ATTACHMENT_INVALID": "附件无法提交。",
     "CODEX_SHARE_NOT_FOUND": "该共享的 Codex 会话不存在或已被取消共享。",
     "CODEX_SHARE_TOO_LARGE": "这个 Codex 会话太大，无法共享（上限 20 MB）。",
     "IM_NOT_CONFIGURED": "即时通讯（OpenIM）尚未配置，请联系管理员。",

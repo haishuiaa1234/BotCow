@@ -25,7 +25,32 @@ const draft: CodexRequirementDraft = {
   title: [{ value: "J147 小结填充", source: "thread" }],
   description: [{ value: "把小结填进报告", source: "userMessage" }],
   acceptance_criteria: [],
+  files: [],
+  ai: "ok",
 };
+
+const aiDraft: CodexRequirementDraft = {
+  hospital_project_id: [{ value: "J147", source: "labeled" }],
+  title: [
+    { value: "AI 标题一", source: "ai" },
+    { value: "AI 标题二", source: "ai" },
+    { value: "AI 标题三", source: "ai" },
+  ],
+  description: [
+    { value: "AI 说明一", source: "ai" },
+    { value: "AI 说明二", source: "ai" },
+  ],
+  acceptance_criteria: [],
+  files: [
+    {
+      path: "d:/work/化疗报告模板.docx",
+      name: "化疗报告模板.docx",
+      hint: "reportTemplates",
+    },
+  ],
+  ai: "ok",
+};
+let currentDraft = draft;
 
 const ticket = (body: CodexRequirementBody): CodexRequirement => ({
   requirement_id: "r1",
@@ -47,7 +72,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
     getRequirement: async () => stored,
-    getRequirementDraft: async () => draft,
+    getRequirementDraft: async () => currentDraft,
     submitRequirement: async (
       _n: string,
       _t: string,
@@ -82,6 +107,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
   beforeEach(() => {
     calls.length = 0;
     stored = null;
+    currentDraft = draft;
   });
 
   it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {
@@ -124,6 +150,10 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
             title: "J147 小结填充",
             description: "把小结填进报告",
             acceptance_criteria: "",
+            source_url: `${window.location.origin}/workbench/codex?node=n1&thread=t1`,
+            document: null,
+            report_templates: [],
+            positive_examples: [],
           },
         },
       ]),
@@ -141,6 +171,69 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(screen.getByText(/submitted · bob/)).toBeTruthy();
     expect(button("codexHub.requirement.update").disabled).toBe(false);
     expect(button("codexHub.requirement.withdraw").disabled).toBe(false);
+  });
+
+  it("offers AI summaries, accepts typed text, and attaches conversation files and uploads", async () => {
+    currentDraft = aiDraft;
+    render(
+      <ThreadRequirement
+        teamId="tm1"
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(button("codexHub.requirement.submit"));
+
+    // Pick the second AI title; ignore the AI descriptions and type one.
+    fireEvent.click(await screen.findByText("AI 标题二"));
+    expect(screen.getByDisplayValue("AI 标题二")).toBeTruthy();
+    expect(screen.getByText("AI 说明一")).toBeTruthy();
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        "codexHub.requirement.descriptionPlaceholder",
+      ),
+      { target: { value: "我自己写的说明" } },
+    );
+
+    // Report templates: pick the file the conversation names.
+    const selects = document.querySelectorAll(".ant-select-selector");
+    fireEvent.mouseDown(selects[1]);
+    fireEvent.click((await screen.findAllByText("化疗报告模板.docx")).at(-1)!);
+    // Positive examples: upload from this computer.
+    const inputs = document.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[2], {
+      target: { files: [new File(["hello"], "阳性.xlsx")] },
+    });
+    expect(
+      await screen.findByText(
+        /codexHub\.requirement\.attachments\.uploaded · 阳性\.xlsx/,
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(button("codexHub.requirement.next"));
+    expect(
+      await screen.findByText("codexHub.requirement.confirmHint"),
+    ).toBeTruthy();
+    fireEvent.click(button("codexHub.requirement.confirmSubmit"));
+    await waitFor(() =>
+      expect(calls).toEqual([
+        {
+          op: "submit",
+          body: {
+            hospital_project_id: "J147",
+            title: "AI 标题二",
+            description: "我自己写的说明",
+            acceptance_criteria: "",
+            source_url: `${window.location.origin}/workbench/codex?team=tm1&node=n1&thread=t1`,
+            document: null,
+            report_templates: [{ path: "d:/work/化疗报告模板.docx" }],
+            positive_examples: [{ name: "阳性.xlsx", content: "aGVsbG8=" }],
+          },
+        },
+      ]),
+    );
   });
 
   it("updates an existing requirement and keeps viewers read-only", async () => {

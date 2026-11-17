@@ -82,6 +82,8 @@ export interface CodexRequirement {
     hospital_project_id?: string | null;
     /** Platform scoring total (scorePassed / scoreRejected events). */
     score?: number | null;
+    /** Attached file names (submitted event). */
+    attachments?: string[] | null;
   }[];
   created_by: string | null;
   created_at: number;
@@ -93,27 +95,60 @@ export interface CodexRequirementBody {
   content: string;
 }
 
-/** Fields sent to the requirement platform when submitting. */
-export interface CodexRequirementSubmitBody {
+/** Text fields sent to the requirement platform when submitting. */
+export interface CodexRequirementText {
   hospital_project_id: string;
   title: string;
   description: string;
   acceptance_criteria: string;
 }
 
-export type CodexRequirementField = keyof CodexRequirementSubmitBody;
+/** An attachment: a file the conversation names (`path`) or an upload. */
+export interface CodexRequirementFile {
+  path?: string;
+  name?: string;
+  /** Uploaded bytes as base64, no `data:` prefix. */
+  content?: string;
+}
+
+export interface CodexRequirementSubmitBody extends CodexRequirementText {
+  /** Link to the conversation, appended to the description as 需求原文. */
+  source_url?: string;
+  document?: CodexRequirementFile | null;
+  report_templates?: CodexRequirementFile[];
+  positive_examples?: CodexRequirementFile[];
+}
+
+export type CodexRequirementField = keyof CodexRequirementText;
 
 export interface CodexDraftCandidate {
   value: string;
-  /** Where it was found in the conversation. */
+  /** `ai` for a model summary, otherwise where it was found in the conversation. */
   source: string;
 }
 
-/** Candidates per field read from the thread, best first. */
+export type CodexAttachmentSlot =
+  | "document"
+  | "reportTemplates"
+  | "positiveExamples";
+
+/** A file the conversation names, on the Codex machine. */
+export interface CodexDraftFile {
+  path: string;
+  name: string;
+  /** Slot the file name suggests, or "". */
+  hint: CodexAttachmentSlot | "";
+}
+
+/** Candidates per field (best first) and the files the conversation names. */
 export type CodexRequirementDraft = Record<
   CodexRequirementField,
   CodexDraftCandidate[]
->;
+> & {
+  files: CodexDraftFile[];
+  /** Whether the model summary of titles / descriptions succeeded. */
+  ai: "ok" | "failed" | "unavailable";
+};
 
 const requirementPath = (nodeId: string, threadId: string) =>
   `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;

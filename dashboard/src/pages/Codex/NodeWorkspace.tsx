@@ -228,6 +228,8 @@ export interface InitialThread {
   id: string;
   name: string | null;
   cwd: string | null;
+  /** An existing thread (opened from a link) rather than one just forked. */
+  existing?: boolean;
 }
 
 export default function NodeWorkspace({
@@ -611,6 +613,11 @@ export default function NodeWorkspace({
     if (!initialThread || !socketOpen || !online) return;
     if (initialRef.current === initialThread.id) return;
     initialRef.current = initialThread.id;
+    if (initialThread.existing) {
+      setTab("chat");
+      void openThread(initialThread.id);
+      return;
+    }
     const summary: ThreadSummary = {
       id: initialThread.id,
       name: initialThread.name,
@@ -628,7 +635,7 @@ export default function NodeWorkspace({
     setItems([]);
     setError(null);
     setLocked(false);
-  }, [initialThread, socketOpen, online]);
+  }, [initialThread, socketOpen, online, openThread]);
 
   useEffect(() => {
     setShareInfo(null);
@@ -1246,6 +1253,7 @@ export default function NodeWorkspace({
               threadId ? (
                 <>
                   <ThreadRequirement
+                    teamId={node.team_id}
                     nodeId={node.node_id}
                     threadId={threadId}
                     canOperate

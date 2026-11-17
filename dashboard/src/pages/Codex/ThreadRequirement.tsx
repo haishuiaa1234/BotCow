@@ -43,6 +43,8 @@ const FLOW: CodexRequirementStatus[] = [
 ];
 
 interface Props {
+  /** Team of the machine; lets the requirement link back to this conversation. */
+  teamId?: string;
   nodeId: string;
   threadId: string;
   canOperate: boolean;
@@ -60,6 +62,7 @@ interface Props {
  * Sits after the composer's model picker.
  */
 export default function ThreadRequirement({
+  teamId,
   nodeId,
   threadId,
   canOperate,
@@ -162,6 +165,7 @@ export default function ThreadRequirement({
 
       <RequirementSubmitModal
         open={mode === "submit"}
+        teamId={teamId}
         nodeId={nodeId}
         threadId={threadId}
         defaultTitle={defaultTitle}
@@ -325,6 +329,11 @@ export default function ThreadRequirement({
                       {e.score != null
                         ? ` · ${t("codexHub.requirement.score", {
                             score: e.score,
+                          })}`
+                        : ""}
+                      {e.attachments?.length
+                        ? ` · ${t("codexHub.requirement.attachments.count", {
+                            count: e.attachments.length,
                           })}`
                         : ""}
                       <Text type="secondary">

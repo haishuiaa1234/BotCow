@@ -148,6 +148,20 @@ export default function CodexHubPage({
 
   const canConnect = !!team && team.my_role !== "viewer";
 
+  // A requirement's 需求原文 link: ?team=…&node=…&thread=… opens that thread.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const linkedNode = q.get("node");
+    const linkedThread = q.get("thread");
+    if (!linkedNode || !linkedThread) return;
+    const linkedTeam = q.get("team");
+    if (linkedTeam) setTeamId(linkedTeam);
+    setPendingOpen({
+      nodeId: linkedNode,
+      thread: { id: linkedThread, name: null, cwd: null, existing: true },
+    });
+  }, []);
+
   useEffect(() => {
     if (pendingOpen && nodes.some((n) => n.node_id === pendingOpen.nodeId)) {
       setNodeId(pendingOpen.nodeId);

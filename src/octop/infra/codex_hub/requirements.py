@@ -6,14 +6,22 @@ One ticket per (node, thread). With ``requirement_platform.token`` configured,
 in ``codex_requirements``. Without a token, ``LocalRequirementPlatform`` issues
 a placeholder number and nothing leaves Octop. Edits and withdrawals stay local:
 the platform's change endpoints are not wired yet.
+
+Title and description candidates come from the host model (``requirement_ai``)
+ahead of the ones found verbatim in the thread. Attachments are files the
+conversation names (read from the machine at submit time) or uploads.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
+import logging
+import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -22,11 +30,14 @@ import httpx
 from octop.config import RequirementPlatformConfig
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
 from octop.infra.codex_hub.policy import NodeAccess
+from octop.infra.codex_hub.requirement_ai import suggest
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
     DESCRIPTION_MAX,
     TITLE_MAX,
+    allowed_file,
     extract_draft,
+    thread_files,
 )
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.db.repos._base import now_ts
@@ -36,12 +47,45 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_short_id
 
+logger = logging.getLogger(__name__)
+
 # Lifecycle shown in the dashboard, in order; ``rejected`` ends it early.
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
 # Stored ``content`` = description, then this header and the acceptance criteria.
 CRITERIA_HEADER = "【验收条件】"
 # The platform scores synchronously before answering; that took over a minute in testing.
 _TIMEOUT = 300.0
+# Appended to the description: a link back to the conversation it came from.
+SOURCE_LABEL = "需求原文："
+SOURCE_LINK_TEXT = "查看 Codex 会话"
+_URL_MAX = 2000
+_MB = 1024 * 1024
+# Platform limits per attachment slot: (max files, max bytes per file).
+ATTACHMENT_SLOTS = {
+    "document": (1, 20 * _MB),
+    "reportTemplates": (30, 20 * _MB),
+    "positiveExamples": (30, 50 * _MB),
+}
+_MAX_CANDIDATES = 8
+
+
+@dataclass(frozen=True)
+class AttachmentIn:
+    """A file to attach: a ``path`` the conversation names, or an upload's base64."""
+
+    name: str = ""
+    path: str = ""
+    content: str = ""
+
+
+@dataclass(frozen=True)
+class Attachment:
+    name: str
+    size: int
+    content: str
+
+    def payload(self) -> dict[str, Any]:
+        return {"name": self.name, "size": self.size, "content": self.content}
 
 
 @dataclass(frozen=True)
@@ -50,6 +94,7 @@ class RequirementDraft:
     title: str
     description: str
     acceptance_criteria: str = ""
+    attachments: dict[str, tuple[Attachment, ...]] = field(default_factory=dict)
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -60,7 +105,17 @@ class RequirementDraft:
         }
         if self.acceptance_criteria:
             body["acceptanceCriteria"] = self.acceptance_criteria
+        for slot, files in self.attachments.items():
+            if not files:
+                continue
+            if slot == "document":
+                body[slot] = {"format": "file", "encoding": "base64", **files[0].payload()}
+            else:
+                body[slot] = [f.payload() for f in files]
         return body
+
+    def attachment_names(self) -> list[str]:
+        return [f.name for files in self.attachments.values() for f in files]
 
 
 @dataclass(frozen=True)
@@ -156,12 +211,30 @@ class RequirementService:
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
 
     async def draft(
-        self, user: User, node_id: str, thread_id: str, relay: RpcCaller
-    ) -> dict[str, list[dict[str, str]]]:
-        """Candidates for each submit field, read from the thread's conversation."""
+        self, user: User, node_id: str, thread_id: str, relay: RpcCaller, models: Any = None
+    ) -> dict[str, Any]:
+        """Candidates for each submit field and the files the conversation names.
+
+        ``ai`` reports the model summary: ``ok``, ``failed`` (thread candidates
+        only), or ``unavailable`` (no model runtime).
+        """
         self.require_operate(user, node_id)
         thread, turns = await read_thread(relay, node_id, thread_id)
-        return extract_draft(thread if isinstance(thread, dict) else {}, turns)
+        meta = thread if isinstance(thread, dict) else {}
+        out: dict[str, Any] = dict(extract_draft(meta, turns))
+        out["files"] = thread_files(meta, turns)
+        out["ai"] = "unavailable"
+        if models is not None:
+            try:
+                ai = await suggest(models, turns)
+            except Exception:
+                logger.warning("requirement summary failed node=%s", node_id, exc_info=True)
+                out["ai"] = "failed"
+            else:
+                out["ai"] = "ok"
+                for name in ("title", "description"):
+                    out[name] = _merge(ai[name], out[name])
+        return out
 
     async def submit(
         self,
@@ -173,6 +246,9 @@ class RequirementService:
         title: str,
         description: str,
         acceptance_criteria: str = "",
+        source_url: str = "",
+        attachments: dict[str, list[AttachmentIn]] | None = None,
+        relay: RpcCaller | None = None,
     ) -> dict[str, Any]:
         self.require_operate(user, node_id)
         repo = self._services.codex_hub_repo
@@ -181,13 +257,21 @@ class RequirementService:
         draft = RequirementDraft(
             hospital_project_id=_clean(hospital_project_id, 64),
             title=_clean(title, TITLE_MAX),
-            description=_clean(description, DESCRIPTION_MAX),
+            description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
+            attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
         )
         receipt = await self._platform.submit(
             draft, idempotency_key=idempotency_key(node_id, thread_id, draft)
         )
-        events = [_event("submitted", user, hospital_project_id=draft.hospital_project_id)]
+        events = [
+            _event(
+                "submitted",
+                user,
+                hospital_project_id=draft.hospital_project_id,
+                attachments=draft.attachment_names() or None,
+            )
+        ]
         if receipt.scoring_passed is not None:
             events.append(
                 _event(
@@ -269,6 +353,79 @@ class RequirementService:
             "created_at": row.created_at,
             "updated_at": row.updated_at,
         }
+
+
+def with_source(description: str, source_url: str) -> str:
+    """Append the link to the conversation the requirement came from."""
+    url = (source_url or "").strip()
+    if not url:
+        return description
+    if len(url) > _URL_MAX or not re.match(r"^https?://[^\s()<>]+$", url):
+        raise OctopError(ErrorCode.FORBIDDEN, "source_url must be an http(s) URL", status=400)
+    return f"{description}\n\n{SOURCE_LABEL}[{SOURCE_LINK_TEXT}]({url})"
+
+
+async def _load_attachments(
+    relay: RpcCaller | None,
+    node_id: str,
+    thread_id: str,
+    given: dict[str, list[AttachmentIn]],
+) -> dict[str, tuple[Attachment, ...]]:
+    """Read / decode every attachment and enforce the platform's limits."""
+    out: dict[str, tuple[Attachment, ...]] = {}
+    files: list[dict[str, str]] | None = None
+    for slot, items in given.items():
+        if slot not in ATTACHMENT_SLOTS:
+            raise _attachment_error(f"unknown attachment slot {slot}")
+        max_count, max_bytes = ATTACHMENT_SLOTS[slot]
+        if len(items) > max_count:
+            raise _attachment_error(f"{slot}: at most {max_count} file(s)")
+        loaded: list[Attachment] = []
+        for item in items:
+            name, content = item.name.strip(), item.content
+            if item.path:
+                if relay is None:
+                    raise _attachment_error(f"{item.path}: machine unavailable")
+                if files is None:
+                    thread, turns = await read_thread(relay, node_id, thread_id)
+                    files = thread_files(thread if isinstance(thread, dict) else {}, turns)
+                path = allowed_file(item.path, files)
+                if path is None:
+                    raise _attachment_error(f"{item.path}: not named in this conversation")
+                name = name or path.rsplit("/", 1)[-1]
+                try:
+                    res = await relay.call(node_id, "fs/readFile", {"path": path})
+                except Exception as exc:  # noqa: BLE001 - reported to the user
+                    raise _attachment_error(f"{name}: {exc}") from exc
+                data = res.get("dataBase64") if isinstance(res, dict) else None
+                content = data if isinstance(data, str) else ""
+            if not name or len(name) > 255:
+                raise _attachment_error("attachment name must be 1-255 characters")
+            try:
+                size = len(base64.b64decode(content, validate=True))
+            except (binascii.Error, ValueError) as exc:
+                raise _attachment_error(f"{name}: content is not base64") from exc
+            if size == 0:
+                raise _attachment_error(f"{name}: file is empty")
+            if size > max_bytes:
+                raise _attachment_error(f"{name}: larger than {max_bytes // _MB} MB")
+            loaded.append(Attachment(name=name, size=size, content=content))
+        out[slot] = tuple(loaded)
+    return out
+
+
+def _merge(ai: list[str], found: list[dict[str, str]]) -> list[dict[str, str]]:
+    merged = [{"value": v, "source": "ai"} for v in ai]
+    merged += [c for c in found if c["value"] not in ai]
+    return merged[:_MAX_CANDIDATES]
+
+
+def _attachment_error(reason: str) -> OctopError:
+    return OctopError(
+        ErrorCode.CODEX_REQUIREMENT_ATTACHMENT_INVALID,
+        f"attachment: {reason}",
+        details={"reason": reason},
+    )
 
 
 def compose_content(description: str, acceptance_criteria: str) -> str:

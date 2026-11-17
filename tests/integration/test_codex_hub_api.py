@@ -619,3 +619,62 @@ async def test_thread_requirement_draft_reads_the_conversation(env: Env) -> None
     assert draft["title"][0] == {"value": "J147 小结自动填充", "source": "thread"}
     assert draft["description"][0]["value"].startswith("医院项目号：J147")
     assert draft["acceptance_criteria"] == [{"value": "为空时隐藏标题。", "source": "user"}]
+    assert draft["ai"] in ("failed", "unavailable")  # no model provider in tests
+    assert draft["files"] == []
+
+
+@pytest.mark.asyncio
+async def test_thread_requirement_submit_reads_attachments_and_links_the_source(
+    env: Env,
+) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement"
+    body = {
+        "hospital_project_id": "J147",
+        "title": "小结自动填充",
+        "description": "把 Consultation_Brief 填进检测小结。",
+        "source_url": "https://octop.example/workbench/codex?node=n&thread=t1",
+        "report_templates": [{"path": r"D:\work\模板.docx"}],
+        "positive_examples": [{"name": "阳性.xlsx", "content": "aGVsbG8="}],
+    }
+    thread = {
+        "thread": {
+            "id": "t1",
+            "cwd": r"D:\work",
+            "turns": [
+                {
+                    "items": [
+                        {
+                            "type": "userMessage",
+                            "content": [{"type": "text", "text": r"模板见 D:\work\模板.docx"}],
+                        }
+                    ]
+                }
+            ],
+        }
+    }
+
+    async with _connector(client, ctx["token"]) as conn:
+        await _online(conn)
+        # A path the conversation never names is refused before anything is read.
+        bad = {**body, "report_templates": [{"path": "D:/secret/other.docx"}]}
+        task = asyncio.create_task(client.post(path, json=bad, headers=ctx["bob"]))
+        await _reply(conn, await _expect_rpc(conn, "thread/read"), thread)
+        r = await task
+        assert r.status_code == 400, r.text
+        assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_ATTACHMENT_INVALID"
+
+        task = asyncio.create_task(client.post(path, json=body, headers=ctx["bob"]))
+        await _reply(conn, await _expect_rpc(conn, "thread/read"), thread)
+        rpc = await _expect_rpc(conn, "fs/readFile")
+        assert rpc["params"] == {"path": "d:/work/模板.docx"}
+        await _reply(conn, rpc, {"dataBase64": "ZG9jeA=="})
+        r = await task
+    assert r.status_code == 200, r.text
+    req = r.json()
+    assert req["content"] == (
+        "把 Consultation_Brief 填进检测小结。\n\n"
+        "需求原文：[查看 Codex 会话](https://octop.example/workbench/codex?node=n&thread=t1)"
+    )
+    assert req["events"][0]["attachments"] == ["模板.docx", "阳性.xlsx"]

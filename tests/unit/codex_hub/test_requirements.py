@@ -9,13 +9,16 @@ import httpx
 import pytest
 
 from octop.config import RequirementPlatformConfig
-from octop.infra.codex_hub.requirement_draft import extract_draft
+from octop.infra.codex_hub.requirement_ai import parse_suggestions, suggest
+from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
+    Attachment,
     HttpRequirementPlatform,
     LocalRequirementPlatform,
     RequirementDraft,
     idempotency_key,
     platform_from_config,
+    with_source,
 )
 from octop.infra.errors import ErrorCode, OctopError
 
@@ -159,3 +162,93 @@ async def test_http_platform_reports_the_platform_error() -> None:
         await platform.submit(draft, idempotency_key="k")
     assert err.value.code == ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR
     assert err.value.details["reason"] == "HTTP 422: 医院项目号不存在"
+
+
+def test_thread_files_lists_named_documents_newest_first() -> None:
+    turns = [
+        {
+            "items": [
+                {
+                    "type": "userMessage",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": r"模板在 D:\work\J147\化疗报告模板.docx，"
+                            "示例见 docs/阳性示例.xlsx，代码在 src/app.py，密钥在 /a/.env",
+                        },
+                        {"type": "localImage", "path": "C:/shots/位置.png"},
+                    ],
+                },
+                {"type": "fileChange", "changes": [{"path": "/repo/预期报告.pdf"}]},
+            ]
+        }
+    ]
+    files = thread_files({"cwd": r"D:\work"}, turns)
+    assert [(f["path"], f["hint"]) for f in files] == [
+        ("/repo/预期报告.pdf", "positiveExamples"),
+        ("d:/work/docs/阳性示例.xlsx", "positiveExamples"),
+        ("d:/work/J147/化疗报告模板.docx", "reportTemplates"),
+        ("c:/shots/位置.png", ""),
+    ]
+    assert files[2]["name"] == "化疗报告模板.docx"
+    assert allowed_file(r"D:\WORK\J147\化疗报告模板.docx", files) == (
+        "d:/work/J147/化疗报告模板.docx"
+    )
+    assert allowed_file("D:/work/other.docx", files) is None
+
+
+def test_parse_suggestions_keeps_three_distinct_values() -> None:
+    raw = (
+        "<think>…</think>```json\n"
+        '{"titles": ["A", "A", "B", "C", "D"], "descriptions": ["d1", 3, " "]}\n```'
+    )
+    assert parse_suggestions(raw) == {"title": ["A", "B", "C"], "description": ["d1"]}
+    assert parse_suggestions("no json") == {"title": [], "description": []}
+
+
+@pytest.mark.asyncio
+async def test_suggest_sends_the_conversation_to_the_host_model() -> None:
+    prompts: list[str] = []
+
+    class _Access:
+        async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+            prompts.append(prompt)
+            return '{"titles": ["J147 小结"], "descriptions": ["填充小结"]}'
+
+    class _Models:
+        def get(self, _spec: str | None) -> _Access:
+            return _Access()
+
+    out = await suggest(_Models(), _turns(("user", "J147 检测小结自动填充")))
+    assert out == {"title": ["J147 小结"], "description": ["填充小结"]}
+    assert "[用户]\nJ147 检测小结自动填充" in prompts[0]
+    assert await suggest(_Models(), []) == {"title": [], "description": []}
+
+
+def test_payload_carries_attachments_in_platform_shape() -> None:
+    doc = Attachment(name="需求.docx", size=3, content="YWJj")
+    draft = RequirementDraft(
+        hospital_project_id="J147",
+        title="t",
+        description="d",
+        attachments={"document": (doc,), "reportTemplates": (), "positiveExamples": (doc,)},
+    )
+    body = draft.payload()
+    assert body["document"] == {
+        "format": "file",
+        "encoding": "base64",
+        "name": "需求.docx",
+        "size": 3,
+        "content": "YWJj",
+    }
+    assert "reportTemplates" not in body
+    assert body["positiveExamples"] == [{"name": "需求.docx", "size": 3, "content": "YWJj"}]
+
+
+def test_with_source_appends_a_link_and_rejects_other_schemes() -> None:
+    assert with_source("d", "") == "d"
+    assert with_source("d", "https://x.example/a?b=1") == (
+        "d\n\n需求原文：[查看 Codex 会话](https://x.example/a?b=1)"
+    )
+    with pytest.raises(OctopError):
+        with_source("d", "javascript:alert(1)")

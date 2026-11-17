@@ -34,9 +34,14 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
-from octop.infra.codex_hub.requirements import RequirementService, platform_from_config
+from octop.infra.codex_hub.requirements import (
+    AttachmentIn,
+    RequirementService,
+    platform_from_config,
+)
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.errors import OctopError
+from octop.infra.text_assist import require_host_models
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 
@@ -144,6 +149,19 @@ class RequirementBody(BaseModel):
     content: str = Field(..., min_length=1, max_length=10000, description="Requirement details")
 
 
+class RequirementFileIn(BaseModel):
+    path: str = Field(
+        default="",
+        max_length=4096,
+        description="A file the conversation names (read from the machine at submit time)",
+    )
+    name: str = Field(default="", max_length=255, description="File name; defaults to the path's")
+    content: str = Field(default="", description="Uploaded file bytes as base64 (no data: prefix)")
+
+    def to_in(self) -> AttachmentIn:
+        return AttachmentIn(name=self.name, path=self.path, content=self.content)
+
+
 class RequirementSubmitBody(BaseModel):
     hospital_project_id: str = Field(
         ..., min_length=1, max_length=64, description="Hospital project number, e.g. J147"
@@ -155,13 +173,37 @@ class RequirementSubmitBody(BaseModel):
     acceptance_criteria: str = Field(
         default="", max_length=5000, description="Inputs and expected report results"
     )
+    source_url: str = Field(
+        default="",
+        max_length=2000,
+        description="Link to the conversation; appended to the description as 需求原文",
+    )
+    document: RequirementFileIn | None = Field(
+        default=None, description="Requirement document (Word / PDF), at most one, 20 MB"
+    )
+    report_templates: list[RequirementFileIn] = Field(
+        default_factory=list, description="Report templates to modify, up to 30 × 20 MB"
+    )
+    positive_examples: list[RequirementFileIn] = Field(
+        default_factory=list,
+        description="Test inputs / positive examples / expected reports, up to 30 × 50 MB",
+    )
 
 
 class DraftCandidateOut(BaseModel):
     value: str
     source: str = Field(
-        description="Where it was found: labeled / mentioned / thread / firstMessage / "
-        "userMessage / allUserMessages / user / assistant"
+        description="Where it came from: ai (model summary) / labeled / mentioned / thread / "
+        "firstMessage / userMessage / allUserMessages / user / assistant"
+    )
+
+
+class DraftFileOut(BaseModel):
+    path: str = Field(description="Absolute path on the machine")
+    name: str
+    hint: str = Field(
+        description="Attachment slot the name suggests: document / reportTemplates / "
+        "positiveExamples, or empty"
     )
 
 
@@ -170,6 +212,10 @@ class RequirementDraftOut(BaseModel):
     title: list[DraftCandidateOut]
     description: list[DraftCandidateOut]
     acceptance_criteria: list[DraftCandidateOut]
+    files: list[DraftFileOut] = Field(description="Files the conversation names, newest first")
+    ai: Literal["ok", "failed", "unavailable"] = Field(
+        description="Whether the model summary of titles / descriptions succeeded"
+    )
 
 
 class RequirementEventOut(BaseModel):
@@ -180,6 +226,7 @@ class RequirementEventOut(BaseModel):
     by: str | None = None
     hospital_project_id: str | None = None
     score: float | None = Field(default=None, description="Platform scoring total")
+    attachments: list[str] | None = Field(default=None, description="Attached file names")
 
 
 class RequirementOut(BaseModel):
@@ -517,9 +564,11 @@ async def get_requirement(
 @router.get(
     _REQ_PATH + "/draft",
     summary="Prefill a requirement from the thread's conversation",
-    description="Operate access required; the machine must be online. Each field lists the "
-    "candidates found in the conversation, best first — several mean the user picks one. "
-    "Fields the conversation never mentions come back empty.",
+    description="Operate access required; the machine must be online. Each field lists "
+    "candidates, best first — several mean the user picks one. Titles and descriptions start "
+    "with the host model's summaries (`source: ai`), then text found in the conversation. "
+    "`files` lists the attachment-like files the conversation names. Slow: the summary is a "
+    "model call.",
     response_model=RequirementDraftOut,
 )
 async def requirement_draft(
@@ -528,7 +577,11 @@ async def requirement_draft(
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementDraftOut:
-    draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server))
+    try:
+        models = require_host_models(server)
+    except OctopError:
+        models = None
+    draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server), models)
     return RequirementDraftOut.model_validate(draft)
 
 
@@ -539,7 +592,9 @@ async def requirement_draft(
     "With `requirement_platform.token` configured the ticket is created on the requirement "
     "platform (archive mode) and its number and scoring are returned; a platform failure is "
     "502 `CODEX_REQUIREMENT_PLATFORM_ERROR` with the reason. Without a token the number is "
-    "a local placeholder.",
+    "a local placeholder. Attachments named by `path` must be files the conversation names; "
+    "they are read from the machine. Invalid attachments are 400 "
+    "`CODEX_REQUIREMENT_ATTACHMENT_INVALID`.",
     response_model=RequirementOut,
 )
 async def submit_requirement(
@@ -557,6 +612,13 @@ async def submit_requirement(
         title=body.title,
         description=body.description,
         acceptance_criteria=body.acceptance_criteria,
+        source_url=body.source_url,
+        attachments={
+            "document": [body.document.to_in()] if body.document else [],
+            "reportTemplates": [f.to_in() for f in body.report_templates],
+            "positiveExamples": [f.to_in() for f in body.positive_examples],
+        },
+        relay=_relay(server),
     )
     return RequirementOut(**req)
 

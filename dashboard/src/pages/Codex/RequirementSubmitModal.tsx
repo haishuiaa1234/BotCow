@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -7,24 +7,30 @@ import {
   Input,
   Modal,
   Radio,
+  Select,
   Space,
   Spin,
   Tag,
   Typography,
+  Upload,
 } from "antd";
+import { Upload as UploadIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
+  type CodexAttachmentSlot,
   type CodexDraftCandidate,
   type CodexRequirement,
   type CodexRequirementDraft,
   type CodexRequirementField,
-  type CodexRequirementSubmitBody,
+  type CodexRequirementFile,
+  type CodexRequirementText,
 } from "../../api/modules/codexHub";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
+import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
 
-const { Paragraph, Text } = Typography;
+const { Paragraph, Text, Link } = Typography;
 
 const FIELDS: CodexRequirementField[] = [
   "hospital_project_id",
@@ -33,15 +39,44 @@ const FIELDS: CodexRequirementField[] = [
   "acceptance_criteria",
 ];
 
+const MB = 1024 * 1024;
+/** Platform limits per attachment slot. */
+const SLOTS: { slot: CodexAttachmentSlot; max: number; bytes: number }[] = [
+  { slot: "document", max: 1, bytes: 20 * MB },
+  { slot: "reportTemplates", max: 30, bytes: 20 * MB },
+  { slot: "positiveExamples", max: 30, bytes: 50 * MB },
+];
+
 const EMPTY_DRAFT: CodexRequirementDraft = {
   hospital_project_id: [],
   title: [],
   description: [],
   acceptance_criteria: [],
+  files: [],
+  ai: "unavailable",
 };
+
+/** A file uploaded from this browser. */
+interface UploadedFile {
+  uid: string;
+  name: string;
+  content: string;
+}
+
+type SlotMap<T> = Record<CodexAttachmentSlot, T>;
+const emptySlots = <T,>(make: () => T): SlotMap<T> => ({
+  document: make(),
+  reportTemplates: make(),
+  positiveExamples: make(),
+});
+
+interface Review extends CodexRequirementText {
+  files: SlotMap<string[]>;
+}
 
 interface Props {
   open: boolean;
+  teamId?: string;
   nodeId: string;
   threadId: string;
   /** Title fallback when the conversation yields none (the thread name). */
@@ -50,13 +85,28 @@ interface Props {
   onSubmitted: (req: CodexRequirement) => void;
 }
 
+/** Dashboard link that opens this conversation (the requirement's 需求原文). */
+export function conversationUrl(
+  teamId: string | undefined,
+  nodeId: string,
+  threadId: string,
+): string {
+  const q = new URLSearchParams();
+  if (teamId) q.set("team", teamId);
+  q.set("node", nodeId);
+  q.set("thread", threadId);
+  return `${window.location.origin}/workbench/codex?${q.toString()}`;
+}
+
 /**
- * Submit a thread's requirement to the requirement platform: fields are read
- * from the conversation, the user picks among several matches, reviews the
- * result on a confirm step, then submits.
+ * Submit a thread's requirement to the requirement platform. Titles and
+ * descriptions are AI summaries of the conversation (plus text found in it)
+ * to pick from or overwrite; attachments are files the conversation names or
+ * uploads. The user reviews everything on a confirm step, then submits.
  */
 export default function RequirementSubmitModal({
   open,
+  teamId,
   nodeId,
   threadId,
   defaultTitle,
@@ -64,21 +114,30 @@ export default function RequirementSubmitModal({
   onSubmitted,
 }: Props) {
   const { t } = useTranslation();
-  const [form] = Form.useForm<CodexRequirementSubmitBody>();
+  const [form] = Form.useForm<CodexRequirementText>();
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<CodexRequirementDraft>(EMPTY_DRAFT);
   const [draftError, setDraftError] = useState<unknown>(null);
   const fallbackTitle = useRef(defaultTitle);
   fallbackTitle.current = defaultTitle;
   const [picked, setPicked] = useState<Partial<Record<string, number>>>({});
-  const [review, setReview] = useState<CodexRequirementSubmitBody | null>(null);
+  const [paths, setPaths] = useState<SlotMap<string[]>>(() =>
+    emptySlots(() => []),
+  );
+  const [uploads, setUploads] = useState<SlotMap<UploadedFile[]>>(() =>
+    emptySlots(() => []),
+  );
+  const [review, setReview] = useState<Review | null>(null);
   const [saving, setSaving] = useState(false);
+  const sourceUrl = conversationUrl(teamId, nodeId, threadId);
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setReview(null);
     setPicked({});
+    setPaths(emptySlots(() => []));
+    setUploads(emptySlots(() => []));
     setDraftError(null);
     setDraft(EMPTY_DRAFT);
     form.resetFields();
@@ -89,7 +148,7 @@ export default function RequirementSubmitModal({
         if (!alive) return;
         setDraft(d);
         // One match prefills the field; several wait for the user's choice.
-        const values: Partial<CodexRequirementSubmitBody> = {};
+        const values: Partial<CodexRequirementText> = {};
         for (const field of FIELDS) {
           if (d[field].length === 1) values[field] = d[field][0].value;
         }
@@ -110,33 +169,108 @@ export default function RequirementSubmitModal({
     // Load once per opening; a renamed thread must not wipe what the user typed.
   }, [open, nodeId, threadId, form]);
 
+  const fileName = useMemo(() => {
+    const names = new Map(draft.files.map((f) => [f.path, f.name]));
+    return (path: string) => names.get(path) ?? path.split("/").pop() ?? path;
+  }, [draft.files]);
+
   const pick = (field: CodexRequirementField, index: number) => {
     setPicked((prev) => ({ ...prev, [field]: index }));
     form.setFieldValue(field, draft[field][index].value);
     void form.validateFields([field]).catch(() => undefined);
   };
 
+  const count = (slot: CodexAttachmentSlot) =>
+    paths[slot].length + uploads[slot].length;
+
+  const choosePaths = (slot: CodexAttachmentSlot, next: string[]) => {
+    const { max } = SLOTS.find((s) => s.slot === slot)!;
+    if (max === 1) {
+      // The single document: a picked file replaces an upload.
+      setPaths((p) => ({ ...p, [slot]: next.slice(-1) }));
+      if (next.length) setUploads((u) => ({ ...u, [slot]: [] }));
+      return;
+    }
+    if (next.length + uploads[slot].length > max) {
+      message.warning(
+        t("codexHub.requirement.attachments.tooMany", { count: max }),
+      );
+      return;
+    }
+    setPaths((p) => ({ ...p, [slot]: next }));
+  };
+
+  const addUpload = async (slot: CodexAttachmentSlot, file: File) => {
+    const { max, bytes } = SLOTS.find((s) => s.slot === slot)!;
+    if (file.size > bytes) {
+      message.error(
+        t("codexHub.requirement.attachments.tooLarge", {
+          name: file.name,
+          mb: bytes / MB,
+        }),
+      );
+      return;
+    }
+    if (max > 1 && count(slot) >= max) {
+      message.warning(
+        t("codexHub.requirement.attachments.tooMany", { count: max }),
+      );
+      return;
+    }
+    try {
+      const content = dataUrlBase64(await readAsDataUrl(file));
+      const entry = {
+        uid: `${Date.now()}-${file.name}`,
+        name: file.name,
+        content,
+      };
+      setUploads((u) => ({
+        ...u,
+        [slot]: max === 1 ? [entry] : [...u[slot], entry],
+      }));
+      if (max === 1) setPaths((p) => ({ ...p, [slot]: [] }));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
+  };
+
   const toReview = async () => {
     // Invalid fields show their own errors.
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
+    const files = emptySlots<string[]>(() => []);
+    for (const { slot } of SLOTS) {
+      files[slot] = [
+        ...paths[slot].map(fileName),
+        ...uploads[slot].map((u) => u.name),
+      ];
+    }
     setReview({
       hospital_project_id: values.hospital_project_id.trim(),
       title: values.title.trim(),
       description: values.description.trim(),
       acceptance_criteria: (values.acceptance_criteria ?? "").trim(),
+      files,
     });
   };
+
+  const attachments = (slot: CodexAttachmentSlot): CodexRequirementFile[] => [
+    ...paths[slot].map((path) => ({ path })),
+    ...uploads[slot].map((u) => ({ name: u.name, content: u.content })),
+  ];
 
   const submit = async () => {
     if (!review) return;
     setSaving(true);
     try {
-      const saved = await codexHubApi.submitRequirement(
-        nodeId,
-        threadId,
-        review,
-      );
+      const { files: _files, ...text } = review;
+      const saved = await codexHubApi.submitRequirement(nodeId, threadId, {
+        ...text,
+        source_url: sourceUrl,
+        document: attachments("document")[0] ?? null,
+        report_templates: attachments("reportTemplates"),
+        positive_examples: attachments("positiveExamples"),
+      });
       onSubmitted(saved);
       message.success(
         t("codexHub.requirement.submitted", { number: saved.number }),
@@ -150,6 +284,8 @@ export default function RequirementSubmitModal({
 
   const label = (field: CodexRequirementField) =>
     t(`codexHub.requirement.fields.${field}`);
+  const slotLabel = (slot: CodexAttachmentSlot) =>
+    t(`codexHub.requirement.attachments.${slot}`);
 
   const choices = (field: CodexRequirementField) => {
     const list: CodexDraftCandidate[] = draft[field];
@@ -176,13 +312,16 @@ export default function RequirementSubmitModal({
                 c.value
               ) : (
                 <span>
-                  <Tag style={{ marginInlineEnd: 6 }}>
+                  <Tag
+                    color={c.source === "ai" ? "purple" : undefined}
+                    style={{ marginInlineEnd: 6 }}
+                  >
                     {t(`codexHub.requirement.sources.${c.source}`, {
                       defaultValue: c.source,
                     })}
                   </Tag>
                   <Paragraph
-                    ellipsis={{ rows: 2 }}
+                    ellipsis={{ rows: 3, expandable: true, symbol: "…" }}
                     style={{
                       display: "inline",
                       margin: 0,
@@ -205,6 +344,85 @@ export default function RequirementSubmitModal({
       ? t("codexHub.requirement.draftNone")
       : undefined;
 
+  const attachmentField = (slot: CodexAttachmentSlot) => {
+    const { max } = SLOTS.find((s) => s.slot === slot)!;
+    // Files whose names suggest this slot come first.
+    const files = [...draft.files].sort(
+      (a, b) => Number(b.hint === slot) - Number(a.hint === slot),
+    );
+    return (
+      <Form.Item
+        key={slot}
+        label={slotLabel(slot)}
+        extra={t(`codexHub.requirement.attachments.${slot}Hint`)}
+      >
+        <Space.Compact style={{ width: "100%" }}>
+          <Select
+            mode="multiple"
+            allowClear
+            style={{ flex: 1, minWidth: 0 }}
+            value={paths[slot]}
+            onChange={(next: string[]) => choosePaths(slot, next)}
+            placeholder={
+              files.length
+                ? t("codexHub.requirement.attachments.pick")
+                : t("codexHub.requirement.attachments.noFiles")
+            }
+            disabled={!files.length}
+            maxTagCount={max === 1 ? 1 : undefined}
+            optionFilterProp="label"
+            options={files.map((f) => ({
+              value: f.path,
+              label: f.name,
+              title: f.path,
+            }))}
+            optionRender={(opt) => (
+              <span title={String(opt.data.title)}>
+                {opt.label}
+                <Text
+                  type="secondary"
+                  style={{ marginInlineStart: 8, fontSize: 12 }}
+                >
+                  {String(opt.data.title)}
+                </Text>
+              </span>
+            )}
+          />
+          <Upload
+            multiple={max > 1}
+            showUploadList={false}
+            beforeUpload={(file) => {
+              void addUpload(slot, file);
+              return false;
+            }}
+          >
+            <Button icon={<UploadIcon size={14} />}>
+              {t("codexHub.requirement.attachments.upload")}
+            </Button>
+          </Upload>
+        </Space.Compact>
+        {uploads[slot].length > 0 && (
+          <div style={{ marginTop: 6 }}>
+            {uploads[slot].map((u) => (
+              <Tag
+                key={u.uid}
+                closable
+                onClose={() =>
+                  setUploads((cur) => ({
+                    ...cur,
+                    [slot]: cur[slot].filter((x) => x.uid !== u.uid),
+                  }))
+                }
+              >
+                {t("codexHub.requirement.attachments.uploaded")} · {u.name}
+              </Tag>
+            ))}
+          </div>
+        )}
+      </Form.Item>
+    );
+  };
+
   const required = [
     {
       required: true,
@@ -213,10 +431,16 @@ export default function RequirementSubmitModal({
     },
   ];
 
+  const sourceLink = (
+    <Link href={sourceUrl} target="_blank" rel="noreferrer">
+      {t("codexHub.requirement.sourceLink")}
+    </Link>
+  );
+
   return (
     <Modal
       open={open}
-      width={720}
+      width={760}
       title={t("codexHub.requirement.submitTitle")}
       onCancel={onClose}
       destroyOnHidden
@@ -257,6 +481,18 @@ export default function RequirementSubmitModal({
             message={t("codexHub.requirement.draftFailed", {
               reason: apiErrorMessage(draftError, t("codexHub.failed"), t),
             })}
+          />
+        )}
+        {draftError == null && !loading && !review && draft.ai !== "ok" && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t(
+              draft.ai === "failed"
+                ? "codexHub.requirement.aiFailed"
+                : "codexHub.requirement.aiUnavailable",
+            )}
           />
         )}
         <Form
@@ -308,6 +544,13 @@ export default function RequirementSubmitModal({
               <Text type="secondary">{extra("acceptance_criteria")}</Text>
             )}
           </Form.Item>
+          {SLOTS.map(({ slot }) => attachmentField(slot))}
+          <Form.Item
+            label={t("codexHub.requirement.source")}
+            extra={t("codexHub.requirement.sourceHint")}
+          >
+            {sourceLink}
+          </Form.Item>
         </Form>
         {review && (
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -330,6 +573,22 @@ export default function RequirementSubmitModal({
                   )}
                 </Descriptions.Item>
               ))}
+              {SLOTS.map(({ slot }) => (
+                <Descriptions.Item key={slot} label={slotLabel(slot)}>
+                  {review.files[slot].length ? (
+                    review.files[slot].map((name, i) => (
+                      <Tag key={i}>{name}</Tag>
+                    ))
+                  ) : (
+                    <Text type="secondary">
+                      {t("codexHub.requirement.attachments.none")}
+                    </Text>
+                  )}
+                </Descriptions.Item>
+              ))}
+              <Descriptions.Item label={t("codexHub.requirement.source")}>
+                {sourceLink}
+              </Descriptions.Item>
             </Descriptions>
           </Space>
         )}
