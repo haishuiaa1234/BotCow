@@ -7995,7 +7995,7 @@
       "projectIdPlaceholder": "e.g. J147; must already exist on the platform",
       "descriptionPlaceholder": "Which report and position to change, which data field to use, the fill rule, and how empty values are handled",
       "criteriaPlaceholder": "Input data and the expected report for each case (normal, empty, …); missing criteria lower the score",
-      "extracting": "Reading the conversation and summarizing it with AI — this can take a while…",
+      "extracting": "Reading project IDs and files from the conversation — you can start typing…",
       "draftFailed": "Could not read this conversation: {{reason}} Fill the form in by hand.",
       "draftNone": "Not found in the conversation; fill it in by hand",
       "chooseCandidates": "{{count}} candidates — pick one or type your own below (you can still edit it)",
@@ -8080,7 +8080,8 @@
         "type": "Screenshots must be PNG, JPEG, GIF or WebP",
         "tooMany": "At most {{count}} screenshots"
       },
-      "aiPartial": "Part of the AI summary failed ({{reason}}); the parts that worked are shown."
+      "aiPartial": "Part of the AI summary failed ({{reason}}); the parts that worked are shown.",
+      "aiLoading": "AI is summarizing — you can type meanwhile"
     },
     "failed": "Something went wrong",
     "done": "Done",

@@ -7,9 +7,10 @@ in ``codex_requirements``. Without a token, ``LocalRequirementPlatform`` issues
 a placeholder number and nothing leaves Octop. Edits and withdrawals stay local:
 the platform's change endpoints are not wired yet.
 
-Title and description candidates come from the host model (``requirement_ai``)
-ahead of the ones found verbatim in the thread. Attachments are files the
-conversation names (read from the machine at submit time) or uploads.
+The draft (text found in the thread, files it names) comes back at once; AI
+candidates (``requirement_ai``) are requested per field separately so the user
+can keep typing while they arrive. Attachments are files the conversation
+names (read from the machine at submit time) or uploads.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import httpx
 from octop.config import RequirementPlatformConfig
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
 from octop.infra.codex_hub.policy import NodeAccess
-from octop.infra.codex_hub.requirement_ai import suggest
+from octop.infra.codex_hub.requirement_ai import AiField, suggest_field
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
     DESCRIPTION_MAX,
@@ -68,7 +69,6 @@ ATTACHMENT_SLOTS = {
     "reportTemplates": (30, 20 * _MB),
     "positiveExamples": (30, 50 * _MB),
 }
-_MAX_CANDIDATES = 8
 # Screenshots are referenced from the text as ![说明]({{image:<ref>}}).
 _IMAGE_REF = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _IMAGE_TYPES = frozenset({"png", "jpg", "jpeg", "gif", "webp"})
@@ -222,45 +222,51 @@ class RequirementService:
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
 
     async def draft(
-        self, user: User, node_id: str, thread_id: str, relay: RpcCaller, models: Any = None
+        self, user: User, node_id: str, thread_id: str, relay: RpcCaller
     ) -> dict[str, Any]:
-        """Candidates for each submit field and the files the conversation names.
-
-        ``ai`` reports the model summary: ``ok`` (at least one call answered),
-        ``failed`` (thread candidates only), or ``unavailable`` (no model
-        runtime). ``ai_error`` names why calls failed, even when some answered.
-        """
+        """Candidates found verbatim in the thread and the files it names (fast, no model)."""
         self.require_operate(user, node_id)
         thread, turns = await read_thread(relay, node_id, thread_id)
         meta = thread if isinstance(thread, dict) else {}
         out: dict[str, Any] = dict(extract_draft(meta, turns))
         out["files"] = thread_files(meta, turns)
-        out["ai"] = "unavailable"
-        out["ai_error"] = ""
+        return out
+
+    async def suggestions(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        name: AiField,
+        relay: RpcCaller,
+        models: Any,
+    ) -> dict[str, Any]:
+        """AI candidates for one field; a model failure is reported, not raised."""
+        self.require_operate(user, node_id)
+        out: dict[str, Any] = {"field": name, "candidates": [], "available": models is not None}
+        out["error"] = ""
         if models is None:
             return out
+        thread, turns = await read_thread(relay, node_id, thread_id)
         started = time.monotonic()
         try:
-            ai = await suggest(models, turns)
+            ai = await suggest_field(models, turns, name)
         except Exception as exc:
-            logger.warning("requirement summary failed node=%s", node_id, exc_info=True)
-            out["ai"] = "failed"
-            out["ai_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            logger.warning("requirement %s summary failed node=%s", name, node_id, exc_info=True)
+            out["error"] = f"{type(exc).__name__}: {exc}"[:300]
             return out
         logger.info(
-            "requirement summary node=%s calls=%d failed=%d took=%.1fs",
+            "requirement %s summary node=%s calls=%d failed=%d took=%.1fs",
+            name,
             node_id,
             ai.calls,
             len(ai.errors),
             time.monotonic() - started,
         )
         if ai.errors:
-            logger.warning("requirement summary errors node=%s: %s", node_id, ai.errors)
-            out["ai_error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
-        out["ai"] = "failed" if ai.failed else "ok"
-        out["title"] = _merge(ai.title, out["title"])
-        out["description"] = _merge(ai.description, out["description"])
-        out["acceptance_criteria"] = _merge(ai.acceptance_criteria, out["acceptance_criteria"])
+            logger.warning("requirement %s summary errors node=%s: %s", name, node_id, ai.errors)
+            out["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
+        out["candidates"] = ai.values
         return out
 
     async def submit(
@@ -447,12 +453,6 @@ async def _load_attachments(
             loaded.append(Attachment(name=name, size=size, content=content, ref=ref))
         out[slot] = tuple(loaded)
     return out
-
-
-def _merge(ai: list[str], found: list[dict[str, str]]) -> list[dict[str, str]]:
-    merged = [{"value": v, "source": "ai"} for v in ai]
-    merged += [c for c in found if c["value"] not in ai]
-    return merged[:_MAX_CANDIDATES]
 
 
 def _attachment_error(reason: str) -> OctopError:

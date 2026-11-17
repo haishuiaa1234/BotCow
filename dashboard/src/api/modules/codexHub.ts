@@ -152,11 +152,20 @@ export type CodexRequirementDraft = Record<
   CodexDraftCandidate[]
 > & {
   files: CodexDraftFile[];
-  /** Whether the model summary of titles / descriptions succeeded. */
-  ai: "ok" | "failed" | "unavailable";
-  /** Why model calls failed (some or all); empty otherwise. */
-  ai_error?: string;
 };
+
+/** Fields the host model summarizes. */
+export type CodexAiField = "title" | "description" | "acceptance_criteria";
+
+/** AI candidates for one field (`/suggestions/{field}`). */
+export interface CodexRequirementSuggestions {
+  field: CodexAiField;
+  candidates: string[];
+  /** False when no host model is configured. */
+  available: boolean;
+  /** Why model calls failed (some or all); empty otherwise. */
+  error: string;
+}
 
 const requirementPath = (nodeId: string, threadId: string) =>
   `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;
@@ -260,6 +269,14 @@ export const codexHubApi = {
   getRequirementDraft: (nodeId: string, threadId: string) =>
     request<CodexRequirementDraft>(
       `${requirementPath(nodeId, threadId)}/draft`,
+    ),
+  getRequirementSuggestions: (
+    nodeId: string,
+    threadId: string,
+    field: CodexAiField,
+  ) =>
+    request<CodexRequirementSuggestions>(
+      `${requirementPath(nodeId, threadId)}/suggestions/${field}`,
     ),
   submitRequirement: (
     nodeId: string,

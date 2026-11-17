@@ -512,6 +512,11 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     assert r.status_code == 403
     r = await client.get(f"{path}/draft", headers=ctx["carol"])
     assert r.status_code == 403
+    # AI summaries: operators only, and only the three summarized fields.
+    r = await client.get(f"{path}/suggestions/title", headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.get(f"{path}/suggestions/hospital_project_id", headers=ctx["bob"])
+    assert r.status_code == 422
     r = await client.get(path, headers=ctx["dave"])
     assert r.status_code == 404
 
@@ -619,7 +624,6 @@ async def test_thread_requirement_draft_reads_the_conversation(env: Env) -> None
     assert draft["title"][0] == {"value": "J147 小结自动填充", "source": "thread"}
     assert draft["description"][0]["value"].startswith("医院项目号：J147")
     assert draft["acceptance_criteria"] == [{"value": "为空时隐藏标题。", "source": "user"}]
-    assert draft["ai"] in ("failed", "unavailable")  # no model provider in tests
     assert draft["files"] == []
 
 

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from octop.config import RequirementPlatformConfig
-from octop.infra.codex_hub.requirement_ai import parse_block, parse_titles, suggest
+from octop.infra.codex_hub.requirement_ai import parse_block, parse_titles, suggest_field
 from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
     Attachment,
@@ -238,27 +238,30 @@ class _Models:
 
 
 @pytest.mark.asyncio
-async def test_suggest_runs_every_field_in_parallel() -> None:
+async def test_each_field_runs_its_styles_in_parallel() -> None:
+    turns = _turns(("user", "J147 检测小结自动填充"))
     models = _Models()
-    out = await suggest(models, _turns(("user", "J147 检测小结自动填充")))
-    assert out.title == ["J147 小结", "J147 检测小结填充"]
-    assert out.description == ["填充小结（简要版）", "填充小结（其他）"]
-    # "无" (nothing in the conversation) is dropped; duplicates collapse.
-    assert out.acceptance_criteria == ["当小结为空时，报告隐藏小结"]
-    # 1 title call + 3 description styles + 3 criteria styles, all at once.
-    assert (out.calls, out.errors, out.failed) == (7, [], False)
-    assert len(models.prompts) == 7 and models.peak == 7
+    out = await suggest_field(models, turns, "title")
+    assert (out.values, out.calls) == (["J147 小结", "J147 检测小结填充"], 1)
+    models = _Models()
+    out = await suggest_field(models, turns, "description")
+    assert out.values == ["填充小结（简要版）", "填充小结（其他）"]
+    assert (out.calls, out.errors, models.peak) == (3, [], 3)
     assert all("[用户]\nJ147 检测小结自动填充" in p for p in models.prompts)
-    assert (await suggest(models, [])).calls == 0
+    # "无" (nothing verifiable in the conversation) is dropped; duplicates collapse.
+    out = await suggest_field(_Models(), turns, "acceptance_criteria")
+    assert out.values == ["当小结为空时，报告隐藏小结"]
+    assert (await suggest_field(_Models(), [], "title")).calls == 0
 
 
 @pytest.mark.asyncio
-async def test_suggest_keeps_answers_when_some_calls_fail() -> None:
-    out = await suggest(_Models(fail_detail=True), _turns(("user", "J147 检测小结自动填充")))
-    assert out.title and len(out.description) == 2 and out.acceptance_criteria
+async def test_suggest_field_keeps_answers_when_some_calls_fail() -> None:
+    turns = _turns(("user", "J147 检测小结自动填充"))
+    out = await suggest_field(_Models(fail_detail=True), turns, "description")
+    assert len(out.values) == 2
     assert out.errors == ["RuntimeError: upstream 500"] and not out.failed
-    out = await suggest(_Models(fail_all=True), _turns(("user", "J147 检测小结自动填充")))
-    assert out.failed and len(out.errors) == 7
+    out = await suggest_field(_Models(fail_all=True), turns, "description")
+    assert out.failed and out.values == [] and len(out.errors) == 3
 
 
 def test_payload_carries_attachments_in_platform_shape() -> None:

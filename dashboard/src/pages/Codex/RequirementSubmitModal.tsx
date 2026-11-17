@@ -21,6 +21,7 @@ import { FileText, FileUp, ImagePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
+  type CodexAiField,
   type CodexAttachmentSlot,
   type CodexDraftCandidate,
   type CodexRequirement,
@@ -43,6 +44,27 @@ const FIELDS: CodexRequirementField[] = [
   "description",
   "acceptance_criteria",
 ];
+/** Fields the host model summarizes, each requested on its own. */
+const AI_FIELDS: CodexAiField[] = [
+  "title",
+  "description",
+  "acceptance_criteria",
+];
+const isAiField = (f: CodexRequirementField): f is CodexAiField =>
+  (AI_FIELDS as string[]).includes(f);
+
+/** One field's AI summary as it arrives. */
+interface AiState {
+  status: "loading" | "done" | "unavailable";
+  candidates: string[];
+  error: string;
+}
+const aiLoading = (): Record<CodexAiField, AiState> => ({
+  title: { status: "loading", candidates: [], error: "" },
+  description: { status: "loading", candidates: [], error: "" },
+  acceptance_criteria: { status: "loading", candidates: [], error: "" },
+});
+
 /** Text fields that may cite screenshots. */
 type ImageField = "description" | "acceptance_criteria";
 
@@ -63,7 +85,6 @@ const EMPTY_DRAFT: CodexRequirementDraft = {
   description: [],
   acceptance_criteria: [],
   files: [],
-  ai: "unavailable",
 };
 
 /** A file uploaded from this browser. */
@@ -149,7 +170,9 @@ export default function RequirementSubmitModal({
   const [draftError, setDraftError] = useState<unknown>(null);
   const fallbackTitle = useRef(defaultTitle);
   fallbackTitle.current = defaultTitle;
-  const [picked, setPicked] = useState<Partial<Record<string, number>>>({});
+  const [ai, setAi] = useState(aiLoading);
+  // The picked candidate's text (indices shift as AI candidates arrive).
+  const [picked, setPicked] = useState<Partial<Record<string, string>>>({});
   const [paths, setPaths] = useState<SlotMap<string[]>>(() =>
     emptySlots(() => []),
   );
@@ -177,8 +200,18 @@ export default function RequirementSubmitModal({
     setShots([]);
     setDraftError(null);
     setDraft(EMPTY_DRAFT);
+    setAi(aiLoading());
     form.resetFields();
     setLoading(true);
+    // Fill only what the user has not typed meanwhile — nothing here blocks input.
+    const fillEmpty = (values: Partial<CodexRequirementText>) => {
+      for (const field of Object.keys(values) as CodexRequirementField[]) {
+        const value = values[field];
+        if (!String(form.getFieldValue(field) ?? "").trim()) {
+          form.setFieldValue(field, value);
+        }
+      }
+    };
     codexHubApi
       .getRequirementDraft(nodeId, threadId)
       .then((d) => {
@@ -192,18 +225,46 @@ export default function RequirementSubmitModal({
         if (!values.title && d.title.length === 0) {
           values.title = fallbackTitle.current.slice(0, 200);
         }
-        form.setFieldsValue(values);
+        fillEmpty(values);
       })
       .catch((err: unknown) => {
         if (!alive) return;
         setDraftError(err ?? new Error("draft failed"));
-        form.setFieldsValue({ title: fallbackTitle.current.slice(0, 200) });
+        fillEmpty({ title: fallbackTitle.current.slice(0, 200) });
       })
       .finally(() => alive && setLoading(false));
+    // AI summaries arrive per field, in the background; they never fill a field.
+    for (const field of AI_FIELDS) {
+      codexHubApi
+        .getRequirementSuggestions(nodeId, threadId, field)
+        .then((res) => {
+          if (!alive) return;
+          setAi((cur) => ({
+            ...cur,
+            [field]: {
+              status: res.available ? "done" : "unavailable",
+              candidates: res.candidates,
+              error: res.error,
+            },
+          }));
+        })
+        .catch((err: unknown) => {
+          if (!alive) return;
+          setAi((cur) => ({
+            ...cur,
+            [field]: {
+              status: "done",
+              candidates: [],
+              error: apiErrorMessage(err, t("codexHub.failed"), t),
+            },
+          }));
+        });
+    }
     return () => {
       alive = false;
     };
     // Load once per opening; a renamed thread must not wipe what the user typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, nodeId, threadId, form]);
 
   const fileName = useMemo(() => {
@@ -212,9 +273,18 @@ export default function RequirementSubmitModal({
   }, [draft.files]);
   const threadImages = draft.files.filter((f) => IMAGE_RE.test(f.name));
 
-  const pick = (field: CodexRequirementField, index: number) => {
-    setPicked((prev) => ({ ...prev, [field]: index }));
-    form.setFieldValue(field, draft[field][index].value);
+  /** AI candidates first, then the text found in the conversation. */
+  const candidates = (field: CodexRequirementField): CodexDraftCandidate[] => {
+    const fromAi = isAiField(field) ? ai[field].candidates : [];
+    return [
+      ...fromAi.map((value) => ({ value, source: "ai" })),
+      ...draft[field].filter((c) => !fromAi.includes(c.value)),
+    ];
+  };
+
+  const pick = (field: CodexRequirementField, value: string) => {
+    setPicked((prev) => ({ ...prev, [field]: value }));
+    form.setFieldValue(field, value);
     void form.validateFields([field]).catch(() => undefined);
   };
 
@@ -383,25 +453,60 @@ export default function RequirementSubmitModal({
   const slotLabel = (slot: CodexAttachmentSlot) =>
     t(`codexHub.requirement.attachments.${slot}`);
 
+  /** One field's AI progress: still running, failed, or no model. */
+  const aiStatus = (field: CodexRequirementField) => {
+    if (!isAiField(field)) return null;
+    const state = ai[field];
+    if (state.status === "loading") {
+      return (
+        <div className={styles.requirementAi}>
+          <Spin size="small" />
+          <Text type="secondary">{t("codexHub.requirement.aiLoading")}</Text>
+        </div>
+      );
+    }
+    if (state.status === "unavailable") {
+      return (
+        <Text type="secondary" className={styles.requirementAi}>
+          {t("codexHub.requirement.aiUnavailable")}
+        </Text>
+      );
+    }
+    if (!state.error) return null;
+    return (
+      <Text type="warning" className={styles.requirementAi}>
+        {t(
+          state.candidates.length
+            ? "codexHub.requirement.aiPartial"
+            : "codexHub.requirement.aiFailed",
+          { reason: state.error },
+        )}
+      </Text>
+    );
+  };
+
   const choices = (field: CodexRequirementField) => {
-    const list: CodexDraftCandidate[] = draft[field];
-    if (list.length < 2) return null;
+    const list = candidates(field);
+    const status = aiStatus(field);
+    // A single conversation match was prefilled; AI candidates always show.
+    if (list.length < 2 && !list.some((c) => c.source === "ai")) return status;
     const short = field === "hospital_project_id";
     return (
       <div style={{ marginBottom: 8 }}>
+        {status}
         <Text type="warning">
           {t("codexHub.requirement.chooseCandidates", { count: list.length })}
         </Text>
         <Radio.Group
           style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}
           value={picked[field]}
-          onChange={(e) => pick(field, e.target.value as number)}
+          onChange={(e) => pick(field, e.target.value as string)}
           optionType={short ? "button" : "default"}
         >
           {list.map((c, i) => (
             <Radio
               key={i}
-              value={i}
+              value={c.value}
               style={short ? undefined : { width: "100%", alignItems: "start" }}
             >
               {short ? (
@@ -436,7 +541,10 @@ export default function RequirementSubmitModal({
   };
 
   const extra = (field: CodexRequirementField) =>
-    !loading && draftError == null && draft[field].length === 0
+    !loading &&
+    draftError == null &&
+    candidates(field).length === 0 &&
+    (!isAiField(field) || ai[field].status !== "loading")
       ? t("codexHub.requirement.draftNone")
       : undefined;
 
@@ -630,18 +738,23 @@ export default function RequirementSubmitModal({
         ) : (
           <Space>
             <Button onClick={onClose}>{t("common.cancel")}</Button>
-            <Button
-              type="primary"
-              disabled={loading}
-              onClick={() => void toReview()}
-            >
+            <Button type="primary" onClick={() => void toReview()}>
               {t("codexHub.requirement.next")}
             </Button>
           </Space>
         )
       }
     >
-      <Spin spinning={loading} tip={t("codexHub.requirement.extracting")}>
+      <div>
+        {loading && !review && (
+          <Alert
+            type="info"
+            showIcon
+            icon={<Spin size="small" />}
+            style={{ marginBottom: 12 }}
+            message={t("codexHub.requirement.extracting")}
+          />
+        )}
         {draftError != null && !review && (
           <Alert
             type="warning"
@@ -652,24 +765,6 @@ export default function RequirementSubmitModal({
             })}
           />
         )}
-        {draftError == null &&
-          !loading &&
-          !review &&
-          (draft.ai !== "ok" || !!draft.ai_error) && (
-            <Alert
-              type={draft.ai === "failed" ? "warning" : "info"}
-              showIcon
-              style={{ marginBottom: 12 }}
-              message={t(
-                draft.ai === "failed"
-                  ? "codexHub.requirement.aiFailed"
-                  : draft.ai === "ok"
-                  ? "codexHub.requirement.aiPartial"
-                  : "codexHub.requirement.aiUnavailable",
-                { reason: draft.ai_error || "-" },
-              )}
-            />
-          )}
         <input
           ref={imageInput}
           type="file"
@@ -769,7 +864,7 @@ export default function RequirementSubmitModal({
             </Descriptions>
           </Space>
         )}
-      </Spin>
+      </div>
     </Modal>
   );
 }

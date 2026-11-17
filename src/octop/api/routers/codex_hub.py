@@ -230,11 +230,13 @@ class RequirementDraftOut(BaseModel):
     description: list[DraftCandidateOut]
     acceptance_criteria: list[DraftCandidateOut]
     files: list[DraftFileOut] = Field(description="Files the conversation names, newest first")
-    ai: Literal["ok", "failed", "unavailable"] = Field(
-        description="Whether the model summary of titles / descriptions succeeded "
-        "(ok when at least one of its parallel calls answered)"
-    )
-    ai_error: str = Field(
+
+
+class RequirementSuggestionsOut(BaseModel):
+    field: Literal["title", "description", "acceptance_criteria"]
+    candidates: list[str] = Field(description="AI-summarized candidates, about three")
+    available: bool = Field(description="False when no host model is configured")
+    error: str = Field(
         default="", description="Why model calls failed (some or all); empty otherwise"
     )
 
@@ -585,11 +587,10 @@ async def get_requirement(
 @router.get(
     _REQ_PATH + "/draft",
     summary="Prefill a requirement from the thread's conversation",
-    description="Operate access required; the machine must be online. Each field lists "
-    "candidates, best first — several mean the user picks one. Titles, descriptions and "
-    "acceptance criteria start with the host model's summaries (`source: ai`), then text found in the conversation. "
-    "`files` lists the attachment-like files the conversation names. Slow: the summary is a "
-    "model call.",
+    description="Operate access required; the machine must be online. Fast (no model): "
+    "each field lists the candidates found in the conversation, best first — several mean "
+    "the user picks one — and `files` lists the attachment-like files it names. AI "
+    "summaries come from `/suggestions/{field}`.",
     response_model=RequirementDraftOut,
 )
 async def requirement_draft(
@@ -598,12 +599,35 @@ async def requirement_draft(
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementDraftOut:
+    draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server))
+    return RequirementDraftOut.model_validate(draft)
+
+
+@router.get(
+    _REQ_PATH + "/suggestions/{field}",
+    summary="AI-summarize one requirement field from the thread",
+    description="Operate access required; the machine must be online. The host model "
+    "proposes about three candidates for the title, description or acceptance criteria, "
+    "using only what the conversation says. Slow (model calls, up to ~90 s); the dashboard "
+    "requests every field at once and lets the user type meanwhile. Model failures come "
+    "back as `error` with whatever candidates did arrive, not as an HTTP error.",
+    response_model=RequirementSuggestionsOut,
+)
+async def requirement_suggestions(
+    node_id: str,
+    thread_id: str,
+    field: Literal["title", "description", "acceptance_criteria"],
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementSuggestionsOut:
     try:
         models = require_host_models(server)
     except OctopError:
         models = None
-    draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server), models)
-    return RequirementDraftOut.model_validate(draft)
+    out = await _requirements(server).suggestions(
+        user, node_id, thread_id, field, _relay(server), models
+    )
+    return RequirementSuggestionsOut.model_validate(out)
 
 
 @router.post(

@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  CodexAiField,
   CodexRequirement,
   CodexRequirementBody,
   CodexRequirementDraft,
   CodexRequirementSubmitBody,
+  CodexRequirementSuggestions,
 } from "../../api/modules/codexHub";
 
 const calls: Array<{
@@ -26,24 +28,14 @@ const draft: CodexRequirementDraft = {
   description: [{ value: "把小结填进报告", source: "userMessage" }],
   acceptance_criteria: [],
   files: [],
-  ai: "ok",
 };
 
+/** Conversation-only draft; the AI candidates come from `aiAnswers`. */
 const aiDraft: CodexRequirementDraft = {
   hospital_project_id: [{ value: "J147", source: "labeled" }],
-  title: [
-    { value: "AI 标题一", source: "ai" },
-    { value: "AI 标题二", source: "ai" },
-    { value: "AI 标题三", source: "ai" },
-  ],
-  description: [
-    { value: "AI 说明一", source: "ai" },
-    { value: "AI 说明二", source: "ai" },
-  ],
-  acceptance_criteria: [
-    { value: "AI 验收一", source: "ai" },
-    { value: "AI 验收二", source: "ai" },
-  ],
+  title: [],
+  description: [],
+  acceptance_criteria: [],
   files: [
     {
       path: "d:/work/化疗报告模板.docx",
@@ -52,9 +44,29 @@ const aiDraft: CodexRequirementDraft = {
     },
     { path: "d:/shots/位置.png", name: "位置.png", hint: "" },
   ],
-  ai: "ok",
 };
 let currentDraft = draft;
+
+const aiAnswers: Record<CodexAiField, string[]> = {
+  title: ["AI 标题一", "AI 标题二", "AI 标题三"],
+  description: ["AI 说明一", "AI 说明二"],
+  acceptance_criteria: ["AI 验收一", "AI 验收二"],
+};
+/** Each AI request waits until the test releases it (they are slow for real). */
+let releaseAi: Array<() => void> = [];
+let holdAi = false;
+const suggestions = (field: CodexAiField) =>
+  new Promise<CodexRequirementSuggestions>((resolve) => {
+    const answer = () =>
+      resolve({
+        field,
+        candidates: currentDraft === aiDraft ? aiAnswers[field] : [],
+        available: true,
+        error: "",
+      });
+    if (holdAi) releaseAi.push(answer);
+    else answer();
+  });
 
 const ticket = (body: CodexRequirementBody): CodexRequirement => ({
   requirement_id: "r1",
@@ -77,6 +89,8 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   codexHubApi: {
     getRequirement: async () => stored,
     getRequirementDraft: async () => currentDraft,
+    getRequirementSuggestions: (_n: string, _t: string, field: CodexAiField) =>
+      suggestions(field),
     submitRequirement: async (
       _n: string,
       _t: string,
@@ -112,6 +126,8 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     calls.length = 0;
     stored = null;
     currentDraft = draft;
+    holdAi = false;
+    releaseAi = [];
   });
 
   it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {
@@ -193,11 +209,28 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         defaultTitle="x"
       />,
     );
+    holdAi = true;
     fireEvent.click(button("codexHub.requirement.submit"));
 
+    // AI is still summarizing: the form is usable and the user types first.
+    expect(
+      (await screen.findAllByText("codexHub.requirement.aiLoading")).length,
+    ).toBe(3);
+    const titleBox = screen
+      .getByText("codexHub.requirement.fields.title")
+      .closest(".ant-form-item")!
+      .querySelector("input")!;
+    fireEvent.change(titleBox, { target: { value: "我先填的标题" } });
+    expect(releaseAi).toHaveLength(3);
+    releaseAi.forEach((answer) => answer());
+    // The AI candidates appear without touching what was typed.
+    expect(await screen.findByText("AI 标题二")).toBeTruthy();
+    expect(screen.getByDisplayValue("我先填的标题")).toBeTruthy();
+    expect(screen.queryByText("codexHub.requirement.aiLoading")).toBeNull();
+
     // Pick the second AI title; ignore the AI descriptions and type one.
-    fireEvent.click(await screen.findByText("AI 标题二"));
-    expect(screen.getByDisplayValue("AI 标题二")).toBeTruthy();
+    fireEvent.click(screen.getByText("AI 标题二"));
+    expect(titleBox.value).toBe("AI 标题二");
     expect(screen.getByText("AI 说明一")).toBeTruthy();
     expect(screen.getByText("AI 验收二")).toBeTruthy();
     fireEvent.change(
