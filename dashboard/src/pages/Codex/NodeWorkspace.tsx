@@ -261,6 +261,7 @@ export default function NodeWorkspace({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
   const [sideView, setSideView] = useState<"projects" | "recent">("projects");
+  const [projectsUnavailable, setProjectsUnavailable] = useState(false);
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -505,11 +506,18 @@ export default function NodeWorkspace({
       });
       setNextCursor(res?.nextCursor ?? null);
       if (!cursor) {
-        // Codex projects (desktop app); older connectors lack this method.
+        // Codex projects (desktop app). Connectors before v2 do not opt into
+        // the experimental API, so app-server rejects this method there.
         session
           .call<{ data?: CodexProject[] }>("project/list", {})
-          .then((r) => setProjects(r?.data ?? []))
-          .catch(() => setProjects([]));
+          .then((r) => {
+            setProjects(r?.data ?? []);
+            setProjectsUnavailable(false);
+          })
+          .catch(() => {
+            setProjects([]);
+            setProjectsUnavailable(true);
+          });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1399,6 +1407,13 @@ export default function NodeWorkspace({
               ) : (
                 recentThreads.map((thread) => renderThread(thread, null))
               )
+            ) : projectsUnavailable ? (
+              <Alert
+                type="warning"
+                showIcon
+                className={styles.hint}
+                message={t("codexHub.project.unavailable")}
+              />
             ) : groups.length === 0 ? (
               <Text type="secondary" className={styles.hint}>
                 {query.trim()

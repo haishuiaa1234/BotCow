@@ -18,6 +18,7 @@ const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
 // Newer Codex rejects full-history reads of paginated threads.
 let paginatedRead = false;
+let oldConnector = false;
 let isOwner = false;
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
@@ -163,6 +164,9 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
               };
         }
         if (method === "project/list") {
+          if (oldConnector) {
+            throw new Error("project/list requires experimentalApi capability");
+          }
           return {
             data: [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
           };
@@ -294,6 +298,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     responds.length = 0;
     gits.length = 0;
     paginatedRead = false;
+    oldConnector = false;
     isOwner = false;
     shareLookup = { share: null, fork_origin: null };
   });
@@ -562,6 +567,16 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(screen.queryByText("Fix the login bug")).toBeNull(),
     );
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("explains that an old connector cannot list projects", async () => {
+    oldConnector = true;
+    render(<NodeWorkspace node={node} />);
+    expect(
+      await screen.findByText("codexHub.project.unavailable"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("codexHub.project.recent"));
+    expect(await screen.findByText("Tune the importer")).toBeTruthy();
   });
 
   it("sends images, steers the running turn, shows progress and previews files", async () => {

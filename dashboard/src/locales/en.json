@@ -8213,7 +8213,8 @@
       "title": "Projects",
       "search": "Search sessions",
       "recent": "Recent sessions",
-      "empty": "No projects yet. Projects you create in the Codex app show up here; other sessions are under Recent sessions."
+      "empty": "No projects yet. Projects you create in the Codex app show up here; other sessions are under Recent sessions.",
+      "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
     "composer": {
       "send": "Send",
