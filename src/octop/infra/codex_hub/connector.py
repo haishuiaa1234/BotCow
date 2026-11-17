@@ -41,7 +41,8 @@ logger = logging.getLogger(__name__)
 # 3: project-less threads get their own chat folder and count as user threads;
 #    reconnect within a second after a server restart.
 # 4: with workspace roots, read-only file calls also reach known thread directories.
-CONNECTOR_VERSION = "4"
+# 5: verbatim (``\\?\D:\...``) Windows paths compare like plain ones.
+CONNECTOR_VERSION = "5"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -60,6 +61,8 @@ _PATH_METHODS = frozenset(
 # File calls that only read: also allowed inside known thread directories.
 _READ_PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata"})
 _URL_DRIVE = re.compile(r"^[/\\]+(?=[A-Za-z]:)")
+# ``\\?\D:\...`` / ``\\?\UNC\server\share\...``: canonicalized Windows paths.
+_VERBATIM = re.compile(r"^[/\\]{2}\?[/\\](UNC[/\\])?", re.IGNORECASE)
 # Same as the Codex desktop app, so its chat list shows web-started threads.
 _THREAD_SOURCE = "user"
 
@@ -156,6 +159,8 @@ def _thread_dirs(msg: dict[str, Any]) -> list[Path]:
 def _local_path(path: str) -> str:
     """Convert browser URL-style Windows paths to paths for app-server."""
     if os.name == "nt":
+        # ``pathlib`` turns ``\\?\D:\x`` into the drive-relative ``D:x``.
+        path = _VERBATIM.sub(lambda m: "\\\\" if m.group(1) else "", path)
         # ``/D:/...`` is a valid browser/URL spelling but is not an absolute
         # Windows path to Rust's ``AbsolutePathBuf`` deserializer.
         return _URL_DRIVE.sub("", path)
@@ -287,7 +292,7 @@ class CodexConnector:
         self._token = token
         self._bin = resolve_codex_bin(codex_bin)
         self.argv = [self._bin, "app-server"]
-        self._roots = [Path(r).expanduser().resolve() for r in workspace_roots]
+        self._roots = [Path(_local_path(r)).expanduser().resolve() for r in workspace_roots]
         self._thread_dirs: set[Path] = set()
         self._app: AppServerProcess | None = None
         self._ws: Any = None
@@ -454,7 +459,8 @@ class CodexConnector:
                     "id": msg.get("id"),
                     "error": {
                         "code": -32602,
-                        "message": f"path outside allowed workspace roots: {path}",
+                        "message": f"path outside allowed workspace roots: {path} "
+                        f"(connector {CONNECTOR_VERSION})",
                     },
                 }
         return None

@@ -117,6 +117,16 @@ def test_read_only_file_calls_reach_known_thread_dirs(tmp_path: Path) -> None:
     assert check("fs/readFile", str(tmp_path / "secret.txt")) is not None
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows verbatim paths")
+def test_verbatim_windows_paths_compare_like_plain_ones() -> None:
+    assert _local_path("\\\\?\\D:\\work\\验收GENESIS") == "D:\\work\\验收GENESIS"
+    assert _local_path("//?/d:/work") == "d:/work"
+    assert _local_path("\\\\?\\UNC\\srv\\share\\p") == "\\\\srv\\share\\p"
+    dirs = _thread_dirs({"result": {"thread": {"cwd": "\\\\?\\D:\\work\\验收GENESIS"}}})
+    assert cwd_allowed("d:/work/验收GENESIS/outputs/报告.pdf", dirs)
+    assert not cwd_allowed("d:/work/other/报告.pdf", dirs)
+
+
 def test_thread_dirs_skip_disk_roots_and_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
