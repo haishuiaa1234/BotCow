@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
 import { imApi, type ImContact } from "../../api/modules/im";
-import CreateImGroupModal from "../../components/CreateImGroupModal";
+import CreateImGroupModal from "./CreateImGroupModal";
 import { imStore, useImSnapshot } from "../../context/imStore";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
