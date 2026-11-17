@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Folder,
   FolderTree,
+  History,
   GitBranch,
   GitFork,
   MessageSquare,
@@ -634,33 +635,15 @@ export default function NodeWorkspace({
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [items.length, requests.length]);
 
-  const workspaces = useMemo(() => {
-    // Codex projects first (named), then any other thread cwd (CloudCLI-style).
-    const named = projects
-      .map((p) => ({ path: projectRoot(p), name: p.name ?? null }))
-      .filter((p): p is { path: string; name: string | null } => !!p.path);
-    const byCwd = new Map<string, { count: number; latest: number }>();
-    for (const x of threads) {
-      if (!x.cwd || named.some((p) => remotePathWithin(x.cwd!, p.path))) {
-        continue;
-      }
-      const cur = byCwd.get(x.cwd) ?? { count: 0, latest: 0 };
-      cur.count += 1;
-      cur.latest = Math.max(cur.latest, x.updatedAt ?? x.createdAt ?? 0);
-      byCwd.set(x.cwd, cur);
-    }
-    return [
-      ...named.map((p) => ({
-        path: p.path,
-        name: p.name,
-        count: threads.filter((x) => x.cwd && remotePathWithin(x.cwd, p.path))
-          .length,
-      })),
-      ...[...byCwd.entries()]
-        .sort((a, b) => b[1].latest - a[1].latest)
-        .map(([path, v]) => ({ path, name: null, count: v.count })),
-    ];
-  }, [threads, projects]);
+  // Like the Codex app: only projects the user created are folders; every
+  // other session is listed under "Recent", newest first.
+  const workspaces = useMemo(
+    () =>
+      projects
+        .map((p) => ({ path: projectRoot(p), name: p.name ?? null }))
+        .filter((p): p is { path: string; name: string | null } => !!p.path),
+    [projects],
+  );
 
   const activeRoot =
     workspace !== ALL_WORKSPACES
@@ -688,21 +671,30 @@ export default function NodeWorkspace({
         (x) => x.cwd && remotePathWithin(x.cwd, w.path) && match(x),
       ),
     }));
-    const loose = threads.filter((x) => !x.cwd && match(x));
-    if (loose.length > 0) {
+    const recent = threads
+      .filter(
+        (x) =>
+          match(x) &&
+          !(x.cwd && workspaces.some((w) => remotePathWithin(x.cwd!, w.path))),
+      )
+      .sort(
+        (a, b) =>
+          (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0),
+      );
+    if (recent.length > 0) {
       out.push({
         path: NO_CWD,
-        label: t("codexHub.project.other"),
-        threads: loose,
+        label: t("codexHub.project.recent"),
+        threads: recent,
       });
     }
     return q ? out.filter((g) => g.threads.length > 0) : out;
   }, [workspaces, threads, query, t]);
 
-  // Open the most recent project once the list first arrives.
+  // Open the first project and the recent sessions once the list arrives.
   useEffect(() => {
     if (expanded.size === 0 && groups.length > 0) {
-      setExpanded(new Set([groups[0].path]));
+      setExpanded(new Set([groups[0].path, NO_CWD]));
     }
   }, [groups, expanded.size]);
 
@@ -1368,7 +1360,11 @@ export default function NodeWorkspace({
                     ) : (
                       <ChevronRight size={14} />
                     )}
-                    <Folder size={14} />
+                    {g.path === NO_CWD ? (
+                      <History size={14} />
+                    ) : (
+                      <Folder size={14} />
+                    )}
                     <span className={styles.projectName}>{g.label}</span>
                     <span className={styles.projectCount}>
                       {g.threads.length}

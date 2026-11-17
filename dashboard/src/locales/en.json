@@ -8174,7 +8174,7 @@
     "project": {
       "title": "Projects",
       "search": "Search sessions",
-      "other": "Unsorted"
+      "recent": "Recent sessions"
     },
     "composer": {
       "send": "Send",

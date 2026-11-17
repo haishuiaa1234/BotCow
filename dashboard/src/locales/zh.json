@@ -8174,7 +8174,7 @@
     "project": {
       "title": "项目",
       "search": "搜索会话",
-      "other": "未归类"
+      "recent": "最近会话"
     },
     "composer": {
       "send": "发送",
