@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Modal, Select, Spin, Tooltip, Typography } from "antd";
+import { Alert, Button, Modal, Spin, Tooltip, Typography } from "antd";
 import { MessagesSquare, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
@@ -16,6 +16,7 @@ import { SESSION_GROUP } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
 import { discussionDock, useDiscussionDock } from "./dockStore";
+import MemberPicker from "./MemberPicker";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
@@ -188,22 +189,10 @@ export function PickMembersModal({
           message={hint}
         />
       )}
-      <Select
-        mode="multiple"
-        style={{ width: "100%" }}
-        optionFilterProp="label"
-        placeholder={t("messages.membersPlaceholder")}
+      <MemberPicker
+        contacts={contacts.filter((c) => c.user_id !== me?.id)}
         value={picked}
         onChange={setPicked}
-        options={contacts
-          .filter((c) => c.user_id !== me?.id)
-          .map((c) => ({
-            value: c.user_id,
-            label:
-              c.display_name === c.username
-                ? c.username
-                : `${c.display_name} (${c.username})`,
-          }))}
       />
     </Modal>
   );

@@ -88,8 +88,9 @@ describe("DiscussionButton", () => {
     );
     fireEvent.click(await screen.findByText("messages.discuss"));
     expect(await screen.findByText("messages.discussShareHint")).toBeTruthy();
-    fireEvent.mouseDown(screen.getByRole("combobox"));
-    fireEvent.click(await screen.findByText("Bob (bob)"));
+    // Everyone but the caller is listed straight away.
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Bob (bob)" }));
+    expect(screen.queryByRole("checkbox", { name: "alice" })).toBeNull();
     fireEvent.click(screen.getByText("messages.confirmAdd"));
     await waitFor(() =>
       expect(api.startDiscussion).toHaveBeenCalledWith({
