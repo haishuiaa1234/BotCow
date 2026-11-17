@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -36,7 +37,9 @@ import websockets
 logger = logging.getLogger(__name__)
 
 # 2: experimentalApi (project/list, process/spawn) + workspace roots in hello.
-CONNECTOR_VERSION = "2"
+# 3: project-less threads get their own chat folder and count as user threads;
+#    reconnect within a second after a server restart.
+CONNECTOR_VERSION = "3"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -53,6 +56,8 @@ _PATH_METHODS = frozenset(
     {"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile", "fs/createDirectory"}
 )
 _URL_DRIVE = re.compile(r"^[/\\]+(?=[A-Za-z]:)")
+# Same as the Codex desktop app, so its chat list shows web-started threads.
+_THREAD_SOURCE = "user"
 
 
 def connector_ws_url(server_url: str) -> str:
@@ -126,6 +131,37 @@ def _local_path(path: str) -> str:
         # Windows path to Rust's ``AbsolutePathBuf`` deserializer.
         return _URL_DRIVE.sub("", path)
     return path
+
+
+def new_chat_dir(base: Path | None = None, today: date | None = None) -> Path:
+    """A fresh ``~/Documents/Codex/<date>/new-chat[-N]`` folder, like the desktop app.
+
+    Without one, app-server runs a project-less thread in the connector's own
+    directory, next to its token.
+    """
+    parent = (base or Path.home() / "Documents" / "Codex") / (today or date.today()).isoformat()
+    parent.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        target = parent / ("new-chat" if n == 1 else f"new-chat-{n}")
+        try:
+            target.mkdir()
+        except FileExistsError:
+            n += 1
+            continue
+        return target
+
+
+def _prepare_thread_start(msg: dict[str, Any], roots: Sequence[Path]) -> None:
+    if msg.get("method") != "thread/start":
+        return
+    params = msg.get("params")
+    if not isinstance(params, dict):
+        params = {}
+        msg["params"] = params
+    params.setdefault("threadSource", _THREAD_SOURCE)
+    if not params.get("cwd") and not roots:
+        params["cwd"] = str(new_chat_dir())
 
 
 def _normalize_message_paths(msg: dict[str, Any]) -> None:
@@ -228,6 +264,7 @@ class CodexConnector:
         self._ws_lock = asyncio.Lock()
         self._unanswered: dict[str, dict[str, Any]] = {}
         self._init_waiter: asyncio.Future[Any] | None = None
+        self._linked = False
 
     def hello(self) -> dict[str, Any]:
         return {
@@ -249,13 +286,17 @@ class CodexConnector:
                         pump.cancel()
                     await self._start_app_server()
                     pump = asyncio.create_task(self._pump_app_server())
+                self._linked = False
                 try:
                     await self._serve_socket()
-                    backoff = 1.0
                 except (OSError, websockets.exceptions.WebSocketException) as exc:
                     if _is_auth_rejection(exc):
                         raise PermissionError("server rejected the connector token") from exc
                     logger.warning("hub connection lost: %s", exc)
+                if self._linked:
+                    # A dropped link (server restart: close 1012) retries at
+                    # once; only failed connects back off.
+                    backoff = 1.0
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)
         finally:
@@ -324,6 +365,7 @@ class CodexConnector:
             self._ws = ws
             try:
                 await ws.send(json.dumps(self.hello()))
+                self._linked = True
                 for pending in list(self._unanswered.values()):
                     await self._to_hub(pending)
                 logger.info("connected to %s", self.ws_url)
@@ -340,6 +382,7 @@ class CodexConnector:
         if msg.get("method") in ("initialize", "initialized"):
             return
         _normalize_message_paths(msg)
+        _prepare_thread_start(msg, self._roots)
         if "method" not in msg and msg.get("id") is not None:
             self._unanswered.pop(str(msg["id"]), None)
         rejection = self._check_cwd(msg)

@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,10 @@ from octop.infra.codex_hub.connector import (
     CodexConnector,
     _local_path,
     _normalize_message_paths,
+    _prepare_thread_start,
     connector_ws_url,
     cwd_allowed,
+    new_chat_dir,
 )
 
 FAKE = Path(__file__).with_name("fake_app_server.py")
@@ -53,6 +56,37 @@ def test_normalize_message_paths_before_app_server() -> None:
     _normalize_message_paths(msg)
     assert msg["params"]["path"] == "D:/work/code/GENESIS-Agent/docs/report.md"
     assert _local_path("/D:/work/code/GENESIS-Agent") == "D:/work/code/GENESIS-Agent"
+
+
+def test_new_chat_dir_is_fresh_per_thread(tmp_path: Path) -> None:
+    day = date(2026, 11, 17)
+    first = new_chat_dir(tmp_path, day)
+    second = new_chat_dir(tmp_path, day)
+    assert first == tmp_path / "2026-11-17" / "new-chat"
+    assert second == tmp_path / "2026-11-17" / "new-chat-2"
+    assert first.is_dir() and second.is_dir()
+
+
+def test_project_less_thread_gets_chat_folder_and_user_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    msg: dict[str, Any] = {"id": 1, "method": "thread/start", "params": {}}
+    _prepare_thread_start(msg, [])
+    cwd = Path(msg["params"]["cwd"])
+    assert cwd.parent.parent == tmp_path / "Documents" / "Codex" and cwd.is_dir()
+    assert msg["params"]["threadSource"] == "user"
+
+    # A chosen project and workspace-root defaults are left alone.
+    project = {"id": 2, "method": "thread/start", "params": {"cwd": "D:/WMS"}}
+    _prepare_thread_start(project, [])
+    assert project["params"] == {"cwd": "D:/WMS", "threadSource": "user"}
+    rooted: dict[str, Any] = {"id": 3, "method": "thread/start"}
+    _prepare_thread_start(rooted, [tmp_path])
+    assert rooted["params"] == {"threadSource": "user"}
+    other = {"id": 4, "method": "turn/start", "params": {}}
+    _prepare_thread_start(other, [])
+    assert other["params"] == {}
 
 
 @pytest.mark.asyncio
@@ -140,6 +174,40 @@ async def test_connector_relays_and_enforces_roots(tmp_path: Path) -> None:
             await rpc({"id": 7, "result": {"decision": "accept"}})
             answered = await next_rpc()
             assert answered == {"method": "test/answered", "params": {"id": 7, "ok": True}}
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+
+@pytest.mark.asyncio
+async def test_reconnects_at_once_after_server_restart() -> None:
+    """A dropped link (close 1012) must not inherit earlier backoff."""
+    hellos: list[float] = []
+
+    async def hub(ws: Any) -> None:
+        await ws.recv()
+        hellos.append(asyncio.get_running_loop().time())
+        if len(hellos) < 4:
+            await ws.close(1012, "service restart")
+        else:
+            await ws.wait_closed()
+
+    async with websockets.serve(hub, "127.0.0.1", 0) as srv:
+        port = list(srv.sockets)[0].getsockname()[1]
+        connector = CodexConnector(
+            server_url=f"http://127.0.0.1:{port}", token="cxn_test", codex_bin=sys.executable
+        )
+        connector.argv = [sys.executable, str(FAKE)]
+        task = asyncio.create_task(connector.run_forever())
+        try:
+            for _ in range(200):
+                if len(hellos) >= 4:
+                    break
+                await asyncio.sleep(0.1)
+            assert len(hellos) >= 4
+            # 1 s per retry; doubling would need 1 + 2 + 4 = 7 s.
+            assert hellos[3] - hellos[0] < 5
         finally:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
