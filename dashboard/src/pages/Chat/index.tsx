@@ -1619,18 +1619,6 @@ function ChatPageInner() {
                   onDelete={handleDeleteSession}
                   forkDisabled={sessionForkDisabled}
                   forkDisabledHint={sessionForkDisabledHint}
-                  extraActions={
-                    resolvedAgentId ? (
-                      <DiscussionButton
-                        kind="chat"
-                        agentId={resolvedAgentId}
-                        threadId={activeSession.threadId}
-                        title={activeSessionTitle}
-                        canStart={activeSession.owned !== false}
-                        compact
-                      />
-                    ) : null
-                  }
                   isTeam={isTeamChat}
                   agent={activeAgent}
                 />
@@ -1998,6 +1986,17 @@ function ChatPageInner() {
             <ChatInput
               ref={chatInputRef}
               composerActions={expertComposerActions}
+              extraActions={
+                resolvedAgentId && activeSession ? (
+                  <DiscussionButton
+                    kind="chat"
+                    agentId={resolvedAgentId}
+                    threadId={activeSession.threadId}
+                    title={activeSessionTitle ?? ""}
+                    canStart={activeSession.owned !== false}
+                  />
+                ) : null
+              }
               onSend={wrappedHandleSend}
               onQueue={enqueueUnlessSharedBusy}
               queuedItems={displayQueuedItems}

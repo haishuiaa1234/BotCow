@@ -104,6 +104,8 @@ interface ChatInputProps {
   /** Called when the composer is cleared after a successful send/queue. */
   onComposerCleared?: () => void;
   composerActions?: ChatComposerAction[];
+  /** Extra controls in the composer's bottom toolbar. */
+  extraActions?: React.ReactNode;
   availableModels?: ResolvedModel[];
   selectedModel?: string | null;
   onModelChange?: (model: string | null) => void;
@@ -172,6 +174,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       initialText = "",
       onComposerCleared,
       composerActions = [],
+      extraActions,
       availableModels,
       selectedModel,
       onModelChange,
@@ -1095,6 +1098,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             onFileSelect={handleFileSelect}
             onFolderSelect={handleFolderSelect}
             onNewChat={onNewChat}
+            extraActions={extraActions}
             onPolish={() => void handlePolish()}
             onToggleVoice={() => toggleVoice()}
             onCancel={onCancel}

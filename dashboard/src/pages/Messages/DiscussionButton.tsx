@@ -14,7 +14,6 @@ import {
   useDiscussionDock,
   type DiscussionTarget,
 } from "./dockStore";
-import styles from "./index.module.less";
 
 interface Props {
   kind: ImDiscussionKind;
@@ -26,8 +25,6 @@ interface Props {
   title: string;
   /** May open the conversation up (owner of a chat, operator of a Codex machine). */
   canStart: boolean;
-  /** Render as a compact icon button (title bars). */
-  compact?: boolean;
 }
 
 /**
@@ -47,7 +44,6 @@ function DiscussionButtonInner({
   nodeId,
   title,
   canStart,
-  compact,
 }: Props) {
   const { t } = useTranslation();
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
@@ -84,30 +80,15 @@ function DiscussionButtonInner({
   return (
     <>
       <Tooltip title={discussion ? undefined : t("messages.discussHint")}>
-        {compact ? (
-          <button
-            type="button"
-            className={`${styles.titleBarBtn} ${
-              isOpen ? styles.titleBarBtnActive : ""
-            }`}
-            onClick={onClick}
-            aria-label={label}
-            aria-pressed={isOpen}
-            title={label}
-          >
-            <MessagesSquare size={14} strokeWidth={2} aria-hidden />
-          </button>
-        ) : (
-          <Button
-            size="small"
-            type={isOpen ? "link" : "text"}
-            icon={<MessagesSquare size={14} />}
-            onClick={onClick}
-            aria-pressed={isOpen}
-          >
-            {label}
-          </Button>
-        )}
+        <Button
+          size="small"
+          type={isOpen ? "link" : "text"}
+          icon={<MessagesSquare size={14} />}
+          onClick={onClick}
+          aria-pressed={isOpen}
+        >
+          {label}
+        </Button>
       </Tooltip>
       <PickMembersModal
         open={picking}

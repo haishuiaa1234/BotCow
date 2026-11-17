@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Dropdown, Switch } from "antd";
 import type { MenuProps } from "antd";
 import { useTranslation } from "react-i18next";
@@ -33,8 +32,6 @@ interface ChatTitleBarProps {
   ) => void | Promise<boolean | null | void>;
   forkDisabled?: boolean;
   forkDisabledHint?: string;
-  /** Extra buttons before edit / more (e.g. discussion). */
-  extraActions?: ReactNode;
   isTeam?: boolean;
   agent?: {
     bridge?: boolean | null;
@@ -52,7 +49,6 @@ export default function ChatTitleBar({
   onDelete,
   forkDisabled,
   forkDisabledHint,
-  extraActions,
   isTeam = false,
   agent = null,
 }: ChatTitleBarProps) {
@@ -189,7 +185,6 @@ export default function ChatTitleBar({
         )}
       </div>
       <div className={styles.chatTitleActions}>
-        {extraActions}
         <button
           type="button"
           className={styles.chatTitleEditBtn}

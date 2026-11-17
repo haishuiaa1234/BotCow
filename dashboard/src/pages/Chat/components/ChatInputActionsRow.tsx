@@ -181,6 +181,8 @@ interface ChatInputActionsRowProps {
   onFileSelect: () => void;
   onFolderSelect: () => void;
   onNewChat: () => void;
+  /** Extra controls after the composer tools (e.g. start a discussion). */
+  extraActions?: React.ReactNode;
   onPolish: () => void;
   onToggleVoice: () => void;
   onCancel: () => void;
@@ -241,6 +243,7 @@ export default function ChatInputActionsRow({
   onFileSelect,
   onFolderSelect,
   onNewChat,
+  extraActions,
   onPolish,
   onToggleVoice,
   onCancel,
@@ -1140,7 +1143,10 @@ export default function ChatInputActionsRow({
       ref={actionsRowRef}
       className={cx(styles.actionsRow, isMobile && styles.actionsRowCompact)}
     >
-      <div className={styles.secondaryActions}>{renderSecondaryActions()}</div>
+      <div className={styles.secondaryActions}>
+        {renderSecondaryActions()}
+        {extraActions}
+      </div>
       {conversationMode !== "craft" ? (
         <p className={styles.modeHint} data-testid="conversation-mode-hint">
           <ModeIcon size={14} aria-hidden />
