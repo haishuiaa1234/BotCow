@@ -581,6 +581,24 @@ async def update_requirement(
     return RequirementOut(**req)
 
 
+@router.delete(
+    _REQ_PATH,
+    summary="Withdraw a thread's requirement",
+    description="Operate access required. Removes the requirement from Octop so the thread "
+    "can submit a new one; the requirement platform is not notified. 404 "
+    "`CODEX_REQUIREMENT_NOT_FOUND` when the thread has none.",
+    response_model=OkOut,
+)
+async def withdraw_requirement(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> OkOut:
+    RequirementService(server.services).withdraw(user, node_id, thread_id)
+    return OkOut()
+
+
 # ── shared sessions ──────────────────────────────────────────────────────
 
 

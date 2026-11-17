@@ -4,8 +4,8 @@ One ticket per (node, thread). With ``requirement_platform.token`` configured,
 ``HttpRequirementPlatform`` creates the ticket on the requirement platform
 (``POST /api/v1/requirements``) and the platform's number and scoring are kept
 in ``codex_requirements``. Without a token, ``LocalRequirementPlatform`` issues
-a placeholder number and nothing leaves Octop. Edits stay local: the platform's
-change endpoints are not wired yet.
+a placeholder number and nothing leaves Octop. Edits and withdrawals stay local:
+the platform's change endpoints are not wired yet.
 """
 
 from __future__ import annotations
@@ -230,6 +230,19 @@ class RequirementService:
         assert fresh is not None  # noqa: S101
         self._audit(user, "update", fresh)
         return self._dict(fresh)
+
+    def withdraw(self, user: User, node_id: str, thread_id: str) -> None:
+        """Remove the thread's ticket from Octop so it can be submitted again.
+
+        The platform has no withdraw endpoint wired yet; the audit log keeps the number.
+        """
+        self.require_operate(user, node_id)
+        repo = self._services.codex_hub_repo
+        row = repo.get_requirement(node_id, thread_id)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        repo.delete_requirement(row.requirement_id)
+        self._audit(user, "withdraw", row)
 
     def _audit(self, user: User, action: str, row: CodexRequirementRow) -> None:
         self._services.audit_repo.write(

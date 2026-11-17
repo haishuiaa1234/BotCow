@@ -66,6 +66,10 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
       stored = { ...ticket(body), status: "developing", progress: 40 };
       return stored;
     },
+    withdrawRequirement: async () => {
+      calls.push({ op: "withdraw" });
+      stored = null;
+    },
   },
 }));
 
@@ -90,7 +94,8 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         defaultTitle="Fix the login bug"
       />,
     );
-    expect(button("codexHub.requirement.update").disabled).toBe(true);
+    // Update / Withdraw live in the detail drawer, not the toolbar.
+    expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
     fireEvent.click(button("codexHub.requirement.submit"));
 
     // One match prefills; two project IDs wait for a choice.
@@ -125,7 +130,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     );
     const tag = await screen.findByText(/REQ-20261115-ABC123/);
     expect(button("codexHub.requirement.submit").disabled).toBe(true);
-    expect(button("codexHub.requirement.update").disabled).toBe(false);
+    expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
 
     fireEvent.click(tag);
     expect(
@@ -134,6 +139,8 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(screen.getByText("把小结填进报告")).toBeTruthy();
     // Event kinds fall back to the raw kind when untranslated.
     expect(screen.getByText(/submitted · bob/)).toBeTruthy();
+    expect(button("codexHub.requirement.update").disabled).toBe(false);
+    expect(button("codexHub.requirement.withdraw").disabled).toBe(false);
   });
 
   it("updates an existing requirement and keeps viewers read-only", async () => {
@@ -146,8 +153,8 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         defaultTitle="x"
       />,
     );
-    await screen.findByText(/REQ-20261115-ABC123/);
-    fireEvent.click(button("codexHub.requirement.update"));
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    fireEvent.click(await screen.findByText("codexHub.requirement.update"));
     expect(await screen.findByDisplayValue("Old details")).toBeTruthy();
     fireEvent.change(screen.getByDisplayValue("Old details"), {
       target: { value: "New details" },
@@ -165,8 +172,12 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       }),
     );
     expect(
-      await screen.findByText(/codexHub\.requirement\.statuses\.developing/),
-    ).toBeTruthy();
+      (
+        await screen.findAllByText(
+          /codexHub\.requirement\.statuses\.developing/,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
     unmount();
 
     render(
@@ -178,8 +189,45 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       />,
     );
     // View-only members see the ticket (and its progress), not the buttons.
-    await screen.findByText(/REQ-20261115-ABC123/);
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    expect(
+      await screen.findByText("codexHub.requirement.history"),
+    ).toBeTruthy();
     expect(screen.queryByText("codexHub.requirement.submit")).toBeNull();
     expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
+    expect(screen.queryByText("codexHub.requirement.withdraw")).toBeNull();
+  });
+
+  it("withdraws from the detail drawer after confirming", async () => {
+    stored = ticket({ title: "Old", content: "Old details" });
+    const onWithdraw = vi.fn();
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+        onWithdraw={onWithdraw}
+      />,
+    );
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    fireEvent.click(await screen.findByText("codexHub.requirement.withdraw"));
+    // Nothing is sent until the confirm popover is accepted.
+    expect(
+      await screen.findByText("codexHub.requirement.withdrawHint"),
+    ).toBeTruthy();
+    expect(calls).toEqual([]);
+    fireEvent.click(
+      screen
+        .getAllByText("codexHub.requirement.withdraw")
+        .at(-1)!
+        .closest("button")!,
+    );
+    await waitFor(() => expect(calls).toEqual([{ op: "withdraw" }]));
+    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.queryByText(/REQ-20261115-ABC123/)).toBeNull(),
+    );
+    expect(button("codexHub.requirement.submit").disabled).toBe(false);
   });
 });

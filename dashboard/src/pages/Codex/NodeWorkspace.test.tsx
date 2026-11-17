@@ -446,9 +446,10 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "codexHub.requirement.statuses.developing",
     );
     expect(badge.textContent).toContain("40%");
-    // Requirement buttons sit in the composer, after the model picker.
+    // Submit sits in the composer, after the model picker; Update and
+    // Withdraw live in the requirement's detail drawer.
     expect(screen.getByText("codexHub.requirement.submit")).toBeTruthy();
-    expect(screen.getByText("codexHub.requirement.update")).toBeTruthy();
+    expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
     expect(
       calls
         .map((c) => c.method)

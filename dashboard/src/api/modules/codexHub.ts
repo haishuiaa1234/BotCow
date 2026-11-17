@@ -232,6 +232,8 @@ export const codexHubApi = {
       ...json(body),
       method: "PUT",
     }),
+  withdrawRequirement: (nodeId: string, threadId: string) =>
+    request(requirementPath(nodeId, threadId), { method: "DELETE" }),
   listShares: () => request<CodexShare[]>("/codex/shares"),
   getShare: (shareId: string) =>
     request<CodexShareDetail>(`/codex/shares/${shareId}`),

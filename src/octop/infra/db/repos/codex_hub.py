@@ -426,6 +426,12 @@ class CodexHubRepo:
                 (title, content, events, now_ts(), requirement_id),
             )
 
+    def delete_requirement(self, requirement_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "DELETE FROM codex_requirements WHERE requirement_id = ?", (requirement_id,)
+            )
+
     # ── shared sessions ──────────────────────────────────────────────────
 
     def upsert_share(

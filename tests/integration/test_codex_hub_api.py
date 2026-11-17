@@ -550,6 +550,22 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     r = await client.get(path.replace("/t1/", "/t2/"), headers=ctx["bob"])
     assert r.json() is None
 
+    # Withdrawing frees the thread for a new submission; viewers cannot withdraw.
+    r = await client.delete(path, headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.delete(path, headers=ctx["bob"])
+    assert r.status_code == 200, r.text
+    r = await client.get(path, headers=ctx["bob"])
+    assert r.json() is None
+    r = await client.delete(path, headers=ctx["bob"])
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
+    r = await client.post(path, json=body, headers=ctx["bob"])
+    assert r.status_code == 200, r.text
+    assert _srv.services is not None
+    actions = {row.action for row in _srv.services.audit_repo.query(actor="bob", limit=50)}
+    assert "codex_hub.requirement.withdraw" in actions
+
     r = await client.delete(f"/api/codex/nodes/{ctx['node_id']}", headers=ctx["alice"])
     assert r.status_code == 200, r.text
 

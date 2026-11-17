@@ -473,6 +473,12 @@ export default function NodeWorkspace({
   const requirementChanged = useCallback((req: CodexRequirement) => {
     setRequirements((prev) => ({ ...prev, [req.thread_id]: req }));
   }, []);
+  const requirementWithdrawn = useCallback((id: string) => {
+    setRequirements((prev) => {
+      const { [id]: _gone, ...rest } = prev;
+      return rest;
+    });
+  }, []);
 
   const loadThreads = useCallback(async (cursor?: string) => {
     const session = sessionRef.current;
@@ -1237,6 +1243,7 @@ export default function NodeWorkspace({
                     canOperate
                     defaultTitle={title}
                     onChange={requirementChanged}
+                    onWithdraw={() => requirementWithdrawn(threadId)}
                   />
                   <DiscussionButton
                     kind="codex"

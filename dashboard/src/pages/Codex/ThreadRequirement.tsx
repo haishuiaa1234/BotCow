@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Progress,
   Space,
   Steps,
@@ -15,7 +16,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { ClipboardList, FilePlus2, FilePen } from "lucide-react";
+import { ClipboardList, FilePlus2, FilePen, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
@@ -49,11 +50,14 @@ interface Props {
   defaultTitle: string;
   /** Called after a submit / update so the session list can refresh. */
   onChange?: (req: CodexRequirement) => void;
+  /** Called after the requirement is withdrawn. */
+  onWithdraw?: () => void;
 }
 
 /**
- * The thread's requirement ticket number (opens progress / result) and, for
- * operators, Submit / Update buttons. Sits after the composer's model picker.
+ * The thread's requirement ticket number (opens progress / result, where
+ * operators can update or withdraw it) and, for operators, a Submit button.
+ * Sits after the composer's model picker.
  */
 export default function ThreadRequirement({
   nodeId,
@@ -61,6 +65,7 @@ export default function ThreadRequirement({
   canOperate,
   defaultTitle,
   onChange,
+  onWithdraw,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -68,6 +73,7 @@ export default function ThreadRequirement({
   const [mode, setMode] = useState<"submit" | "update" | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [form] = Form.useForm<CodexRequirementBody>();
 
   useEffect(() => {
@@ -108,6 +114,21 @@ export default function ThreadRequirement({
     }
   };
 
+  const withdraw = async () => {
+    setWithdrawing(true);
+    try {
+      await codexHubApi.withdrawRequirement(nodeId, threadId);
+      setDetailOpen(false);
+      setReq(null);
+      onWithdraw?.();
+      message.success(t("codexHub.requirement.withdrawn"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   const statusLabel = (s: CodexRequirementStatus) =>
     t(`codexHub.requirement.statuses.${s}`);
   const stepIndex = req ? FLOW.indexOf(req.status) : -1;
@@ -128,30 +149,15 @@ export default function ThreadRequirement({
         </Tooltip>
       )}
       {canOperate && (
-        <>
-          <Button
-            size="small"
-            type="text"
-            icon={<FilePlus2 size={14} />}
-            disabled={!!req}
-            onClick={() => open("submit")}
-          >
-            {t("codexHub.requirement.submit")}
-          </Button>
-          <Tooltip
-            title={!req ? t("codexHub.requirement.needSubmit") : undefined}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={<FilePen size={14} />}
-              disabled={!req}
-              onClick={() => open("update")}
-            >
-              {t("codexHub.requirement.update")}
-            </Button>
-          </Tooltip>
-        </>
+        <Button
+          size="small"
+          type="text"
+          icon={<FilePlus2 size={14} />}
+          disabled={!!req}
+          onClick={() => open("submit")}
+        >
+          {t("codexHub.requirement.submit")}
+        </Button>
       )}
 
       <RequirementSubmitModal
@@ -214,6 +220,32 @@ export default function ThreadRequirement({
           req
             ? t("codexHub.requirement.detailTitle", { number: req.number })
             : ""
+        }
+        extra={
+          canOperate && req ? (
+            <Space size={8}>
+              <Button
+                size="small"
+                icon={<FilePen size={14} />}
+                onClick={() => open("update")}
+              >
+                {t("codexHub.requirement.update")}
+              </Button>
+              <Popconfirm
+                title={t("codexHub.requirement.withdrawConfirm", {
+                  number: req.number,
+                })}
+                description={t("codexHub.requirement.withdrawHint")}
+                okText={t("codexHub.requirement.withdraw")}
+                okButtonProps={{ danger: true, loading: withdrawing }}
+                onConfirm={withdraw}
+              >
+                <Button size="small" danger icon={<Undo2 size={14} />}>
+                  {t("codexHub.requirement.withdraw")}
+                </Button>
+              </Popconfirm>
+            </Space>
+          ) : null
         }
       >
         {req && (
