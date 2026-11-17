@@ -3,14 +3,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CodexRequirement,
   CodexRequirementBody,
+  CodexRequirementDraft,
+  CodexRequirementSubmitBody,
 } from "../../api/modules/codexHub";
 
-const calls: Array<{ op: string; body?: CodexRequirementBody }> = [];
+const calls: Array<{
+  op: string;
+  body?: CodexRequirementBody | CodexRequirementSubmitBody;
+}> = [];
 let stored: CodexRequirement | null = null;
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
 }));
+
+const draft: CodexRequirementDraft = {
+  hospital_project_id: [
+    { value: "J147", source: "labeled" },
+    { value: "J200", source: "mentioned" },
+  ],
+  title: [{ value: "J147 小结填充", source: "thread" }],
+  description: [{ value: "把小结填进报告", source: "userMessage" }],
+  acceptance_criteria: [],
+};
 
 const ticket = (body: CodexRequirementBody): CodexRequirement => ({
   requirement_id: "r1",
@@ -32,13 +47,14 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
     getRequirement: async () => stored,
+    getRequirementDraft: async () => draft,
     submitRequirement: async (
       _n: string,
       _t: string,
-      body: CodexRequirementBody,
+      body: CodexRequirementSubmitBody,
     ) => {
       calls.push({ op: "submit", body });
-      stored = ticket(body);
+      stored = ticket({ title: body.title, content: body.description });
       return stored;
     },
     updateRequirement: async (
@@ -64,7 +80,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     stored = null;
   });
 
-  it("submits, shows the ticket number and opens its progress", async () => {
+  it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {
     // react-i18next is auto-mocked in src/test/setup.ts: t(key) -> key.
     render(
       <ThreadRequirement
@@ -76,22 +92,34 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     );
     expect(button("codexHub.requirement.update").disabled).toBe(true);
     fireEvent.click(button("codexHub.requirement.submit"));
-    const details = await screen.findByPlaceholderText(
-      "codexHub.requirement.contentPlaceholder",
-    );
-    expect(screen.getByDisplayValue("Fix the login bug")).toBeTruthy();
-    fireEvent.change(details, { target: { value: "Users get logged out" } });
-    fireEvent.click(
-      screen
-        .getAllByText("codexHub.requirement.submit")
-        .at(-1)!
-        .closest("button")!,
-    );
+
+    // One match prefills; two project IDs wait for a choice.
+    expect(await screen.findByDisplayValue("J147 小结填充")).toBeTruthy();
+    expect(screen.getByDisplayValue("把小结填进报告")).toBeTruthy();
+    fireEvent.click(button("codexHub.requirement.next"));
+    expect(
+      await screen.findByText("codexHub.requirement.required"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("J200"));
+    fireEvent.click(button("codexHub.requirement.next"));
+
+    // Review step: nothing is sent until the user confirms.
+    expect(
+      await screen.findByText("codexHub.requirement.confirmHint"),
+    ).toBeTruthy();
+    expect(screen.getByText("codexHub.requirement.emptyValue")).toBeTruthy();
+    expect(calls).toEqual([]);
+    fireEvent.click(button("codexHub.requirement.confirmSubmit"));
     await waitFor(() =>
       expect(calls).toEqual([
         {
           op: "submit",
-          body: { title: "Fix the login bug", content: "Users get logged out" },
+          body: {
+            hospital_project_id: "J200",
+            title: "J147 小结填充",
+            description: "把小结填进报告",
+            acceptance_criteria: "",
+          },
         },
       ]),
     );
@@ -103,7 +131,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(
       await screen.findByText("codexHub.requirement.noResult"),
     ).toBeTruthy();
-    expect(screen.getByText("Users get logged out")).toBeTruthy();
+    expect(screen.getByText("把小结填进报告")).toBeTruthy();
     // Event kinds fall back to the raw kind when untranslated.
     expect(screen.getByText(/submitted · bob/)).toBeTruthy();
   });

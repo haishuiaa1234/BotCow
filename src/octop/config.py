@@ -177,6 +177,41 @@ def _parse_openim_section(raw: object) -> OpenIMConfig:
 
 
 @dataclass(frozen=True)
+class RequirementPlatformConfig:
+    """Requirement platform that Codex threads submit to (``requirement_platform``).
+
+    ``token`` is the submitter's ``rfp_…`` API token. Without it, submissions
+    get a local placeholder number and never leave Octop.
+    """
+
+    url: str = "https://testreqflow.geneseeq.com"
+    token: str = ""
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.url and self.token)
+
+
+_REQUIREMENT_PLATFORM_ENV = {
+    "url": "OCTOP_REQUIREMENT_PLATFORM_URL",
+    "token": "OCTOP_REQUIREMENT_PLATFORM_TOKEN",
+}
+
+
+def _parse_requirement_platform_section(raw: object) -> RequirementPlatformConfig:
+    """Read ``requirement_platform`` from config.json; ``OCTOP_REQUIREMENT_PLATFORM_*`` win."""
+    section = raw if isinstance(raw, dict) else {}
+    values: dict[str, str] = {}
+    for key, env_name in _REQUIREMENT_PLATFORM_ENV.items():
+        value = os.environ.get(env_name)
+        if value is None:
+            value = section.get(key)
+        if isinstance(value, str) and value.strip():
+            values[key] = value.strip().rstrip("/") if key == "url" else value.strip()
+    return RequirementPlatformConfig(**values)
+
+
+@dataclass(frozen=True)
 class OctopConfig:
     bind_host: str = "127.0.0.1"
     port: int = 8088
@@ -200,6 +235,9 @@ class OctopConfig:
     max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB
     browser_idle_timeout_minutes: int = DEFAULT_BROWSER_IDLE_TIMEOUT_MINUTES
     openim: OpenIMConfig = field(default_factory=OpenIMConfig)
+    requirement_platform: RequirementPlatformConfig = field(
+        default_factory=RequirementPlatformConfig
+    )
 
     @property
     def max_upload_bytes(self) -> int:
@@ -211,6 +249,7 @@ def _defaults_for_file() -> dict[str, Any]:
     data.pop("database_in_file", None)
     # Optional integration: holds a secret, so it is never written as a default.
     data.pop("openim", None)
+    data.pop("requirement_platform", None)
     db = dict(data["database"])
     db.pop("password", None)
     db.pop("url", None)
@@ -712,6 +751,7 @@ def load_config(path: Path) -> OctopConfig:
         database_in_file=database_in_file,
         tls=_parse_tls_section(raw.get("tls")),
         openim=_parse_openim_section(raw.get("openim")),
+        requirement_platform=_parse_requirement_platform_section(raw.get("requirement_platform")),
         backup=backup,
         capabilities=capabilities,
         max_upload_mb=int(merged.get("max_upload_mb", DEFAULT_MAX_UPLOAD_MB)),

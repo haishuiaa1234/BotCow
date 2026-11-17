@@ -204,7 +204,11 @@ async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
     node_id = r.json()["node"]["node_id"]
     r = await client.post(
         f"/api/codex/nodes/{node_id}/threads/t1/requirement",
-        json={"title": "Export CSV", "content": "Add CSV export"},
+        json={
+            "hospital_project_id": "J147",
+            "title": "Export CSV",
+            "description": "Add CSV export",
+        },
         headers=alice,
     )
     assert r.status_code == 200, r.text
@@ -420,7 +424,11 @@ async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     node_id = r.json()["node"]["node_id"]
     r = await client.post(
         f"/api/codex/nodes/{node_id}/threads/t1/requirement",
-        json={"title": "Export CSV", "content": "Add CSV export"},
+        json={
+            "hospital_project_id": "J147",
+            "title": "Export CSV",
+            "description": "Add CSV export",
+        },
         headers=alice,
     )
     number = r.json()["number"]

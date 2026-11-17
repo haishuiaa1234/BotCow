@@ -75,7 +75,14 @@ export interface CodexRequirement {
   progress: number;
   /** Completion result once done. */
   result: string | null;
-  events: { at: number; kind: string; by: string | null }[];
+  events: {
+    at: number;
+    kind: string;
+    by: string | null;
+    hospital_project_id?: string | null;
+    /** Platform scoring total (scorePassed / scoreRejected events). */
+    score?: number | null;
+  }[];
   created_by: string | null;
   created_at: number;
   updated_at: number;
@@ -85,6 +92,28 @@ export interface CodexRequirementBody {
   title: string;
   content: string;
 }
+
+/** Fields sent to the requirement platform when submitting. */
+export interface CodexRequirementSubmitBody {
+  hospital_project_id: string;
+  title: string;
+  description: string;
+  acceptance_criteria: string;
+}
+
+export type CodexRequirementField = keyof CodexRequirementSubmitBody;
+
+export interface CodexDraftCandidate {
+  value: string;
+  /** Where it was found in the conversation. */
+  source: string;
+}
+
+/** Candidates per field read from the thread, best first. */
+export type CodexRequirementDraft = Record<
+  CodexRequirementField,
+  CodexDraftCandidate[]
+>;
 
 const requirementPath = (nodeId: string, threadId: string) =>
   `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;
@@ -185,10 +214,14 @@ export const codexHubApi = {
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  getRequirementDraft: (nodeId: string, threadId: string) =>
+    request<CodexRequirementDraft>(
+      `${requirementPath(nodeId, threadId)}/draft`,
+    ),
   submitRequirement: (
     nodeId: string,
     threadId: string,
-    body: CodexRequirementBody,
+    body: CodexRequirementSubmitBody,
   ) => request<CodexRequirement>(requirementPath(nodeId, threadId), json(body)),
   updateRequirement: (
     nodeId: string,

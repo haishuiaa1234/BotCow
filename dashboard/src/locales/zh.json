@@ -284,6 +284,7 @@
     "CODEX_NODE_OFFLINE": "这台 Codex 机器当前离线。请在该机器上启动连接器后重试。",
     "CODEX_REQUIREMENT_NOT_FOUND": "该会话还没有提交需求。",
     "CODEX_REQUIREMENT_EXISTS": "该会话已提交过需求，请使用“更新需求”。",
+    "CODEX_REQUIREMENT_PLATFORM_ERROR": "需求平台提交失败。",
     "CODEX_SHARE_NOT_FOUND": "该共享的 Codex 会话不存在或已被取消共享。",
     "CODEX_SHARE_TOO_LARGE": "这个 Codex 会话太大，无法共享（上限 20 MB）。",
     "IM_NOT_CONFIGURED": "即时通讯（OpenIM）尚未配置，请联系管理员。",
@@ -7981,6 +7982,35 @@
       "fieldTitle": "需求标题",
       "fieldContent": "需求描述",
       "contentPlaceholder": "描述要实现的功能、背景和验收标准",
+      "fields": {
+        "hospital_project_id": "医院项目号",
+        "title": "需求标题",
+        "description": "需求原文说明",
+        "acceptance_criteria": "验收条件"
+      },
+      "projectIdPlaceholder": "如 J147，须已存在于需求平台",
+      "descriptionPlaceholder": "写清要修改哪份报告、哪个位置、取哪个数据字段、按什么规则填充，以及空值等特殊情况如何处理",
+      "criteriaPlaceholder": "写明输入数据及对应的预期报告结果（正常、空值等分支）；会话中没有就留空，缺失会影响评分",
+      "extracting": "正在从当前会话提取需求信息…",
+      "draftFailed": "未能读取当前会话：{{reason}} 请手动填写。",
+      "draftNone": "会话中没有找到，请手动填写",
+      "chooseCandidates": "会话中找到 {{count}} 个匹配，请选择一个（选中后仍可修改）",
+      "sources": {
+        "labeled": "明确标注",
+        "mentioned": "会话提及",
+        "thread": "会话名称",
+        "firstMessage": "首条消息",
+        "userMessage": "用户消息",
+        "allUserMessages": "全部用户消息",
+        "user": "用户提出",
+        "assistant": "助手整理"
+      },
+      "next": "下一步：确认内容",
+      "back": "返回修改",
+      "confirmSubmit": "确认提交",
+      "confirmHint": "请核对以下内容，确认无误后提交到需求平台（仅归档，不新建 CODING 单）。",
+      "emptyValue": "（未填写）",
+      "score": "评分 {{score}}",
       "required": "必填",
       "submitted": "需求已提交，单号 {{number}}",
       "updated": "需求已更新",
@@ -7995,7 +8025,7 @@
       "createdBy": "提交人",
       "updatedAt": "最近更新",
       "history": "处理记录",
-      "platformPending": "需求平台尚未对接，单号和进度暂由本系统记录。",
+      "platformPending": "单号和评分来自需求平台；进度暂由本系统记录，“更新需求”只修改本系统中的内容。",
       "statuses": {
         "submitted": "已提交",
         "accepted": "已受理",
@@ -8006,7 +8036,9 @@
       },
       "events": {
         "submitted": "提交需求",
-        "updated": "更新需求"
+        "updated": "更新需求",
+        "scorePassed": "评分通过",
+        "scoreRejected": "评分未通过"
       }
     },
     "failed": "操作失败",

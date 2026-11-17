@@ -34,7 +34,7 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
-from octop.infra.codex_hub.requirements import RequirementService
+from octop.infra.codex_hub.requirements import RequirementService, platform_from_config
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.errors import OctopError
 from octop.infra.users.identity import User
@@ -144,10 +144,42 @@ class RequirementBody(BaseModel):
     content: str = Field(..., min_length=1, max_length=10000, description="Requirement details")
 
 
+class RequirementSubmitBody(BaseModel):
+    hospital_project_id: str = Field(
+        ..., min_length=1, max_length=64, description="Hospital project number, e.g. J147"
+    )
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(
+        ..., min_length=1, max_length=10000, description="Original requirement text"
+    )
+    acceptance_criteria: str = Field(
+        default="", max_length=5000, description="Inputs and expected report results"
+    )
+
+
+class DraftCandidateOut(BaseModel):
+    value: str
+    source: str = Field(
+        description="Where it was found: labeled / mentioned / thread / firstMessage / "
+        "userMessage / allUserMessages / user / assistant"
+    )
+
+
+class RequirementDraftOut(BaseModel):
+    hospital_project_id: list[DraftCandidateOut]
+    title: list[DraftCandidateOut]
+    description: list[DraftCandidateOut]
+    acceptance_criteria: list[DraftCandidateOut]
+
+
 class RequirementEventOut(BaseModel):
     at: int = Field(description="Unix seconds")
-    kind: str = Field(description="submitted / updated, or a platform status change")
+    kind: str = Field(
+        description="submitted / updated / scorePassed / scoreRejected, or a status change"
+    )
     by: str | None = None
+    hospital_project_id: str | None = None
+    score: float | None = Field(default=None, description="Platform scoring total")
 
 
 class RequirementOut(BaseModel):
@@ -443,6 +475,11 @@ async def delete_node(
 _REQ_PATH = "/codex/nodes/{node_id}/threads/{thread_id}/requirement"
 
 
+def _requirements(server: Any) -> RequirementService:
+    cfg = server.config.requirement_platform if server.config else None
+    return RequirementService(server.services, platform_from_config(cfg))
+
+
 @router.get(
     "/codex/nodes/{node_id}/requirements",
     summary="List requirements submitted from a machine's threads",
@@ -477,22 +514,49 @@ async def get_requirement(
     return RequirementOut(**req) if req else None
 
 
+@router.get(
+    _REQ_PATH + "/draft",
+    summary="Prefill a requirement from the thread's conversation",
+    description="Operate access required; the machine must be online. Each field lists the "
+    "candidates found in the conversation, best first — several mean the user picks one. "
+    "Fields the conversation never mentions come back empty.",
+    response_model=RequirementDraftOut,
+)
+async def requirement_draft(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementDraftOut:
+    draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server))
+    return RequirementDraftOut.model_validate(draft)
+
+
 @router.post(
     _REQ_PATH,
     summary="Submit a requirement from a thread",
     description="Operate access required. One requirement per thread (409 if it exists). "
-    "The requirement platform is not connected yet: the ticket number is issued locally.",
+    "With `requirement_platform.token` configured the ticket is created on the requirement "
+    "platform (archive mode) and its number and scoring are returned; a platform failure is "
+    "502 `CODEX_REQUIREMENT_PLATFORM_ERROR` with the reason. Without a token the number is "
+    "a local placeholder.",
     response_model=RequirementOut,
 )
 async def submit_requirement(
     node_id: str,
     thread_id: str,
-    body: RequirementBody,
+    body: RequirementSubmitBody,
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementOut:
-    req = RequirementService(server.services).submit(
-        user, node_id, thread_id, title=body.title, content=body.content
+    req = await _requirements(server).submit(
+        user,
+        node_id,
+        thread_id,
+        hospital_project_id=body.hospital_project_id,
+        title=body.title,
+        description=body.description,
+        acceptance_criteria=body.acceptance_criteria,
     )
     return RequirementOut(**req)
 
@@ -500,7 +564,8 @@ async def submit_requirement(
 @router.put(
     _REQ_PATH,
     summary="Update a thread's requirement",
-    description="Operate access required. Replaces the title and details.",
+    description="Operate access required. Replaces the title and details in Octop only; "
+    "the requirement platform is not updated.",
     response_model=RequirementOut,
 )
 async def update_requirement(

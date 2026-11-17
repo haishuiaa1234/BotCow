@@ -374,13 +374,14 @@ class CodexHubRepo:
         content: str,
         events: str,
         created_by: int,
+        status: str = "submitted",
     ) -> CodexRequirementRow:
         ts = now_ts()
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO codex_requirements(requirement_id, number, node_id, thread_id, "
-                "title, content, events, created_by, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "title, content, status, events, created_by, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     requirement_id,
                     number,
@@ -388,6 +389,7 @@ class CodexHubRepo:
                     thread_id,
                     title,
                     content,
+                    status,
                     events,
                     created_by,
                     ts,

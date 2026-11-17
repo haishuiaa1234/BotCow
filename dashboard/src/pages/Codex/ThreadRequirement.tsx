@@ -28,6 +28,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
 import { REQUIREMENT_STATUS_COLOR } from "./requirementStatus";
+import RequirementSubmitModal from "./RequirementSubmitModal";
 
 const { Paragraph, Text } = Typography;
 
@@ -44,7 +45,7 @@ interface Props {
   nodeId: string;
   threadId: string;
   canOperate: boolean;
-  /** Prefills the title of a new requirement (the thread name). */
+  /** Title fallback for a new requirement (the thread name). */
   defaultTitle: string;
   /** Called after a submit / update so the session list can refresh. */
   onChange?: (req: CodexRequirement) => void;
@@ -82,30 +83,24 @@ export default function ThreadRequirement({
   }, [nodeId, threadId]);
 
   const open = (next: "submit" | "update") => {
-    form.setFieldsValue(
-      next === "update" && req
-        ? { title: req.title, content: req.content }
-        : { title: defaultTitle.slice(0, 200), content: "" },
-    );
+    if (next === "update" && req) {
+      form.setFieldsValue({ title: req.title, content: req.content });
+    }
     setMode(next);
+  };
+
+  const saved = (next: CodexRequirement) => {
+    setReq(next);
+    onChange?.(next);
+    setMode(null);
   };
 
   const save = async () => {
     const body = await form.validateFields();
     setSaving(true);
     try {
-      const saved =
-        mode === "update"
-          ? await codexHubApi.updateRequirement(nodeId, threadId, body)
-          : await codexHubApi.submitRequirement(nodeId, threadId, body);
-      setReq(saved);
-      onChange?.(saved);
-      setMode(null);
-      message.success(
-        mode === "update"
-          ? t("codexHub.requirement.updated")
-          : t("codexHub.requirement.submitted", { number: saved.number }),
-      );
+      saved(await codexHubApi.updateRequirement(nodeId, threadId, body));
+      message.success(t("codexHub.requirement.updated"));
     } catch (err) {
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
     } finally {
@@ -159,18 +154,19 @@ export default function ThreadRequirement({
         </>
       )}
 
+      <RequirementSubmitModal
+        open={mode === "submit"}
+        nodeId={nodeId}
+        threadId={threadId}
+        defaultTitle={defaultTitle}
+        onClose={() => setMode(null)}
+        onSubmitted={saved}
+      />
+
       <Modal
-        open={mode !== null}
-        title={
-          mode === "update"
-            ? t("codexHub.requirement.updateTitle", { number: req?.number })
-            : t("codexHub.requirement.submitTitle")
-        }
-        okText={
-          mode === "update"
-            ? t("codexHub.requirement.update")
-            : t("codexHub.requirement.submit")
-        }
+        open={mode === "update"}
+        title={t("codexHub.requirement.updateTitle", { number: req?.number })}
+        okText={t("codexHub.requirement.update")}
         confirmLoading={saving}
         onOk={() => void save()}
         onCancel={() => setMode(null)}
@@ -291,6 +287,14 @@ export default function ThreadRequirement({
                         defaultValue: e.kind,
                       })}
                       {e.by ? ` · ${e.by}` : ""}
+                      {e.hospital_project_id
+                        ? ` · ${e.hospital_project_id}`
+                        : ""}
+                      {e.score != null
+                        ? ` · ${t("codexHub.requirement.score", {
+                            score: e.score,
+                          })}`
+                        : ""}
                       <Text type="secondary">
                         {" "}
                         · {formatServerDateTime(e.at, timeZone)}

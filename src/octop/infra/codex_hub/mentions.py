@@ -108,7 +108,7 @@ def mentioned(path: str, texts: Iterable[str], cwds: Iterable[str] = ()) -> bool
     return False
 
 
-class _Caller(Protocol):
+class RpcCaller(Protocol):
     async def call(self, node_id: str, method: str, params: dict[str, Any]) -> Any: ...
 
 
@@ -119,7 +119,7 @@ class _Entry:
     at: float
 
 
-async def _read_thread(relay: _Caller, node_id: str, thread_id: str) -> tuple[Any, list[Any]]:
+async def read_thread(relay: RpcCaller, node_id: str, thread_id: str) -> tuple[Any, list[Any]]:
     try:
         res = await relay.call(
             node_id, "thread/read", {"threadId": thread_id, "includeTurns": True}
@@ -161,7 +161,7 @@ class ThreadMentions:
         for key in [k for k in self._cache if k[0] == node_id]:
             del self._cache[key]
 
-    async def allows(self, relay: _Caller, node_id: str, thread_id: str, path: str) -> bool:
+    async def allows(self, relay: RpcCaller, node_id: str, thread_id: str, path: str) -> bool:
         key = (node_id, thread_id)
         entry = self._cache.get(key)
         age = time.monotonic() - entry.at if entry else None
@@ -174,8 +174,8 @@ class ThreadMentions:
             return mentioned(path, entry.texts, entry.cwds)
         return False
 
-    async def _load(self, relay: _Caller, node_id: str, thread_id: str) -> _Entry:
-        thread, turns = await _read_thread(relay, node_id, thread_id)
+    async def _load(self, relay: RpcCaller, node_id: str, thread_id: str) -> _Entry:
+        thread, turns = await read_thread(relay, node_id, thread_id)
         cwds = [c for c in [thread.get("cwd")] if isinstance(c, str) and c]
         now = time.monotonic()
         entry = _Entry(texts=list(_strings(turns)), cwds=cwds, at=now)

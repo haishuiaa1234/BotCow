@@ -1,0 +1,161 @@
+"""Requirement draft extraction and the requirement-platform client."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from octop.config import RequirementPlatformConfig
+from octop.infra.codex_hub.requirement_draft import extract_draft
+from octop.infra.codex_hub.requirements import (
+    HttpRequirementPlatform,
+    LocalRequirementPlatform,
+    RequirementDraft,
+    idempotency_key,
+    platform_from_config,
+)
+from octop.infra.errors import ErrorCode, OctopError
+
+
+def _turns(*messages: tuple[str, str]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for role, text in messages:
+        if role == "user":
+            items.append({"type": "userMessage", "content": [{"type": "text", "text": text}]})
+        else:
+            items.append({"type": "agentMessage", "text": text})
+    return [{"items": items}]
+
+
+def _values(candidates: list[dict[str, str]]) -> list[str]:
+    return [c["value"] for c in candidates]
+
+
+def test_draft_lists_every_project_id_labeled_first() -> None:
+    draft = extract_draft(
+        {},
+        _turns(
+            ("user", "J200 和 J200 的报告都要改，医院项目号是 J147。"),
+            ("assistant", "了解，J147 的化疗报告。H264 视频无关。"),
+        ),
+    )
+    assert _values(draft["hospital_project_id"]) == ["J147", "J200", "H264"]
+    assert draft["hospital_project_id"][0]["source"] == "labeled"
+
+
+def test_draft_titles_and_descriptions_come_from_the_thread() -> None:
+    first = "J147 化疗模块检测小结自动填充\n将 Consultation_Brief 原样填入 <%Summary%>。"
+    second = "补充：该列为空或仅含空格时，隐藏检测小结标题及正文。"
+    draft = extract_draft(
+        {"name": "小结自动填充"},
+        _turns(("user", first), ("assistant", "需求标题：J147 检测小结填充"), ("user", second)),
+    )
+    assert _values(draft["title"]) == [
+        "J147 检测小结填充",
+        "小结自动填充",
+        "J147 化疗模块检测小结自动填充",
+    ]
+    assert _values(draft["description"]) == [f"{first}\n\n{second}", first, second]
+    # Nothing about acceptance in the thread: left empty, never invented.
+    assert draft["acceptance_criteria"] == []
+
+
+def test_draft_skips_short_replies_and_finds_acceptance_sections() -> None:
+    draft = extract_draft(
+        {},
+        _turns(
+            ("user", "继续"),
+            (
+                "assistant",
+                "## 验收标准\n- 正常：显示原文\n- 空值：隐藏标题\n\n## 风险\n无",
+            ),
+            ("user", "请修改化疗报告。验收条件：Consultation_Brief 为空时不显示小结"),
+        ),
+    )
+    assert _values(draft["description"]) == [
+        "请修改化疗报告。验收条件：Consultation_Brief 为空时不显示小结"
+    ]
+    assert draft["acceptance_criteria"] == [
+        {"value": "Consultation_Brief 为空时不显示小结", "source": "user"},
+        {"value": "- 正常：显示原文\n- 空值：隐藏标题", "source": "assistant"},
+    ]
+
+
+def test_idempotency_key_is_stable_for_the_same_content() -> None:
+    a = RequirementDraft(hospital_project_id="J147", title="t", description="d")
+    b = RequirementDraft(hospital_project_id="J147", title="t", description="d2")
+    assert idempotency_key("n1", "t1", a) == idempotency_key("n1", "t1", a)
+    assert idempotency_key("n1", "t1", a) != idempotency_key("n1", "t1", b)
+    assert len(idempotency_key("n" * 100, "t" * 100, a)) <= 128
+
+
+def test_platform_from_config_needs_a_token() -> None:
+    assert isinstance(platform_from_config(None), LocalRequirementPlatform)
+    assert isinstance(
+        platform_from_config(RequirementPlatformConfig(token="")), LocalRequirementPlatform
+    )
+    assert isinstance(
+        platform_from_config(RequirementPlatformConfig(token="rfp_x")), HttpRequirementPlatform
+    )
+
+
+@pytest.mark.asyncio
+async def test_http_platform_posts_the_documented_request() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            201,
+            json={
+                "requirementNo": "REQ-20261117-001",
+                "revision": 1,
+                "scoringPassed": False,
+                "assessment": {"score": {"total": 72.5}},
+            },
+        )
+
+    platform = HttpRequirementPlatform(
+        "https://req.example/", "rfp_secret", transport=httpx.MockTransport(handler)
+    )
+    draft = RequirementDraft(
+        hospital_project_id="J147", title="标题", description="原文", acceptance_criteria="验收"
+    )
+    receipt = await platform.submit(draft, idempotency_key="octop-k1")
+
+    assert (receipt.number, receipt.scoring_passed, receipt.score) == (
+        "REQ-20261117-001",
+        False,
+        72.5,
+    )
+    req = seen[0]
+    assert str(req.url) == "https://req.example/api/v1/requirements"
+    assert req.headers["Authorization"] == "Bearer rfp_secret"
+    assert req.headers["Idempotency-Key"] == "octop-k1"
+    assert req.headers["Content-Type"] == "application/json"
+    assert json.loads(req.content) == {
+        "hospitalProjectId": "J147",
+        "title": "标题",
+        "description": "原文",
+        "acceptanceCriteria": "验收",
+        "deliveryMode": "archive",
+    }
+
+
+@pytest.mark.asyncio
+async def test_http_platform_reports_the_platform_error() -> None:
+    platform = HttpRequirementPlatform(
+        "https://req.example",
+        "rfp_secret",
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(422, json={"message": "医院项目号不存在"})
+        ),
+    )
+    draft = RequirementDraft(hospital_project_id="X1", title="t", description="d")
+    with pytest.raises(OctopError) as err:
+        await platform.submit(draft, idempotency_key="k")
+    assert err.value.code == ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR
+    assert err.value.details["reason"] == "HTTP 422: 医院项目号不存在"

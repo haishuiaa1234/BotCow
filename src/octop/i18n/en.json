@@ -483,6 +483,7 @@
     "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again.",
     "CODEX_REQUIREMENT_NOT_FOUND": "No requirement has been submitted from this thread yet.",
     "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead.",
+    "CODEX_REQUIREMENT_PLATFORM_ERROR": "The requirement platform did not accept the submission.",
     "CODEX_SHARE_NOT_FOUND": "That shared Codex session does not exist or was removed.",
     "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB).",
     "IM_NOT_CONFIGURED": "Instant messaging (OpenIM) is not configured. Contact your administrator.",

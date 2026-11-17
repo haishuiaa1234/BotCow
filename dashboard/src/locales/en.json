@@ -284,6 +284,7 @@
     "CODEX_NODE_OFFLINE": "That Codex machine is offline. Start the connector on it and try again.",
     "CODEX_REQUIREMENT_NOT_FOUND": "No requirement has been submitted from this thread yet.",
     "CODEX_REQUIREMENT_EXISTS": "A requirement was already submitted from this thread. Update it instead.",
+    "CODEX_REQUIREMENT_PLATFORM_ERROR": "The requirement platform did not accept the submission.",
     "CODEX_SHARE_NOT_FOUND": "That shared Codex session does not exist or was removed.",
     "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB).",
     "IM_NOT_CONFIGURED": "Instant messaging (OpenIM) is not configured. Contact your administrator.",
@@ -7981,6 +7982,35 @@
       "fieldTitle": "Title",
       "fieldContent": "Details",
       "contentPlaceholder": "What should be built, why, and how to accept it",
+      "fields": {
+        "hospital_project_id": "Hospital project ID",
+        "title": "Title",
+        "description": "Original requirement text",
+        "acceptance_criteria": "Acceptance criteria"
+      },
+      "projectIdPlaceholder": "e.g. J147; must already exist on the platform",
+      "descriptionPlaceholder": "Which report and position to change, which data field to use, the fill rule, and how empty values are handled",
+      "criteriaPlaceholder": "Input data and the expected report for each case (normal, empty, …); leave empty if the conversation has none — missing criteria lower the score",
+      "extracting": "Reading the requirement from this conversation…",
+      "draftFailed": "Could not read this conversation: {{reason}} Fill the form in by hand.",
+      "draftNone": "Not found in the conversation; fill it in by hand",
+      "chooseCandidates": "{{count}} matches in the conversation — pick one (you can still edit it)",
+      "sources": {
+        "labeled": "Labeled",
+        "mentioned": "Mentioned",
+        "thread": "Thread name",
+        "firstMessage": "First message",
+        "userMessage": "User message",
+        "allUserMessages": "All user messages",
+        "user": "From the user",
+        "assistant": "From the assistant"
+      },
+      "next": "Next: review",
+      "back": "Back to edit",
+      "confirmSubmit": "Confirm and submit",
+      "confirmHint": "Check the fields below, then submit them to the requirement platform (archive only, no CODING ticket).",
+      "emptyValue": "(empty)",
+      "score": "score {{score}}",
       "required": "Required",
       "submitted": "Requirement submitted: {{number}}",
       "updated": "Requirement updated",
@@ -7995,7 +8025,7 @@
       "createdBy": "Submitted by",
       "updatedAt": "Last updated",
       "history": "History",
-      "platformPending": "The requirement platform is not connected yet; the number and progress are tracked here for now.",
+      "platformPending": "The number and score come from the requirement platform; progress is tracked here for now, and “Update requirement” only changes the copy in Octop.",
       "statuses": {
         "submitted": "Submitted",
         "accepted": "Accepted",
@@ -8006,7 +8036,9 @@
       },
       "events": {
         "submitted": "Submitted",
-        "updated": "Updated"
+        "updated": "Updated",
+        "scorePassed": "Scoring passed",
+        "scoreRejected": "Scoring failed"
       }
     },
     "failed": "Something went wrong",

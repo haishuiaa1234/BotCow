@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -500,21 +501,31 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     r = await client.put(path, json={"title": "x", "content": "y"}, headers=ctx["bob"])
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
+    body = {
+        "hospital_project_id": "J147",
+        "title": "Export CSV",
+        "description": "Add CSV export",
+        "acceptance_criteria": "A CSV file downloads",
+    }
     # Viewers watch but cannot submit; outsiders cannot see the machine.
-    r = await client.post(path, json={"title": "x", "content": "y"}, headers=ctx["carol"])
+    r = await client.post(path, json=body, headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.get(f"{path}/draft", headers=ctx["carol"])
     assert r.status_code == 403
     r = await client.get(path, headers=ctx["dave"])
     assert r.status_code == 404
 
-    r = await client.post(
-        path, json={"title": "Export CSV", "content": "Add CSV export"}, headers=ctx["bob"]
-    )
+    r = await client.post(path, json=body, headers=ctx["bob"])
     assert r.status_code == 200, r.text
     req = r.json()
+    # No platform token in tests: the number is a local placeholder.
     assert req["number"].startswith("REQ-")
     assert (req["status"], req["progress"], req["result"]) == ("submitted", 0, None)
-    assert [(e["kind"], e["by"]) for e in req["events"]] == [("submitted", "bob")]
-    r = await client.post(path, json={"title": "again", "content": "y"}, headers=ctx["bob"])
+    assert req["content"] == "Add CSV export\n\n【验收条件】\nA CSV file downloads"
+    assert [(e["kind"], e["by"], e["hospital_project_id"]) for e in req["events"]] == [
+        ("submitted", "bob", "J147")
+    ]
+    r = await client.post(path, json={**body, "title": "again"}, headers=ctx["bob"])
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_EXISTS"
 
@@ -541,3 +552,54 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
 
     r = await client.delete(f"/api/codex/nodes/{ctx['node_id']}", headers=ctx["alice"])
     assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_thread_requirement_draft_reads_the_conversation(env: Env) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement/draft"
+
+    r = await client.get(path, headers=ctx["bob"])
+    assert r.status_code == 503  # machine offline
+
+    async with _connector(client, ctx["token"]) as conn:
+        await _online(conn)
+        task = asyncio.create_task(client.get(path, headers=ctx["bob"]))
+        rpc = await _expect_rpc(conn, "thread/read")
+        assert rpc["params"] == {"threadId": "t1", "includeTurns": True}
+        await _reply(
+            conn,
+            rpc,
+            {
+                "thread": {
+                    "id": "t1",
+                    "name": "J147 小结自动填充",
+                    "turns": [
+                        {
+                            "items": [
+                                {
+                                    "type": "userMessage",
+                                    "content": [
+                                        {
+                                            "type": "text",
+                                            "text": "医院项目号：J147，参考 J200 的做法，"
+                                            "把 Consultation_Brief 填进检测小结。\n"
+                                            "验收条件：\n为空时隐藏标题。",
+                                        }
+                                    ],
+                                },
+                                {"type": "agentMessage", "text": "好的。"},
+                            ]
+                        }
+                    ],
+                }
+            },
+        )
+        r = await task
+    assert r.status_code == 200, r.text
+    draft = r.json()
+    assert [c["value"] for c in draft["hospital_project_id"]] == ["J147", "J200"]
+    assert draft["title"][0] == {"value": "J147 小结自动填充", "source": "thread"}
+    assert draft["description"][0]["value"].startswith("医院项目号：J147")
+    assert draft["acceptance_criteria"] == [{"value": "为空时隐藏标题。", "source": "user"}]
