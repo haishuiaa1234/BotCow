@@ -20,6 +20,7 @@ from octop.infra.codex_hub.connector import (
     _local_path,
     _normalize_message_paths,
     _prepare_thread_start,
+    _thread_dirs,
     connector_ws_url,
     cwd_allowed,
     new_chat_dir,
@@ -87,6 +88,49 @@ def test_project_less_thread_gets_chat_folder_and_user_source(
     other = {"id": 4, "method": "turn/start", "params": {}}
     _prepare_thread_start(other, [])
     assert other["params"] == {}
+
+
+def test_read_only_file_calls_reach_known_thread_dirs(tmp_path: Path) -> None:
+    root = (tmp_path / "root").resolve()
+    project = (tmp_path / "验收GENESIS").resolve()
+    connector = CodexConnector(
+        server_url="http://h", token="t", codex_bin=sys.executable, workspace_roots=[str(root)]
+    )
+    report = str(project / "outputs" / "报告.pdf")
+
+    def check(method: str, path: str) -> dict[str, Any] | None:
+        return connector._check_cwd({"id": 1, "method": method, "params": {"path": path}})
+
+    assert check("fs/readFile", report) is not None
+    # A thread started elsewhere (e.g. the Codex app) reports its directory.
+    connector._thread_dirs.update(
+        _thread_dirs({"id": 2, "result": {"data": [{"id": "t1", "cwd": str(project)}]}})
+    )
+    assert check("fs/readFile", report) is None
+    assert check("fs/getMetadata", report) is None
+    assert check("fs/readDirectory", str(project / "outputs")) is None
+    # Writes and working directories still need a workspace root.
+    assert check("fs/writeFile", report) is not None
+    assert check("fs/createDirectory", str(project / "new")) is not None
+    started = {"id": 3, "method": "thread/start", "params": {"cwd": str(project)}}
+    assert connector._check_cwd(started) is not None
+    assert check("fs/readFile", str(tmp_path / "secret.txt")) is not None
+
+
+def test_thread_dirs_skip_disk_roots_and_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    disk_root = Path(tmp_path.anchor)
+    msg = {
+        "id": 1,
+        "result": {
+            "thread": {"cwd": str(tmp_path / "proj")},
+            "data": [{"cwd": str(disk_root)}, {"cwd": str(tmp_path)}, {"cwd": ""}, "x"],
+        },
+    }
+    assert _thread_dirs(msg) == [(tmp_path / "proj").resolve()]
+    assert _thread_dirs({"method": "turn/started", "params": {}}) == []
 
 
 @pytest.mark.asyncio

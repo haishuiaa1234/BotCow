@@ -8,7 +8,8 @@ apart from:
 
 * the ``initialize`` handshake, done once here per app-server process;
 * optional ``workspace_roots``: ``cwd`` / file paths sent from the web must
-  stay under them;
+  stay under them; read-only file calls may also reach the working directory
+  of a thread app-server has reported (e.g. one started in the Codex app);
 * server→client requests (approvals) are replayed after a reconnect until
   answered, so a dropped socket never strands a running turn.
 """
@@ -39,7 +40,8 @@ logger = logging.getLogger(__name__)
 # 2: experimentalApi (project/list, process/spawn) + workspace roots in hello.
 # 3: project-less threads get their own chat folder and count as user threads;
 #    reconnect within a second after a server restart.
-CONNECTOR_VERSION = "3"
+# 4: with workspace roots, read-only file calls also reach known thread directories.
+CONNECTOR_VERSION = "4"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -55,6 +57,8 @@ _CWD_DEFAULT_METHODS = frozenset({"thread/start", "command/exec", "process/spawn
 _PATH_METHODS = frozenset(
     {"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile", "fs/createDirectory"}
 )
+# File calls that only read: also allowed inside known thread directories.
+_READ_PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata"})
 _URL_DRIVE = re.compile(r"^[/\\]+(?=[A-Za-z]:)")
 # Same as the Codex desktop app, so its chat list shows web-started threads.
 _THREAD_SOURCE = "user"
@@ -122,6 +126,31 @@ def cwd_allowed(cwd: str, roots: Sequence[Path]) -> bool:
     except (OSError, RuntimeError):
         return False
     return any(target == root or root in target.parents for root in roots)
+
+
+def _thread_dirs(msg: dict[str, Any]) -> list[Path]:
+    """Working directories of the threads in an app-server response.
+
+    Filesystem roots and the home directory itself are skipped: they would
+    open the whole disk.
+    """
+    result = msg.get("result")
+    if not isinstance(result, dict):
+        return []
+    threads = [result.get("thread"), *(result.get("data") or [])]
+    found: list[Path] = []
+    home = Path.home().resolve()
+    for thread in threads:
+        cwd = thread.get("cwd") if isinstance(thread, dict) else None
+        if not isinstance(cwd, str) or not cwd:
+            continue
+        try:
+            path = Path(_local_path(cwd)).expanduser().resolve()
+        except (OSError, RuntimeError):
+            continue
+        if path.parent != path and path != home:
+            found.append(path)
+    return found
 
 
 def _local_path(path: str) -> str:
@@ -259,6 +288,7 @@ class CodexConnector:
         self._bin = resolve_codex_bin(codex_bin)
         self.argv = [self._bin, "app-server"]
         self._roots = [Path(r).expanduser().resolve() for r in workspace_roots]
+        self._thread_dirs: set[Path] = set()
         self._app: AppServerProcess | None = None
         self._ws: Any = None
         self._ws_lock = asyncio.Lock()
@@ -357,6 +387,8 @@ class CodexConnector:
                 return
             if "method" in msg and msg.get("id") is not None:
                 self._unanswered[str(msg["id"])] = msg
+            if self._roots:
+                self._thread_dirs.update(_thread_dirs(msg))
             await self._to_hub(msg)
 
     async def _serve_socket(self) -> None:
@@ -413,8 +445,11 @@ class CodexConnector:
             paths = [cwd]
         else:
             return None
+        allowed = self._roots
+        if method in _READ_PATH_METHODS:
+            allowed = [*self._roots, *self._thread_dirs]
         for path in paths:
-            if not path or not cwd_allowed(str(path), self._roots):
+            if not path or not cwd_allowed(str(path), allowed):
                 return {
                     "id": msg.get("id"),
                     "error": {
