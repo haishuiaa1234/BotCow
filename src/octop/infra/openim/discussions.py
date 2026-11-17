@@ -122,6 +122,7 @@ class DiscussionService:
                 title=req["title"],
                 content=clip(req["content"], KICKOFF_CONTENT_LIMIT),
             )
+            kickoff += "\n\n" + tr("im.view_conversation_hint", locale)
             ex.update(requirement_id=req["requirement_id"], number=req["number"])
         name = clip(
             name if req else title or name or tr("im.untitled_conversation", locale),

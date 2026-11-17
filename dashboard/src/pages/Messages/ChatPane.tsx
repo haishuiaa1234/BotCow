@@ -1,4 +1,5 @@
 import {
+  Fragment,
   Suspense,
   lazy,
   useCallback,
@@ -11,7 +12,6 @@ import {
   FileText,
   ImagePlus,
   Paperclip,
-  ScrollText,
   SendHorizontal,
   Users,
 } from "lucide-react";
@@ -40,7 +40,7 @@ import { message as toast } from "@/utils/antdMessage";
 import styles from "./index.module.less";
 
 // Pulls in the Codex thread renderer; load it only when opened.
-const TranscriptDrawer = lazy(() => import("./TranscriptDrawer"));
+const TranscriptPanel = lazy(() => import("./TranscriptPanel"));
 
 const { Text } = Typography;
 const PAGE = 30;
@@ -70,9 +70,11 @@ function imageSize(file: File): Promise<{ width: number; height: number }> {
 interface Props {
   conversation: ConversationItem;
   selfID: string;
+  /** Docked beside the conversation itself: no link back to it. */
+  docked?: boolean;
 }
 
-export default function ChatPane({ conversation, selfID }: Props) {
+export default function ChatPane({ conversation, selfID, docked }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const isGroup = conversation.conversationType === SESSION_GROUP;
@@ -293,176 +295,176 @@ export default function ChatPane({ conversation, selfID }: Props) {
       ]
     : [];
 
+  const viewConversation =
+    discussion && !docked ? () => setTranscriptOpen(true) : undefined;
+  const showTranscript = !!discussion && transcriptOpen;
+
   return (
-    <div className={styles.chat}>
-      <div className={styles.chatHead}>
-        <Text strong ellipsis>
-          {conversation.showName}
-        </Text>
-        {isGroup && members.length > 0 && (
-          <Text type="secondary" className={styles.memberCount}>
-            <Users size={14} /> {members.length}
+    <div className={styles.chatSplit}>
+      <div
+        className={`${styles.chat} ${
+          showTranscript ? styles.chatCollapsed : ""
+        }`}
+      >
+        <div className={styles.chatHead}>
+          <Text strong ellipsis>
+            {conversation.showName}
           </Text>
-        )}
-        {discussion && (
+          {isGroup && members.length > 0 && (
+            <Text type="secondary" className={styles.memberCount}>
+              <Users size={14} /> {members.length}
+            </Text>
+          )}
+        </div>
+        <div
+          className={styles.messageList}
+          ref={listRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stickToBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          }}
+        >
+          {loading ? (
+            <Spin className={styles.centered} />
+          ) : (
+            <>
+              {hasMore && (
+                <Button
+                  type="link"
+                  size="small"
+                  className={styles.loadMore}
+                  onClick={() => void loadMore()}
+                >
+                  {t("messages.loadMore")}
+                </Button>
+              )}
+              {messages.map((m) => (
+                <MessageRow
+                  key={m.clientMsgID}
+                  msg={m}
+                  mine={m.sendID === selfID}
+                  everyone={everyone}
+                  time={formatMessageTime(m.sendTime || m.createTime, timeZone)}
+                  onViewConversation={viewConversation}
+                />
+              ))}
+            </>
+          )}
+        </div>
+        <div
+          className={styles.composer}
+          onPaste={(e) => {
+            const files = e.clipboardData?.files;
+            if (files?.length) {
+              e.preventDefault();
+              pickFiles(files, true);
+            }
+          }}
+        >
+          <div className={styles.attach}>
+            <Tooltip title={t("messages.sendImage")}>
+              <Button
+                type="text"
+                size="small"
+                icon={<ImagePlus size={16} />}
+                onClick={() => imageInput.current?.click()}
+                aria-label={t("messages.sendImage")}
+              />
+            </Tooltip>
+            <Tooltip title={t("messages.sendFile")}>
+              <Button
+                type="text"
+                size="small"
+                icon={<Paperclip size={16} />}
+                onClick={() => fileInput.current?.click()}
+                aria-label={t("messages.sendFile")}
+              />
+            </Tooltip>
+            <input
+              ref={imageInput}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                pickFiles(e.target.files, true);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                pickFiles(e.target.files, false);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          <Mentions
+            value={draft}
+            autoSize={{ minRows: 2, maxRows: 8 }}
+            placeholder={
+              isGroup
+                ? t("messages.inputPlaceholderGroup")
+                : t("messages.inputPlaceholder")
+            }
+            options={mentionOptions}
+            filterOption={(input, option) =>
+              String(option?.value ?? "")
+                .toLowerCase()
+                .includes(input.toLowerCase())
+            }
+            onSearch={() => {
+              mentioning.current = true;
+            }}
+            onSelect={(option) => {
+              mentioning.current = false;
+              if (option.key && option.value) {
+                picked.current.set(String(option.value), String(option.key));
+              }
+            }}
+            onBlur={() => {
+              mentioning.current = false;
+            }}
+            onChange={(value) => {
+              setDraft(value);
+              if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                !mentioning.current
+              ) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
           <Button
-            size="small"
-            type="link"
-            icon={<ScrollText size={14} />}
-            className={styles.headAction}
-            onClick={() => setTranscriptOpen(true)}
+            type="primary"
+            icon={<SendHorizontal size={16} />}
+            loading={sending}
+            disabled={!draft.trim()}
+            onClick={() => void send()}
+            aria-label={t("messages.send")}
           >
-            {t("messages.viewConversation")}
+            {t("messages.send")}
           </Button>
-        )}
+        </div>
       </div>
-      {transcriptOpen && (
-        <Suspense fallback={null}>
-          <TranscriptDrawer
+      {showTranscript && (
+        <Suspense fallback={<Spin className={styles.centered} />}>
+          <TranscriptPanel
             discussion={discussion}
             onClose={() => setTranscriptOpen(false)}
           />
         </Suspense>
       )}
-      <div
-        className={styles.messageList}
-        ref={listRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stickToBottom.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {loading ? (
-          <Spin className={styles.centered} />
-        ) : (
-          <>
-            {hasMore && (
-              <Button
-                type="link"
-                size="small"
-                className={styles.loadMore}
-                onClick={() => void loadMore()}
-              >
-                {t("messages.loadMore")}
-              </Button>
-            )}
-            {messages.map((m) => (
-              <MessageRow
-                key={m.clientMsgID}
-                msg={m}
-                mine={m.sendID === selfID}
-                everyone={everyone}
-                time={formatMessageTime(m.sendTime || m.createTime, timeZone)}
-              />
-            ))}
-          </>
-        )}
-      </div>
-      <div
-        className={styles.composer}
-        onPaste={(e) => {
-          const files = e.clipboardData?.files;
-          if (files?.length) {
-            e.preventDefault();
-            pickFiles(files, true);
-          }
-        }}
-      >
-        <div className={styles.attach}>
-          <Tooltip title={t("messages.sendImage")}>
-            <Button
-              type="text"
-              size="small"
-              icon={<ImagePlus size={16} />}
-              onClick={() => imageInput.current?.click()}
-              aria-label={t("messages.sendImage")}
-            />
-          </Tooltip>
-          <Tooltip title={t("messages.sendFile")}>
-            <Button
-              type="text"
-              size="small"
-              icon={<Paperclip size={16} />}
-              onClick={() => fileInput.current?.click()}
-              aria-label={t("messages.sendFile")}
-            />
-          </Tooltip>
-          <input
-            ref={imageInput}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              pickFiles(e.target.files, true);
-              e.target.value = "";
-            }}
-          />
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              pickFiles(e.target.files, false);
-              e.target.value = "";
-            }}
-          />
-        </div>
-        <Mentions
-          value={draft}
-          autoSize={{ minRows: 2, maxRows: 8 }}
-          placeholder={
-            isGroup
-              ? t("messages.inputPlaceholderGroup")
-              : t("messages.inputPlaceholder")
-          }
-          options={mentionOptions}
-          filterOption={(input, option) =>
-            String(option?.value ?? "")
-              .toLowerCase()
-              .includes(input.toLowerCase())
-          }
-          onSearch={() => {
-            mentioning.current = true;
-          }}
-          onSelect={(option) => {
-            mentioning.current = false;
-            if (option.key && option.value) {
-              picked.current.set(String(option.value), String(option.key));
-            }
-          }}
-          onBlur={() => {
-            mentioning.current = false;
-          }}
-          onChange={(value) => {
-            setDraft(value);
-            if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
-          }}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              !mentioning.current
-            ) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-        />
-        <Button
-          type="primary"
-          icon={<SendHorizontal size={16} />}
-          loading={sending}
-          disabled={!draft.trim()}
-          onClick={() => void send()}
-          aria-label={t("messages.send")}
-        >
-          {t("messages.send")}
-        </Button>
-      </div>
     </div>
   );
 }
@@ -472,11 +474,14 @@ function MessageRow({
   mine,
   everyone,
   time,
+  onViewConversation,
 }: {
   msg: MessageItem;
   mine: boolean;
   everyone: string;
   time: string;
+  /** Turns "View conversation" in the text into a link to the transcript. */
+  onViewConversation?: () => void;
 }) {
   const { t } = useTranslation();
   const kind = messageKind(msg);
@@ -529,7 +534,17 @@ function MessageRow({
                 {s.text}
               </span>
             ) : (
-              <span key={i}>{s.text}</span>
+              <span key={i}>
+                {onViewConversation ? (
+                  <TranscriptLinks
+                    text={s.text}
+                    label={t("messages.viewConversation")}
+                    onClick={onViewConversation}
+                  />
+                ) : (
+                  s.text
+                )}
+              </span>
             ),
           )
         ) : (
@@ -537,5 +552,39 @@ function MessageRow({
         )}
       </div>
     </div>
+  );
+}
+
+/** `text` with every occurrence of `label` rendered as a link. */
+function TranscriptLinks({
+  text,
+  label,
+  onClick,
+}: {
+  text: string;
+  label: string;
+  onClick: () => void;
+}) {
+  const parts = text.split(label);
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <a
+              role="button"
+              className={styles.inlineLink}
+              onClick={(e) => {
+                e.preventDefault();
+                onClick();
+              }}
+            >
+              {label}
+            </a>
+          )}
+          {part}
+        </Fragment>
+      ))}
+    </>
   );
 }

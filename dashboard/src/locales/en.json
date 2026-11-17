@@ -327,6 +327,7 @@
     "addPeople": "Add people",
     "confirmAdd": "Add",
     "viewConversation": "View conversation",
+    "closeTranscript": "Close conversation",
     "transcriptTitle": "Conversation (read-only)",
     "transcriptReadOnly": "This is the conversation the discussion is about. You can read it but not continue it.",
     "transcriptPreparing": "The conversation is still being prepared. Try again shortly.",

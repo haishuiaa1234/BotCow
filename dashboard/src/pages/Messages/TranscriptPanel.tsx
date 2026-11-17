@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Drawer, Empty, Spin, Tag, Typography } from "antd";
-import { Wrench } from "lucide-react";
+import { Alert, Button, Empty, Spin, Tag, Typography } from "antd";
+import { Wrench, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   imApi,
@@ -17,18 +17,21 @@ import styles from "./index.module.less";
 const { Text } = Typography;
 
 interface Props {
-  discussion: ImDiscussion | null;
+  discussion: ImDiscussion;
   onClose: () => void;
 }
 
-/** The conversation a discussion is about, read-only for its members. */
-export default function TranscriptDrawer({ discussion, onClose }: Props) {
+/**
+ * The conversation a discussion is about, read-only for its members, shown
+ * as a column to the right of the group chat.
+ */
+export default function TranscriptPanel({ discussion, onClose }: Props) {
   const { t } = useTranslation();
   const [data, setData] = useState<ImTranscript | null>(null);
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const id = discussion?.discussion_id;
+  const id = discussion.discussion_id;
 
   const load = useCallback(
     async (offset: number) => {
@@ -62,67 +65,76 @@ export default function TranscriptDrawer({ discussion, onClose }: Props) {
   );
 
   return (
-    <Drawer
-      open={!!discussion}
-      onClose={onClose}
-      width={640}
-      title={
-        <span>
-          {t("messages.transcriptTitle")}
-          <Text type="secondary"> · {discussion?.title}</Text>
-        </span>
-      }
+    <aside
+      className={styles.transcriptPanel}
+      aria-label={t("messages.transcriptTitle")}
     >
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message={t("messages.transcriptReadOnly")}
-      />
-      {error ? (
-        <Alert type="warning" showIcon message={error} />
-      ) : !data ? (
-        <Spin className={styles.centered} />
-      ) : data.loading ? (
+      <div className={styles.chatHead}>
+        <Text strong ellipsis>
+          {t("messages.transcriptTitle")}
+          <Text type="secondary"> · {discussion.title}</Text>
+        </Text>
+        <Button
+          size="small"
+          type="text"
+          icon={<X size={16} />}
+          className={styles.headAction}
+          onClick={onClose}
+          aria-label={t("messages.closeTranscript")}
+        />
+      </div>
+      <div className={styles.transcriptBody}>
         <Alert
           type="info"
-          message={t("messages.transcriptPreparing")}
-          action={
-            <Button size="small" onClick={() => void load(0)}>
-              {t("messages.retry")}
-            </Button>
-          }
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t("messages.transcriptReadOnly")}
         />
-      ) : data.kind === "codex" ? (
-        codexItems.length ? (
-          codexItems.map((item, i) => (
-            <ThreadItemView key={item.id || i} item={item} />
-          ))
-        ) : (
-          <Empty description={t("messages.transcriptEmpty")} />
-        )
-      ) : (
-        <div className={styles.transcript}>
-          {data.has_more && (
-            <Button
-              type="link"
-              size="small"
-              loading={loading}
-              className={styles.loadMore}
-              onClick={() => void load(messages.length)}
-            >
-              {t("messages.loadMore")}
-            </Button>
-          )}
-          {messages.length === 0 && (
+        {error ? (
+          <Alert type="warning" showIcon message={error} />
+        ) : !data ? (
+          <Spin className={styles.centered} />
+        ) : data.loading ? (
+          <Alert
+            type="info"
+            message={t("messages.transcriptPreparing")}
+            action={
+              <Button size="small" onClick={() => void load(0)}>
+                {t("messages.retry")}
+              </Button>
+            }
+          />
+        ) : data.kind === "codex" ? (
+          codexItems.length ? (
+            codexItems.map((item, i) => (
+              <ThreadItemView key={item.id || i} item={item} />
+            ))
+          ) : (
             <Empty description={t("messages.transcriptEmpty")} />
-          )}
-          {messages.map((m, i) => (
-            <TranscriptRow key={i} msg={m} />
-          ))}
-        </div>
-      )}
-    </Drawer>
+          )
+        ) : (
+          <div className={styles.transcript}>
+            {data.has_more && (
+              <Button
+                type="link"
+                size="small"
+                loading={loading}
+                className={styles.loadMore}
+                onClick={() => void load(messages.length)}
+              >
+                {t("messages.loadMore")}
+              </Button>
+            )}
+            {messages.length === 0 && (
+              <Empty description={t("messages.transcriptEmpty")} />
+            )}
+            {messages.map((m, i) => (
+              <TranscriptRow key={i} msg={m} />
+            ))}
+          </div>
+        )}
+      </div>
+    </aside>
   );
 }
 

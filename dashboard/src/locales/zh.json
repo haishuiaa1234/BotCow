@@ -327,6 +327,7 @@
     "addPeople": "拉人",
     "confirmAdd": "确定",
     "viewConversation": "查看原对话",
+    "closeTranscript": "收起原对话",
     "transcriptTitle": "原对话（只读）",
     "transcriptReadOnly": "这是讨论所围绕的原对话，只能查看，不能继续提问。",
     "transcriptPreparing": "原对话还在整理中，请稍后再试。",

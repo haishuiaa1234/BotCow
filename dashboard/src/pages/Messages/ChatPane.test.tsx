@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ConversationItem } from "@openim/wasm-client-sdk";
+import ChatPane from "./ChatPane";
+
+const api = vi.hoisted(() => ({
+  discussionByGroup: vi.fn(),
+  transcript: vi.fn(),
+}));
+const sdk = vi.hoisted(() => ({
+  getAdvancedHistoryMessageList: vi.fn(),
+  getGroupMemberList: vi.fn(),
+}));
+
+const t = (k: string) => (k === "messages.viewConversation" ? "查看原对话" : k);
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
+vi.mock("../../hooks/useServerTimezone", () => ({
+  useServerTimezone: () => "Asia/Shanghai",
+}));
+vi.mock("../../api/modules/im", () => ({ imApi: api }));
+vi.mock("../../context/imStore", () => ({
+  imStore: {
+    sdk: () => sdk,
+    markRead: vi.fn(),
+    onMessages: () => () => undefined,
+  },
+}));
+vi.mock("./TranscriptPanel", () => ({
+  default: ({ onClose }: { onClose: () => void }) => (
+    <aside aria-label="transcript">
+      <button onClick={onClose}>close</button>
+    </aside>
+  ),
+}));
+
+const conversation = {
+  conversationID: "sg_g1",
+  conversationType: 3,
+  groupID: "g1",
+  userID: "",
+  showName: "Export CSV",
+} as unknown as ConversationItem;
+
+const kickoff = {
+  clientMsgID: "m1",
+  sendID: "octop_1",
+  senderNickname: "alice",
+  sessionType: 3,
+  groupID: "g1",
+  contentType: 101,
+  sendTime: 1,
+  textElem: {
+    content: "讨论：Export CSV\n\n在本群点「查看原对话」可只读查看完整对话。",
+  },
+};
+
+describe("ChatPane transcript link", () => {
+  beforeEach(() => {
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: { messageList: [kickoff], isEnd: true },
+    });
+    sdk.getGroupMemberList.mockResolvedValue({ data: [] });
+    api.discussionByGroup.mockResolvedValue({
+      discussion_id: "d1",
+      title: "Export CSV",
+    });
+  });
+
+  it("opens the conversation beside the chat from the kickoff link", async () => {
+    render(<ChatPane conversation={conversation} selfID="octop_2" />);
+
+    const link = await screen.findByRole("button", { name: "查看原对话" });
+    expect(screen.queryByLabelText("transcript")).toBeNull();
+
+    fireEvent.click(link);
+    expect(await screen.findByLabelText("transcript")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("close"));
+    expect(screen.queryByLabelText("transcript")).toBeNull();
+  });
+
+  it("keeps the text plain when docked beside the conversation", async () => {
+    render(<ChatPane conversation={conversation} selfID="octop_2" docked />);
+
+    expect(await screen.findByText(/查看原对话/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
+  });
+});

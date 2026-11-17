@@ -125,7 +125,7 @@ function DiscussionChat({ discussion }: { discussion: ImDiscussion }) {
     );
   }
   if (!conv) return <Spin className={styles.centered} />;
-  return <ChatPane conversation={conv} selfID={im.selfID} />;
+  return <ChatPane conversation={conv} selfID={im.selfID} docked />;
 }
 
 export function PickMembersModal({

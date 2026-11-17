@@ -441,4 +441,6 @@ async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     assert info["introduction"] == "Add CSV export"
     assert json.loads(info["ex"])["number"] == number
     kickoff = fake.messages[-1]["content"]["content"]
-    assert kickoff == f"需求 {number}：Export CSV\n\nAdd CSV export"
+    assert kickoff == (
+        f"需求 {number}：Export CSV\n\nAdd CSV export\n\n在本群点「查看原对话」可只读查看完整对话。"
+    )
