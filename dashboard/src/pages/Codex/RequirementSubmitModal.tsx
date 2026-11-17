@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Descriptions,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -11,10 +12,12 @@ import {
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
   Upload,
 } from "antd";
-import { Upload as UploadIcon } from "lucide-react";
+import type { TextAreaRef } from "antd/es/input/TextArea";
+import { FileText, FileUp, ImagePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
@@ -24,11 +27,13 @@ import {
   type CodexRequirementDraft,
   type CodexRequirementField,
   type CodexRequirementFile,
+  type CodexRequirementImage,
   type CodexRequirementText,
 } from "../../api/modules/codexHub";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
+import styles from "./index.module.less";
 
 const { Paragraph, Text, Link } = Typography;
 
@@ -38,6 +43,8 @@ const FIELDS: CodexRequirementField[] = [
   "description",
   "acceptance_criteria",
 ];
+/** Text fields that may cite screenshots. */
+type ImageField = "description" | "acceptance_criteria";
 
 const MB = 1024 * 1024;
 /** Platform limits per attachment slot. */
@@ -46,6 +53,9 @@ const SLOTS: { slot: CodexAttachmentSlot; max: number; bytes: number }[] = [
   { slot: "reportTemplates", max: 30, bytes: 20 * MB },
   { slot: "positiveExamples", max: 30, bytes: 50 * MB },
 ];
+const IMAGE_MAX = 30;
+const IMAGE_BYTES = 5 * MB;
+const IMAGE_RE = /\.(png|jpe?g|gif|webp)$/i;
 
 const EMPTY_DRAFT: CodexRequirementDraft = {
   hospital_project_id: [],
@@ -63,6 +73,16 @@ interface UploadedFile {
   content: string;
 }
 
+/** A screenshot cited in the text as ![…]({{image:ref}}). */
+interface Screenshot {
+  ref: string;
+  name: string;
+  /** A conversation image on the machine… */
+  path?: string;
+  /** …or an upload's base64. */
+  content?: string;
+}
+
 type SlotMap<T> = Record<CodexAttachmentSlot, T>;
 const emptySlots = <T,>(make: () => T): SlotMap<T> => ({
   document: make(),
@@ -72,6 +92,7 @@ const emptySlots = <T,>(make: () => T): SlotMap<T> => ({
 
 interface Review extends CodexRequirementText {
   files: SlotMap<string[]>;
+  images: Screenshot[];
 }
 
 interface Props {
@@ -98,11 +119,19 @@ export function conversationUrl(
   return `${window.location.origin}/workbench/codex?${q.toString()}`;
 }
 
+const imageTag = (shot: Screenshot) =>
+  `![${shot.name.replace(/\.[^.]+$/, "")}]({{image:${shot.ref}}})`;
+
+/** Screenshots the text still cites (deleting a reference drops the image). */
+const citedShots = (shots: Screenshot[], ...texts: string[]) =>
+  shots.filter((s) => texts.some((x) => x.includes(`{{image:${s.ref}}}`)));
+
 /**
  * Submit a thread's requirement to the requirement platform. Titles and
  * descriptions are AI summaries of the conversation (plus text found in it)
- * to pick from or overwrite; attachments are files the conversation names or
- * uploads. The user reviews everything on a confirm step, then submits.
+ * to pick from or overwrite; screenshots are cited inline; attachments are
+ * files the conversation names or uploads. The user reviews everything on a
+ * confirm step, then submits.
  */
 export default function RequirementSubmitModal({
   open,
@@ -127,6 +156,13 @@ export default function RequirementSubmitModal({
   const [uploads, setUploads] = useState<SlotMap<UploadedFile[]>>(() =>
     emptySlots(() => []),
   );
+  const [shots, setShots] = useState<Screenshot[]>([]);
+  const areas = useRef<Record<ImageField, TextAreaRef | null>>({
+    description: null,
+    acceptance_criteria: null,
+  });
+  const imageInput = useRef<HTMLInputElement>(null);
+  const imageTarget = useRef<ImageField>("description");
   const [review, setReview] = useState<Review | null>(null);
   const [saving, setSaving] = useState(false);
   const sourceUrl = conversationUrl(teamId, nodeId, threadId);
@@ -138,6 +174,7 @@ export default function RequirementSubmitModal({
     setPicked({});
     setPaths(emptySlots(() => []));
     setUploads(emptySlots(() => []));
+    setShots([]);
     setDraftError(null);
     setDraft(EMPTY_DRAFT);
     form.resetFields();
@@ -173,11 +210,58 @@ export default function RequirementSubmitModal({
     const names = new Map(draft.files.map((f) => [f.path, f.name]));
     return (path: string) => names.get(path) ?? path.split("/").pop() ?? path;
   }, [draft.files]);
+  const threadImages = draft.files.filter((f) => IMAGE_RE.test(f.name));
 
   const pick = (field: CodexRequirementField, index: number) => {
     setPicked((prev) => ({ ...prev, [field]: index }));
     form.setFieldValue(field, draft[field][index].value);
     void form.validateFields([field]).catch(() => undefined);
+  };
+
+  /** Cite a screenshot at the caret of a text field. */
+  const insertShot = (field: ImageField, shot: Omit<Screenshot, "ref">) => {
+    const same = shot.path
+      ? shots.find((s) => s.path === shot.path)
+      : undefined;
+    if (!same && shots.length >= IMAGE_MAX) {
+      message.warning(
+        t("codexHub.requirement.images.tooMany", { count: IMAGE_MAX }),
+      );
+      return;
+    }
+    const full: Screenshot = same ?? {
+      ...shot,
+      ref: `fig${shots.length + 1}`,
+    };
+    if (!same) setShots((cur) => [...cur, full]);
+    const text = String(form.getFieldValue(field) ?? "");
+    const area = areas.current[field]?.resizableTextArea?.textArea;
+    const at = area ? area.selectionStart : text.length;
+    const tag = imageTag(full);
+    form.setFieldValue(field, text.slice(0, at) + tag + text.slice(at));
+    void form.validateFields([field]).catch(() => undefined);
+  };
+
+  const uploadShot = async (file: File) => {
+    if (!IMAGE_RE.test(file.name)) {
+      message.error(t("codexHub.requirement.images.type"));
+      return;
+    }
+    if (file.size > IMAGE_BYTES) {
+      message.error(
+        t("codexHub.requirement.attachments.tooLarge", {
+          name: file.name,
+          mb: IMAGE_BYTES / MB,
+        }),
+      );
+      return;
+    }
+    try {
+      const content = dataUrlBase64(await readAsDataUrl(file));
+      insertShot(imageTarget.current, { name: file.name, content });
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
   };
 
   const count = (slot: CodexAttachmentSlot) =>
@@ -245,12 +329,15 @@ export default function RequirementSubmitModal({
         ...uploads[slot].map((u) => u.name),
       ];
     }
+    const description = values.description.trim();
+    const criteria = (values.acceptance_criteria ?? "").trim();
     setReview({
       hospital_project_id: values.hospital_project_id.trim(),
       title: values.title.trim(),
-      description: values.description.trim(),
-      acceptance_criteria: (values.acceptance_criteria ?? "").trim(),
+      description,
+      acceptance_criteria: criteria,
       files,
+      images: citedShots(shots, description, criteria),
     });
   };
 
@@ -263,10 +350,16 @@ export default function RequirementSubmitModal({
     if (!review) return;
     setSaving(true);
     try {
-      const { files: _files, ...text } = review;
+      const { files: _files, images, ...text } = review;
       const saved = await codexHubApi.submitRequirement(nodeId, threadId, {
         ...text,
         source_url: sourceUrl,
+        images: images.map(
+          (s): CodexRequirementImage =>
+            s.path
+              ? { ref: s.ref, path: s.path }
+              : { ref: s.ref, name: s.name, content: s.content },
+        ),
         document: attachments("document")[0] ?? null,
         report_templates: attachments("reportTemplates"),
         positive_examples: attachments("positiveExamples"),
@@ -344,31 +437,90 @@ export default function RequirementSubmitModal({
       ? t("codexHub.requirement.draftNone")
       : undefined;
 
+  /** Field label with the insert-screenshot button on the right. */
+  const imageLabel = (field: ImageField) => (
+    <span className={styles.requirementLabel}>
+      <span>{label(field)}</span>
+      <Dropdown
+        trigger={["click"]}
+        menu={{
+          items: [
+            {
+              key: "",
+              label: t("codexHub.requirement.images.upload"),
+            },
+            ...threadImages.map((f) => ({
+              key: f.path,
+              label: (
+                <span title={f.path}>
+                  {t("codexHub.requirement.images.fromThread")} · {f.name}
+                </span>
+              ),
+            })),
+          ],
+          onClick: ({ key }) => {
+            if (key) {
+              insertShot(field, { name: fileName(key), path: key });
+              return;
+            }
+            imageTarget.current = field;
+            imageInput.current?.click();
+          },
+        }}
+      >
+        <Tooltip title={t("codexHub.requirement.images.insert")}>
+          <Button
+            size="small"
+            aria-label={t("codexHub.requirement.images.insert")}
+            icon={<ImagePlus size={14} />}
+          />
+        </Tooltip>
+      </Dropdown>
+    </span>
+  );
+
   const attachmentField = (slot: CodexAttachmentSlot) => {
     const { max } = SLOTS.find((s) => s.slot === slot)!;
     // Files whose names suggest this slot come first.
     const files = [...draft.files].sort(
       (a, b) => Number(b.hint === slot) - Number(a.hint === slot),
     );
+    const Icon = slot === "document" ? FileText : FileUp;
     return (
       <Form.Item
         key={slot}
-        label={slotLabel(slot)}
-        extra={t(`codexHub.requirement.attachments.${slot}Hint`)}
+        label={`${slotLabel(slot)}${t(
+          "codexHub.requirement.attachments.optional",
+        )}`}
       >
-        <Space.Compact style={{ width: "100%" }}>
+        <Upload.Dragger
+          className={styles.requirementDrop}
+          multiple={max > 1}
+          showUploadList={false}
+          beforeUpload={(file) => {
+            void addUpload(slot, file);
+            return false;
+          }}
+        >
+          <span className={styles.requirementDropBody}>
+            <Icon size={18} />
+            <span>
+              <Text strong>{t("codexHub.requirement.attachments.select")}</Text>
+              <br />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {t(`codexHub.requirement.attachments.${slot}Hint`)}
+              </Text>
+            </span>
+          </span>
+        </Upload.Dragger>
+        {files.length > 0 && (
           <Select
             mode="multiple"
             allowClear
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ width: "100%", marginTop: 8 }}
             value={paths[slot]}
             onChange={(next: string[]) => choosePaths(slot, next)}
-            placeholder={
-              files.length
-                ? t("codexHub.requirement.attachments.pick")
-                : t("codexHub.requirement.attachments.noFiles")
-            }
-            disabled={!files.length}
+            placeholder={t("codexHub.requirement.attachments.orPick")}
             maxTagCount={max === 1 ? 1 : undefined}
             optionFilterProp="label"
             options={files.map((f) => ({
@@ -388,19 +540,7 @@ export default function RequirementSubmitModal({
               </span>
             )}
           />
-          <Upload
-            multiple={max > 1}
-            showUploadList={false}
-            beforeUpload={(file) => {
-              void addUpload(slot, file);
-              return false;
-            }}
-          >
-            <Button icon={<UploadIcon size={14} />}>
-              {t("codexHub.requirement.attachments.upload")}
-            </Button>
-          </Upload>
-        </Space.Compact>
+        )}
         {uploads[slot].length > 0 && (
           <div style={{ marginTop: 6 }}>
             {uploads[slot].map((u) => (
@@ -435,6 +575,27 @@ export default function RequirementSubmitModal({
     <Link href={sourceUrl} target="_blank" rel="noreferrer">
       {t("codexHub.requirement.sourceLink")}
     </Link>
+  );
+
+  const textArea = (field: ImageField, rows: number, max: number) => (
+    <Form.Item label={imageLabel(field)} required>
+      {choices(field)}
+      <Form.Item noStyle name={field} rules={required}>
+        <Input.TextArea
+          ref={(el) => {
+            areas.current[field] = el;
+          }}
+          rows={rows}
+          maxLength={max}
+          placeholder={t(
+            field === "description"
+              ? "codexHub.requirement.descriptionPlaceholder"
+              : "codexHub.requirement.criteriaPlaceholder",
+          )}
+        />
+      </Form.Item>
+      {extra(field) && <Text type="secondary">{extra(field)}</Text>}
+    </Form.Item>
   );
 
   return (
@@ -495,9 +656,22 @@ export default function RequirementSubmitModal({
             )}
           />
         )}
+        <input
+          ref={imageInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          data-testid="requirement-image-input"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void uploadShot(file);
+          }}
+        />
         <Form
           form={form}
           layout="vertical"
+          className={styles.requirementForm}
           style={review ? { display: "none" } : undefined}
         >
           <Form.Item label={label("hospital_project_id")} required>
@@ -518,32 +692,8 @@ export default function RequirementSubmitModal({
               <Input maxLength={200} />
             </Form.Item>
           </Form.Item>
-          <Form.Item label={label("description")} required>
-            {choices("description")}
-            <Form.Item noStyle name="description" rules={required}>
-              <Input.TextArea
-                rows={6}
-                maxLength={10000}
-                placeholder={t("codexHub.requirement.descriptionPlaceholder")}
-              />
-            </Form.Item>
-            {extra("description") && (
-              <Text type="secondary">{extra("description")}</Text>
-            )}
-          </Form.Item>
-          <Form.Item label={label("acceptance_criteria")}>
-            {choices("acceptance_criteria")}
-            <Form.Item noStyle name="acceptance_criteria">
-              <Input.TextArea
-                rows={4}
-                maxLength={5000}
-                placeholder={t("codexHub.requirement.criteriaPlaceholder")}
-              />
-            </Form.Item>
-            {extra("acceptance_criteria") && (
-              <Text type="secondary">{extra("acceptance_criteria")}</Text>
-            )}
-          </Form.Item>
+          {textArea("description", 6, 10000)}
+          {textArea("acceptance_criteria", 4, 5000)}
           {SLOTS.map(({ slot }) => attachmentField(slot))}
           <Form.Item
             label={t("codexHub.requirement.source")}
@@ -573,6 +723,19 @@ export default function RequirementSubmitModal({
                   )}
                 </Descriptions.Item>
               ))}
+              <Descriptions.Item label={t("codexHub.requirement.images.label")}>
+                {review.images.length ? (
+                  review.images.map((s) => (
+                    <Tag key={s.ref}>
+                      {s.ref} · {s.name}
+                    </Tag>
+                  ))
+                ) : (
+                  <Text type="secondary">
+                    {t("codexHub.requirement.attachments.none")}
+                  </Text>
+                )}
+              </Descriptions.Item>
               {SLOTS.map(({ slot }) => (
                 <Descriptions.Item key={slot} label={slotLabel(slot)}>
                   {review.files[slot].length ? (

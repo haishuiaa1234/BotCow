@@ -637,6 +637,7 @@ async def test_thread_requirement_submit_reads_attachments_and_links_the_source(
         "source_url": "https://octop.example/workbench/codex?node=n&thread=t1",
         "report_templates": [{"path": r"D:\work\模板.docx"}],
         "positive_examples": [{"name": "阳性.xlsx", "content": "aGVsbG8="}],
+        "images": [{"ref": "fig1", "name": "位置.png", "content": "aGVsbG8="}],
     }
     thread = {
         "thread": {
@@ -677,4 +678,4 @@ async def test_thread_requirement_submit_reads_attachments_and_links_the_source(
         "把 Consultation_Brief 填进检测小结。\n\n"
         "需求原文：[查看 Codex 会话](https://octop.example/workbench/codex?node=n&thread=t1)"
     )
-    assert req["events"][0]["attachments"] == ["模板.docx", "阳性.xlsx"]
+    assert req["events"][0]["attachments"] == ["位置.png", "模板.docx", "阳性.xlsx"]

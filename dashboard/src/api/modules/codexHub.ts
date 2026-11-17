@@ -111,9 +111,15 @@ export interface CodexRequirementFile {
   content?: string;
 }
 
+/** A screenshot the text cites as `![说明]({{image:<ref>}})`. */
+export interface CodexRequirementImage extends CodexRequirementFile {
+  ref: string;
+}
+
 export interface CodexRequirementSubmitBody extends CodexRequirementText {
   /** Link to the conversation, appended to the description as 需求原文. */
   source_url?: string;
+  images?: CodexRequirementImage[];
   document?: CodexRequirementFile | null;
   report_templates?: CodexRequirementFile[];
   positive_examples?: CodexRequirementFile[];

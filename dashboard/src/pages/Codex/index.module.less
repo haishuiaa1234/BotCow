@@ -1409,3 +1409,33 @@
   margin-bottom: 0 !important;
   white-space: pre-wrap;
 }
+
+.requirementForm :global(.ant-form-item-label > label) {
+  width: 100%;
+}
+
+.requirementLabel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.requirementDrop:global(.ant-upload-wrapper) :global(.ant-upload-drag) {
+  border-color: var(--fn-color-brand);
+  background: var(--fn-color-brand-bg);
+}
+
+.requirementDrop:global(.ant-upload-wrapper) :global(.ant-upload-btn) {
+  padding: 12px 16px;
+}
+
+.requirementDropBody {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--fn-color-brand);
+  text-align: start;
+  line-height: 1.5;
+}

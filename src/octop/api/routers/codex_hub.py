@@ -162,6 +162,18 @@ class RequirementFileIn(BaseModel):
         return AttachmentIn(name=self.name, path=self.path, content=self.content)
 
 
+class RequirementImageIn(RequirementFileIn):
+    ref: str = Field(
+        ...,
+        min_length=1,
+        max_length=32,
+        description="Unique id the text cites as ![说明]({{image:<ref>}})",
+    )
+
+    def to_in(self) -> AttachmentIn:
+        return AttachmentIn(name=self.name, path=self.path, content=self.content, ref=self.ref)
+
+
 class RequirementSubmitBody(BaseModel):
     hospital_project_id: str = Field(
         ..., min_length=1, max_length=64, description="Hospital project number, e.g. J147"
@@ -177,6 +189,11 @@ class RequirementSubmitBody(BaseModel):
         default="",
         max_length=2000,
         description="Link to the conversation; appended to the description as 需求原文",
+    )
+    images: list[RequirementImageIn] = Field(
+        default_factory=list,
+        description="Screenshots cited in the description / criteria, up to 30 × 5 MB "
+        "(PNG / JPEG / GIF / WebP)",
     )
     document: RequirementFileIn | None = Field(
         default=None, description="Requirement document (Word / PDF), at most one, 20 MB"
@@ -614,6 +631,7 @@ async def submit_requirement(
         acceptance_criteria=body.acceptance_criteria,
         source_url=body.source_url,
         attachments={
+            "images": [f.to_in() for f in body.images],
             "document": [body.document.to_in()] if body.document else [],
             "reportTemplates": [f.to_in() for f in body.report_templates],
             "positiveExamples": [f.to_in() for f in body.positive_examples],

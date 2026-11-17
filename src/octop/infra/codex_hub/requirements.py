@@ -62,20 +62,28 @@ _URL_MAX = 2000
 _MB = 1024 * 1024
 # Platform limits per attachment slot: (max files, max bytes per file).
 ATTACHMENT_SLOTS = {
+    "images": (30, 5 * _MB),
     "document": (1, 20 * _MB),
     "reportTemplates": (30, 20 * _MB),
     "positiveExamples": (30, 50 * _MB),
 }
 _MAX_CANDIDATES = 8
+# Screenshots are referenced from the text as ![说明]({{image:<ref>}}).
+_IMAGE_REF = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_IMAGE_TYPES = frozenset({"png", "jpg", "jpeg", "gif", "webp"})
 
 
 @dataclass(frozen=True)
 class AttachmentIn:
-    """A file to attach: a ``path`` the conversation names, or an upload's base64."""
+    """A file to attach: a ``path`` the conversation names, or an upload's base64.
+
+    Screenshots (the ``images`` slot) also carry the ``ref`` the text cites.
+    """
 
     name: str = ""
     path: str = ""
     content: str = ""
+    ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,9 +91,11 @@ class Attachment:
     name: str
     size: int
     content: str
+    ref: str = ""
 
     def payload(self) -> dict[str, Any]:
-        return {"name": self.name, "size": self.size, "content": self.content}
+        body = {"ref": self.ref} if self.ref else {}
+        return {**body, "name": self.name, "size": self.size, "content": self.content}
 
 
 @dataclass(frozen=True)
@@ -374,6 +384,7 @@ async def _load_attachments(
     """Read / decode every attachment and enforce the platform's limits."""
     out: dict[str, tuple[Attachment, ...]] = {}
     files: list[dict[str, str]] | None = None
+    refs: set[str] = set()
     for slot, items in given.items():
         if slot not in ATTACHMENT_SLOTS:
             raise _attachment_error(f"unknown attachment slot {slot}")
@@ -401,6 +412,12 @@ async def _load_attachments(
                 content = data if isinstance(data, str) else ""
             if not name or len(name) > 255:
                 raise _attachment_error("attachment name must be 1-255 characters")
+            if slot == "images":
+                if not _IMAGE_REF.match(item.ref) or item.ref in refs:
+                    raise _attachment_error(f"{name}: each screenshot needs a unique ref")
+                refs.add(item.ref)
+                if name.rsplit(".", 1)[-1].lower() not in _IMAGE_TYPES:
+                    raise _attachment_error(f"{name}: screenshots must be PNG, JPEG, GIF or WebP")
             try:
                 size = len(base64.b64decode(content, validate=True))
             except (binascii.Error, ValueError) as exc:
@@ -409,7 +426,8 @@ async def _load_attachments(
                 raise _attachment_error(f"{name}: file is empty")
             if size > max_bytes:
                 raise _attachment_error(f"{name}: larger than {max_bytes // _MB} MB")
-            loaded.append(Attachment(name=name, size=size, content=content))
+            ref = item.ref if slot == "images" else ""
+            loaded.append(Attachment(name=name, size=size, content=content, ref=ref))
         out[slot] = tuple(loaded)
     return out
 

@@ -47,6 +47,7 @@ const aiDraft: CodexRequirementDraft = {
       name: "化疗报告模板.docx",
       hint: "reportTemplates",
     },
+    { path: "d:/shots/位置.png", name: "位置.png", hint: "" },
   ],
   ai: "ok",
 };
@@ -132,13 +133,17 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       await screen.findByText("codexHub.requirement.required"),
     ).toBeTruthy();
     fireEvent.click(screen.getByText("J200"));
+    // Acceptance criteria are required too; the conversation had none.
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.requirement.criteriaPlaceholder"),
+      { target: { value: "为空时隐藏标题" } },
+    );
     fireEvent.click(button("codexHub.requirement.next"));
 
     // Review step: nothing is sent until the user confirms.
     expect(
       await screen.findByText("codexHub.requirement.confirmHint"),
     ).toBeTruthy();
-    expect(screen.getByText("codexHub.requirement.emptyValue")).toBeTruthy();
     expect(calls).toEqual([]);
     fireEvent.click(button("codexHub.requirement.confirmSubmit"));
     await waitFor(() =>
@@ -149,8 +154,9 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
             hospital_project_id: "J200",
             title: "J147 小结填充",
             description: "把小结填进报告",
-            acceptance_criteria: "",
+            acceptance_criteria: "为空时隐藏标题",
             source_url: `${window.location.origin}/workbench/codex?node=n1&thread=t1`,
+            images: [],
             document: null,
             report_templates: [],
             positive_examples: [],
@@ -196,13 +202,38 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       ),
       { target: { value: "我自己写的说明" } },
     );
+    // A screenshot uploaded into the description is cited at the caret…
+    fireEvent.change(screen.getByTestId("requirement-image-input"), {
+      target: { files: [new File(["png"], "截图.png", { type: "image/png" })] },
+    });
+    expect(
+      await screen.findByDisplayValue("我自己写的说明![截图]({{image:fig1}})"),
+    ).toBeTruthy();
+    // …and a conversation image goes into the acceptance criteria.
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.requirement.criteriaPlaceholder"),
+      { target: { value: "空值时隐藏" } },
+    );
+    fireEvent.click(
+      screen.getAllByLabelText("codexHub.requirement.images.insert")[1],
+    );
+    fireEvent.click(
+      await screen.findByText(
+        "codexHub.requirement.images.fromThread · 位置.png",
+      ),
+    );
+    expect(
+      await screen.findByDisplayValue("空值时隐藏![位置]({{image:fig2}})"),
+    ).toBeTruthy();
 
     // Report templates: pick the file the conversation names.
     const selects = document.querySelectorAll(".ant-select-selector");
     fireEvent.mouseDown(selects[1]);
     fireEvent.click((await screen.findAllByText("化疗报告模板.docx")).at(-1)!);
-    // Positive examples: upload from this computer.
-    const inputs = document.querySelectorAll('input[type="file"]');
+    // Positive examples: upload from this computer (third drop box).
+    const inputs = document.querySelectorAll(
+      '.ant-upload-wrapper input[type="file"]',
+    );
     fireEvent.change(inputs[2], {
       target: { files: [new File(["hello"], "阳性.xlsx")] },
     });
@@ -224,9 +255,13 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
           body: {
             hospital_project_id: "J147",
             title: "AI 标题二",
-            description: "我自己写的说明",
-            acceptance_criteria: "",
+            description: "我自己写的说明![截图]({{image:fig1}})",
+            acceptance_criteria: "空值时隐藏![位置]({{image:fig2}})",
             source_url: `${window.location.origin}/workbench/codex?team=tm1&node=n1&thread=t1`,
+            images: [
+              { ref: "fig1", name: "截图.png", content: "cG5n" },
+              { ref: "fig2", path: "d:/shots/位置.png" },
+            ],
             document: null,
             report_templates: [{ path: "d:/work/化疗报告模板.docx" }],
             positive_examples: [{ name: "阳性.xlsx", content: "aGVsbG8=" }],

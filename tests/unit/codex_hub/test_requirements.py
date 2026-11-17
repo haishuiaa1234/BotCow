@@ -13,9 +13,11 @@ from octop.infra.codex_hub.requirement_ai import parse_suggestions, suggest
 from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
     Attachment,
+    AttachmentIn,
     HttpRequirementPlatform,
     LocalRequirementPlatform,
     RequirementDraft,
+    _load_attachments,
     idempotency_key,
     platform_from_config,
     with_source,
@@ -243,6 +245,26 @@ def test_payload_carries_attachments_in_platform_shape() -> None:
     }
     assert "reportTemplates" not in body
     assert body["positiveExamples"] == [{"name": "需求.docx", "size": 3, "content": "YWJj"}]
+
+
+@pytest.mark.asyncio
+async def test_screenshots_keep_their_ref_and_must_be_images() -> None:
+    shot = AttachmentIn(name="位置.png", content="YWJj", ref="fig1")
+    loaded = await _load_attachments(None, "n", "t", {"images": [shot]})
+    draft = RequirementDraft(
+        hospital_project_id="J147", title="t", description="d", attachments=loaded
+    )
+    assert draft.payload()["images"] == [
+        {"ref": "fig1", "name": "位置.png", "size": 3, "content": "YWJj"}
+    ]
+    for bad in (
+        [shot, shot],  # duplicate ref
+        [AttachmentIn(name="位置.png", content="YWJj")],  # no ref
+        [AttachmentIn(name="说明.docx", content="YWJj", ref="fig2")],
+    ):
+        with pytest.raises(OctopError) as err:
+            await _load_attachments(None, "n", "t", {"images": bad})
+        assert err.value.code == ErrorCode.CODEX_REQUIREMENT_ATTACHMENT_INVALID
 
 
 def test_with_source_appends_a_link_and_rejects_other_schemes() -> None:
