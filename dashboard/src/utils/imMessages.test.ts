@@ -4,6 +4,8 @@ import {
   AT_ALL,
   appendMessages,
   belongsTo,
+  botKind,
+  contextLines,
   displayText,
   encodeMentions,
   latestMessage,
@@ -123,5 +125,38 @@ describe("imMessages", () => {
       ["m0", undefined],
       ["m1", 2],
     ]);
+  });
+});
+
+describe("group bots", () => {
+  it("tells experts and Codex machines from people", () => {
+    expect(botKind("octop_agent_a1")).toBe("agent");
+    expect(botKind("octop_codex_n1")).toBe("codex");
+    expect(botKind("octop_12")).toBeNull();
+  });
+
+  it("hands the latest readable messages to a bot as context", () => {
+    const lines = contextLines(
+      [
+        msg({
+          contentType: 101,
+          senderNickname: "Ann",
+          textElem: { content: "a" },
+        }),
+        msg({ contentType: 102, senderNickname: "Ann" }),
+        msg({
+          contentType: 101,
+          sendID: "octop_2",
+          textElem: { content: "b" },
+        }),
+        msg({
+          contentType: 101,
+          senderNickname: "Cy",
+          textElem: { content: " c " },
+        }),
+      ],
+      2,
+    );
+    expect(lines).toEqual(["octop_2: b", "Cy: c"]);
   });
 });

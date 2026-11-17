@@ -95,14 +95,16 @@ function DiscussionButtonInner({
         title={t("messages.discussTitle")}
         hint={t("messages.discussShareHint")}
         onClose={() => setPicking(false)}
-        onPick={async (ids) => {
+        onPick={async (picks) => {
           const d = await imApi.startDiscussion({
             kind,
             thread_id: threadId,
             agent_id: agentId,
             node_id: nodeId,
             title,
-            member_user_ids: ids,
+            member_user_ids: picks.userIds,
+            agent_ids: picks.agentIds,
+            node_ids: picks.nodeIds,
           });
           setDiscussion(d);
           setPicking(false);

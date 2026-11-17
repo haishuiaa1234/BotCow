@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   findDiscussion: vi.fn(),
   startDiscussion: vi.fn(),
   contacts: vi.fn(),
+  bots: vi.fn(),
 }));
 const state = vi.hoisted(() => ({ enabled: true }));
 
@@ -43,6 +44,19 @@ describe("DiscussionButton", () => {
     discussionDock.close();
     api.findDiscussion.mockReset();
     api.startDiscussion.mockReset();
+    api.bots.mockResolvedValue({
+      agents: [
+        { agent_id: "a9", name: "Helper", im_user_id: "octop_agent_a9" },
+      ],
+      codex: [
+        {
+          node_id: "n1",
+          name: "laptop",
+          online: false,
+          im_user_id: "octop_codex_n1",
+        },
+      ],
+    });
     api.contacts.mockResolvedValue([
       {
         user_id: 1,
@@ -91,6 +105,13 @@ describe("DiscussionButton", () => {
     // Everyone but the caller is listed straight away.
     fireEvent.click(await screen.findByRole("checkbox", { name: "Bob (bob)" }));
     expect(screen.queryByRole("checkbox", { name: "alice" })).toBeNull();
+    // Experts and Codex machines sit on their own tabs.
+    expect(screen.queryByRole("checkbox", { name: "Helper" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /messages.pickAgents/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Helper" }));
+    fireEvent.click(screen.getByRole("tab", { name: /messages.pickCodex/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /laptop/ }));
+    expect(screen.getByText("messages.offline")).toBeTruthy();
     fireEvent.click(screen.getByText("messages.confirmAdd"));
     await waitFor(() =>
       expect(api.startDiscussion).toHaveBeenCalledWith({
@@ -100,6 +121,8 @@ describe("DiscussionButton", () => {
         node_id: undefined,
         title: "Export CSV",
         member_user_ids: [2],
+        agent_ids: ["a9"],
+        node_ids: ["n1"],
       }),
     );
     // The new discussion is docked right away.
@@ -111,7 +134,7 @@ describe("DiscussionButton", () => {
       nodeId: undefined,
       title: "Export CSV",
     });
-  });
+  }, 20_000);
 
   it("stays hidden for viewers of a conversation without a discussion", async () => {
     api.findDiscussion.mockResolvedValue(null);

@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { Form, Input, Modal } from "antd";
 import { useTranslation } from "react-i18next";
-import { imApi, type ImContact, type ImGroup } from "../../api/modules/im";
+import { imApi, type ImGroup } from "../../api/modules/im";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
-import MemberPicker from "./MemberPicker";
+import ParticipantPicker, {
+  NO_PARTICIPANTS,
+  participantCount,
+  useParticipantOptions,
+  type Participants,
+} from "./ParticipantPicker";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 
@@ -15,7 +20,7 @@ interface Props {
   onCreated: (group: ImGroup) => void;
 }
 
-/** Pick people and start a group chat with them. */
+/** Pick colleagues, experts or Codex machines and start a group chat. */
 export default function CreateImGroupModal({
   open,
   onClose,
@@ -23,46 +28,41 @@ export default function CreateImGroupModal({
 }: Props) {
   const { t } = useTranslation();
   const me = useCurrentUser();
-  const [contacts, setContacts] = useState<ImContact[]>([]);
-  const [picked, setPicked] = useState<number[]>([]);
+  const { contacts, bots } = useParticipantOptions(open);
+  const [picked, setPicked] = useState<Participants>(NO_PARTICIPANTS);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setPicked([]);
+    setPicked(NO_PARTICIPANTS);
     setName("");
-    let alive = true;
-    imApi
-      .contacts()
-      .then((list) => alive && setContacts(list))
-      .catch((err) =>
-        message.error(apiErrorMessage(err, t("messages.loadFailed"), t)),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [open, t]);
+  }, [open]);
 
-  const others = contacts.filter((c) => c.user_id !== me?.id);
-  const byId = new Map(others.map((c) => [c.user_id, c]));
+  const people = new Map(contacts.map((c) => [c.user_id, c.display_name]));
+  const agents = new Map(bots.agents.map((a) => [a.agent_id, a.name]));
+  const nodes = new Map(bots.codex.map((n) => [n.node_id, n.name]));
   const defaultName = [
     me?.display_name || me?.username,
-    ...picked.map((id) => byId.get(id)?.display_name),
+    ...picked.userIds.map((id) => people.get(id)),
+    ...picked.agentIds.map((id) => agents.get(id)),
+    ...picked.nodeIds.map((id) => nodes.get(id)),
   ]
     .filter(Boolean)
     .join("、")
     .slice(0, NAME_LIMIT);
 
   const submit = async () => {
-    if (!picked.length) {
+    if (!participantCount(picked)) {
       message.warning(t("messages.membersRequired"));
       return;
     }
     setSaving(true);
     try {
       const group = await imApi.createGroup({
-        member_user_ids: picked,
+        member_user_ids: picked.userIds,
+        agent_ids: picked.agentIds,
+        node_ids: picked.nodeIds,
         name: name.trim() || defaultName,
       });
       message.success(t("messages.groupCreated", { name: group.name }));
@@ -79,13 +79,18 @@ export default function CreateImGroupModal({
       open={open}
       title={t("messages.newGroupTitle")}
       okText={t("messages.createGroup")}
-      okButtonProps={{ disabled: !picked.length }}
+      okButtonProps={{ disabled: !participantCount(picked) }}
       confirmLoading={saving}
       onOk={() => void submit()}
       onCancel={onClose}
       destroyOnHidden
     >
-      <MemberPicker contacts={others} value={picked} onChange={setPicked} />
+      <ParticipantPicker
+        contacts={contacts}
+        bots={bots}
+        value={picked}
+        onChange={setPicked}
+      />
       <Form layout="vertical" style={{ marginTop: 16 }}>
         <Form.Item
           label={t("messages.groupName")}

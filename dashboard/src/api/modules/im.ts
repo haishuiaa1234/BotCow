@@ -17,7 +17,40 @@ export interface ImContact {
   display_name: string;
 }
 
-export interface ImGroupBody {
+/** Experts and Codex machines added to a group alongside people. */
+export interface ImBotPicks {
+  /** Your own experts. */
+  agent_ids?: string[];
+  /** Codex machines you operate. */
+  node_ids?: string[];
+}
+
+export interface ImBotAgent {
+  agent_id: string;
+  name: string;
+  im_user_id: string;
+}
+
+export interface ImBotNode {
+  node_id: string;
+  name: string;
+  online: boolean;
+  im_user_id: string;
+}
+
+export interface ImBotCandidates {
+  agents: ImBotAgent[];
+  codex: ImBotNode[];
+}
+
+export interface ImAskBody {
+  bot_user_id: string;
+  text: string;
+  /** Recent group messages as "name: text", oldest first. */
+  context: string[];
+}
+
+export interface ImGroupBody extends ImBotPicks {
   member_user_ids: number[];
   name?: string;
   /** Requirement being discussed (ad-hoc groups). */
@@ -48,7 +81,7 @@ export interface ImDiscussion {
   is_owner: boolean;
 }
 
-export interface ImDiscussionBody {
+export interface ImDiscussionBody extends ImBotPicks {
   kind: ImDiscussionKind;
   thread_id: string;
   agent_id?: string;
@@ -120,4 +153,11 @@ export const imApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  bots: () => request<ImBotCandidates>("/im/bots"),
+  /** Have an @-mentioned expert or Codex machine answer in the group. */
+  ask: (groupId: string, body: ImAskBody) =>
+    request<{ accepted: boolean }>(
+      `/im/groups/${encodeURIComponent(groupId)}/ask`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 };

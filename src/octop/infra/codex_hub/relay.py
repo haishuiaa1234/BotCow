@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 SendFn = Callable[[dict[str, Any]], Awaitable[None]]
 CloseFn = Callable[[], Awaitable[None]]
+EventFn = Callable[[str, Any], None]
 
 DEFAULT_CALL_TIMEOUT = 120.0
 
@@ -87,6 +88,8 @@ class CodexRelay:
         self._seq = itertools.count(1)
         self.workspaces = WorkspaceIndex()
         self.mentions = ThreadMentions()
+        # Server-side listeners for one thread's notifications: (node_id, thread_id).
+        self._listeners: dict[tuple[str, str], set[EventFn]] = {}
 
     # ── node side ────────────────────────────────────────────────────────
 
@@ -172,10 +175,30 @@ class CodexRelay:
                     await self._broadcast(
                         link.node_id, {"op": "resolved", "request_id": pending.request_id}
                     )
+        thread_id = thread_id_of(params)
+        for fn in list(self._listeners.get((link.node_id, thread_id or ""), ())):
+            try:
+                fn(method, params)
+            except Exception:
+                logger.exception("codex thread listener failed")
         await self._broadcast(
             link.node_id,
-            {"op": "event", "method": method, "params": params, "thread_id": thread_id_of(params)},
+            {"op": "event", "method": method, "params": params, "thread_id": thread_id},
         )
+
+    def listen(self, node_id: str, thread_id: str, fn: EventFn) -> Callable[[], None]:
+        """Call ``fn(method, params)`` for the thread's notifications; returns unsubscribe."""
+        key = (node_id, thread_id)
+        self._listeners.setdefault(key, set()).add(fn)
+
+        def stop() -> None:
+            fns = self._listeners.get(key)
+            if fns is not None:
+                fns.discard(fn)
+                if not fns:
+                    del self._listeners[key]
+
+        return stop
 
     async def call(
         self,

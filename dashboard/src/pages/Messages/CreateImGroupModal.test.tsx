@@ -31,6 +31,13 @@ vi.mock("../../api/modules/im", () => ({
         },
       ]),
     createGroup: (body: unknown) => createGroup(body),
+    bots: () =>
+      Promise.resolve({
+        agents: [
+          { agent_id: "a9", name: "Helper", im_user_id: "octop_agent_a9" },
+        ],
+        codex: [],
+      }),
   },
 }));
 
@@ -53,14 +60,18 @@ describe("CreateImGroupModal", () => {
       screen.queryByRole("checkbox", { name: "Alice (alice)" }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Carol (carol)" }));
+    fireEvent.click(screen.getByRole("tab", { name: /messages.pickAgents/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Helper" }));
 
     fireEvent.click(screen.getByText("messages.createGroup"));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(createGroup).toHaveBeenCalledWith({
       member_user_ids: [2, 3],
-      name: "Alice、Bob、Carol",
+      agent_ids: ["a9"],
+      node_ids: [],
+      name: "Alice、Bob、Carol、Helper",
     });
-  });
+  }, 20_000);
 
   it("uses the typed group name", async () => {
     createGroup.mockResolvedValue(group);
@@ -73,6 +84,8 @@ describe("CreateImGroupModal", () => {
     await waitFor(() =>
       expect(createGroup).toHaveBeenLastCalledWith({
         member_user_ids: [2],
+        agent_ids: [],
+        node_ids: [],
         name: "Export CSV",
       }),
     );

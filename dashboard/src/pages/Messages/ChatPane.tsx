@@ -33,12 +33,15 @@ import type {
 import { imApi, type ImDiscussion } from "../../api/modules/im";
 import { imStore } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { apiErrorMessage } from "../../utils/apiError";
 import { formatMessageTime } from "../../utils/formatMessageTime";
 import {
   AT_ALL,
   SESSION_GROUP,
   appendMessages,
   belongsTo,
+  botKind,
+  contextLines,
   encodeMentions,
   formatBytes,
   mentionSegments,
@@ -58,6 +61,8 @@ const HISTORY_VIEW = 0;
 /** OpenIM GroupMemberRole (the SDK enum module needs a Worker, so literals). */
 const ROLE_OWNER = 100;
 const ROLE_ADMIN = 60;
+/** Recent messages handed to an @-mentioned bot as context. */
+const CONTEXT_MESSAGES = 20;
 
 /** Upload key for the SDK; `crypto.randomUUID` needs a secure context. */
 function uploadId(): string {
@@ -222,6 +227,24 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
     setMessages((prev) => appendMessages(prev, [sent]));
   };
 
+  /** @-mentioned experts / Codex machines answer in the group (server-side). */
+  const askBots = (text: string, mentioned: string[]) => {
+    const bots = members.filter(
+      (m) => mentioned.includes(m.userID) && botKind(m.userID),
+    );
+    if (!isGroup || !bots.length) return;
+    const context = contextLines(messages, CONTEXT_MESSAGES);
+    for (const bot of bots) {
+      const name = bot.nickname || bot.userID;
+      imApi
+        .ask(conversation.groupID, { bot_user_id: bot.userID, text, context })
+        .then(() => toast.info(t("messages.botWorking", { name })))
+        .catch((err) =>
+          toast.error(apiErrorMessage(err, t("messages.botAskFailed"), t)),
+        );
+    }
+  };
+
   const failed = (err: unknown) => {
     const e = err as { errMsg?: string };
     toast.error(e?.errMsg || t("messages.sendFailed"));
@@ -244,6 +267,7 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
       setDraft("");
       picked.current.clear();
       await deliver(msg);
+      askBots(text, at.atUserIDList);
     } catch (err) {
       failed(err);
     } finally {
@@ -648,6 +672,12 @@ function MemberList({
           )}
           {m.roleLevel === ROLE_ADMIN && (
             <Tag color="blue">{t("messages.groupAdmin")}</Tag>
+          )}
+          {botKind(m.userID) === "agent" && (
+            <Tag color="purple">{t("messages.botAgent")}</Tag>
+          )}
+          {botKind(m.userID) === "codex" && (
+            <Tag color="cyan">{t("messages.botCodex")}</Tag>
           )}
         </li>
       ))}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from typing import Any
@@ -27,6 +28,7 @@ class FakeOpenIM:
         self.groups: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
         self.members: dict[str, set[str]] = {}
+        self.ex: dict[tuple[str, str], str] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
@@ -60,7 +62,18 @@ class FakeOpenIM:
             return self._ok({"groupInfo": group})
         if path == "/group/get_group_members_info":
             present = self.members.get(body["groupID"], set())
-            return self._ok({"members": [{"userID": u} for u in body["userIDs"] if u in present]})
+            gid = body["groupID"]
+            members = [
+                {"userID": u, "nickname": self.users.get(u, u), "ex": self.ex.get((gid, u), "")}
+                for u in body["userIDs"]
+                if u in present
+            ]
+            return self._ok({"members": members})
+        if path == "/group/set_group_member_info":
+            for m in body["members"]:
+                assert m["userID"] in self.members[m["groupID"]]
+                self.ex[(m["groupID"], m["userID"])] = m["ex"]
+            return self._ok(None)
         if path == "/group/invite_user_to_group":
             current = self.members[body["groupID"]]
             assert not current & set(body["invitedUserIDs"]), "already a member"
@@ -454,3 +467,169 @@ async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     assert kickoff == (
         f"需求 {number}：Export CSV\n\nAdd CSV export\n\n在本群点「查看原对话」可只读查看完整对话。"
     )
+
+
+# ── experts and Codex machines as group members ─────────────────────────────
+
+
+async def _codex_node(client: httpx.AsyncClient, owner: dict[str, str]) -> str:
+    r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=owner)
+    tid = r.json()["team_id"]
+    r = await client.post(
+        f"/api/codex/teams/{tid}/nodes", json={"name": "laptop", "shared": True}, headers=owner
+    )
+    node_id: str = r.json()["node"]["node_id"]
+    return node_id
+
+
+async def _attach_fake_codex(srv: OctopServer, node_id: str) -> list[dict[str, Any]]:
+    """A connected machine whose every turn answers the same."""
+    calls: list[dict[str, Any]] = []
+    relay = srv.codex_relay
+    tasks: set[asyncio.Task[None]] = set()
+
+    async def send(frame: dict[str, Any]) -> None:
+        m = frame["m"]
+        calls.append(m)
+        method = m["method"]
+        result: Any = {}
+        notes: list[dict[str, Any]] = []
+        if method == "thread/start":
+            result = {"thread": {"id": "ct1"}}
+        elif method == "turn/start":
+            result = {"turn": {"id": "turn1"}}
+            item = {"type": "agentMessage", "id": "i1", "text": "Fixed the export."}
+            notes = [
+                {"method": "item/completed", "params": {"threadId": "ct1", "item": item}},
+                {
+                    "method": "turn/completed",
+                    "params": {"threadId": "ct1", "turn": {"id": "turn1", "status": "completed"}},
+                },
+            ]
+
+        async def reply() -> None:
+            await relay.on_node_message(link, {"id": m["id"], "result": result})
+            for n in notes:
+                await relay.on_node_message(link, n)
+
+        task = asyncio.get_running_loop().create_task(reply())
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    link = await relay.attach_node(node_id, send, {})
+    return calls
+
+
+async def _wait_for(pred: Any) -> None:
+    for _ in range(300):
+        if pred():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+async def test_codex_machine_answers_in_the_group(env: Env) -> None:
+    client, srv, admin = env
+    fake = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    bob = await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    node_id = await _codex_node(client, alice)
+
+    r = await client.get("/api/im/bots", headers=alice)
+    assert r.status_code == 200, r.text
+    bot_id = f"octop_codex_{node_id}"
+    assert r.json()["codex"] == [
+        {"node_id": node_id, "name": "laptop", "online": False, "im_user_id": bot_id}
+    ]
+    # Bob operates no machine, so he cannot bring this one in.
+    r = await client.post("/api/im/groups", json={"node_ids": [node_id], "name": "x"}, headers=bob)
+    assert r.status_code in (403, 404)
+
+    r = await client.post(
+        "/api/im/groups",
+        json={"member_user_ids": [ids["bob"]], "node_ids": [node_id], "name": "Exports"},
+        headers=alice,
+    )
+    assert r.status_code == 200, r.text
+    gid = r.json()["group_id"]
+    assert bot_id in fake.members[gid]
+    assert fake.users[bot_id] == "Codex · laptop"
+    assert json.loads(fake.ex[(gid, bot_id)]) == {"added_by": ids["alice"]}
+
+    calls = await _attach_fake_codex(srv, node_id)
+    ask = {"bot_user_id": bot_id, "text": "@Codex fix it", "context": ["bob: export broke"]}
+    # Bob is in the group but cannot operate the machine: told so, nothing runs.
+    r = await client.post(f"/api/im/groups/{gid}/ask", json=ask, headers=bob)
+    assert r.status_code == 202, r.text
+    await _wait_for(lambda: len(fake.messages) == 1)
+    assert fake.messages[0]["sendID"] == bot_id
+    assert "操作权限" in fake.messages[0]["content"]["content"]
+    assert not calls
+
+    r = await client.post(f"/api/im/groups/{gid}/ask", json=ask, headers=alice)
+    assert r.status_code == 202, r.text
+    await _wait_for(lambda: len(fake.messages) == 2)
+    assert fake.messages[1]["content"]["content"] == "@alice Fixed the export."
+    assert [c["method"] for c in calls] == ["thread/start", "thread/name/set", "turn/start"]
+    turn = calls[-1]["params"]
+    assert turn["approvalPolicy"] == "never"
+    assert "bob: export broke" in turn["input"][0]["text"]
+    assert "@Codex fix it" in turn["input"][0]["text"]
+    # The session is remembered for the next question.
+    assert json.loads(fake.ex[(gid, bot_id)])["thread_id"] == "ct1"
+
+
+async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) -> None:
+    client, srv, admin = env_with_provider
+    fake = _enable(srv)
+    alice = await create_user(client, admin, username="alice")
+    bob = await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    agent_id, _thread = await _chat_thread(client, srv, alice)
+    bot_id = f"octop_agent_{agent_id}"
+
+    r = await client.get("/api/im/bots", headers=alice)
+    assert agent_id in [a["agent_id"] for a in r.json()["agents"]]
+    # Only the owner can bring a private expert in.
+    r = await client.post(
+        "/api/im/groups", json={"agent_ids": [agent_id], "name": "x"}, headers=bob
+    )
+    assert r.status_code == 403
+
+    r = await client.post(
+        "/api/im/groups", json={"member_user_ids": [ids["bob"]], "name": "Exports"}, headers=alice
+    )
+    gid = r.json()["group_id"]
+    r = await client.post(
+        f"/api/im/groups/{gid}/bots", json={"agent_ids": [agent_id]}, headers=alice
+    )
+    assert r.status_code == 200, r.text
+    assert bot_id in fake.members[gid]
+
+    seen: list[dict[str, Any]] = []
+
+    async def stream(aid: str, request: dict[str, Any]) -> Any:
+        seen.append({"agent_id": aid, **request})
+        yield {"type": "token", "content": "Use the export button."}
+
+    assert srv.app_runtime is not None
+    srv.app_runtime.agent_registry.stream = stream
+    r = await client.post(
+        f"/api/im/groups/{gid}/ask",
+        json={"bot_user_id": bot_id, "text": "@private-bot how?"},
+        headers=bob,
+    )
+    assert r.status_code == 202, r.text
+    await _wait_for(lambda: any(m["sendID"] == bot_id for m in fake.messages))
+    answer = next(m for m in fake.messages if m["sendID"] == bot_id)
+    assert answer["content"]["content"] == "@bob Use the export button."
+    # It runs as the owner.
+    assert seen[0]["agent_id"] == agent_id and seen[0]["user"] == str(ids["alice"])
+
+    # Someone outside the group cannot ask.
+    carol = await create_user(client, admin, username="carol")
+    r = await client.post(
+        f"/api/im/groups/{gid}/ask", json={"bot_user_id": bot_id, "text": "hi"}, headers=carol
+    )
+    assert r.status_code == 404

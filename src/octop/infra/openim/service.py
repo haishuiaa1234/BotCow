@@ -120,6 +120,7 @@ class OpenIMService:
         description: str = "",
         requirement: tuple[str, str] | None = None,
         locale: str = "zh",
+        bot_im_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Create a group owned by ``user`` and post its kickoff message.
 
@@ -168,9 +169,10 @@ class OpenIMService:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "group name is required")
 
         others = [uid for uid in dict.fromkeys(member_user_ids) if uid != user.id]
-        if not others:
+        if not others and not bot_im_ids:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "pick at least one other member")
         owner_im, *member_ims = await self.ensure_users([user.id, *others])
+        member_ims += bot_im_ids or []
         info = await self._client.create_group(
             owner_user_id=owner_im,
             member_user_ids=member_ims,

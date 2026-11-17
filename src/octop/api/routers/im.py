@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
+from octop.infra.openim.bots import GroupBotService
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.users.identity import User
 from octop.infra.utils.locale import resolve_request_locale
@@ -55,7 +56,15 @@ class RequirementRef(BaseModel):
 
 class GroupBody(BaseModel):
     member_user_ids: list[int] = Field(
-        ..., min_length=1, max_length=500, description="Workspace user ids; the caller is added"
+        default_factory=list,
+        max_length=500,
+        description="Workspace user ids; the caller is added",
+    )
+    agent_ids: list[str] = Field(
+        default_factory=list, max_length=50, description="Your own experts to add to the group"
+    )
+    node_ids: list[str] = Field(
+        default_factory=list, max_length=50, description="Codex machines you operate to add"
     )
     name: str = Field(default="", max_length=120, description="Defaults to the topic")
     topic: str = Field(
@@ -141,8 +150,12 @@ async def im_create_group(
     server: Any = Depends(get_server),
 ) -> GroupOut:
     req = body.requirement
+    bots_svc = _bots(server)
+    bots = await asyncio.to_thread(bots_svc.resolve, user, body.agent_ids, body.node_ids)
+    bot_ids = await bots_svc.register(bots)
     out = await server.openim().create_group(
         user,
+        bot_im_ids=bot_ids,
         member_user_ids=body.member_user_ids,
         name=body.name,
         topic=body.topic,
@@ -150,6 +163,7 @@ async def im_create_group(
         requirement=(req.node_id, req.thread_id) if req else None,
         locale=resolve_request_locale(request),
     )
+    await bots_svc.bind(user, out["group_id"], bots)
     return GroupOut(**out)
 
 
@@ -164,7 +178,13 @@ class DiscussionBody(BaseModel):
     agent_id: str | None = Field(default=None, description="Expert of a chat thread")
     node_id: str | None = Field(default=None, description="Machine of a Codex session")
     title: str = Field(default="", max_length=120, description="Defaults to the thread title")
-    member_user_ids: list[int] = Field(..., min_length=1, max_length=500)
+    member_user_ids: list[int] = Field(default_factory=list, max_length=500)
+    agent_ids: list[str] = Field(
+        default_factory=list, max_length=50, description="Your own experts to add to the group"
+    )
+    node_ids: list[str] = Field(
+        default_factory=list, max_length=50, description="Codex machines you operate to add"
+    )
 
 
 class DiscussionOut(BaseModel):
@@ -250,8 +270,11 @@ async def start_discussion(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> DiscussionOut:
+    bots_svc = _bots(server)
+    bots = await asyncio.to_thread(bots_svc.resolve, user, body.agent_ids, body.node_ids)
     out = await _discussions(server).start(
         user,
+        bot_im_ids=await bots_svc.register(bots),
         kind=body.kind,
         thread_id=body.thread_id,
         agent_id=body.agent_id,
@@ -260,6 +283,7 @@ async def start_discussion(
         member_user_ids=body.member_user_ids,
         locale=resolve_request_locale(request),
     )
+    await bots_svc.bind(user, out["group_id"], bots)
     return DiscussionOut(**out)
 
 
@@ -296,3 +320,118 @@ async def discussion_transcript(
         offset=offset,
     )
     return TranscriptOut(kind=row.kind, title=row.title, messages=messages, has_more=has_more)
+
+
+# ── experts and Codex machines in a group ───────────────────────────────────
+
+
+def _bots(server: Any) -> GroupBotService:
+    return GroupBotService(
+        server.openim(),
+        server.services,
+        agents=server.app_runtime.agent_registry,
+        threads=server.app_runtime.gateway.thread_registry,
+        relay=server.codex_relay,
+    )
+
+
+class BotAgentOut(BaseModel):
+    agent_id: str
+    name: str
+    im_user_id: str = Field(description="OpenIM user id the expert chats as")
+
+
+class BotNodeOut(BaseModel):
+    node_id: str
+    name: str
+    online: bool
+    im_user_id: str = Field(description="OpenIM user id the machine chats as")
+
+
+class BotCandidatesOut(BaseModel):
+    agents: list[BotAgentOut]
+    codex: list[BotNodeOut]
+
+
+class GroupBotsBody(BaseModel):
+    agent_ids: list[str] = Field(default_factory=list, max_length=50)
+    node_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class AskBody(BaseModel):
+    bot_user_id: str = Field(..., min_length=1, description="OpenIM user id of the @-mentioned bot")
+    text: str = Field(..., min_length=1, max_length=10000, description="The message, as sent")
+    context: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Recent group messages as 'name: text', oldest first",
+    )
+
+
+class AskOut(BaseModel):
+    accepted: bool = True
+
+
+@router.get(
+    "/im/bots",
+    summary="Experts and Codex machines you can add to a group",
+    description="Your own experts, and the Codex machines you may operate.",
+    response_model=BotCandidatesOut,
+)
+async def bot_candidates(
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> BotCandidatesOut:
+    out = await asyncio.to_thread(_bots(server).candidates, user)
+    return BotCandidatesOut.model_validate(out)
+
+
+@router.post(
+    "/im/groups/{group_id}/bots",
+    summary="Add experts or Codex machines to a group",
+    description="The caller must be in the group. An expert answers as its owner; a "
+    "Codex machine runs for whoever @-mentions it, who needs operate access.",
+    response_model=AskOut,
+)
+async def add_group_bots(
+    group_id: str,
+    body: GroupBotsBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> AskOut:
+    svc = _bots(server)
+    bots = await asyncio.to_thread(svc.resolve, user, body.agent_ids, body.node_ids)
+    await svc.add(user, group_id, bots)
+    return AskOut()
+
+
+@router.post(
+    "/im/groups/{group_id}/ask",
+    summary="Have an @-mentioned expert or Codex machine answer",
+    description="Called by the dashboard after sending a message that @-mentions a bot. "
+    "Returns at once; the bot runs the request and posts its answer to the group.",
+    response_model=AskOut,
+    status_code=202,
+)
+async def ask_group_bot(
+    group_id: str,
+    body: AskBody,
+    request: Request,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> AskOut:
+    task = await _bots(server).ask(
+        user,
+        group_id,
+        body.bot_user_id,
+        text=body.text,
+        context=body.context,
+        locale=resolve_request_locale(request),
+    )
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
+    return AskOut()
+
+
+# Keep background answers referenced until they finish.
+_RUNNING: set[asyncio.Task[None]] = set()

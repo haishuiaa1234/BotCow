@@ -7,6 +7,15 @@ import type {
 /** OpenIM's user id for "@everyone". */
 export const AT_ALL = "AtAllTag";
 
+/** Experts and Codex machines join groups as OpenIM users with these ids. */
+export type BotKind = "agent" | "codex";
+
+export function botKind(userID: string): BotKind | null {
+  if (userID.startsWith("octop_agent_")) return "agent";
+  if (userID.startsWith("octop_codex_")) return "codex";
+  return null;
+}
+
 export const SESSION_SINGLE = 1;
 export const SESSION_GROUP = 3;
 
@@ -188,4 +197,15 @@ export function appendMessages(
     }
   }
   return out;
+}
+
+/** The last ``count`` readable messages as "name: text", oldest first. */
+export function contextLines(messages: MessageItem[], count: number): string[] {
+  return messages
+    .map((m) => {
+      const body = messageText(m).trim();
+      return body ? `${m.senderNickname || m.sendID}: ${body}` : "";
+    })
+    .filter(Boolean)
+    .slice(-count);
 }

@@ -1242,6 +1242,15 @@
     "topic_kickoff": "需求：{title}\n\n{content}",
     "discussion_kickoff": "讨论：{title}\n\n在本群点「查看原对话」可只读查看完整对话。",
     "untitled_conversation": "未命名对话",
-    "view_conversation_hint": "在本群点「查看原对话」可只读查看完整对话。"
+    "view_conversation_hint": "在本群点「查看原对话」可只读查看完整对话。",
+    "bot_prompt": "你在一个工作群里被 @ 了。群里最近的消息：\n{context}\n\n{asker} 对你说：{text}\n\n请根据内容完成任务并直接给出结果，你的回复会发到群里。",
+    "bot_thread_title": "工作群讨论",
+    "bot_failed": "处理失败：{reason}",
+    "bot_unavailable": "这个专家已不可用（拉它进群的人已不再拥有它）。",
+    "bot_needs_input": "这个任务需要人工确认，请到专家对话里继续。",
+    "bot_empty": "（没有生成回复）",
+    "bot_no_access": "你没有这台 Codex 镜像的操作权限，无法让它执行。",
+    "bot_offline": "这台 Codex 镜像当前离线，请稍后再试。",
+    "bot_timeout": "执行超时，请到 Codex 镜像里查看进度。"
   }
 }

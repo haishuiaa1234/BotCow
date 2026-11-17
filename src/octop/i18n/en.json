@@ -1242,6 +1242,15 @@
     "topic_kickoff": "Requirement: {title}\n\n{content}",
     "discussion_kickoff": "Discussion: {title}\n\nOpen \"View conversation\" in this group to read the original conversation (read-only).",
     "view_conversation_hint": "Open \"View conversation\" in this group to read the original conversation (read-only).",
-    "untitled_conversation": "Untitled conversation"
+    "untitled_conversation": "Untitled conversation",
+    "bot_prompt": "You were @-mentioned in a work group chat. Recent messages:\n{context}\n\n{asker} said to you: {text}\n\nDo what is asked and reply with the result; your reply is posted to the group.",
+    "bot_thread_title": "Group chat discussion",
+    "bot_failed": "Failed: {reason}",
+    "bot_unavailable": "This expert is no longer available (whoever added it no longer owns it).",
+    "bot_needs_input": "This task needs a confirmation; continue it in the expert chat.",
+    "bot_empty": "(No reply was produced)",
+    "bot_no_access": "You cannot operate this Codex machine, so it will not run this.",
+    "bot_offline": "This Codex machine is offline; try again later.",
+    "bot_timeout": "Timed out; check the progress on the Codex machine."
   }
 }

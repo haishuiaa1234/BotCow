@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
 import {
   imApi,
-  type ImContact,
   type ImDiscussion,
   type ImDiscussionKind,
 } from "../../api/modules/im";
@@ -16,7 +15,12 @@ import { SESSION_GROUP } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
 import { discussionDock, useDiscussionDock } from "./dockStore";
-import MemberPicker from "./MemberPicker";
+import ParticipantPicker, {
+  NO_PARTICIPANTS,
+  participantCount,
+  useParticipantOptions,
+  type Participants,
+} from "./ParticipantPicker";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
@@ -61,14 +65,16 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
         open={adding}
         title={t("messages.addPeople")}
         onClose={() => setAdding(false)}
-        onPick={async (ids) => {
+        onPick={async (picks) => {
           const d = await imApi.startDiscussion({
             kind: target.kind,
             thread_id: target.threadId,
             agent_id: target.agentId,
             node_id: target.nodeId,
             title: target.title,
-            member_user_ids: ids,
+            member_user_ids: picks.userIds,
+            agent_ids: picks.agentIds,
+            node_ids: picks.nodeIds,
           });
           discussionDock.open({ discussion: d, target });
           setAdding(false);
@@ -140,24 +146,16 @@ export function PickMembersModal({
   title: string;
   hint?: string;
   onClose: () => void;
-  onPick: (userIds: number[]) => Promise<void>;
+  onPick: (picks: Participants) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const me = useCurrentUser();
-  const [contacts, setContacts] = useState<ImContact[]>([]);
-  const [picked, setPicked] = useState<number[]>([]);
+  const { contacts, bots } = useParticipantOptions(open);
+  const [picked, setPicked] = useState<Participants>(NO_PARTICIPANTS);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
-    setPicked([]);
-    imApi
-      .contacts()
-      .then(setContacts)
-      .catch((err) =>
-        message.error(apiErrorMessage(err, t("messages.loadFailed"), t)),
-      );
-  }, [open, t]);
+    if (open) setPicked(NO_PARTICIPANTS);
+  }, [open]);
 
   const submit = async () => {
     setBusy(true);
@@ -175,7 +173,7 @@ export function PickMembersModal({
       open={open}
       title={title}
       okText={t("messages.confirmAdd")}
-      okButtonProps={{ disabled: picked.length === 0 }}
+      okButtonProps={{ disabled: participantCount(picked) === 0 }}
       confirmLoading={busy}
       onOk={() => void submit()}
       onCancel={onClose}
@@ -185,12 +183,13 @@ export function PickMembersModal({
         <Alert
           type="info"
           showIcon
-          style={{ marginBottom: 12 }}
+          style={{ marginBottom: 4 }}
           message={hint}
         />
       )}
-      <MemberPicker
-        contacts={contacts.filter((c) => c.user_id !== me?.id)}
+      <ParticipantPicker
+        contacts={contacts}
+        bots={bots}
         value={picked}
         onChange={setPicked}
       />

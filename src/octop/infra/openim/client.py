@@ -100,6 +100,19 @@ class OpenIMClient:
         )
         return {str(m["userID"]) for m in (data or {}).get("members") or []}
 
+    async def group_members(self, group_id: str, user_ids: list[str]) -> list[dict[str, Any]]:
+        """Member records (``userID``, ``nickname``, ``ex``, ...) of those in the group."""
+        data = await self._call(
+            "/group/get_group_members_info", {"groupID": group_id, "userIDs": user_ids}
+        )
+        return list((data or {}).get("members") or [])
+
+    async def set_member_ex(self, group_id: str, user_id: str, ex: str) -> None:
+        await self._call(
+            "/group/set_group_member_info",
+            {"members": [{"groupID": group_id, "userID": user_id, "ex": ex}]},
+        )
+
     async def invite_to_group(self, group_id: str, user_ids: list[str]) -> None:
         await self._call(
             "/group/invite_user_to_group",

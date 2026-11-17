@@ -80,16 +80,18 @@ class DiscussionService:
         node_id: str | None = None,
         title: str = "",
         locale: str = "zh",
+        bot_im_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Create the conversation's group, or add people to the existing one."""
         others = [uid for uid in dict.fromkeys(member_user_ids) if uid != user.id]
-        if not others:
+        bot_ids = bot_im_ids or []
+        if not others and not bot_ids:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "pick at least one other member")
         row = await asyncio.to_thread(self._repo.find, kind, thread_id)
         if row is not None:
             if not (await self._may_manage(user, row) or await self._is_member(user, row)):
                 raise OctopError(ErrorCode.FORBIDDEN, "not part of this discussion")
-            im_ids = await self._im.ensure_users(others)
+            im_ids = (await self._im.ensure_users(others) if others else []) + bot_ids
             present = await self._im.client.group_member_ids(row.group_id, im_ids)
             missing = [i for i in im_ids if i not in present]
             if missing:
@@ -131,6 +133,7 @@ class DiscussionService:
         if req is None:
             kickoff = tr("im.discussion_kickoff", locale, title=name)
         owner_im, *member_ims = await self._im.ensure_users([user.id, *others])
+        member_ims += bot_ids
         info = await self._im.client.create_group(
             owner_user_id=owner_im,
             member_user_ids=member_ims,
