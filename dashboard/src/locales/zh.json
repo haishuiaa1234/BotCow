@@ -8068,9 +8068,8 @@
         "none": "无",
         "optional": "（选填）",
         "select": "选择文件",
-        "fromThreadList": "候选池和会话中涉及的文件，勾选即随需求上传",
-        "noFiles": "会话中没有涉及文件，可在下方上传",
-        "pooled": "候选池"
+        "fromThreadList": "候选池中的文件，勾选即随需求上传",
+        "noFiles": "候选池为空：预览文件时可加入候选池，或在下方上传"
       },
       "images": {
         "label": "截图",

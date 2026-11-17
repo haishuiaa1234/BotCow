@@ -281,20 +281,16 @@ export default function RequirementSubmitModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, nodeId, threadId, form]);
 
-  /** Pool files the conversation does not name, then the conversation's files. */
-  const allFiles = useMemo((): CodexDraftFile[] => {
-    const named = new Set(draft.files.map((f) => f.path));
-    return [
-      ...pool.paths
-        .filter((p) => !named.has(p))
-        .map((path) => ({ path, name: baseName(path) })),
-      ...draft.files,
-    ];
-  }, [draft.files, pool.paths]);
+  /** Attachment choices: only the files the user added to the pool. */
+  const poolFiles = useMemo(
+    (): CodexDraftFile[] =>
+      pool.paths.map((path) => ({ path, name: baseName(path) })),
+    [pool.paths],
+  );
   const fileName = useMemo(() => {
-    const names = new Map(allFiles.map((f) => [f.path, f.name]));
+    const names = new Map(draft.files.map((f) => [f.path, f.name]));
     return (path: string) => names.get(path) ?? baseName(path);
-  }, [allFiles]);
+  }, [draft.files]);
   const threadImages = draft.files.filter((f) => IMAGE_RE.test(f.name));
 
   /** AI candidates first, then the text found in the conversation. */
@@ -643,12 +639,8 @@ export default function RequirementSubmitModal({
 
   const attachmentField = (slot: CodexAttachmentSlot) => {
     const { max } = SLOTS.find((s) => s.slot === slot)!;
-    // The same files in every slot, pool files first; the user decides.
-    const files = [...allFiles].sort(
-      (a, b) =>
-        Number(pool.paths.includes(b.path)) -
-        Number(pool.paths.includes(a.path)),
-    );
+    // The same pool files in every slot; the user decides.
+    const files = poolFiles;
     const Icon = slot === "document" ? FileText : FileUp;
     return (
       <Form.Item
@@ -657,7 +649,7 @@ export default function RequirementSubmitModal({
           "codexHub.requirement.attachments.optional",
         )}`}
       >
-        {/* Files the conversation names, listed to tick; uploads go below. */}
+        {/* Pool files, listed to tick; uploads go below. */}
         <div className={styles.requirementFiles}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {files.length
@@ -673,11 +665,6 @@ export default function RequirementSubmitModal({
               {files.map((f) => (
                 <Checkbox key={f.path} value={f.path} title={f.path}>
                   <span>{f.name}</span>
-                  {pool.paths.includes(f.path) && (
-                    <Tag color="blue" style={{ marginInlineStart: 6 }}>
-                      {t("codexHub.requirement.attachments.pooled")}
-                    </Tag>
-                  )}
                   <Text
                     type="secondary"
                     ellipsis

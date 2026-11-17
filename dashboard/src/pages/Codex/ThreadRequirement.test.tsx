@@ -147,12 +147,10 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       />,
     );
     fireEvent.click(button("codexHub.requirement.submit"));
-    // The pooled file is listed (marked) in every slot next to the conversation's.
+    // Every slot lists only the pool; files the conversation names stay out.
     const pooled = await screen.findAllByText("汇报.pptx");
     expect(pooled).toHaveLength(3);
-    expect(
-      screen.getAllByText("codexHub.requirement.attachments.pooled"),
-    ).toHaveLength(6);
+    expect(screen.queryByText("位置.png")).toBeNull();
     fireEvent.click(pooled[2]);
     fireEvent.click(screen.getAllByText("化疗报告模板.docx")[1]);
     for (const [placeholder, value] of [
@@ -258,7 +256,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(button("codexHub.requirement.withdraw").disabled).toBe(false);
   });
 
-  it("offers AI summaries, accepts typed text, and attaches conversation files and uploads", async () => {
+  it("offers AI summaries, accepts typed text, and attaches uploads", async () => {
     currentDraft = aiDraft;
     render(
       <ThreadRequirement
@@ -323,11 +321,11 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       await screen.findByDisplayValue("空值时隐藏![位置]({{image:fig2}})"),
     ).toBeTruthy();
 
-    // Every slot lists the conversation's files; tick the template under
-    // report templates (document, templates, examples — in that order).
-    const listed = screen.getAllByText("化疗报告模板.docx");
-    expect(listed).toHaveLength(3);
-    fireEvent.click(listed[1]);
+    // The pool is empty: the conversation's files are not offered to tick.
+    expect(screen.queryByText("化疗报告模板.docx")).toBeNull();
+    expect(
+      screen.getAllByText("codexHub.requirement.attachments.noFiles"),
+    ).toHaveLength(3);
     // Positive examples: upload from this computer (third drop box).
     const inputs = document.querySelectorAll(
       '.ant-upload-wrapper input[type="file"]',
@@ -361,7 +359,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
               { ref: "fig2", path: "d:/shots/位置.png" },
             ],
             document: null,
-            report_templates: [{ path: "d:/work/化疗报告模板.docx" }],
+            report_templates: [],
             positive_examples: [{ name: "阳性.xlsx", content: "aGVsbG8=" }],
           },
         },
