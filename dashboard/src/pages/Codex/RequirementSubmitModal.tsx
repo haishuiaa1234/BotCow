@@ -592,10 +592,8 @@ export default function RequirementSubmitModal({
 
   const attachmentField = (slot: CodexAttachmentSlot) => {
     const { max } = SLOTS.find((s) => s.slot === slot)!;
-    // Files whose names suggest this slot come first.
-    const files = [...draft.files].sort(
-      (a, b) => Number(b.hint === slot) - Number(a.hint === slot),
-    );
+    // The same pool of conversation files in every slot; the user decides.
+    const files = draft.files;
     const Icon = slot === "document" ? FileText : FileUp;
     return (
       <Form.Item
@@ -620,11 +618,6 @@ export default function RequirementSubmitModal({
               {files.map((f) => (
                 <Checkbox key={f.path} value={f.path} title={f.path}>
                   <span>{f.name}</span>
-                  {f.hint === slot && (
-                    <Tag color="green" style={{ marginInlineStart: 6 }}>
-                      {t("codexHub.requirement.attachments.suggested")}
-                    </Tag>
-                  )}
                   <Text
                     type="secondary"
                     ellipsis

@@ -142,8 +142,6 @@ export type CodexAttachmentSlot =
 export interface CodexDraftFile {
   path: string;
   name: string;
-  /** Slot the file name suggests, or "". */
-  hint: CodexAttachmentSlot | "";
 }
 
 /** Candidates per field (best first) and the files the conversation names. */

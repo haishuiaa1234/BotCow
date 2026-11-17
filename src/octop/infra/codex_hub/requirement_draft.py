@@ -81,12 +81,6 @@ _FILE_RE = re.compile(
     rf"(?:(?<![A-Za-z0-9])[A-Za-z]:{_SEP}|(?<![\w.~/\\-])/|(?<![\w./\\-]))"
     rf"(?:{_NAME}{_SEP})*{_NAME}\.[A-Za-z0-9]{{1,6}}(?![\w-])"
 )
-# Words in a file name hinting which attachment slot it belongs to.
-_HINTS = (
-    ("reportTemplates", re.compile(r"模板|模版|template", re.I)),
-    ("positiveExamples", re.compile(r"阳性|示例|样例|样本|预期|example|sample|expected", re.I)),
-    ("document", re.compile(r"需求|说明|requirement|spec", re.I)),
-)
 
 
 def _s(value: Any) -> str:
@@ -228,10 +222,6 @@ def extract_draft(thread: dict[str, Any], turns: list[Any]) -> dict[str, list[di
     }
 
 
-def _file_hint(name: str) -> str:
-    return next((slot for slot, pat in _HINTS if pat.search(name)), "")
-
-
 def _path_key(path: str) -> str:
     return path.lower() if re.match(r"^[a-z]:/", path, re.I) else path
 
@@ -274,8 +264,8 @@ def _item_texts(item: dict[str, Any]) -> list[str]:
 def thread_files(thread: dict[str, Any], turns: list[Any]) -> list[dict[str, str]]:
     """Attachment-like files the conversation names, most recently mentioned first.
 
-    Each entry is ``{path, name, hint}``: an absolute path on the machine, its
-    base name, and the attachment slot its name suggests (may be empty).
+    Each entry is ``{path, name}``: an absolute path on the machine and its
+    base name. The user decides which slot (if any) each file goes in.
     """
     cwd = _s(thread.get("cwd"))
     seen: dict[str, dict[str, str]] = {}
@@ -300,7 +290,7 @@ def thread_files(thread: dict[str, Any], turns: list[Any]) -> list[dict[str, str
                 if key in order:
                     order.remove(key)
                 order.append(key)
-                seen[key] = {"path": path, "name": name, "hint": _file_hint(name)}
+                seen[key] = {"path": path, "name": name}
     return [seen[k] for k in reversed(order)][:_MAX_FILES]
 
 

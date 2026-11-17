@@ -218,10 +218,6 @@ class DraftCandidateOut(BaseModel):
 class DraftFileOut(BaseModel):
     path: str = Field(description="Absolute path on the machine")
     name: str
-    hint: str = Field(
-        description="Attachment slot the name suggests: document / reportTemplates / "
-        "positiveExamples, or empty"
-    )
 
 
 class RequirementDraftOut(BaseModel):

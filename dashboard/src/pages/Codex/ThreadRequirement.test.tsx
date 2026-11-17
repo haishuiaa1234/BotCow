@@ -40,9 +40,8 @@ const aiDraft: CodexRequirementDraft = {
     {
       path: "d:/work/化疗报告模板.docx",
       name: "化疗报告模板.docx",
-      hint: "reportTemplates",
     },
-    { path: "d:/shots/位置.png", name: "位置.png", hint: "" },
+    { path: "d:/shots/位置.png", name: "位置.png" },
   ],
 };
 let currentDraft = draft;

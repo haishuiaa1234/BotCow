@@ -8069,8 +8069,7 @@
         "optional": " (optional)",
         "select": "Choose files",
         "fromThreadList": "Files the conversation mentions — tick to attach",
-        "noFiles": "The conversation names no files; upload below",
-        "suggested": "Suggested"
+        "noFiles": "The conversation names no files; upload below"
       },
       "images": {
         "label": "Screenshots",

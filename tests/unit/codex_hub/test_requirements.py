@@ -187,11 +187,11 @@ def test_thread_files_lists_named_documents_newest_first() -> None:
         }
     ]
     files = thread_files({"cwd": r"D:\work"}, turns)
-    assert [(f["path"], f["hint"]) for f in files] == [
-        ("/repo/预期报告.pdf", "positiveExamples"),
-        ("d:/work/docs/阳性示例.xlsx", "positiveExamples"),
-        ("d:/work/J147/化疗报告模板.docx", "reportTemplates"),
-        ("c:/shots/位置.png", ""),
+    assert [f["path"] for f in files] == [
+        "/repo/预期报告.pdf",
+        "d:/work/docs/阳性示例.xlsx",
+        "d:/work/J147/化疗报告模板.docx",
+        "c:/shots/位置.png",
     ]
     assert files[2]["name"] == "化疗报告模板.docx"
     assert allowed_file(r"D:\WORK\J147\化疗报告模板.docx", files) == (
