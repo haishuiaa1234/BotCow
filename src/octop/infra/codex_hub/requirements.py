@@ -40,7 +40,8 @@ from octop.infra.utils.ulid import new_short_id
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
 # Stored ``content`` = description, then this header and the acceptance criteria.
 CRITERIA_HEADER = "【验收条件】"
-_TIMEOUT = 60.0
+# The platform scores synchronously before answering; that took over a minute in testing.
+_TIMEOUT = 300.0
 
 
 @dataclass(frozen=True)
