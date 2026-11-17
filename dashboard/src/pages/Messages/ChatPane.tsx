@@ -153,6 +153,13 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
         .then(({ data }) => data),
     [groupID],
   );
+  const refreshMembers = () =>
+    loadMembers()
+      .then((data) => {
+        setMembers(data);
+        return data;
+      })
+      .catch(() => members);
   useEffect(() => {
     setMembers([]);
     if (!isGroup) return;
@@ -228,8 +235,12 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
   };
 
   /** @-mentioned experts / Codex machines answer in the group (server-side). */
-  const askBots = (text: string, mentioned: string[]) => {
-    const bots = members.filter(
+  const askBots = (
+    text: string,
+    mentioned: string[],
+    current: GroupMemberItem[],
+  ) => {
+    const bots = current.filter(
       (m) => mentioned.includes(m.userID) && botKind(m.userID),
     );
     if (!isGroup || !bots.length) return;
@@ -256,6 +267,16 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
     setSending(true);
     try {
       const sdk = imStore.sdk();
+      // Members may have joined since the list was loaded (an expert pulled in
+      // a moment ago), and "@Name" typed without picking from the list counts.
+      const current =
+        isGroup && text.includes("@") ? await refreshMembers() : members;
+      for (const m of current) {
+        const name = m.nickname || m.userID;
+        if (m.userID !== selfID && text.includes(`@${name}`)) {
+          if (!picked.current.has(name)) picked.current.set(name, m.userID);
+        }
+      }
       const at = encodeMentions(text, picked.current);
       const { data: msg } = at.atUserIDList.length
         ? await sdk.createTextAtMessage({
@@ -267,7 +288,7 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
       setDraft("");
       picked.current.clear();
       await deliver(msg);
-      askBots(text, at.atUserIDList);
+      askBots(text, at.atUserIDList, current);
     } catch (err) {
       failed(err);
     } finally {
@@ -476,6 +497,8 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
                 .includes(input.toLowerCase())
             }
             onSearch={() => {
+              // Starting a mention: pick up anyone who joined meanwhile.
+              if (!mentioning.current && isGroup) void refreshMembers();
               mentioning.current = true;
             }}
             onSelect={(option) => {

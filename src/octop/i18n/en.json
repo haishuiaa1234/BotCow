@@ -1251,6 +1251,7 @@
     "bot_empty": "(No reply was produced)",
     "bot_no_access": "You cannot operate this Codex machine, so it will not run this.",
     "bot_offline": "This Codex machine is offline; try again later.",
-    "bot_timeout": "Timed out; check the progress on the Codex machine."
+    "bot_timeout": "Timed out; check the progress on the Codex machine.",
+    "bot_working": "On it…"
   }
 }

@@ -565,15 +565,17 @@ async def test_codex_machine_answers_in_the_group(env: Env) -> None:
     # Bob is in the group but cannot operate the machine: told so, nothing runs.
     r = await client.post(f"/api/im/groups/{gid}/ask", json=ask, headers=bob)
     assert r.status_code == 202, r.text
-    await _wait_for(lambda: len(fake.messages) == 1)
-    assert fake.messages[0]["sendID"] == bot_id
-    assert "操作权限" in fake.messages[0]["content"]["content"]
+    await _wait_for(lambda: len(fake.messages) == 2)
+    # It acknowledges at once, then explains.
+    assert [m["sendID"] for m in fake.messages] == [bot_id, bot_id]
+    assert fake.messages[0]["content"]["content"] == "@bob 收到，正在处理…"
+    assert "操作权限" in fake.messages[1]["content"]["content"]
     assert not calls
 
     r = await client.post(f"/api/im/groups/{gid}/ask", json=ask, headers=alice)
     assert r.status_code == 202, r.text
-    await _wait_for(lambda: len(fake.messages) == 2)
-    assert fake.messages[1]["content"]["content"] == "@alice Fixed the export."
+    await _wait_for(lambda: len(fake.messages) == 4)
+    assert fake.messages[3]["content"]["content"] == "@alice Fixed the export."
     assert [c["method"] for c in calls] == ["thread/start", "thread/name/set", "turn/start"]
     turn = calls[-1]["params"]
     assert turn["approvalPolicy"] == "never"
@@ -624,8 +626,8 @@ async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) 
         headers=bob,
     )
     assert r.status_code == 202, r.text
-    await _wait_for(lambda: any(m["sendID"] == bot_id for m in fake.messages))
-    answer = next(m for m in fake.messages if m["sendID"] == bot_id)
+    await _wait_for(lambda: sum(m["sendID"] == bot_id for m in fake.messages) == 2)
+    answer = [m for m in fake.messages if m["sendID"] == bot_id][-1]
     assert answer["content"]["content"] == "@bob Use the export button."
     # It runs as the owner.
     assert seen[0]["agent_id"] == agent_id and seen[0]["user"] == str(ids["alice"])

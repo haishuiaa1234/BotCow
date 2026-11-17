@@ -199,6 +199,17 @@ class GroupBotService:
         asker = user.display_name or user.username
         prompt = _prompt(text, context, asker=asker, locale=locale)
 
+        async def post(text: str) -> None:
+            await self._im.client.send_group_text(
+                sender_user_id=bot_id,
+                sender_nickname=bot_name,
+                group_id=group_id,
+                text=f"@{asker} {clip(text, ANSWER_LIMIT)}",
+            )
+
+        # Acknowledge right away (and surface OpenIM errors to the caller).
+        await post(tr("im.bot_working", locale))
+
         async def run() -> None:
             try:
                 if kind == "agent":
@@ -211,12 +222,7 @@ class GroupBotService:
                 logger.exception("group bot %s failed", bot_id)
                 answer = tr("im.bot_failed", locale, reason=str(exc) or type(exc).__name__)
             try:
-                await self._im.client.send_group_text(
-                    sender_user_id=bot_id,
-                    sender_nickname=bot_name,
-                    group_id=group_id,
-                    text=f"@{asker} {clip(answer, ANSWER_LIMIT)}",
-                )
+                await post(answer)
             except Exception:
                 logger.exception("failed to post group bot answer group=%s", group_id)
 

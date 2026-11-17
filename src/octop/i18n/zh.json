@@ -1251,6 +1251,7 @@
     "bot_empty": "（没有生成回复）",
     "bot_no_access": "你没有这台 Codex 镜像的操作权限，无法让它执行。",
     "bot_offline": "这台 Codex 镜像当前离线，请稍后再试。",
-    "bot_timeout": "执行超时，请到 Codex 镜像里查看进度。"
+    "bot_timeout": "执行超时，请到 Codex 镜像里查看进度。",
+    "bot_working": "收到，正在处理…"
   }
 }
