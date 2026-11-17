@@ -46,6 +46,9 @@ class FakeOpenIM:
             return self._ok({"results": results})
         if path == "/user/user_register":
             for u in body["users"]:
+                # OpenIM's IsLegalUserID: letters, digits and "_" only.
+                if not u["nickname"] or not all(c.isalnum() or c == "_" for c in u["userID"]):
+                    return httpx.Response(200, json={"errCode": 1001, "errMsg": "ArgsError"})
                 if u["userID"] in self.users:
                     return httpx.Response(200, json={"errCode": 1102, "errMsg": "registered"})
                 self.users[u["userID"]] = u["nickname"]

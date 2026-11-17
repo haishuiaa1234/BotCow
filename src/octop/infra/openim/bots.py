@@ -55,13 +55,22 @@ class Bot:
 
 
 def bot_user_id(kind: BotKind, ref: str) -> str:
+    """OpenIM user ids allow only letters, digits and ``_``; other ids go hex-encoded."""
+    if not (ref.isascii() and ref.isalnum()):
+        ref = "_" + ref.encode().hex()
     return f"{_PREFIX[kind]}{ref}"
 
 
 def parse_bot(user_id: str) -> tuple[BotKind, str] | None:
     for kind, prefix in _PREFIX.items():
         if user_id.startswith(prefix) and len(user_id) > len(prefix):
-            return kind, user_id[len(prefix) :]
+            ref = user_id[len(prefix) :]
+            if ref.startswith("_"):
+                try:
+                    ref = bytes.fromhex(ref[1:]).decode()
+                except ValueError:
+                    return None
+            return kind, ref
     return None
 
 
