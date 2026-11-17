@@ -314,6 +314,8 @@ async def test_chat_discussion_members_read_the_private_conversation(
     texts = json.dumps(out["messages"], ensure_ascii=False)
     assert "How do we export CSV?" in texts
     assert "Add an export button." in texts
+    # Each message carries its time (epoch ms) for the transcript view.
+    assert all(isinstance(m.get("timestamp"), int) for m in out["messages"])
 
     # Outsiders see nothing.
     r = await client.get(transcript, headers=erin)

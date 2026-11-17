@@ -68,6 +68,8 @@ export interface TranscriptBlock {
 export interface TranscriptMessage {
   role: string;
   content: string | TranscriptBlock[];
+  /** Epoch milliseconds, when known. */
+  timestamp?: number;
 }
 
 /** The discussed conversation, read-only. */

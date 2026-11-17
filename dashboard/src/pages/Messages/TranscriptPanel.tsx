@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Empty, Spin, Tag, Typography } from "antd";
 import { Wrench, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,12 +9,20 @@ import {
   type TranscriptMessage,
 } from "../../api/modules/im";
 import LazyMarkdown from "../../components/Markdown/LazyMarkdown";
+import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../utils/apiError";
+import {
+  formatMessageTime,
+  resolveMessageTimestampMs,
+} from "../../utils/formatMessageTime";
 import { turnItems, type Turn } from "../Codex/NodeWorkspace";
 import ThreadItemView, { type CodexItem } from "../Codex/ThreadItemView";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
+
+/** A Codex turn with the start time the app-server reports (epoch seconds). */
+type TimedTurn = Turn & { startedAt?: number | null };
 
 interface Props {
   discussion: ImDiscussion;
@@ -59,9 +67,19 @@ export default function TranscriptPanel({ discussion, onClose }: Props) {
     if (id) void load(0);
   }, [id, load]);
 
-  const codexItems = useMemo<CodexItem[]>(
-    () => turnItems((data?.snapshot?.turns ?? []) as Turn[]),
-    [data],
+  const timeZone = useServerTimezone();
+  const codexTurns = useMemo(
+    () =>
+      ((data?.snapshot?.turns ?? []) as TimedTurn[])
+        .map((turn) => ({
+          id: turn.id,
+          time: turn.startedAt
+            ? formatMessageTime(turn.startedAt * 1000, timeZone)
+            : "",
+          items: turnItems([turn]) as CodexItem[],
+        }))
+        .filter((turn) => turn.items.length > 0),
+    [data, timeZone],
   );
 
   return (
@@ -105,9 +123,16 @@ export default function TranscriptPanel({ discussion, onClose }: Props) {
             }
           />
         ) : data.kind === "codex" ? (
-          codexItems.length ? (
-            codexItems.map((item, i) => (
-              <ThreadItemView key={item.id || i} item={item} />
+          codexTurns.length ? (
+            codexTurns.map((turn, i) => (
+              <Fragment key={turn.id || i}>
+                {turn.time && (
+                  <div className={styles.transcriptTime}>{turn.time}</div>
+                )}
+                {turn.items.map((item, j) => (
+                  <ThreadItemView key={item.id || j} item={item} />
+                ))}
+              </Fragment>
             ))
           ) : (
             <Empty description={t("messages.transcriptEmpty")} />
@@ -129,7 +154,7 @@ export default function TranscriptPanel({ discussion, onClose }: Props) {
               <Empty description={t("messages.transcriptEmpty")} />
             )}
             {messages.map((m, i) => (
-              <TranscriptRow key={i} msg={m} />
+              <TranscriptRow key={i} msg={m} timeZone={timeZone} />
             ))}
           </div>
         )}
@@ -138,7 +163,13 @@ export default function TranscriptPanel({ discussion, onClose }: Props) {
   );
 }
 
-function TranscriptRow({ msg }: { msg: TranscriptMessage }) {
+function TranscriptRow({
+  msg,
+  timeZone,
+}: {
+  msg: TranscriptMessage;
+  timeZone?: string;
+}) {
   const { t } = useTranslation();
   if (msg.role !== "user" && msg.role !== "assistant") return null;
   const blocks =
@@ -157,6 +188,12 @@ function TranscriptRow({ msg }: { msg: TranscriptMessage }) {
       <div className={styles.meta}>
         <span>
           {user ? t("messages.transcriptUser") : t("messages.transcriptAi")}
+        </span>
+        <span>
+          {formatMessageTime(
+            resolveMessageTimestampMs(msg.timestamp),
+            timeZone,
+          )}
         </span>
       </div>
       {tools.length > 0 && (
