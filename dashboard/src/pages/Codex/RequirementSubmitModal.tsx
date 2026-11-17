@@ -644,18 +644,24 @@ export default function RequirementSubmitModal({
             })}
           />
         )}
-        {draftError == null && !loading && !review && draft.ai !== "ok" && (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message={t(
-              draft.ai === "failed"
-                ? "codexHub.requirement.aiFailed"
-                : "codexHub.requirement.aiUnavailable",
-            )}
-          />
-        )}
+        {draftError == null &&
+          !loading &&
+          !review &&
+          (draft.ai !== "ok" || !!draft.ai_error) && (
+            <Alert
+              type={draft.ai === "failed" ? "warning" : "info"}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={t(
+                draft.ai === "failed"
+                  ? "codexHub.requirement.aiFailed"
+                  : draft.ai === "ok"
+                  ? "codexHub.requirement.aiPartial"
+                  : "codexHub.requirement.aiUnavailable",
+                { reason: draft.ai_error || "-" },
+              )}
+            />
+          )}
         <input
           ref={imageInput}
           type="file"

@@ -8048,7 +8048,7 @@
         "scorePassed": "Scoring passed",
         "scoreRejected": "Scoring failed"
       },
-      "aiFailed": "The AI summary failed; the candidates below come straight from the conversation.",
+      "aiFailed": "The AI summary failed ({{reason}}); the candidates below come straight from the conversation.",
       "aiUnavailable": "No model is configured; the candidates below come straight from the conversation.",
       "source": "Original conversation",
       "sourceLink": "Open the Codex conversation",
@@ -8077,7 +8077,8 @@
         "fromThread": "Conversation image",
         "type": "Screenshots must be PNG, JPEG, GIF or WebP",
         "tooMany": "At most {{count}} screenshots"
-      }
+      },
+      "aiPartial": "Part of the AI summary failed ({{reason}}); the parts that worked are shown."
     },
     "failed": "Something went wrong",
     "done": "Done",

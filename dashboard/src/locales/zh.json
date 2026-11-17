@@ -8048,7 +8048,7 @@
         "scorePassed": "评分通过",
         "scoreRejected": "评分未通过"
       },
-      "aiFailed": "AI 总结失败，以下候选直接取自会话内容。",
+      "aiFailed": "AI 总结失败（{{reason}}），以下候选直接取自会话内容。",
       "aiUnavailable": "未配置可用模型，以下候选直接取自会话内容。",
       "source": "需求原文",
       "sourceLink": "查看 Codex 会话",
@@ -8077,7 +8077,8 @@
         "fromThread": "会话图片",
         "type": "截图仅支持 PNG、JPEG、GIF、WebP",
         "tooMany": "最多 {{count}} 张截图"
-      }
+      },
+      "aiPartial": "部分 AI 总结失败（{{reason}}），已显示成功的部分。"
     },
     "failed": "操作失败",
     "done": "完成",

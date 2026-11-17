@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -9,7 +10,7 @@ import httpx
 import pytest
 
 from octop.config import RequirementPlatformConfig
-from octop.infra.codex_hub.requirement_ai import parse_suggestions, suggest
+from octop.infra.codex_hub.requirement_ai import parse_description, parse_titles, suggest
 from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
     Attachment,
@@ -199,32 +200,58 @@ def test_thread_files_lists_named_documents_newest_first() -> None:
     assert allowed_file("D:/work/other.docx", files) is None
 
 
-def test_parse_suggestions_keeps_three_distinct_values() -> None:
-    raw = (
-        "<think>…</think>```json\n"
-        '{"titles": ["A", "A", "B", "C", "D"], "descriptions": ["d1", 3, " "]}\n```'
-    )
-    assert parse_suggestions(raw) == {"title": ["A", "B", "C"], "description": ["d1"]}
-    assert parse_suggestions("no json") == {"title": [], "description": []}
+def test_parse_titles_and_descriptions_from_plain_text() -> None:
+    raw = "<think>…</think>```\n1. A\n- A\n标题：B\n“C”\nD\n```"
+    assert parse_titles(raw) == ["A", "B", "C"]
+    assert parse_titles("") == []
+    assert parse_description('```text\n说明里有 "引号" 和\n换行\n```') == '说明里有 "引号" 和\n换行'
+
+
+class _Models:
+    """Host model stub: answers by prompt kind, records prompts and overlap."""
+
+    def __init__(self, fail_detail: bool = False, fail_all: bool = False) -> None:
+        self.prompts: list[str] = []
+        self.running = 0
+        self.peak = 0
+        self.fail_detail = fail_detail
+        self.fail_all = fail_all
+
+    def get(self, _spec: str | None) -> _Models:
+        return self
+
+    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+        self.prompts.append(prompt)
+        self.running += 1
+        self.peak = max(self.peak, self.running)
+        await asyncio.sleep(0.01)
+        self.running -= 1
+        if self.fail_all or (self.fail_detail and "详细版" in prompt):
+            raise RuntimeError("upstream 500")
+        if "候选需求标题" in prompt:
+            return "J147 小结\nJ147 检测小结填充"
+        return "填充小结（" + ("简要版" if "简要版" in prompt else "其他") + "）"
 
 
 @pytest.mark.asyncio
-async def test_suggest_sends_the_conversation_to_the_host_model() -> None:
-    prompts: list[str] = []
+async def test_suggest_asks_for_titles_and_each_description_in_parallel() -> None:
+    models = _Models()
+    out = await suggest(models, _turns(("user", "J147 检测小结自动填充")))
+    assert out.title == ["J147 小结", "J147 检测小结填充"]
+    assert out.description == ["填充小结（简要版）", "填充小结（其他）"]
+    assert (out.calls, out.errors, out.failed) == (4, [], False)
+    assert len(models.prompts) == 4 and models.peak == 4
+    assert all("[用户]\nJ147 检测小结自动填充" in p for p in models.prompts)
+    assert (await suggest(models, [])).calls == 0
 
-    class _Access:
-        async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
-            prompts.append(prompt)
-            return '{"titles": ["J147 小结"], "descriptions": ["填充小结"]}'
 
-    class _Models:
-        def get(self, _spec: str | None) -> _Access:
-            return _Access()
-
-    out = await suggest(_Models(), _turns(("user", "J147 检测小结自动填充")))
-    assert out == {"title": ["J147 小结"], "description": ["填充小结"]}
-    assert "[用户]\nJ147 检测小结自动填充" in prompts[0]
-    assert await suggest(_Models(), []) == {"title": [], "description": []}
+@pytest.mark.asyncio
+async def test_suggest_keeps_answers_when_some_calls_fail() -> None:
+    out = await suggest(_Models(fail_detail=True), _turns(("user", "J147 检测小结自动填充")))
+    assert out.title and len(out.description) == 2
+    assert out.errors == ["RuntimeError: upstream 500"] and not out.failed
+    out = await suggest(_Models(fail_all=True), _turns(("user", "J147 检测小结自动填充")))
+    assert out.failed and len(out.errors) == 4
 
 
 def test_payload_carries_attachments_in_platform_shape() -> None:

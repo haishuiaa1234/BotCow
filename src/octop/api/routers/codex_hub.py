@@ -231,7 +231,11 @@ class RequirementDraftOut(BaseModel):
     acceptance_criteria: list[DraftCandidateOut]
     files: list[DraftFileOut] = Field(description="Files the conversation names, newest first")
     ai: Literal["ok", "failed", "unavailable"] = Field(
-        description="Whether the model summary of titles / descriptions succeeded"
+        description="Whether the model summary of titles / descriptions succeeded "
+        "(ok when at least one of its parallel calls answered)"
+    )
+    ai_error: str = Field(
+        default="", description="Why model calls failed (some or all); empty otherwise"
     )
 
 

@@ -154,6 +154,8 @@ export type CodexRequirementDraft = Record<
   files: CodexDraftFile[];
   /** Whether the model summary of titles / descriptions succeeded. */
   ai: "ok" | "failed" | "unavailable";
+  /** Why model calls failed (some or all); empty otherwise. */
+  ai_error?: string;
 };
 
 const requirementPath = (nodeId: string, threadId: string) =>

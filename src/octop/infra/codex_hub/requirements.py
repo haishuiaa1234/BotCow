@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -225,8 +226,9 @@ class RequirementService:
     ) -> dict[str, Any]:
         """Candidates for each submit field and the files the conversation names.
 
-        ``ai`` reports the model summary: ``ok``, ``failed`` (thread candidates
-        only), or ``unavailable`` (no model runtime).
+        ``ai`` reports the model summary: ``ok`` (at least one call answered),
+        ``failed`` (thread candidates only), or ``unavailable`` (no model
+        runtime). ``ai_error`` names why calls failed, even when some answered.
         """
         self.require_operate(user, node_id)
         thread, turns = await read_thread(relay, node_id, thread_id)
@@ -234,16 +236,30 @@ class RequirementService:
         out: dict[str, Any] = dict(extract_draft(meta, turns))
         out["files"] = thread_files(meta, turns)
         out["ai"] = "unavailable"
-        if models is not None:
-            try:
-                ai = await suggest(models, turns)
-            except Exception:
-                logger.warning("requirement summary failed node=%s", node_id, exc_info=True)
-                out["ai"] = "failed"
-            else:
-                out["ai"] = "ok"
-                for name in ("title", "description"):
-                    out[name] = _merge(ai[name], out[name])
+        out["ai_error"] = ""
+        if models is None:
+            return out
+        started = time.monotonic()
+        try:
+            ai = await suggest(models, turns)
+        except Exception as exc:
+            logger.warning("requirement summary failed node=%s", node_id, exc_info=True)
+            out["ai"] = "failed"
+            out["ai_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            return out
+        logger.info(
+            "requirement summary node=%s calls=%d failed=%d took=%.1fs",
+            node_id,
+            ai.calls,
+            len(ai.errors),
+            time.monotonic() - started,
+        )
+        if ai.errors:
+            logger.warning("requirement summary errors node=%s: %s", node_id, ai.errors)
+            out["ai_error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
+        out["ai"] = "failed" if ai.failed else "ok"
+        out["title"] = _merge(ai.title, out["title"])
+        out["description"] = _merge(ai.description, out["description"])
         return out
 
     async def submit(
