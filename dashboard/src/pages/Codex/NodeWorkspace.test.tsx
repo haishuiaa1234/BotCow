@@ -363,6 +363,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
   it("uploads files to the session folder for the machine owner", async () => {
     isOwner = true;
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("codexHub.project.recent"));
     fireEvent.click(await screen.findByText("Tune the importer"));
     const notes = new File(["hi"], "notes.txt", { type: "text/plain" });
     fireEvent.change(await screen.findByTestId("codex-file-input"), {
@@ -399,6 +400,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   it("keeps file upload away from teammates", async () => {
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("codexHub.project.recent"));
     fireEvent.click(await screen.findByText("Tune the importer"));
     await screen.findByTestId("codex-image-input");
     expect(screen.queryByTestId("codex-file-input")).toBeNull();
@@ -537,19 +539,20 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
   it("lists created projects and recent sessions like the Codex app", async () => {
     render(<NodeWorkspace node={node} sidebarTop={<div>machines-rail</div>} />);
     expect(screen.getByText("machines-rail")).toBeTruthy();
-    // Only projects the user created are folders (named as in Codex)...
+    // "Projects" (default): only projects the user created, named as in Codex;
+    // a session outside them is not turned into an "etl" folder.
     expect(await screen.findByText("Web app")).toBeTruthy();
     expect(await screen.findByText("Fix the login bug")).toBeTruthy();
-    // ...a session outside them is a recent session, not an "etl" folder.
     expect(screen.queryByText("etl")).toBeNull();
-    expect(screen.getByText("codexHub.project.recent")).toBeTruthy();
-    expect(screen.getByText("Tune the importer")).toBeTruthy();
-    fireEvent.click(screen.getByText("codexHub.project.recent"));
-    await waitFor(() =>
-      expect(screen.queryByText("Tune the importer")).toBeNull(),
-    );
+    expect(screen.queryByText("Tune the importer")).toBeNull();
+    // "Recent sessions": every session, newest first.
     fireEvent.click(screen.getByText("codexHub.project.recent"));
     expect(await screen.findByText("Tune the importer")).toBeTruthy();
+    expect(screen.queryByText("Web app")).toBeNull();
+    const names = screen
+      .getAllByText(/Fix the login bug|Tune the importer/)
+      .map((el) => el.textContent);
+    expect(names).toEqual(["Fix the login bug", "Tune the importer"]);
 
     fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
       target: { value: "importer" },
@@ -562,6 +565,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   it("sends images, steers the running turn, shows progress and previews files", async () => {
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("codexHub.project.recent"));
     fireEvent.click(await screen.findByText("Tune the importer"));
     // Model echoed by thread/resume is shown once the first message is sent.
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", {
@@ -671,6 +675,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   const openImporter = async () => {
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("codexHub.project.recent"));
     fireEvent.click(await screen.findByText("Tune the importer"));
     await screen.findByText("please fix");
   };

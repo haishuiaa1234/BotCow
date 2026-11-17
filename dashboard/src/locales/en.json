@@ -8209,7 +8209,8 @@
     "project": {
       "title": "Projects",
       "search": "Search sessions",
-      "recent": "Recent sessions"
+      "recent": "Recent sessions",
+      "empty": "No projects yet. Projects you create in the Codex app show up here; other sessions are under Recent sessions."
     },
     "composer": {
       "send": "Send",

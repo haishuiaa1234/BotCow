@@ -24,7 +24,6 @@ import {
   ChevronRight,
   Folder,
   FolderTree,
-  History,
   GitBranch,
   GitFork,
   MessageSquare,
@@ -261,6 +260,7 @@ export default function NodeWorkspace({
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
+  const [sideView, setSideView] = useState<"projects" | "recent">("projects");
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -660,41 +660,40 @@ export default function NodeWorkspace({
     [],
   );
 
-  const groups = useMemo(() => {
+  const matchedThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const match = (x: ThreadSummary) =>
-      !q || `${x.name ?? ""} ${x.preview ?? ""}`.toLowerCase().includes(q);
+    return threads.filter(
+      (x) =>
+        !q || `${x.name ?? ""} ${x.preview ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [threads, query]);
+
+  // "Projects" menu: only projects the user created in Codex.
+  const groups = useMemo(() => {
     const out = workspaces.map((w) => ({
       path: w.path,
       label: w.name || workspaceLabel(w.path),
-      threads: threads.filter(
-        (x) => x.cwd && remotePathWithin(x.cwd, w.path) && match(x),
+      threads: matchedThreads.filter(
+        (x) => x.cwd && remotePathWithin(x.cwd, w.path),
       ),
     }));
-    const recent = threads
-      .filter(
-        (x) =>
-          match(x) &&
-          !(x.cwd && workspaces.some((w) => remotePathWithin(x.cwd!, w.path))),
-      )
-      .sort(
+    return query.trim() ? out.filter((g) => g.threads.length > 0) : out;
+  }, [workspaces, matchedThreads, query]);
+
+  // "Recent" menu: every session, newest first.
+  const recentThreads = useMemo(
+    () =>
+      [...matchedThreads].sort(
         (a, b) =>
           (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0),
-      );
-    if (recent.length > 0) {
-      out.push({
-        path: NO_CWD,
-        label: t("codexHub.project.recent"),
-        threads: recent,
-      });
-    }
-    return q ? out.filter((g) => g.threads.length > 0) : out;
-  }, [workspaces, threads, query, t]);
+      ),
+    [matchedThreads],
+  );
 
-  // Open the first project and the recent sessions once the list arrives.
+  // Open the first project once the list arrives.
   useEffect(() => {
     if (expanded.size === 0 && groups.length > 0) {
-      setExpanded(new Set([groups[0].path, NO_CWD]));
+      setExpanded(new Set([groups[0].path]));
     }
   }, [groups, expanded.size]);
 
@@ -1288,13 +1287,64 @@ export default function NodeWorkspace({
       </div>
     ) : null;
 
+  /** One session row; `project` is set when listed under a project. */
+  const renderThread = (thread: ThreadSummary, project: string | null) => {
+    const pending = requests.filter((r) => r.thread_id === thread.id).length;
+    return (
+      <div
+        key={thread.id}
+        role="button"
+        tabIndex={0}
+        className={
+          thread.id === threadId
+            ? `${styles.sessionItem} ${styles.sessionActive}`
+            : styles.sessionItem
+        }
+        onClick={() => {
+          if (project) setWorkspace(project);
+          setTab("chat");
+          void openThread(thread.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void openThread(thread.id);
+        }}
+      >
+        <MessageSquare size={12} className={styles.sessionIcon} />
+        <div className={styles.threadText}>
+          <Badge count={pending} size="small" offset={[8, 0]}>
+            <Text ellipsis className={styles.threadName}>
+              {thread.name || thread.preview || thread.id}
+            </Text>
+          </Badge>
+          <Text type="secondary" className={styles.threadTime}>
+            {formatServerDateTime(
+              thread.updatedAt ?? thread.createdAt ?? 0,
+              timeZone,
+            )}
+          </Text>
+          {requirements[thread.id] && (
+            <RequirementBadge req={requirements[thread.id]} />
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className={styles.app}>
       <aside className={styles.sidebar}>
         {sidebarTop}
         <div className={styles.sideSection}>
           <div className={styles.sideHead}>
-            <Text strong>{t("codexHub.project.title")}</Text>
+            <Segmented<"projects" | "recent">
+              size="small"
+              value={sideView}
+              onChange={setSideView}
+              options={[
+                { value: "projects", label: t("codexHub.project.title") },
+                { value: "recent", label: t("codexHub.project.recent") },
+              ]}
+            />
             <Space size={2}>
               <Tooltip title={t("codexHub.thread.refresh")}>
                 <Button
@@ -1330,111 +1380,72 @@ export default function NodeWorkspace({
         </div>
         <div className={styles.projectTree}>
           <Spin spinning={threadsLoading}>
-            {groups.length === 0 && (
+            {!online ? (
               <Text type="secondary" className={styles.hint}>
-                {online
-                  ? t("codexHub.thread.empty")
-                  : t("codexHub.node.offlineTitle")}
+                {t("codexHub.node.offlineTitle")}
               </Text>
-            )}
-            {groups.map((g) => {
-              const open = expanded.has(g.path) || !!query.trim();
-              return (
-                <div key={g.path} className={styles.project}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    title={g.path === NO_CWD ? undefined : g.path}
-                    className={
-                      workspace === g.path
-                        ? `${styles.projectHead} ${styles.projectActive}`
-                        : styles.projectHead
-                    }
-                    onClick={() => toggleProject(g.path)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") toggleProject(g.path);
-                    }}
-                  >
-                    {open ? (
-                      <ChevronDown size={14} />
-                    ) : (
-                      <ChevronRight size={14} />
-                    )}
-                    {g.path === NO_CWD ? (
-                      <History size={14} />
-                    ) : (
+            ) : sideView === "recent" ? (
+              recentThreads.length === 0 ? (
+                <Text type="secondary" className={styles.hint}>
+                  {t("codexHub.thread.empty")}
+                </Text>
+              ) : (
+                recentThreads.map((thread) => renderThread(thread, null))
+              )
+            ) : groups.length === 0 ? (
+              <Text type="secondary" className={styles.hint}>
+                {query.trim()
+                  ? t("codexHub.thread.empty")
+                  : t("codexHub.project.empty")}
+              </Text>
+            ) : (
+              groups.map((g) => {
+                const open = expanded.has(g.path) || !!query.trim();
+                return (
+                  <div key={g.path} className={styles.project}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      title={g.path}
+                      className={
+                        workspace === g.path
+                          ? `${styles.projectHead} ${styles.projectActive}`
+                          : styles.projectHead
+                      }
+                      onClick={() => toggleProject(g.path)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") toggleProject(g.path);
+                      }}
+                    >
+                      {open ? (
+                        <ChevronDown size={14} />
+                      ) : (
+                        <ChevronRight size={14} />
+                      )}
                       <Folder size={14} />
-                    )}
-                    <span className={styles.projectName}>{g.label}</span>
-                    <span className={styles.projectCount}>
-                      {g.threads.length}
-                    </span>
-                    {canOperate && online && g.path !== NO_CWD && (
-                      <Button
-                        size="small"
-                        type="text"
-                        className={styles.projectAdd}
-                        icon={<Plus size={12} />}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          newThread(g.path);
-                        }}
-                      />
-                    )}
+                      <span className={styles.projectName}>{g.label}</span>
+                      <span className={styles.projectCount}>
+                        {g.threads.length}
+                      </span>
+                      {canOperate && (
+                        <Button
+                          size="small"
+                          type="text"
+                          className={styles.projectAdd}
+                          icon={<Plus size={12} />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            newThread(g.path);
+                          }}
+                        />
+                      )}
+                    </div>
+                    {open &&
+                      g.threads.map((thread) => renderThread(thread, g.path))}
                   </div>
-                  {open &&
-                    g.threads.map((thread) => {
-                      const pending = requests.filter(
-                        (r) => r.thread_id === thread.id,
-                      ).length;
-                      return (
-                        <div
-                          key={thread.id}
-                          role="button"
-                          tabIndex={0}
-                          className={
-                            thread.id === threadId
-                              ? `${styles.sessionItem} ${styles.sessionActive}`
-                              : styles.sessionItem
-                          }
-                          onClick={() => {
-                            if (g.path !== NO_CWD) setWorkspace(g.path);
-                            setTab("chat");
-                            void openThread(thread.id);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void openThread(thread.id);
-                          }}
-                        >
-                          <MessageSquare
-                            size={12}
-                            className={styles.sessionIcon}
-                          />
-                          <div className={styles.threadText}>
-                            <Badge count={pending} size="small" offset={[8, 0]}>
-                              <Text ellipsis className={styles.threadName}>
-                                {thread.name || thread.preview || thread.id}
-                              </Text>
-                            </Badge>
-                            <Text
-                              type="secondary"
-                              className={styles.threadTime}
-                            >
-                              {formatServerDateTime(
-                                thread.updatedAt ?? thread.createdAt ?? 0,
-                                timeZone,
-                              )}
-                            </Text>
-                            {requirements[thread.id] && (
-                              <RequirementBadge req={requirements[thread.id]} />
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              );
-            })}
+                );
+              })
+            )}
             {nextCursor && (
               <Button
                 type="link"

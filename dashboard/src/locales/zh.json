@@ -8209,7 +8209,8 @@
     "project": {
       "title": "项目",
       "search": "搜索会话",
-      "recent": "最近会话"
+      "recent": "最近会话",
+      "empty": "还没有项目。在 Codex 客户端新建项目后会显示在这里，其他会话可在“最近会话”中查看。"
     },
     "composer": {
       "send": "发送",
