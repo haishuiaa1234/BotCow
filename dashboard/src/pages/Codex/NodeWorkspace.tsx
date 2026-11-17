@@ -208,6 +208,56 @@ async function listAllTurns(
   return turns;
 }
 
+/**
+ * Read-only snapshot of a thread's turns: works even while the local IDE /
+ * desktop app holds the thread (resuming waits until we send).
+ */
+async function readThreadTurns(
+  session: CodexNodeSession,
+  threadId: string,
+): Promise<Turn[]> {
+  try {
+    const res = await session.call<{ thread?: { turns?: Turn[] } }>(
+      "thread/read",
+      { threadId, includeTurns: true },
+    );
+    return res?.thread?.turns ?? [];
+  } catch (err) {
+    // Newer Codex stores long threads paginated and rejects full-history
+    // reads ("paginated_threads is not supported yet"); page turns instead.
+    if (
+      !String(err instanceof Error ? err.message : err).includes("paginated")
+    ) {
+      throw err;
+    }
+    return listAllTurns(session, threadId);
+  }
+}
+
+/** Background refresh of the session list / open session (changes made in the
+ * Codex app or IDE do not reach this page as live events). */
+export const AUTO_REFRESH_MS = 8000;
+/** Follow new messages only while the reader is near the bottom. */
+const STICK_PX = 120;
+
+function threadsChanged(prev: ThreadSummary[], next: ThreadSummary[]) {
+  return (
+    prev.length !== next.length ||
+    prev.some(
+      (x, i) =>
+        x.id !== next[i].id ||
+        x.updatedAt !== next[i].updatedAt ||
+        x.name !== next[i].name ||
+        x.preview !== next[i].preview,
+    )
+  );
+}
+
+/** Only compared when the session's `updatedAt` moved, not on every tick. */
+function itemsSignature(items: CodexItem[]): string {
+  return JSON.stringify(items);
+}
+
 /** Flatten turns, tagging every item with its turn for process grouping. */
 export function turnItems(turns: Turn[]): CodexItem[] {
   return turns.flatMap((turn) =>
@@ -295,7 +345,14 @@ export default function NodeWorkspace({
   const initialRef = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  // Auto-refresh bookkeeping: whether the reader follows the bottom, the
+  // last `updatedAt` already shown per thread, and what must not be disturbed.
+  const stickRef = useRef(true);
+  const seenUpdateRef = useRef(new Map<string, number | null>());
+  const threadsRef = useRef<ThreadSummary[]>([]);
+  const busyRef = useRef(false);
   threadRef.current = threadId;
+  threadsRef.current = threads;
   const canOperate = access === "operate";
 
   const onFrame = useCallback((frame: CodexSessionFrame) => {
@@ -576,29 +633,14 @@ export default function NodeWorkspace({
     setLocked(false);
     setItemsLoading(true);
     try {
-      // Read-only snapshot: works even while the local IDE / desktop app holds
-      // the thread. Resuming (taking the writer slot) waits until we send.
-      let turns: Turn[];
-      try {
-        const res = await session.call<{ thread?: { turns?: Turn[] } }>(
-          "thread/read",
-          { threadId: id, includeTurns: true },
-        );
-        turns = res?.thread?.turns ?? [];
-      } catch (err) {
-        // Newer Codex stores long threads paginated and rejects full-history
-        // reads ("paginated_threads is not supported yet"); page turns instead.
-        if (
-          !String(err instanceof Error ? err.message : err).includes(
-            "paginated",
-          )
-        ) {
-          throw err;
-        }
-        turns = await listAllTurns(session, id);
-      }
+      const turns = await readThreadTurns(session, id);
       if (threadRef.current === id) {
         setItems(turnItems(turns));
+        stickRef.current = true;
+        seenUpdateRef.current.set(
+          id,
+          threadsRef.current.find((x) => x.id === id)?.updatedAt ?? null,
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -653,8 +695,62 @@ export default function NodeWorkspace({
   }, [node.node_id, threadId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    if (stickRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [items.length, requests.length]);
+
+  busyRef.current = sending || itemsLoading || threadsLoading || !!runningTurn;
+
+  // Quietly pick up sessions / messages written by the Codex app or IDE: no
+  // spinner, no error banner, never while a turn runs or a load / send is in
+  // flight here, and the open session only when its `updatedAt` moved.
+  useEffect(() => {
+    if (!socketOpen || !online) return;
+    let stopped = false;
+    let inFlight = false;
+    const tick = async () => {
+      const session = sessionRef.current;
+      if (!session || inFlight || busyRef.current || document.hidden) return;
+      inFlight = true;
+      try {
+        const res = await session.call<{ data?: ThreadSummary[] }>(
+          "thread/list",
+          { limit: THREAD_PAGE },
+        );
+        const page = res?.data ?? [];
+        if (stopped || page.length === 0) return;
+        setThreads((prev) => {
+          const fresh = new Set(page.map((x) => x.id));
+          const next = [...page, ...prev.filter((x) => !fresh.has(x.id))];
+          return threadsChanged(prev, next) ? next : prev;
+        });
+        const id = threadRef.current;
+        const current = id ? page.find((x) => x.id === id) : undefined;
+        if (!id || !current || busyRef.current) return;
+        const updated = current.updatedAt ?? null;
+        if (!seenUpdateRef.current.has(id)) {
+          seenUpdateRef.current.set(id, updated);
+          return;
+        }
+        if (seenUpdateRef.current.get(id) === updated) return;
+        const turns = await readThreadTurns(session, id);
+        if (stopped || threadRef.current !== id || busyRef.current) return;
+        seenUpdateRef.current.set(id, updated);
+        const next = turnItems(turns);
+        setItems((prev) =>
+          itemsSignature(prev) === itemsSignature(next) ? prev : next,
+        );
+      } catch {
+        // Best effort: the manual refresh still reports errors.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void tick(), AUTO_REFRESH_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [socketOpen, online]);
 
   // Like the Codex app: only projects the user created are folders; every
   // other session is listed under "Recent", newest first.
@@ -853,6 +949,7 @@ export default function NodeWorkspace({
     if (!session || (!typed && images.length === 0 && files.length === 0)) {
       return false;
     }
+    stickRef.current = true;
     setSending(true);
     setError(null);
     try {
@@ -1115,7 +1212,14 @@ export default function NodeWorkspace({
   }, [items]);
   const chatPane = (
     <>
-      <div className={styles.messages}>
+      <div
+        className={styles.messages}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickRef.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
+        }}
+      >
         {error && (
           <Alert
             type="error"

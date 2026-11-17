@@ -19,6 +19,8 @@ let emit: (frame: CodexSessionFrame) => void = () => {};
 // Newer Codex rejects full-history reads of paginated threads.
 let paginatedRead = false;
 let oldConnector = false;
+// The Codex app wrote to t1 and started t9 (seen only by polling).
+let desktopChanged = false;
 let isOwner = false;
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
@@ -85,11 +87,14 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
         if (method === "thread/list") {
           return {
             data: [
+              ...(desktopChanged
+                ? [{ id: "t9", preview: "Started in the app", updatedAt: 9 }]
+                : []),
               {
                 id: "t1",
                 preview: "Fix the login bug",
                 cwd: "D:\\code\\web",
-                updatedAt: 2,
+                updatedAt: desktopChanged ? 8 : 2,
               },
               {
                 id: "t3",
@@ -124,6 +129,15 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
                       status: "completed",
                       aggregatedOutput: "3 passed",
                     },
+                    ...(desktopChanged
+                      ? [
+                          {
+                            id: "a9",
+                            type: "agentMessage",
+                            text: "Fixed in the app",
+                          },
+                        ]
+                      : []),
                   ],
                 },
               ],
@@ -254,7 +268,10 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
   };
 });
 
-import NodeWorkspace, { workspaceLabel } from "./NodeWorkspace";
+import NodeWorkspace, {
+  AUTO_REFRESH_MS,
+  workspaceLabel,
+} from "./NodeWorkspace";
 
 const node: CodexNode = {
   node_id: "n1",
@@ -299,6 +316,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     gits.length = 0;
     paginatedRead = false;
     oldConnector = false;
+    desktopChanged = false;
     isOwner = false;
     shareLookup = { share: null, fork_origin: null };
   });
@@ -567,6 +585,31 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(screen.queryByText("Fix the login bug")).toBeNull(),
     );
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("quietly picks up changes made in the Codex app", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<NodeWorkspace node={node} />);
+      fireEvent.click(await screen.findByText("Fix the login bug"));
+      expect(await screen.findByText("please fix")).toBeTruthy();
+      const reads = () =>
+        calls.filter((c) => c.method === "thread/read").length;
+      // Nothing changed: the open session is not re-read.
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      expect(reads()).toBe(1);
+
+      desktopChanged = true;
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      expect(await screen.findByText("Fixed in the app")).toBeTruthy();
+      expect(reads()).toBe(2);
+      // No spinner or reset: the earlier messages stay in place.
+      expect(screen.getByText("please fix")).toBeTruthy();
+      fireEvent.click(screen.getByText("codexHub.project.recent"));
+      expect(await screen.findByText("Started in the app")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("explains that an old connector cannot list projects", async () => {
