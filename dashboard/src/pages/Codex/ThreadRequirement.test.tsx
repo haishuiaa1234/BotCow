@@ -40,7 +40,10 @@ const aiDraft: CodexRequirementDraft = {
     { value: "AI 说明一", source: "ai" },
     { value: "AI 说明二", source: "ai" },
   ],
-  acceptance_criteria: [],
+  acceptance_criteria: [
+    { value: "AI 验收一", source: "ai" },
+    { value: "AI 验收二", source: "ai" },
+  ],
   files: [
     {
       path: "d:/work/化疗报告模板.docx",
@@ -196,6 +199,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByText("AI 标题二"));
     expect(screen.getByDisplayValue("AI 标题二")).toBeTruthy();
     expect(screen.getByText("AI 说明一")).toBeTruthy();
+    expect(screen.getByText("AI 验收二")).toBeTruthy();
     fireEvent.change(
       screen.getByPlaceholderText(
         "codexHub.requirement.descriptionPlaceholder",
@@ -226,10 +230,11 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       await screen.findByDisplayValue("空值时隐藏![位置]({{image:fig2}})"),
     ).toBeTruthy();
 
-    // Report templates: pick the file the conversation names.
-    const selects = document.querySelectorAll(".ant-select-selector");
-    fireEvent.mouseDown(selects[1]);
-    fireEvent.click((await screen.findAllByText("化疗报告模板.docx")).at(-1)!);
+    // Every slot lists the conversation's files; tick the template under
+    // report templates (document, templates, examples — in that order).
+    const listed = screen.getAllByText("化疗报告模板.docx");
+    expect(listed).toHaveLength(3);
+    fireEvent.click(listed[1]);
     // Positive examples: upload from this computer (third drop box).
     const inputs = document.querySelectorAll(
       '.ant-upload-wrapper input[type="file"]',

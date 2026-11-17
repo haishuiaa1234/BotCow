@@ -586,8 +586,8 @@ async def get_requirement(
     _REQ_PATH + "/draft",
     summary="Prefill a requirement from the thread's conversation",
     description="Operate access required; the machine must be online. Each field lists "
-    "candidates, best first — several mean the user picks one. Titles and descriptions start "
-    "with the host model's summaries (`source: ai`), then text found in the conversation. "
+    "candidates, best first — several mean the user picks one. Titles, descriptions and "
+    "acceptance criteria start with the host model's summaries (`source: ai`), then text found in the conversation. "
     "`files` lists the attachment-like files the conversation names. Slow: the summary is a "
     "model call.",
     response_model=RequirementDraftOut,

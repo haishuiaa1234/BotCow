@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from octop.config import RequirementPlatformConfig
-from octop.infra.codex_hub.requirement_ai import parse_description, parse_titles, suggest
+from octop.infra.codex_hub.requirement_ai import parse_block, parse_titles, suggest
 from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
     Attachment,
@@ -204,7 +204,9 @@ def test_parse_titles_and_descriptions_from_plain_text() -> None:
     raw = "<think>…</think>```\n1. A\n- A\n标题：B\n“C”\nD\n```"
     assert parse_titles(raw) == ["A", "B", "C"]
     assert parse_titles("") == []
-    assert parse_description('```text\n说明里有 "引号" 和\n换行\n```') == '说明里有 "引号" 和\n换行'
+    assert parse_block('```text\n说明里有 "引号" 和\n换行\n```', 100) == '说明里有 "引号" 和\n换行'
+    # Nothing verifiable in the conversation: no candidate rather than an invented one.
+    assert parse_block("无。", 100) == ""
 
 
 class _Models:
@@ -230,17 +232,22 @@ class _Models:
             raise RuntimeError("upstream 500")
         if "候选需求标题" in prompt:
             return "J147 小结\nJ147 检测小结填充"
+        if "验收条件（" in prompt:
+            return "无" if "核心场景" in prompt else "当小结为空时，报告隐藏小结"
         return "填充小结（" + ("简要版" if "简要版" in prompt else "其他") + "）"
 
 
 @pytest.mark.asyncio
-async def test_suggest_asks_for_titles_and_each_description_in_parallel() -> None:
+async def test_suggest_runs_every_field_in_parallel() -> None:
     models = _Models()
     out = await suggest(models, _turns(("user", "J147 检测小结自动填充")))
     assert out.title == ["J147 小结", "J147 检测小结填充"]
     assert out.description == ["填充小结（简要版）", "填充小结（其他）"]
-    assert (out.calls, out.errors, out.failed) == (4, [], False)
-    assert len(models.prompts) == 4 and models.peak == 4
+    # "无" (nothing in the conversation) is dropped; duplicates collapse.
+    assert out.acceptance_criteria == ["当小结为空时，报告隐藏小结"]
+    # 1 title call + 3 description styles + 3 criteria styles, all at once.
+    assert (out.calls, out.errors, out.failed) == (7, [], False)
+    assert len(models.prompts) == 7 and models.peak == 7
     assert all("[用户]\nJ147 检测小结自动填充" in p for p in models.prompts)
     assert (await suggest(models, [])).calls == 0
 
@@ -248,10 +255,10 @@ async def test_suggest_asks_for_titles_and_each_description_in_parallel() -> Non
 @pytest.mark.asyncio
 async def test_suggest_keeps_answers_when_some_calls_fail() -> None:
     out = await suggest(_Models(fail_detail=True), _turns(("user", "J147 检测小结自动填充")))
-    assert out.title and len(out.description) == 2
+    assert out.title and len(out.description) == 2 and out.acceptance_criteria
     assert out.errors == ["RuntimeError: upstream 500"] and not out.failed
     out = await suggest(_Models(fail_all=True), _turns(("user", "J147 检测小结自动填充")))
-    assert out.failed and len(out.errors) == 4
+    assert out.failed and len(out.errors) == 7
 
 
 def test_payload_carries_attachments_in_platform_shape() -> None:

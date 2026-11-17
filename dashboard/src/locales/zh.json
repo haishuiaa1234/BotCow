@@ -8068,7 +8068,9 @@
         "none": "无",
         "optional": "（选填）",
         "select": "选择文件",
-        "orPick": "或从会话涉及的文件中选择"
+        "fromThreadList": "会话中涉及的文件，勾选即随需求上传",
+        "noFiles": "会话中没有涉及文件，可在下方上传",
+        "suggested": "推荐"
       },
       "images": {
         "label": "截图",

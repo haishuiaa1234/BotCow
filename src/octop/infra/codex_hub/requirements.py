@@ -260,6 +260,7 @@ class RequirementService:
         out["ai"] = "failed" if ai.failed else "ok"
         out["title"] = _merge(ai.title, out["title"])
         out["description"] = _merge(ai.description, out["description"])
+        out["acceptance_criteria"] = _merge(ai.acceptance_criteria, out["acceptance_criteria"])
         return out
 
     async def submit(

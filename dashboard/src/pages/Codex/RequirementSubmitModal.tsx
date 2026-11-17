@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Button,
+  Checkbox,
   Descriptions,
   Dropdown,
   Form,
   Input,
   Modal,
   Radio,
-  Select,
   Space,
   Spin,
   Tag,
@@ -270,8 +270,11 @@ export default function RequirementSubmitModal({
   const choosePaths = (slot: CodexAttachmentSlot, next: string[]) => {
     const { max } = SLOTS.find((s) => s.slot === slot)!;
     if (max === 1) {
-      // The single document: a picked file replaces an upload.
-      setPaths((p) => ({ ...p, [slot]: next.slice(-1) }));
+      // The single document: the newly ticked file replaces the previous one
+      // (and any upload).
+      const added = next.filter((p) => !paths[slot].includes(p));
+      next = added.length ? added.slice(-1) : next.slice(0, 1);
+      setPaths((p) => ({ ...p, [slot]: next }));
       if (next.length) setUploads((u) => ({ ...u, [slot]: [] }));
       return;
     }
@@ -493,6 +496,39 @@ export default function RequirementSubmitModal({
           "codexHub.requirement.attachments.optional",
         )}`}
       >
+        {/* Files the conversation names, listed to tick; uploads go below. */}
+        <div className={styles.requirementFiles}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {files.length
+              ? t("codexHub.requirement.attachments.fromThreadList")
+              : t("codexHub.requirement.attachments.noFiles")}
+          </Text>
+          {files.length > 0 && (
+            <Checkbox.Group
+              className={styles.requirementFileList}
+              value={paths[slot]}
+              onChange={(next) => choosePaths(slot, next.map(String))}
+            >
+              {files.map((f) => (
+                <Checkbox key={f.path} value={f.path} title={f.path}>
+                  <span>{f.name}</span>
+                  {f.hint === slot && (
+                    <Tag color="green" style={{ marginInlineStart: 6 }}>
+                      {t("codexHub.requirement.attachments.suggested")}
+                    </Tag>
+                  )}
+                  <Text
+                    type="secondary"
+                    ellipsis
+                    style={{ display: "block", fontSize: 12, maxWidth: 560 }}
+                  >
+                    {f.path}
+                  </Text>
+                </Checkbox>
+              ))}
+            </Checkbox.Group>
+          )}
+        </div>
         <Upload.Dragger
           className={styles.requirementDrop}
           multiple={max > 1}
@@ -513,34 +549,6 @@ export default function RequirementSubmitModal({
             </span>
           </span>
         </Upload.Dragger>
-        {files.length > 0 && (
-          <Select
-            mode="multiple"
-            allowClear
-            style={{ width: "100%", marginTop: 8 }}
-            value={paths[slot]}
-            onChange={(next: string[]) => choosePaths(slot, next)}
-            placeholder={t("codexHub.requirement.attachments.orPick")}
-            maxTagCount={max === 1 ? 1 : undefined}
-            optionFilterProp="label"
-            options={files.map((f) => ({
-              value: f.path,
-              label: f.name,
-              title: f.path,
-            }))}
-            optionRender={(opt) => (
-              <span title={String(opt.data.title)}>
-                {opt.label}
-                <Text
-                  type="secondary"
-                  style={{ marginInlineStart: 8, fontSize: 12 }}
-                >
-                  {String(opt.data.title)}
-                </Text>
-              </span>
-            )}
-          />
-        )}
         {uploads[slot].length > 0 && (
           <div style={{ marginTop: 6 }}>
             {uploads[slot].map((u) => (
