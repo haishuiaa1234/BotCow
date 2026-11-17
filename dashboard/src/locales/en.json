@@ -8068,8 +8068,9 @@
         "none": "None",
         "optional": " (optional)",
         "select": "Choose files",
-        "fromThreadList": "Files the conversation mentions — tick to attach",
-        "noFiles": "The conversation names no files; upload below"
+        "fromThreadList": "Pooled files and files the conversation mentions — tick to attach",
+        "noFiles": "The conversation names no files; upload below",
+        "pooled": "Pool"
       },
       "images": {
         "label": "Screenshots",
@@ -8286,7 +8287,11 @@
       "download": "Download",
       "binary": "This file type can't be previewed. Download it instead.",
       "tooLarge": "This file is too large to preview. Download it instead.",
-      "unresolved": "Can't locate file: {{path}}"
+      "unresolved": "Can't locate file: {{path}}",
+      "poolAdd": "Add to requirement pool",
+      "pooled": "In requirement pool",
+      "poolAddHint": "Offer this file as an attachment when submitting the requirement",
+      "poolRemoveHint": "Click to remove from the requirement pool"
     },
     "slash": {
       "new": "Start a new session",

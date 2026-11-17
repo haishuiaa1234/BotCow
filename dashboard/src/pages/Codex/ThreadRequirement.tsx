@@ -54,6 +54,8 @@ interface Props {
   onChange?: (req: CodexRequirement) => void;
   /** Called after the requirement is withdrawn. */
   onWithdraw?: () => void;
+  /** Reads a machine file for requirement attachments (see the submit modal). */
+  readFile?: (path: string) => Promise<string>;
 }
 
 /**
@@ -69,6 +71,7 @@ export default function ThreadRequirement({
   defaultTitle,
   onChange,
   onWithdraw,
+  readFile,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -171,6 +174,7 @@ export default function ThreadRequirement({
         defaultTitle={defaultTitle}
         onClose={() => setMode(null)}
         onSubmitted={saved}
+        readFile={readFile}
       />
 
       <Modal

@@ -127,6 +127,67 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     currentDraft = draft;
     holdAi = false;
     releaseAi = [];
+    window.localStorage.clear();
+  });
+
+  it("offers files added to the requirement pool and reads them from the machine", async () => {
+    currentDraft = aiDraft;
+    window.localStorage.setItem(
+      "octop.codex.requirementPool:n1:t1",
+      JSON.stringify(["d:/out/汇报.pptx", "d:/work/化疗报告模板.docx"]),
+    );
+    const readFile = vi.fn(async () => "UEs=");
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+        readFile={readFile}
+      />,
+    );
+    fireEvent.click(button("codexHub.requirement.submit"));
+    // The pooled file is listed (marked) in every slot next to the conversation's.
+    const pooled = await screen.findAllByText("汇报.pptx");
+    expect(pooled).toHaveLength(3);
+    expect(
+      screen.getAllByText("codexHub.requirement.attachments.pooled"),
+    ).toHaveLength(6);
+    fireEvent.click(pooled[2]);
+    fireEvent.click(screen.getAllByText("化疗报告模板.docx")[1]);
+    for (const [placeholder, value] of [
+      ["codexHub.requirement.descriptionPlaceholder", "说明"],
+      ["codexHub.requirement.criteriaPlaceholder", "验收"],
+    ]) {
+      fireEvent.change(screen.getByPlaceholderText(placeholder), {
+        target: { value },
+      });
+    }
+    const titleBox = screen
+      .getByText("codexHub.requirement.fields.title")
+      .closest(".ant-form-item")!
+      .querySelector("input")!;
+    fireEvent.change(titleBox, { target: { value: "标题" } });
+    fireEvent.click(button("codexHub.requirement.next"));
+    fireEvent.click(
+      (await screen.findByText("codexHub.requirement.confirmSubmit")).closest(
+        "button",
+      )!,
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const body = calls[0].body as CodexRequirementSubmitBody;
+    // Files the conversation names go by path; the others are read here.
+    expect(body.report_templates).toEqual([
+      { path: "d:/work/化疗报告模板.docx" },
+    ]);
+    expect(body.positive_examples).toEqual([
+      { name: "汇报.pptx", content: "UEs=" },
+    ]);
+    expect(readFile).toHaveBeenCalledWith("d:/out/汇报.pptx");
+    // A submitted requirement empties the pool.
+    expect(
+      window.localStorage.getItem("octop.codex.requirementPool:n1:t1"),
+    ).toBeNull();
   });
 
   it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {

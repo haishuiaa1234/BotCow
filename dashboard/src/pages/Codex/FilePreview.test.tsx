@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexNodeSession } from "../../api/modules/codexHub";
 
@@ -52,5 +52,38 @@ describe("FilePreview", { timeout: 20_000 }, () => {
         { kind, filename: path.split("/").at(-1), size: 6 },
       ]),
     );
+  });
+  it("adds the previewed file to the thread's requirement pool and back out", async () => {
+    window.localStorage.clear();
+    const key = "octop.codex.requirementPool:n1:t1";
+    render(
+      <FilePreview
+        session={session("aGk=")}
+        target={{ path: "D:/out/notes.md" }}
+        nodeId="n1"
+        threadId="t1"
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByText("codexHub.preview.poolAdd"));
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual([
+      "D:/out/notes.md",
+    ]);
+    fireEvent.click(await screen.findByText("codexHub.preview.pooled"));
+    expect(window.localStorage.getItem(key)).toBeNull();
+    expect(screen.getByText("codexHub.preview.poolAdd")).toBeTruthy();
+  });
+
+  it("offers no pool button without a thread", async () => {
+    render(
+      <FilePreview
+        session={session("aGk=")}
+        target={{ path: "D:/out/notes.md" }}
+        nodeId="n1"
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("codexHub.preview.download")).toBeTruthy();
+    expect(screen.queryByText("codexHub.preview.poolAdd")).toBeNull();
   });
 });

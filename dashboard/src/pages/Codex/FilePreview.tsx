@@ -6,8 +6,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Alert, Button, Drawer, Empty, Spin, Typography } from "antd";
-import { Download } from "lucide-react";
+import { Alert, Button, Drawer, Empty, Space, Spin, Typography } from "antd";
+import { Download, ListChecks, ListPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   base64ToBytes,
@@ -17,6 +17,7 @@ import Markdown from "../../components/Markdown/LazyMarkdown";
 import { getDocKind } from "../../utils/docKind";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { fileName, mimeType, previewKind, type FileRef } from "./chatUtils";
+import { useRequirementPool } from "./requirementPool";
 import styles from "./index.module.less";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -42,11 +43,14 @@ function isBinary(bytes: Uint8Array): boolean {
 export default function FilePreview({
   session,
   target,
+  nodeId = "",
   threadId,
   onClose,
 }: {
   session: CodexNodeSession | null;
   target: FileRef | null;
+  /** Machine of the thread; with `threadId` enables the requirement pool. */
+  nodeId?: string;
   /** Thread the link came from: teammates may open paths it mentions. */
   threadId?: string | null;
   onClose: () => void;
@@ -54,6 +58,8 @@ export default function FilePreview({
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const path = target?.path ?? "";
+  const pool = useRequirementPool(nodeId, nodeId ? threadId ?? null : null);
+  const pooled = pool.paths.includes(path);
 
   useEffect(() => {
     if (!session || !path) return;
@@ -194,16 +200,36 @@ export default function FilePreview({
         </div>
       }
       extra={
-        blobUrl ? (
-          <Button
-            size="small"
-            icon={<Download size={14} />}
-            href={blobUrl}
-            download={fileName(path)}
-          >
-            {t("codexHub.preview.download")}
-          </Button>
-        ) : null
+        <Space size={8}>
+          {nodeId && threadId && path && (
+            <Button
+              size="small"
+              type={pooled ? "default" : "primary"}
+              ghost={!pooled}
+              icon={pooled ? <ListChecks size={14} /> : <ListPlus size={14} />}
+              title={t(
+                pooled
+                  ? "codexHub.preview.poolRemoveHint"
+                  : "codexHub.preview.poolAddHint",
+              )}
+              onClick={() => (pooled ? pool.remove(path) : pool.add(path))}
+            >
+              {t(
+                pooled ? "codexHub.preview.pooled" : "codexHub.preview.poolAdd",
+              )}
+            </Button>
+          )}
+          {blobUrl && (
+            <Button
+              size="small"
+              icon={<Download size={14} />}
+              href={blobUrl}
+              download={fileName(path)}
+            >
+              {t("codexHub.preview.download")}
+            </Button>
+          )}
+        </Space>
       }
     >
       {body()}

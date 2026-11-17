@@ -24,6 +24,7 @@ import {
   type CodexAiField,
   type CodexAttachmentSlot,
   type CodexDraftCandidate,
+  type CodexDraftFile,
   type CodexRequirement,
   type CodexRequirementDraft,
   type CodexRequirementField,
@@ -34,6 +35,7 @@ import {
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
+import { useRequirementPool } from "./requirementPool";
 import styles from "./index.module.less";
 
 const { Paragraph, Text, Link } = Typography;
@@ -125,7 +127,17 @@ interface Props {
   defaultTitle: string;
   onClose: () => void;
   onSubmitted: (req: CodexRequirement) => void;
+  /**
+   * Base64 of a file on the machine, read with this browser's preview access.
+   * Pool files the conversation never names are sent this way.
+   */
+  readFile?: (path: string) => Promise<string>;
 }
+
+const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
+/** Decoded size of base64 content. */
+const base64Bytes = (b64: string) =>
+  Math.floor((b64.length * 3) / 4) - (b64.match(/=+$/)?.[0].length ?? 0);
 
 /** Dashboard link that opens this conversation (the requirement's 需求原文). */
 export function conversationUrl(
@@ -162,8 +174,10 @@ export default function RequirementSubmitModal({
   defaultTitle,
   onClose,
   onSubmitted,
+  readFile,
 }: Props) {
   const { t } = useTranslation();
+  const pool = useRequirementPool(nodeId, threadId);
   const [form] = Form.useForm<CodexRequirementText>();
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<CodexRequirementDraft>(EMPTY_DRAFT);
@@ -267,10 +281,20 @@ export default function RequirementSubmitModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, nodeId, threadId, form]);
 
+  /** Pool files the conversation does not name, then the conversation's files. */
+  const allFiles = useMemo((): CodexDraftFile[] => {
+    const named = new Set(draft.files.map((f) => f.path));
+    return [
+      ...pool.paths
+        .filter((p) => !named.has(p))
+        .map((path) => ({ path, name: baseName(path) })),
+      ...draft.files,
+    ];
+  }, [draft.files, pool.paths]);
   const fileName = useMemo(() => {
-    const names = new Map(draft.files.map((f) => [f.path, f.name]));
-    return (path: string) => names.get(path) ?? path.split("/").pop() ?? path;
-  }, [draft.files]);
+    const names = new Map(allFiles.map((f) => [f.path, f.name]));
+    return (path: string) => names.get(path) ?? baseName(path);
+  }, [allFiles]);
   const threadImages = draft.files.filter((f) => IMAGE_RE.test(f.name));
 
   /** AI candidates first, then the text found in the conversation. */
@@ -414,16 +438,42 @@ export default function RequirementSubmitModal({
     });
   };
 
-  const attachments = (slot: CodexAttachmentSlot): CodexRequirementFile[] => [
-    ...paths[slot].map((path) => ({ path })),
-    ...uploads[slot].map((u) => ({ name: u.name, content: u.content })),
-  ];
+  const attachments = async (
+    slot: CodexAttachmentSlot,
+  ): Promise<CodexRequirementFile[]> => {
+    const { bytes } = SLOTS.find((s) => s.slot === slot)!;
+    const named = new Set(draft.files.map((f) => f.path));
+    const picked = await Promise.all(
+      paths[slot].map(async (path): Promise<CodexRequirementFile> => {
+        // The server reads files the conversation names; others come from here.
+        if (named.has(path) || !readFile) return { path };
+        const name = fileName(path);
+        const content = await readFile(path);
+        if (base64Bytes(content) > bytes) {
+          throw new Error(
+            t("codexHub.requirement.attachments.tooLarge", {
+              name,
+              mb: bytes / MB,
+            }),
+          );
+        }
+        return { name, content };
+      }),
+    );
+    return [
+      ...picked,
+      ...uploads[slot].map((u) => ({ name: u.name, content: u.content })),
+    ];
+  };
 
   const submit = async () => {
     if (!review) return;
     setSaving(true);
     try {
       const { files: _files, images, ...text } = review;
+      const [document, reportTemplates, positiveExamples] = await Promise.all(
+        SLOTS.map(({ slot }) => attachments(slot)),
+      );
       const saved = await codexHubApi.submitRequirement(nodeId, threadId, {
         ...text,
         source_url: sourceUrl,
@@ -433,10 +483,11 @@ export default function RequirementSubmitModal({
               ? { ref: s.ref, path: s.path }
               : { ref: s.ref, name: s.name, content: s.content },
         ),
-        document: attachments("document")[0] ?? null,
-        report_templates: attachments("reportTemplates"),
-        positive_examples: attachments("positiveExamples"),
+        document: document[0] ?? null,
+        report_templates: reportTemplates,
+        positive_examples: positiveExamples,
       });
+      pool.clear();
       onSubmitted(saved);
       message.success(
         t("codexHub.requirement.submitted", { number: saved.number }),
@@ -592,8 +643,12 @@ export default function RequirementSubmitModal({
 
   const attachmentField = (slot: CodexAttachmentSlot) => {
     const { max } = SLOTS.find((s) => s.slot === slot)!;
-    // The same pool of conversation files in every slot; the user decides.
-    const files = draft.files;
+    // The same files in every slot, pool files first; the user decides.
+    const files = [...allFiles].sort(
+      (a, b) =>
+        Number(pool.paths.includes(b.path)) -
+        Number(pool.paths.includes(a.path)),
+    );
     const Icon = slot === "document" ? FileText : FileUp;
     return (
       <Form.Item
@@ -618,6 +673,11 @@ export default function RequirementSubmitModal({
               {files.map((f) => (
                 <Checkbox key={f.path} value={f.path} title={f.path}>
                   <span>{f.name}</span>
+                  {pool.paths.includes(f.path) && (
+                    <Tag color="blue" style={{ marginInlineStart: 6 }}>
+                      {t("codexHub.requirement.attachments.pooled")}
+                    </Tag>
+                  )}
                   <Text
                     type="secondary"
                     ellipsis

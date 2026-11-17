@@ -1012,6 +1012,18 @@ export default function NodeWorkspace({
     [threads, threadId, cwd, workspace, t],
   );
 
+  /** A machine file's base64, with the same thread access as the preview. */
+  const readMachineFile = useCallback(async (path: string) => {
+    const session = sessionRef.current;
+    if (!session) throw new Error("offline");
+    const id = threadRef.current;
+    const res = await session.call<{ dataBase64?: string }>(
+      "fs/readFile",
+      id ? { path, octopThreadId: id } : { path },
+    );
+    return res?.dataBase64 ?? "";
+  }, []);
+
   const interrupt = async () => {
     const session = sessionRef.current;
     if (!session || !threadId || !runningTurn) return;
@@ -1364,6 +1376,7 @@ export default function NodeWorkspace({
                     defaultTitle={title}
                     onChange={requirementChanged}
                     onWithdraw={() => requirementWithdrawn(threadId)}
+                    readFile={readMachineFile}
                   />
                   <DiscussionButton
                     kind="codex"
@@ -1729,6 +1742,7 @@ export default function NodeWorkspace({
       <FilePreview
         session={session}
         target={preview}
+        nodeId={canOperate ? node.node_id : ""}
         threadId={threadId}
         onClose={() => setPreview(null)}
       />

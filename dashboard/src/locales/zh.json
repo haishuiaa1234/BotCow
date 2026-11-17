@@ -8068,8 +8068,9 @@
         "none": "无",
         "optional": "（选填）",
         "select": "选择文件",
-        "fromThreadList": "会话中涉及的文件，勾选即随需求上传",
-        "noFiles": "会话中没有涉及文件，可在下方上传"
+        "fromThreadList": "候选池和会话中涉及的文件，勾选即随需求上传",
+        "noFiles": "会话中没有涉及文件，可在下方上传",
+        "pooled": "候选池"
       },
       "images": {
         "label": "截图",
@@ -8286,7 +8287,11 @@
       "download": "下载",
       "binary": "这种文件暂不支持预览，可以下载查看。",
       "tooLarge": "文件太大，无法预览，可以下载查看。",
-      "unresolved": "找不到文件：{{path}}"
+      "unresolved": "找不到文件：{{path}}",
+      "poolAdd": "加入需求候选池",
+      "pooled": "已在候选池",
+      "poolAddHint": "提交需求时可以勾选这个文件作为附件",
+      "poolRemoveHint": "点击移出需求候选池"
     },
     "slash": {
       "new": "开始新会话",
