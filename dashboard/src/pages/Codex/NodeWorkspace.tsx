@@ -78,6 +78,7 @@ import DiscussionButton from "../Messages/DiscussionButton";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
+import RequirementPoolButton from "./RequirementPoolButton";
 import {
   contextLeftPercent,
   dataUrlBase64,
@@ -1384,6 +1385,11 @@ export default function NodeWorkspace({
                     threadId={threadId}
                     title={title}
                     canStart
+                  />
+                  <RequirementPoolButton
+                    nodeId={node.node_id}
+                    threadId={threadId}
+                    onOpen={(path) => setPreview({ path })}
                   />
                 </>
               ) : null

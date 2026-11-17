@@ -8283,6 +8283,12 @@
       "plan": "Plan",
       "changes": "{{count}} files changed"
     },
+    "pool": {
+      "button": "Pool",
+      "title": "Requirement pool ({{count}})",
+      "empty": "No candidate files yet. Click “Add to requirement pool” while previewing a file.",
+      "remove": "Remove from pool"
+    },
     "preview": {
       "download": "Download",
       "binary": "This file type can't be previewed. Download it instead.",
