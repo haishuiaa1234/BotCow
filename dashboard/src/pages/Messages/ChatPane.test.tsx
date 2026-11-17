@@ -86,3 +86,30 @@ describe("ChatPane transcript link", () => {
     expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
   });
 });
+
+describe("ChatPane group members", () => {
+  it("lists who is in the group, owner first", async () => {
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: { messageList: [], isEnd: true },
+    });
+    api.discussionByGroup.mockResolvedValue(null);
+    sdk.getGroupMemberList.mockResolvedValue({
+      data: [
+        { userID: "octop_2", nickname: "Bob", roleLevel: 20 },
+        { userID: "octop_3", nickname: "Carol", roleLevel: 20 },
+        { userID: "octop_1", nickname: "Alice", roleLevel: 100 },
+      ],
+    });
+    render(<ChatPane conversation={conversation} selfID="octop_2" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "messages.groupMembers" }),
+    );
+    const items = await screen.findAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual([
+      "Alicemessages.groupOwner",
+      "Bobmessages.me",
+      "Carol",
+    ]);
+  });
+});

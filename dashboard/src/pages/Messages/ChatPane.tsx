@@ -7,7 +7,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, Image, Mentions, Spin, Tooltip, Typography } from "antd";
+import {
+  Button,
+  Image,
+  Mentions,
+  Popover,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
 import {
   FileText,
   ImagePlus,
@@ -46,6 +55,9 @@ const { Text } = Typography;
 const PAGE = 30;
 /** `MessageViewType.History`; the SDK module itself loads lazily. */
 const HISTORY_VIEW = 0;
+/** OpenIM GroupMemberRole (the SDK enum module needs a Worker, so literals). */
+const ROLE_OWNER = 100;
+const ROLE_ADMIN = 60;
 
 /** Upload key for the SDK; `crypto.randomUUID` needs a secure context. */
 function uploadId(): string {
@@ -126,25 +138,27 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
     };
   }, [convId, markRead, t]);
 
-  // Group members feed the @ picker.
+  // Group members feed the @ picker and the member list.
+  const groupID = conversation.groupID;
+  const loadMembers = useCallback(
+    () =>
+      imStore
+        .sdk()
+        .getGroupMemberList({ groupID, filter: 0, offset: 0, count: 1000 })
+        .then(({ data }) => data),
+    [groupID],
+  );
   useEffect(() => {
     setMembers([]);
     if (!isGroup) return;
     let alive = true;
-    imStore
-      .sdk()
-      .getGroupMemberList({
-        groupID: conversation.groupID,
-        filter: 0,
-        offset: 0,
-        count: 1000,
-      })
-      .then(({ data }) => alive && setMembers(data))
+    loadMembers()
+      .then((data) => alive && setMembers(data))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [isGroup, conversation.groupID]);
+  }, [isGroup, loadMembers]);
 
   // A group bound to a conversation links back to it (read-only).
   useEffect(() => {
@@ -311,9 +325,29 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
             {conversation.showName}
           </Text>
           {isGroup && members.length > 0 && (
-            <Text type="secondary" className={styles.memberCount}>
-              <Users size={14} /> {members.length}
-            </Text>
+            <Popover
+              trigger="click"
+              placement="bottomRight"
+              title={t("messages.groupMembers", { count: members.length })}
+              content={<MemberList members={members} selfID={selfID} />}
+              onOpenChange={(open) => {
+                if (open)
+                  void loadMembers()
+                    .then(setMembers)
+                    .catch(() => undefined);
+              }}
+            >
+              <Button
+                size="small"
+                type="text"
+                className={styles.memberCount}
+                aria-label={t("messages.groupMembers", {
+                  count: members.length,
+                })}
+              >
+                <Users size={14} /> {members.length}
+              </Button>
+            </Popover>
           )}
         </div>
         <div
@@ -586,5 +620,37 @@ function TranscriptLinks({
         </Fragment>
       ))}
     </>
+  );
+}
+
+/** Group members, owner and admins first, then by name. */
+function MemberList({
+  members,
+  selfID,
+}: {
+  members: GroupMemberItem[];
+  selfID: string;
+}) {
+  const { t } = useTranslation();
+  const sorted = [...members].sort(
+    (a, b) =>
+      b.roleLevel - a.roleLevel ||
+      (a.nickname || a.userID).localeCompare(b.nickname || b.userID),
+  );
+  return (
+    <ul className={styles.groupMemberList}>
+      {sorted.map((m) => (
+        <li key={m.userID}>
+          <span>{m.nickname || m.userID}</span>
+          {m.userID === selfID && <Tag>{t("messages.me")}</Tag>}
+          {m.roleLevel === ROLE_OWNER && (
+            <Tag color="gold">{t("messages.groupOwner")}</Tag>
+          )}
+          {m.roleLevel === ROLE_ADMIN && (
+            <Tag color="blue">{t("messages.groupAdmin")}</Tag>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
