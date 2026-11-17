@@ -149,6 +149,28 @@ export const imStore = {
     messageListeners.add(fn);
     return () => messageListeners.delete(fn);
   },
+  /** Mark a conversation read and drop its "@ you" flag once it was opened. */
+  markRead(conversationID: string): void {
+    if (!sdk || snapshot.phase !== "ready") return;
+    const conv = snapshot.conversations.find(
+      (c) => c.conversationID === conversationID,
+    );
+    void sdk.markConversationMessageAsRead(conversationID).catch(() => {});
+    if (conv && conv.groupAtType !== 0) {
+      // 0 = GroupMentionType.Normal (the SDK enum module needs a Worker).
+      void sdk
+        .setConversation({ conversationID, groupAtType: 0 })
+        .catch(() => {});
+    }
+    if (conv && (conv.groupAtType !== 0 || conv.unreadCount > 0)) {
+      set({
+        conversations: snapshot.conversations.map((c) =>
+          c === conv ? { ...c, groupAtType: 0, unreadCount: 0 } : c,
+        ),
+        unread: Math.max(0, snapshot.unread - conv.unreadCount),
+      });
+    }
+  },
   /** Show a conversation the server has not pushed to us yet. */
   upsertConversation(conv: ConversationItem) {
     set({ conversations: mergeConversations(snapshot.conversations, [conv]) });

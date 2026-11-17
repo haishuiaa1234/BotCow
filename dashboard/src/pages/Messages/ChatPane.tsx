@@ -93,12 +93,7 @@ export default function ChatPane({ conversation, selfID }: Props) {
   const everyone = t("messages.everyone");
   const convId = conversation.conversationID;
 
-  const markRead = useCallback(() => {
-    void imStore
-      .sdk()
-      .markConversationMessageAsRead(convId)
-      .catch(() => undefined);
-  }, [convId]);
+  const markRead = useCallback(() => imStore.markRead(convId), [convId]);
 
   // History, newest page first.
   useEffect(() => {
