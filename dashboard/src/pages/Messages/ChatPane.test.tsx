@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
 import ChatPane from "./ChatPane";
 
@@ -15,6 +21,11 @@ const sdk = vi.hoisted(() => ({
   createTextMessage: vi.fn(),
   sendMessage: vi.fn(),
 }));
+const onGroupMembersChanged = vi.hoisted(() =>
+  vi.fn<(listener: (groupID: string) => void) => () => void>(
+    () => () => undefined,
+  ),
+);
 
 const t = (k: string) => (k === "messages.viewConversation" ? "查看原对话" : k);
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
@@ -27,6 +38,7 @@ vi.mock("../../context/imStore", () => ({
     sdk: () => sdk,
     markRead: vi.fn(),
     onMessages: () => () => undefined,
+    onGroupMembersChanged,
   },
 }));
 vi.mock("./TranscriptPanel", () => ({
@@ -92,29 +104,95 @@ describe("ChatPane transcript link", () => {
 });
 
 describe("ChatPane group members", () => {
-  it("lists who is in the group, owner first", async () => {
+  beforeEach(() => {
     sdk.getAdvancedHistoryMessageList.mockResolvedValue({
       data: { messageList: [], isEnd: true },
     });
     api.discussionByGroup.mockResolvedValue(null);
+    sdk.getGroupMemberList.mockReset();
+    onGroupMembersChanged.mockClear();
+  });
+
+  it("previews five names and opens the full list with people and machines", async () => {
     sdk.getGroupMemberList.mockResolvedValue({
       data: [
+        { userID: "octop_5", nickname: "Eve", roleLevel: 20 },
         { userID: "octop_2", nickname: "Bob", roleLevel: 20 },
         { userID: "octop_3", nickname: "Carol", roleLevel: 20 },
+        { userID: "octop_codex_n1", nickname: "Build PC", roleLevel: 20 },
         { userID: "octop_1", nickname: "Alice", roleLevel: 100 },
+        { userID: "octop_agent_a9", nickname: "Helper", roleLevel: 20 },
       ],
     });
-    render(<ChatPane conversation={conversation} selfID="octop_2" />);
+    render(<ChatPane conversation={conversation} selfID="octop_2" docked />);
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "messages.groupMembers" }),
-    );
+    const preview = await screen.findByRole("button", {
+      name: /^messages\.groupMembers /,
+    });
+    expect(preview).toHaveTextContent("Alice · Bob · Build PC · Carol · Eve+1");
+    expect(screen.queryByText("Helper")).toBeNull();
+
+    fireEvent.click(preview);
     const items = await screen.findAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual([
       "Alicemessages.groupOwner",
       "Bobmessages.me",
+      "Build PCmessages.botCodex",
       "Carol",
+      "Eve",
+      "Helpermessages.botAgent",
     ]);
+  });
+
+  it("updates the preview when members join the open group", async () => {
+    const alice = { userID: "octop_1", nickname: "Alice", roleLevel: 100 };
+    const bob = { userID: "octop_2", nickname: "Bob", roleLevel: 20 };
+    const machine = {
+      userID: "octop_codex_n1",
+      nickname: "Build PC",
+      roleLevel: 20,
+    };
+    sdk.getGroupMemberList.mockResolvedValue({ data: [alice] });
+    render(<ChatPane conversation={conversation} selfID="octop_1" />);
+    const preview = await screen.findByRole("button", {
+      name: /^messages\.groupMembers /,
+    });
+    expect(preview).toHaveTextContent(/^Alice$/);
+
+    sdk.getGroupMemberList.mockResolvedValue({ data: [alice, bob, machine] });
+    const [onChange] = onGroupMembersChanged.mock.calls[0];
+    act(() => onChange("g2"));
+    expect(sdk.getGroupMemberList).toHaveBeenCalledTimes(1);
+    act(() => onChange("g1"));
+    await waitFor(() =>
+      expect(preview).toHaveTextContent(/^Alice · Bob · Build PC$/),
+    );
+  });
+
+  it("loads members beyond the first page", async () => {
+    sdk.getGroupMemberList
+      .mockResolvedValueOnce({
+        data: Array.from({ length: 1000 }, (_, index) => ({
+          userID: `octop_${index + 2}`,
+          nickname: `Member ${index + 2}`,
+          roleLevel: 20,
+        })),
+      })
+      .mockResolvedValueOnce({
+        data: [{ userID: "octop_1", nickname: "Alice", roleLevel: 100 }],
+      });
+    render(<ChatPane conversation={conversation} selfID="octop_1" />);
+
+    const preview = await screen.findByRole("button", {
+      name: /^messages\.groupMembers Alice /,
+    });
+    expect(preview).toHaveTextContent("+996");
+    expect(sdk.getGroupMemberList).toHaveBeenLastCalledWith({
+      groupID: "g1",
+      filter: 0,
+      offset: 1000,
+      count: 1000,
+    });
   });
 });
 

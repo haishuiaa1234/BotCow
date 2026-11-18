@@ -4,6 +4,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -56,6 +57,8 @@ const TranscriptPanel = lazy(() => import("./TranscriptPanel"));
 
 const { Text } = Typography;
 const PAGE = 30;
+const MEMBER_PAGE = 1000;
+const MEMBER_PREVIEW = 5;
 /** `MessageViewType.History`; the SDK module itself loads lazily. */
 const HISTORY_VIEW = 0;
 /** OpenIM GroupMemberRole (the SDK enum module needs a Worker, so literals). */
@@ -99,6 +102,7 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
   const [members, setMembers] = useState<GroupMemberItem[]>([]);
+  const memberRequest = useRef<symbol | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const picked = useRef(new Map<string, string>());
@@ -145,32 +149,37 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
 
   // Group members feed the @ picker and the member list.
   const groupID = conversation.groupID;
-  const loadMembers = useCallback(
-    () =>
-      imStore
-        .sdk()
-        .getGroupMemberList({ groupID, filter: 0, offset: 0, count: 1000 })
-        .then(({ data }) => data),
-    [groupID],
-  );
-  const refreshMembers = () =>
-    loadMembers()
-      .then((data) => {
-        setMembers(data);
-        return data;
-      })
-      .catch(() => members);
+  const refreshMembers = useCallback(async () => {
+    const request = Symbol();
+    memberRequest.current = request;
+    const sdk = imStore.sdk();
+    const roster: GroupMemberItem[] = [];
+    for (;;) {
+      const { data } = await sdk.getGroupMemberList({
+        groupID,
+        filter: 0,
+        offset: roster.length,
+        count: MEMBER_PAGE,
+      });
+      roster.push(...data);
+      if (data.length < MEMBER_PAGE) break;
+    }
+    if (memberRequest.current === request) setMembers(roster);
+    return roster;
+  }, [groupID]);
   useEffect(() => {
     setMembers([]);
     if (!isGroup) return;
-    let alive = true;
-    loadMembers()
-      .then((data) => alive && setMembers(data))
-      .catch(() => undefined);
+    const refresh = () => void refreshMembers().catch(() => undefined);
+    const unsubscribe = imStore.onGroupMembersChanged((changedGroupID) => {
+      if (changedGroupID === groupID) refresh();
+    });
+    refresh();
     return () => {
-      alive = false;
+      memberRequest.current = null;
+      unsubscribe();
     };
-  }, [isGroup, loadMembers]);
+  }, [groupID, isGroup, refreshMembers]);
 
   // A group bound to a conversation links back to it (read-only).
   useEffect(() => {
@@ -270,7 +279,9 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
       // Members may have joined since the list was loaded (an expert pulled in
       // a moment ago), and "@Name" typed without picking from the list counts.
       const current =
-        isGroup && text.includes("@") ? await refreshMembers() : members;
+        isGroup && text.includes("@")
+          ? await refreshMembers().catch(() => members)
+          : members;
       for (const m of current) {
         const name = m.nickname || m.userID;
         if (m.userID !== selfID && text.includes(`@${name}`)) {
@@ -357,6 +368,21 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
   const viewConversation =
     discussion && !docked ? () => setTranscriptOpen(true) : undefined;
   const showTranscript = !!discussion && transcriptOpen;
+  const sortedMembers = useMemo(
+    () =>
+      [...members].sort(
+        (a, b) =>
+          b.roleLevel - a.roleLevel ||
+          (a.nickname || a.userID).localeCompare(b.nickname || b.userID),
+      ),
+    [members],
+  );
+  const memberPreview = sortedMembers
+    .slice(0, MEMBER_PREVIEW)
+    .map((m) => m.nickname || m.userID)
+    .join(" · ");
+  const remainingMembers = sortedMembers.length - MEMBER_PREVIEW;
+  const memberListTitle = t("messages.groupMembers", { count: members.length });
 
   return (
     <div className={styles.chatSplit}>
@@ -366,31 +392,28 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
         }`}
       >
         <div className={styles.chatHead}>
-          <Text strong ellipsis>
+          <Text strong ellipsis className={styles.chatTitle}>
             {conversation.showName}
           </Text>
           {isGroup && members.length > 0 && (
             <Popover
               trigger="click"
-              placement="bottomRight"
-              title={t("messages.groupMembers", { count: members.length })}
-              content={<MemberList members={members} selfID={selfID} />}
+              placement="bottomLeft"
+              title={memberListTitle}
+              content={<MemberList members={sortedMembers} selfID={selfID} />}
               onOpenChange={(open) => {
-                if (open)
-                  void loadMembers()
-                    .then(setMembers)
-                    .catch(() => undefined);
+                if (open) void refreshMembers().catch(() => undefined);
               }}
             >
               <Button
                 size="small"
                 type="text"
                 className={styles.memberCount}
-                aria-label={t("messages.groupMembers", {
-                  count: members.length,
-                })}
+                aria-label={`${memberListTitle} ${memberPreview}`}
               >
-                <Users size={14} /> {members.length}
+                <Users size={14} />
+                <span className={styles.memberNames}>{memberPreview}</span>
+                {remainingMembers > 0 && <span>+{remainingMembers}</span>}
               </Button>
             </Popover>
           )}
@@ -498,7 +521,8 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
             }
             onSearch={() => {
               // Starting a mention: pick up anyone who joined meanwhile.
-              if (!mentioning.current && isGroup) void refreshMembers();
+              if (!mentioning.current && isGroup)
+                void refreshMembers().catch(() => undefined);
               mentioning.current = true;
             }}
             onSelect={(option) => {
@@ -670,7 +694,6 @@ function TranscriptLinks({
   );
 }
 
-/** Group members, owner and admins first, then by name. */
 function MemberList({
   members,
   selfID,
@@ -679,14 +702,9 @@ function MemberList({
   selfID: string;
 }) {
   const { t } = useTranslation();
-  const sorted = [...members].sort(
-    (a, b) =>
-      b.roleLevel - a.roleLevel ||
-      (a.nickname || a.userID).localeCompare(b.nickname || b.userID),
-  );
   return (
     <ul className={styles.groupMemberList}>
-      {sorted.map((m) => (
+      {members.map((m) => (
         <li key={m.userID}>
           <span>{m.nickname || m.userID}</span>
           {m.userID === selfID && <Tag>{t("messages.me")}</Tag>}

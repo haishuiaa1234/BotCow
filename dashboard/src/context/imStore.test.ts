@@ -17,7 +17,7 @@ const fake = vi.hoisted(() => ({
 
 vi.mock("@openim/wasm-client-sdk", () => ({
   getSDK: () => fake,
-  CbEvents: {},
+  CbEvents: { OnGroupMemberAdded: "OnGroupMemberAdded" },
 }));
 
 vi.mock("../api/modules/im", () => ({
@@ -43,7 +43,7 @@ const conv = (id: string, groupAtType: number, unreadCount: number) => ({
   isPinned: false,
 });
 
-describe("imStore.markRead", () => {
+describe("imStore", () => {
   beforeEach(async () => {
     (window as unknown as { Go: unknown }).Go = function Go() {};
     fake.getAllConversationList.mockResolvedValue({
@@ -51,6 +51,21 @@ describe("imStore.markRead", () => {
     });
     fake.getTotalUnreadMsgCount.mockResolvedValue({ data: 5 });
     await imStore.start(1);
+  });
+
+  it("forwards member additions from the SDK to active subscribers", () => {
+    const callback = fake.on.mock.calls.find(
+      ([event]) => event === "OnGroupMemberAdded",
+    )?.[1];
+    const onGroup = vi.fn();
+    const unsubscribe = imStore.onGroupMembersChanged(onGroup);
+
+    callback({ data: { groupID: "g1" } });
+    expect(onGroup).toHaveBeenCalledWith("g1");
+
+    unsubscribe();
+    callback({ data: { groupID: "g2" } });
+    expect(onGroup).toHaveBeenCalledTimes(1);
   });
 
   it("clears the @ flag and unread count of the opened conversation", () => {

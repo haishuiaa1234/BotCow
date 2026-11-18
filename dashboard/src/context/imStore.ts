@@ -39,6 +39,7 @@ let snapshot: ImSnapshot = {
 };
 const listeners = new Set<() => void>();
 const messageListeners = new Set<(msgs: MessageItem[]) => void>();
+const groupMemberListeners = new Set<(groupID: string) => void>();
 
 function set(patch: Partial<ImSnapshot>) {
   snapshot = { ...snapshot, ...patch };
@@ -87,6 +88,12 @@ async function createSdk(): Promise<ImSdk> {
   instance.on(CbEvents.OnRecvNewMessages, ({ data }) =>
     messageListeners.forEach((l) => l(data)),
   );
+  const onGroupMembersChanged = ({ data }: { data: { groupID: string } }) =>
+    groupMemberListeners.forEach((l) => l(data.groupID));
+  instance.on(CbEvents.OnJoinedGroupAdded, onGroupMembersChanged);
+  instance.on(CbEvents.OnGroupMemberAdded, onGroupMembersChanged);
+  instance.on(CbEvents.OnGroupMemberDeleted, onGroupMembersChanged);
+  instance.on(CbEvents.OnGroupMemberInfoChanged, onGroupMembersChanged);
   const ended = (reason: string) => () =>
     set({ phase: "error", error: reason, ownerId: null });
   instance.on(CbEvents.OnKickedOffline, ended("kicked"));
@@ -148,6 +155,10 @@ export const imStore = {
   onMessages(fn: (msgs: MessageItem[]) => void): () => void {
     messageListeners.add(fn);
     return () => messageListeners.delete(fn);
+  },
+  onGroupMembersChanged(fn: (groupID: string) => void): () => void {
+    groupMemberListeners.add(fn);
+    return () => groupMemberListeners.delete(fn);
   },
   /** Mark a conversation read and drop its "@ you" flag once it was opened. */
   markRead(conversationID: string): void {

@@ -73,18 +73,37 @@
 
 .chatHead {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
   padding: 10px 16px;
   min-height: 44px;
   border-bottom: 1px solid var(--fn-border-secondary);
 }
 
-.memberCount {
+.chatTitle {
+  max-width: 100%;
+}
+
+.chatHead .memberCount {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 0 0 auto;
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+
+  > svg {
+    flex-shrink: 0;
+  }
+}
+
+.memberNames {
+  min-width: 0;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .messageList {
@@ -381,6 +400,7 @@
 .groupMemberList {
   max-height: 320px;
   min-width: 200px;
+  max-width: min(320px, calc(100vw - 48px));
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -391,6 +411,11 @@
     align-items: center;
     gap: 6px;
     padding: 4px 0;
+  }
+
+  li > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }
 
