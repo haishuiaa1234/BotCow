@@ -8159,7 +8159,7 @@
       "running": "Codex 正在处理…",
       "cwdPlaceholder": "工作目录（留空使用机器默认目录）",
       "inputPlaceholder": "给 Codex 发消息，Enter 发送，Shift+Enter 换行",
-      "loadMore": "加载更多",
+      "more": "更多会话",
       "lockedTitle": "这个会话正在本机的 Codex 中打开",
       "lockedHint": "本机的 VS Code / Codex 桌面版正在使用它，网页端只能查看。关闭本机的这个会话后再发送，或复制为新会话继续。",
       "forkContinue": "复制为新会话继续",
@@ -8275,6 +8275,7 @@
       "restart": "重新打开"
     },
     "project": {
+      "more": "更多项目",
       "title": "项目",
       "search": "搜索会话",
       "recent": "最近会话",

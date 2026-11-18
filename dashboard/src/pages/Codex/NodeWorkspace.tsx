@@ -115,6 +115,7 @@ interface CodexProject {
   id?: string;
   name?: string | null;
   roots?: unknown[];
+  updatedAt?: number;
 }
 
 function projectRoot(project: CodexProject): string | null {
@@ -127,6 +128,19 @@ function projectRoot(project: CodexProject): string | null {
   return null;
 }
 const THREAD_PAGE = 100;
+const PROJECT_PAGE = 10;
+const PROJECT_THREAD_PAGE = 5;
+
+function threadActivity(thread: ThreadSummary | undefined) {
+  return thread?.updatedAt ?? thread?.createdAt ?? 0;
+}
+
+function listThreadPage(session: CodexNodeSession, cursor?: string) {
+  return session.call<{
+    data?: ThreadSummary[];
+    nextCursor?: string | null;
+  }>("thread/list", { limit: THREAD_PAGE, sortKey: "updated_at", cursor });
+}
 
 /** Last path segment, for both POSIX and Windows cwd values. */
 export function workspaceLabel(cwd: string): string {
@@ -250,6 +264,8 @@ function threadsChanged(prev: ThreadSummary[], next: ThreadSummary[]) {
       (x, i) =>
         x.id !== next[i].id ||
         x.updatedAt !== next[i].updatedAt ||
+        x.createdAt !== next[i].createdAt ||
+        x.cwd !== next[i].cwd ||
         x.name !== next[i].name ||
         x.preview !== next[i].preview,
     )
@@ -310,11 +326,16 @@ export default function NodeWorkspace({
   const [tab, setTab] = useState<WorkspaceTab>("chat");
   const [opened, setOpened] = useState<Set<WorkspaceTab>>(new Set(["chat"]));
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string> | null>(null);
+  const [projectLimit, setProjectLimit] = useState(PROJECT_PAGE);
+  const [projectThreadLimits, setProjectThreadLimits] = useState<
+    Record<string, number>
+  >({});
+  const [recentLimit, setRecentLimit] = useState(THREAD_PAGE);
   const processListeners = useRef(new Map<string, ProcessListener>());
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const threadLoadRef = useRef(0);
   const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
   const [sideView, setSideView] = useState<"projects" | "recent">("projects");
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
@@ -513,11 +534,17 @@ export default function NodeWorkspace({
     setThreadId(null);
     setItems([]);
     setThreads([]);
+    setThreadsLoading(false);
     setProjects([]);
+    setProjectsUnavailable(false);
     setWorkspace(ALL_WORKSPACES);
     setTab("chat");
     setOpened(new Set(["chat"]));
-    setExpanded(new Set());
+    setExpanded(null);
+    setProjectLimit(PROJECT_PAGE);
+    setProjectThreadLimits({});
+    setRecentLimit(THREAD_PAGE);
+    pinnedRef.current = [];
     resumedRef.current = new Set();
     return () => {
       session.close();
@@ -552,48 +579,41 @@ export default function NodeWorkspace({
     });
   }, []);
 
-  const loadThreads = useCallback(async (cursor?: string) => {
+  const loadThreads = useCallback(async () => {
     const session = sessionRef.current;
     if (!session) return;
+    const request = ++threadLoadRef.current;
+    const isCurrent = () =>
+      session === sessionRef.current && request === threadLoadRef.current;
     setThreadsLoading(true);
     try {
-      const res = await session.call<{
-        data?: ThreadSummary[];
-        nextCursor?: string | null;
-      }>(
-        "thread/list",
-        cursor ? { limit: THREAD_PAGE, cursor } : { limit: THREAD_PAGE },
-      );
-      const page = res?.data ?? [];
-      setThreads((prev) => {
-        if (!cursor) {
-          const pinned = pinnedRef.current.filter(
-            (p) => !page.some((x) => x.id === p.id),
-          );
-          return [...pinned, ...page];
-        }
-        const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...page.filter((x) => !seen.has(x.id))];
-      });
-      setNextCursor(res?.nextCursor ?? null);
-      if (!cursor) {
-        // Codex projects (desktop app). Connectors before v2 do not opt into
-        // the experimental API, so app-server rejects this method there.
+      // Codex lists project roots without thread counts. Count every summary
+      // page here so the badges include sessions hidden behind "More".
+      const [first, projectList] = await Promise.all([
+        listThreadPage(session),
         session
           .call<{ data?: CodexProject[] }>("project/list", {})
-          .then((r) => {
-            setProjects(r?.data ?? []);
-            setProjectsUnavailable(false);
-          })
-          .catch(() => {
-            setProjects([]);
-            setProjectsUnavailable(true);
-          });
+          .catch(() => null),
+      ]);
+      const listed = new Map<string, ThreadSummary>();
+      let page = first;
+      while (isCurrent()) {
+        for (const thread of page?.data ?? []) listed.set(thread.id, thread);
+        if (!page?.nextCursor) break;
+        page = await listThreadPage(session, page.nextCursor);
       }
+      if (!isCurrent()) return;
+      pinnedRef.current = pinnedRef.current.filter(
+        (thread) => !listed.has(thread.id),
+      );
+      setThreads([...pinnedRef.current, ...listed.values()]);
+      setProjects(projectList?.data ?? []);
+      setProjectsUnavailable(projectList === null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (isCurrent())
+        setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setThreadsLoading(false);
+      if (isCurrent()) setThreadsLoading(false);
     }
   }, []);
 
@@ -724,15 +744,16 @@ export default function NodeWorkspace({
       if (!session || inFlight || busyRef.current || document.hidden) return;
       inFlight = true;
       try {
-        const res = await session.call<{ data?: ThreadSummary[] }>(
-          "thread/list",
-          { limit: THREAD_PAGE },
-        );
+        const res = await listThreadPage(session);
+        if (stopped || session !== sessionRef.current || busyRef.current)
+          return;
         const page = res?.data ?? [];
-        if (stopped || page.length === 0) return;
+        const fresh = new Set(page.map((x) => x.id));
+        pinnedRef.current = pinnedRef.current.filter((x) => !fresh.has(x.id));
+        const pinned = pinnedRef.current;
         setThreads((prev) => {
-          const fresh = new Set(page.map((x) => x.id));
-          const next = [...page, ...prev.filter((x) => !fresh.has(x.id))];
+          const older = res?.nextCursor ? prev : pinned;
+          const next = [...page, ...older.filter((x) => !fresh.has(x.id))];
           return threadsChanged(prev, next) ? next : prev;
         });
         const id = threadRef.current;
@@ -768,9 +789,12 @@ export default function NodeWorkspace({
   // other session is listed under "Recent", newest first.
   const workspaces = useMemo(
     () =>
-      projects
-        .map((p) => ({ path: projectRoot(p), name: p.name ?? null }))
-        .filter((p): p is { path: string; name: string | null } => !!p.path),
+      projects.flatMap((project) => {
+        const path = projectRoot(project);
+        return path
+          ? [{ path, name: project.name, updatedAt: project.updatedAt ?? 0 }]
+          : [];
+      }),
     [projects],
   );
 
@@ -807,42 +831,51 @@ export default function NodeWorkspace({
     [],
   );
 
-  const matchedThreads = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return threads.filter(
-      (x) =>
-        !q || `${x.name ?? ""} ${x.preview ?? ""}`.toLowerCase().includes(q),
-    );
-  }, [threads, query]);
-
-  // "Projects" menu: only projects the user created in Codex.
-  const groups = useMemo(() => {
-    const out = workspaces.map((w) => ({
-      path: w.path,
-      label: w.name || workspaceLabel(w.path),
-      threads: matchedThreads.filter(
-        (x) => x.cwd && remotePathWithin(x.cwd, w.path),
-      ),
-    }));
-    return query.trim() ? out.filter((g) => g.threads.length > 0) : out;
-  }, [workspaces, matchedThreads, query]);
-
-  // "Recent" menu: every session, newest first.
+  const sortedThreads = useMemo(
+    () => [...threads].sort((a, b) => threadActivity(b) - threadActivity(a)),
+    [threads],
+  );
+  const search = query.trim().toLowerCase();
   const recentThreads = useMemo(
     () =>
-      [...matchedThreads].sort(
-        (a, b) =>
-          (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0),
-      ),
-    [matchedThreads],
+      search
+        ? sortedThreads.filter((thread) =>
+            `${thread.name ?? ""} ${thread.preview ?? ""}`
+              .toLowerCase()
+              .includes(search),
+          )
+        : sortedThreads,
+    [sortedThreads, search],
   );
 
-  // Open the first project once the list arrives.
-  useEffect(() => {
-    if (expanded.size === 0 && groups.length > 0) {
-      setExpanded(new Set([groups[0].path]));
-    }
-  }, [groups, expanded.size]);
+  const projectGroups = useMemo(
+    () =>
+      workspaces
+        .map((w) => {
+          const threads = sortedThreads.filter(
+            (thread) => thread.cwd && remotePathWithin(thread.cwd, w.path),
+          );
+          return {
+            path: w.path,
+            label: w.name || workspaceLabel(w.path),
+            total: threads.length,
+            activity: Math.max(w.updatedAt, threadActivity(threads[0])),
+            threads,
+          };
+        })
+        .sort((a, b) => b.activity - a.activity),
+    [workspaces, sortedThreads],
+  );
+  const groups = useMemo(() => {
+    if (!search) return projectGroups;
+    const matching = new Set(recentThreads.map((thread) => thread.id));
+    return projectGroups
+      .map((g) => ({
+        ...g,
+        threads: g.threads.filter((thread) => matching.has(thread.id)),
+      }))
+      .filter((g) => g.threads.length > 0);
+  }, [projectGroups, recentThreads, search]);
 
   const newThread = (path?: string) => {
     const target = path ?? (workspace === ALL_WORKSPACES ? "" : workspace);
@@ -858,7 +891,7 @@ export default function NodeWorkspace({
 
   const toggleProject = (path: string) => {
     setExpanded((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? [groups[0]?.path ?? path]);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
@@ -1570,7 +1603,12 @@ export default function NodeWorkspace({
             allowClear
             prefix={<Search size={12} />}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setProjectLimit(PROJECT_PAGE);
+              setProjectThreadLimits({});
+              setRecentLimit(THREAD_PAGE);
+            }}
             placeholder={t("codexHub.project.search")}
           />
         </div>
@@ -1586,7 +1624,9 @@ export default function NodeWorkspace({
                   {t("codexHub.thread.empty")}
                 </Text>
               ) : (
-                recentThreads.map((thread) => renderThread(thread, null))
+                recentThreads
+                  .slice(0, recentLimit)
+                  .map((thread) => renderThread(thread, null))
               )
             ) : projectsUnavailable ? (
               <Alert
@@ -1597,19 +1637,22 @@ export default function NodeWorkspace({
               />
             ) : groups.length === 0 ? (
               <Text type="secondary" className={styles.hint}>
-                {query.trim()
+                {search
                   ? t("codexHub.thread.empty")
                   : t("codexHub.project.empty")}
               </Text>
             ) : (
-              groups.map((g) => {
-                const open = expanded.has(g.path) || !!query.trim();
+              groups.slice(0, projectLimit).map((g, index) => {
+                const open = !!search || (expanded?.has(g.path) ?? index === 0);
+                const limit =
+                  projectThreadLimits[g.path] ?? PROJECT_THREAD_PAGE;
                 return (
                   <div key={g.path} className={styles.project}>
                     <div
                       role="button"
                       tabIndex={0}
                       title={g.path}
+                      aria-expanded={open}
                       className={
                         workspace === g.path
                           ? `${styles.projectHead} ${styles.projectActive}`
@@ -1627,9 +1670,7 @@ export default function NodeWorkspace({
                       )}
                       <Folder size={14} />
                       <span className={styles.projectName}>{g.label}</span>
-                      <span className={styles.projectCount}>
-                        {g.threads.length}
-                      </span>
+                      <span className={styles.projectCount}>{g.total}</span>
                       {canOperate && (
                         <Button
                           size="small"
@@ -1643,22 +1684,57 @@ export default function NodeWorkspace({
                         />
                       )}
                     </div>
-                    {open &&
-                      g.threads.map((thread) => renderThread(thread, g.path))}
+                    {open && (
+                      <>
+                        {g.threads
+                          .slice(0, limit)
+                          .map((thread) => renderThread(thread, g.path))}
+                        {g.threads.length > limit && (
+                          <Button
+                            type="link"
+                            size="small"
+                            block
+                            onClick={() =>
+                              setProjectThreadLimits((prev) => ({
+                                ...prev,
+                                [g.path]:
+                                  (prev[g.path] ?? PROJECT_THREAD_PAGE) +
+                                  PROJECT_THREAD_PAGE,
+                              }))
+                            }
+                          >
+                            {t("codexHub.thread.more")}
+                          </Button>
+                        )}
+                      </>
+                    )}
                   </div>
                 );
               })
             )}
-            {nextCursor && (
-              <Button
-                type="link"
-                size="small"
-                block
-                onClick={() => void loadThreads(nextCursor)}
-              >
-                {t("codexHub.thread.loadMore")}
-              </Button>
-            )}
+            {online &&
+              (sideView === "recent"
+                ? recentThreads.length > recentLimit
+                : !projectsUnavailable && groups.length > projectLimit) && (
+                <Button
+                  type="link"
+                  size="small"
+                  block
+                  onClick={() => {
+                    if (sideView === "recent") {
+                      setRecentLimit((limit) => limit + THREAD_PAGE);
+                    } else {
+                      setProjectLimit((limit) => limit + PROJECT_PAGE);
+                    }
+                  }}
+                >
+                  {t(
+                    sideView === "recent"
+                      ? "codexHub.thread.more"
+                      : "codexHub.project.more",
+                  )}
+                </Button>
+              )}
           </Spin>
         </div>
       </aside>

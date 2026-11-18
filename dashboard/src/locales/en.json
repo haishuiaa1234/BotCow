@@ -8159,7 +8159,7 @@
       "running": "Codex is working…",
       "cwdPlaceholder": "Working directory (empty = machine default)",
       "inputPlaceholder": "Message Codex — Enter to send, Shift+Enter for a new line",
-      "loadMore": "Load more",
+      "more": "More sessions",
       "lockedTitle": "This session is open in Codex on that computer",
       "lockedHint": "VS Code or the Codex desktop app on that computer is using it, so the web can only view it. Close it there and send again, or continue in a copy.",
       "forkContinue": "Continue in a copy",
@@ -8275,6 +8275,7 @@
       "restart": "Restart"
     },
     "project": {
+      "more": "More projects",
       "title": "Projects",
       "search": "Search sessions",
       "recent": "Recent sessions",

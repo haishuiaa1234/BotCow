@@ -26,6 +26,20 @@ let paginatedRead = false;
 let oldConnector = false;
 // The Codex app wrote to t1 and started t9 (seen only by polling).
 let desktopChanged = false;
+let paginatedSidebar = false;
+const sidebarProjects = Array.from({ length: 12 }, (_, i) => ({
+  name: `Project ${i + 1}`,
+  roots: [`/code/project-${i + 1}`],
+  updatedAt: i === 2 ? 850 : 0,
+}));
+const projectThread = (project: number, number: number, updatedAt: number) => ({
+  id: `p${project}-t${number}`,
+  name: `P${project} session ${number}`,
+  cwd: `/code/project-${project}`,
+  createdAt: number,
+  updatedAt,
+});
+
 let isOwner = false;
 let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
@@ -91,6 +105,33 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
       async call(method: string, params: Record<string, unknown> = {}) {
         calls.push({ method, params });
         if (method === "thread/list") {
+          if (paginatedSidebar) {
+            return params.cursor
+              ? {
+                  data: [
+                    projectThread(12, 1, 901),
+                    projectThread(12, 2, 902),
+                    projectThread(11, 1, 801),
+                  ],
+                  nextCursor: null,
+                }
+              : {
+                  data: [
+                    ...sidebarProjects
+                      .slice(0, 10)
+                      .flatMap((_, i) =>
+                        i === 2 ? [] : [projectThread(i + 1, 1, i + 1)],
+                      ),
+                    ...Array.from({ length: 5 }, (_, i) =>
+                      projectThread(11, i + 2, i + 802),
+                    ),
+                    ...Array.from({ length: 5 }, (_, i) =>
+                      projectThread(12, i + 3, i + 903),
+                    ),
+                  ],
+                  nextCursor: "older",
+                };
+          }
           return {
             data: [
               ...(desktopChanged
@@ -188,7 +229,9 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
             throw new Error("project/list requires experimentalApi capability");
           }
           return {
-            data: [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
+            data: paginatedSidebar
+              ? sidebarProjects
+              : [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
           };
         }
         if (method === "fs/readDirectory") {
@@ -325,6 +368,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     responds.length = 0;
     gits.length = 0;
     paginatedRead = false;
+    paginatedSidebar = false;
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
@@ -694,6 +738,66 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(screen.queryByText("Fix the login bug")).toBeNull(),
     );
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("shows recent projects and sessions with independent More buttons and full counts", async () => {
+    paginatedSidebar = true;
+    render(<NodeWorkspace node={node} />);
+
+    const sidebar = within(screen.getByRole("complementary"));
+    const projectPaths = () =>
+      sidebar.getAllByTitle(/^\/code\/project-/).map((row) => row.title);
+    const sessionNames = (project: number) =>
+      screen
+        .getAllByText(new RegExp(`^P${project} session `))
+        .map((el) => el.textContent);
+    const latest = await sidebar.findByTitle("/code/project-12");
+    expect(within(latest).getByText("7")).toBeTruthy();
+    expect(projectPaths()).toHaveLength(10);
+    expect(projectPaths().slice(0, 3)).toEqual([
+      "/code/project-12",
+      "/code/project-3",
+      "/code/project-11",
+    ]);
+    const emptyProject = sidebar.getByTitle("/code/project-3");
+    expect(within(emptyProject).getByText("0")).toBeTruthy();
+    expect(screen.queryByTitle("/code/project-2")).toBeNull();
+    expect(sessionNames(12)).toEqual([
+      "P12 session 7",
+      "P12 session 6",
+      "P12 session 5",
+      "P12 session 4",
+      "P12 session 3",
+    ]);
+    expect(
+      calls
+        .filter((c) => c.method === "thread/list")
+        .map((c) => c.params.cursor),
+    ).toEqual([undefined, "older"]);
+    expect(calls.some((c) => c.method === "thread/read")).toBe(false);
+
+    const latestProject = within(latest.parentElement!);
+    fireEvent.click(latestProject.getByText("codexHub.thread.more"));
+    expect(sessionNames(12)).toHaveLength(7);
+    expect(latestProject.queryByText("codexHub.thread.more")).toBeNull();
+    expect(projectPaths()).toHaveLength(10);
+
+    const next = sidebar.getByTitle("/code/project-11");
+    expect(within(next).getByText("6")).toBeTruthy();
+    fireEvent.click(next);
+    expect(sessionNames(11)).toHaveLength(5);
+    expect(screen.queryByText("P11 session 1")).toBeNull();
+
+    fireEvent.click(sidebar.getByText("codexHub.project.more"));
+    expect(projectPaths()).toHaveLength(12);
+    expect(sidebar.queryByText("codexHub.project.more")).toBeNull();
+    expect(sessionNames(11)).toHaveLength(5);
+
+    fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
+      target: { value: "P12 session 1" },
+    });
+    expect(projectPaths()).toEqual(["/code/project-12"]);
+    expect(sessionNames(12)).toEqual(["P12 session 1"]);
   });
 
   it("quietly picks up changes made in the Codex app", async () => {
