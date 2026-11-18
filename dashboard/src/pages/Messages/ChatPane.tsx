@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  Avatar,
   Button,
   Image,
   Mentions,
@@ -19,10 +20,12 @@ import {
   Typography,
 } from "antd";
 import {
+  Bot,
   FileText,
   ImagePlus,
   Paperclip,
   SendHorizontal,
+  TerminalSquare,
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -66,6 +69,24 @@ const ROLE_OWNER = 100;
 const ROLE_ADMIN = 60;
 /** Recent messages handed to an @-mentioned bot as context. */
 const CONTEXT_MESSAGES = 20;
+const PARTICIPANT_COLORS = [
+  "#1d4ed8",
+  "#0f766e",
+  "#7c3aed",
+  "#be123c",
+  "#9a3412",
+  "#3f6212",
+  "#155e75",
+  "#9d174d",
+];
+
+function participantColor(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = Math.imul(hash, 31) + id.charCodeAt(i);
+  }
+  return PARTICIPANT_COLORS[(hash >>> 0) % PARTICIPANT_COLORS.length];
+}
 
 /** Upload key for the SDK; `crypto.randomUUID` needs a secure context. */
 function uploadId(): string {
@@ -92,6 +113,13 @@ interface Props {
   selfID: string;
   /** Docked beside the conversation itself: no link back to it. */
   docked?: boolean;
+}
+
+interface Participant {
+  id: string;
+  name: string;
+  faceURL?: string;
+  showID: boolean;
 }
 
 export default function ChatPane({ conversation, selfID, docked }: Props) {
@@ -377,10 +405,23 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
       ),
     [members],
   );
-  const memberPreview = sortedMembers
-    .slice(0, MEMBER_PREVIEW)
-    .map((m) => m.nickname || m.userID)
-    .join(" · ");
+  const { membersById, duplicateNames } = useMemo(() => {
+    const membersById = new Map<string, GroupMemberItem>();
+    const names = new Set<string>();
+    const duplicateNames = new Set<string>();
+    for (const member of members) {
+      membersById.set(member.userID, member);
+      const name = member.nickname || member.userID;
+      if (names.has(name)) duplicateNames.add(name);
+      names.add(name);
+    }
+    return { membersById, duplicateNames };
+  }, [members]);
+  const memberPreview = sortedMembers.slice(0, MEMBER_PREVIEW);
+  const previewNames = memberPreview.map((m) => {
+    const name = m.nickname || m.userID;
+    return duplicateNames.has(name) ? `${name} (${m.userID})` : name;
+  });
   const remainingMembers = sortedMembers.length - MEMBER_PREVIEW;
   const memberListTitle = t("messages.groupMembers", { count: members.length });
 
@@ -400,7 +441,13 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
               trigger="click"
               placement="bottomLeft"
               title={memberListTitle}
-              content={<MemberList members={sortedMembers} selfID={selfID} />}
+              content={
+                <MemberList
+                  members={sortedMembers}
+                  selfID={selfID}
+                  duplicateNames={duplicateNames}
+                />
+              }
               onOpenChange={(open) => {
                 if (open) void refreshMembers().catch(() => undefined);
               }}
@@ -409,10 +456,21 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
                 size="small"
                 type="text"
                 className={styles.memberCount}
-                aria-label={`${memberListTitle} ${memberPreview}`}
+                aria-label={`${memberListTitle} ${previewNames.join(" · ")}`}
               >
                 <Users size={14} />
-                <span className={styles.memberNames}>{memberPreview}</span>
+                <span className={styles.memberNames}>
+                  {memberPreview.map((m) => (
+                    <ParticipantIdentity
+                      key={m.userID}
+                      id={m.userID}
+                      name={m.nickname || m.userID}
+                      faceURL={m.faceURL}
+                      showID={duplicateNames.has(m.nickname || m.userID)}
+                      compact
+                    />
+                  ))}
+                </span>
                 {remainingMembers > 0 && <span>+{remainingMembers}</span>}
               </Button>
             </Popover>
@@ -441,16 +499,34 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
                   {t("messages.loadMore")}
                 </Button>
               )}
-              {messages.map((m) => (
-                <MessageRow
-                  key={m.clientMsgID}
-                  msg={m}
-                  mine={m.sendID === selfID}
-                  everyone={everyone}
-                  time={formatMessageTime(m.sendTime || m.createTime, timeZone)}
-                  onViewConversation={viewConversation}
-                />
-              ))}
+              {messages.map((m) => {
+                const id = m.sendID;
+                const member = id ? membersById.get(id) : undefined;
+                const name = member?.nickname || m.senderNickname || id;
+                const sender =
+                  isGroup && id && name
+                    ? {
+                        id,
+                        name,
+                        faceURL: member?.faceURL || m.senderFaceUrl,
+                        showID: duplicateNames.has(name),
+                      }
+                    : undefined;
+                return (
+                  <MessageRow
+                    key={m.clientMsgID}
+                    msg={m}
+                    mine={id === selfID}
+                    everyone={everyone}
+                    time={formatMessageTime(
+                      m.sendTime || m.createTime,
+                      timeZone,
+                    )}
+                    sender={sender}
+                    onViewConversation={viewConversation}
+                  />
+                );
+              })}
             </>
           )}
         </div>
@@ -579,12 +655,14 @@ function MessageRow({
   mine,
   everyone,
   time,
+  sender,
   onViewConversation,
 }: {
   msg: MessageItem;
   mine: boolean;
   everyone: string;
   time: string;
+  sender?: Participant;
   /** Turns "View conversation" in the text into a link to the transcript. */
   onViewConversation?: () => void;
 }) {
@@ -597,7 +675,14 @@ function MessageRow({
   return (
     <div className={mine ? styles.rowMine : styles.row}>
       <div className={styles.meta}>
-        {!mine && <span>{msg.senderNickname || msg.sendID}</span>}
+        {sender ? (
+          <span className={styles.senderIdentity}>
+            <ParticipantIdentity {...sender} />
+            <ParticipantTag id={sender.id} mine={mine} />
+          </span>
+        ) : (
+          !mine && <span>{msg.senderNickname || msg.sendID}</span>
+        )}
         <span>{time}</span>
       </div>
       <div
@@ -694,31 +779,78 @@ function TranscriptLinks({
   );
 }
 
+function ParticipantIdentity({
+  id,
+  name,
+  faceURL,
+  showID,
+  compact,
+}: Participant & { compact?: boolean }) {
+  const kind = botKind(id);
+  const iconSize = compact ? 12 : 16;
+  const icon =
+    kind === "agent" ? (
+      <Bot size={iconSize} />
+    ) : kind === "codex" ? (
+      <TerminalSquare size={iconSize} />
+    ) : undefined;
+
+  return (
+    <span className={styles.participantIdentity}>
+      <Avatar
+        aria-hidden="true"
+        className={styles.participantAvatar}
+        size={compact ? 20 : 30}
+        src={kind ? undefined : faceURL}
+        icon={icon}
+        style={{ backgroundColor: participantColor(id) }}
+      >
+        {[...name.trim()].slice(0, 2).join("").toUpperCase()}
+      </Avatar>
+      <span className={styles.participantName}>
+        <span>{name}</span>
+        {showID && <small>{id}</small>}
+      </span>
+    </span>
+  );
+}
+
+function ParticipantTag({ id, mine }: { id: string; mine: boolean }) {
+  const { t } = useTranslation();
+  if (mine) return <Tag>{t("messages.me")}</Tag>;
+  const kind = botKind(id);
+  if (kind === "agent")
+    return <Tag color="purple">{t("messages.botAgent")}</Tag>;
+  if (kind === "codex") return <Tag color="cyan">{t("messages.botCodex")}</Tag>;
+  return null;
+}
+
 function MemberList({
   members,
   selfID,
+  duplicateNames,
 }: {
   members: GroupMemberItem[];
   selfID: string;
+  duplicateNames: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
   return (
     <ul className={styles.groupMemberList}>
       {members.map((m) => (
         <li key={m.userID}>
-          <span>{m.nickname || m.userID}</span>
-          {m.userID === selfID && <Tag>{t("messages.me")}</Tag>}
+          <ParticipantIdentity
+            id={m.userID}
+            name={m.nickname || m.userID}
+            faceURL={m.faceURL}
+            showID={duplicateNames.has(m.nickname || m.userID)}
+          />
+          <ParticipantTag id={m.userID} mine={m.userID === selfID} />
           {m.roleLevel === ROLE_OWNER && (
             <Tag color="gold">{t("messages.groupOwner")}</Tag>
           )}
           {m.roleLevel === ROLE_ADMIN && (
             <Tag color="blue">{t("messages.groupAdmin")}</Tag>
-          )}
-          {botKind(m.userID) === "agent" && (
-            <Tag color="purple">{t("messages.botAgent")}</Tag>
-          )}
-          {botKind(m.userID) === "codex" && (
-            <Tag color="cyan">{t("messages.botCodex")}</Tag>
           )}
         </li>
       ))}

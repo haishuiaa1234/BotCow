@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
 import ChatPane from "./ChatPane";
@@ -129,19 +130,58 @@ describe("ChatPane group members", () => {
     const preview = await screen.findByRole("button", {
       name: /^messages\.groupMembers /,
     });
-    expect(preview).toHaveTextContent("Alice · Bob · Build PC · Carol · Eve+1");
-    expect(screen.queryByText("Helper")).toBeNull();
+    for (const name of ["Alice", "Bob", "Build PC", "Carol", "Eve"]) {
+      expect(within(preview).getByText(name)).toBeVisible();
+    }
+    expect(within(preview).getByText("+1")).toBeVisible();
+    expect(within(preview).queryByText("Helper")).toBeNull();
 
     fireEvent.click(preview);
     const items = await screen.findAllByRole("listitem");
-    expect(items.map((li) => li.textContent)).toEqual([
-      "Alicemessages.groupOwner",
-      "Bobmessages.me",
-      "Build PCmessages.botCodex",
-      "Carol",
-      "Eve",
-      "Helpermessages.botAgent",
-    ]);
+    const names = ["Alice", "Bob", "Build PC", "Carol", "Eve", "Helper"];
+    expect(items).toHaveLength(names.length);
+    names.forEach((name, index) => {
+      expect(within(items[index]).getByText(name)).toBeInTheDocument();
+    });
+    expect(
+      within(items[0]).getByText("messages.groupOwner"),
+    ).toBeInTheDocument();
+    expect(within(items[1]).getByText("messages.me")).toBeInTheDocument();
+    expect(within(items[2]).getByText("messages.botCodex")).toBeInTheDocument();
+    expect(within(items[5]).getByText("messages.botAgent")).toBeInTheDocument();
+  });
+
+  it("distinguishes same-name senders in group messages and the member list", async () => {
+    const sameName = [
+      { userID: "octop_1", nickname: "Sam", roleLevel: 100 },
+      { userID: "octop_2", nickname: "Sam", roleLevel: 20 },
+    ];
+    sdk.getGroupMemberList.mockResolvedValue({ data: sameName });
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: {
+        messageList: sameName.map((member) => ({
+          ...kickoff,
+          clientMsgID: member.userID,
+          sendID: member.userID,
+          senderNickname: "Sam",
+        })),
+        isEnd: true,
+      },
+    });
+    render(<ChatPane conversation={conversation} selfID="octop_2" docked />);
+
+    const preview = await screen.findByRole("button", {
+      name: /Sam \(octop_1\).*Sam \(octop_2\)/,
+    });
+    const ownMessage = (await screen.findByText("messages.me")).parentElement!;
+    expect(within(ownMessage).getByText("Sam")).toBeVisible();
+    expect(within(ownMessage).getByText("octop_2")).toBeVisible();
+    expect(screen.getAllByText("octop_1")).toHaveLength(2);
+
+    fireEvent.click(preview);
+    const items = await screen.findAllByRole("listitem");
+    expect(within(items[0]).getByText("octop_1")).toBeInTheDocument();
+    expect(within(items[1]).getByText("octop_2")).toBeInTheDocument();
   });
 
   it("updates the preview when members join the open group", async () => {
@@ -157,16 +197,15 @@ describe("ChatPane group members", () => {
     const preview = await screen.findByRole("button", {
       name: /^messages\.groupMembers /,
     });
-    expect(preview).toHaveTextContent(/^Alice$/);
+    expect(within(preview).getByText("Alice")).toBeVisible();
 
     sdk.getGroupMemberList.mockResolvedValue({ data: [alice, bob, machine] });
     const [onChange] = onGroupMembersChanged.mock.calls[0];
     act(() => onChange("g2"));
     expect(sdk.getGroupMemberList).toHaveBeenCalledTimes(1);
     act(() => onChange("g1"));
-    await waitFor(() =>
-      expect(preview).toHaveTextContent(/^Alice · Bob · Build PC$/),
-    );
+    expect(await within(preview).findByText("Bob")).toBeVisible();
+    expect(within(preview).getByText("Build PC")).toBeVisible();
   });
 
   it("loads members beyond the first page", async () => {
