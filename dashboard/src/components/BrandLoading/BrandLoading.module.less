@@ -20,6 +20,37 @@
   min-height: 100dvh;
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  animation: brandLoadingIn 420ms ease-out both;
+}
+
+.logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fn-text-primary);
+
+  img {
+    display: block;
+    box-sizing: border-box;
+    height: 64px;
+    width: auto;
+    max-width: min(160px, 75vw);
+    object-fit: contain;
+    padding: 8px;
+    border-radius: 4px;
+    background: #fff;
+  }
+}
+
 .status {
   --octop-spinner-size: 22px;
   --octop-spinner-ring-width: 2px;
@@ -28,7 +59,6 @@
   align-items: center;
   gap: 12px;
   margin: 0;
-  animation: brandLoadingIn 420ms ease-out both;
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
@@ -48,7 +78,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status {
+  .stack {
     animation: none;
   }
 }

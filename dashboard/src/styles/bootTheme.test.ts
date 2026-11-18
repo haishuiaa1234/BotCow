@@ -88,12 +88,17 @@ describe("index.html boot theme", () => {
     );
   });
 
-  it("shows a neutral loading status inside the desktop chrome shell", () => {
+  it("shows the intelligent workbench logo and loading status before React", () => {
     const doc = new DOMParser().parseFromString(INDEX_HTML, "text/html");
     expect(doc.querySelector("#octop-chrome")).not.toBeNull();
-    const status = doc.querySelector("#octop-stage #root [role='status']");
-    expect(status?.textContent?.trim()).toBe("Loading…");
-    expect(status?.querySelector("img, svg")).toBeNull();
+    const boot = doc.querySelector("#octop-stage #octop-boot");
+    const image = boot?.querySelector("img");
+    expect(image?.getAttribute("src")).toBe("/geneseeq-logo.png");
+    expect(image?.getAttribute("alt")).toBe("");
+    expect(boot?.textContent).toContain("智能工作台");
+    expect(boot?.querySelector("[role='status']")?.textContent?.trim()).toBe(
+      "Loading…",
+    );
   });
 
   it("shows the shared arc beside the status line", () => {

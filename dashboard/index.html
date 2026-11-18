@@ -184,7 +184,28 @@
         display: flex;
         flex-direction: column;
         align-items: center;
+        gap: 16px;
         animation: octop-boot-in 420ms ease-out both;
+      }
+      .workbench-boot-logo {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .workbench-boot-logo img {
+        display: block;
+        box-sizing: border-box;
+        height: 64px;
+        width: auto;
+        max-width: min(160px, 75vw);
+        object-fit: contain;
+        padding: 8px;
+        border-radius: 4px;
+        background: #fff;
       }
       .octop-boot-status {
         display: flex;
@@ -354,9 +375,13 @@
     <div id="octop-chrome"></div>
     <div id="octop-stage">
       <div id="root">
-        <div id="octop-boot" role="status" aria-live="polite">
+        <div id="octop-boot">
           <div class="octop-boot-stack">
-            <p class="octop-boot-status">
+            <div class="workbench-boot-logo">
+              <img src="%BASE_URL%geneseeq-logo.png" alt="" height="64" />
+              <span>智能工作台</span>
+            </div>
+            <p class="octop-boot-status" role="status" aria-live="polite">
               <span class="octop-boot-spinner" aria-hidden="true">
                 <span class="octop-boot-spinner-track"></span>
                 <span class="octop-boot-spinner-ring"></span>

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { publicUrl } from "../../utils/publicUrl";
 import OctopSpinner from "../OctopSpinner";
 import styles from "./BrandLoading.module.less";
 
@@ -19,13 +20,17 @@ export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
   return (
     <div
       className={viewport ? `${styles.host} ${styles.viewport}` : styles.host}
-      role="status"
-      aria-live="polite"
     >
-      <p className={styles.status}>
-        <OctopSpinner />
-        <span>{label ?? t("common.loading")}</span>
-      </p>
+      <div className={styles.stack}>
+        <div className={styles.logo}>
+          <img src={publicUrl("geneseeq-logo.png")} alt="" height={64} />
+          <span>智能工作台</span>
+        </div>
+        <p className={styles.status} role="status" aria-live="polite">
+          <OctopSpinner />
+          <span>{label ?? t("common.loading")}</span>
+        </p>
+      </div>
     </div>
   );
 }

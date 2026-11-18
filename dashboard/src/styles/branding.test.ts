@@ -189,6 +189,16 @@ describe("Geneseeq workbench identity", () => {
     },
   );
 
+  it.each(["dark", "white"])(
+    "serves the Geneseeq logo at the old %s loading image URL",
+    (variant) => {
+      const publicDir = resolve(dashboard, "public");
+      expect(
+        readFileSync(resolve(publicDir, `logo_horizontal_${variant}.png`)),
+      ).toEqual(readFileSync(resolve(publicDir, "geneseeq-logo.png")));
+    },
+  );
+
   it("brands the offline fallback using local assets", () => {
     const offline = readFileSync(
       resolve(dashboard, "public/offline.html"),

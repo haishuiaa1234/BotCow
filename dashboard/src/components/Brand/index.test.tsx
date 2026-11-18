@@ -65,16 +65,24 @@ describe("Brand", () => {
   });
 
   it.each(["default", "dinfectome"])(
-    "shows only the requested loading status with the %s brand",
+    "shows the workbench logo during loading with the %s brand",
     (brand) => {
       branding.brand = brand;
-      const { rerender } = render(<BrandLoading viewport />);
+      const { container, rerender } = render(<BrandLoading viewport />);
       expect(screen.getByRole("status").textContent).toBe(zh.common.loading);
-      expect(screen.queryByRole("img")).not.toBeInTheDocument();
+      expect(screen.getByText("智能工作台")).toBeInTheDocument();
+      expect(container.querySelector("img")).toHaveAttribute(
+        "src",
+        "/geneseeq-logo.png",
+      );
 
       rerender(<BrandLoading label="正在切换页面…" />);
       expect(screen.getByRole("status")).toHaveTextContent(/^正在切换页面…$/);
-      expect(screen.queryByRole("img")).not.toBeInTheDocument();
+      expect(screen.getByText("智能工作台")).toBeInTheDocument();
+      expect(container.querySelector("img")).toHaveAttribute(
+        "src",
+        "/geneseeq-logo.png",
+      );
     },
   );
 });
