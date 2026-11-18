@@ -8088,8 +8088,8 @@
         "none": "无",
         "optional": "（选填）",
         "select": "选择文件",
-        "fromThreadList": "候选池中的文件，勾选即随需求上传",
-        "noFiles": "候选池为空：预览文件时可加入候选池，或在下方上传"
+        "fromThreadList": "文件候选池中的文件，勾选即随需求上传",
+        "noFiles": "文件候选池为空。可在预览时加入文件，或在下方上传。"
       },
       "images": {
         "label": "截图",
@@ -8315,20 +8315,20 @@
       "changes": "改动了 {{count}} 个文件"
     },
     "pool": {
-      "button": "候选池",
-      "title": "需求候选池（{{count}}）",
-      "empty": "还没有候选文档。预览文件时点击“加入需求候选池”即可加入。",
-      "remove": "移出候选池"
+      "button": "文件候选池",
+      "title": "文件候选池（{{count}}）",
+      "empty": "还没有候选文件。预览文件时点击“加入文件候选池”即可加入。",
+      "remove": "移出文件候选池"
     },
     "preview": {
       "download": "下载",
       "binary": "这种文件暂不支持预览，可以下载查看。",
       "tooLarge": "文件太大，无法预览，可以下载查看。",
       "unresolved": "找不到文件：{{path}}",
-      "poolAdd": "加入需求候选池",
-      "pooled": "已在候选池",
+      "poolAdd": "加入文件候选池",
+      "pooled": "已在文件候选池",
       "poolAddHint": "提交需求时可以勾选这个文件作为附件",
-      "poolRemoveHint": "点击移出需求候选池"
+      "poolRemoveHint": "点击移出文件候选池"
     },
     "slash": {
       "new": "开始新会话",
