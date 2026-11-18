@@ -497,7 +497,10 @@ async def remove_member(
 async def list_nodes(
     team_id: str, user: User = Depends(_codex_user), server: Any = Depends(get_server)
 ) -> list[NodeOut]:
-    return [_node_out(server, n) for n in _service(server).list_nodes(user, team_id)]
+    nodes = await asyncio.get_running_loop().run_in_executor(
+        None, _service(server).list_nodes, user, team_id
+    )
+    return [_node_out(server, node) for node in nodes]
 
 
 @router.post(

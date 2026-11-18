@@ -25,6 +25,9 @@ class DatabasePool(Protocol):
     def connect(self) -> Iterator[Any]: ...
 
     @contextmanager
+    def read(self) -> Iterator[Any]: ...
+
+    @contextmanager
     def transaction(self) -> Iterator[Any]: ...
 
     def close(self) -> None: ...
@@ -69,6 +72,11 @@ class SqlitePool:
     def connect(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
             yield self._live_connection()
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        with self.connect() as conn:
+            yield conn
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -195,6 +203,17 @@ class PostgresPool:
     def connect(self) -> Iterator[_PgConnectionProxy]:
         with self._pool.connection() as conn:
             yield _PgConnectionProxy(conn)
+
+    @contextmanager
+    def read(self) -> Iterator[_PgConnectionProxy]:
+        """Run single-statement reads without separate BEGIN and COMMIT commands."""
+        with self._pool.connection() as conn:
+            conn.autocommit = True
+            try:
+                yield _PgConnectionProxy(conn)
+            finally:
+                if not conn.closed:
+                    conn.autocommit = False
 
     @contextmanager
     def transaction(self) -> Iterator[_PgConnectionProxy]:

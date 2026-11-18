@@ -143,7 +143,7 @@ class UserRepo:
             )
 
     def get(self, user_id: int) -> UserRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return UserRow.from_row(r) if r else None
 
@@ -376,7 +376,7 @@ class UserRepo:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
 
     def count(self) -> int:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
     def count_by_role(self, role: str) -> int:

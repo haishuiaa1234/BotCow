@@ -22,7 +22,7 @@ class ResourceGroupGrantRepo:
         ]
 
     def group_ids(self, resource_type: str, resource_key: str) -> set[str]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT user_group_id FROM resource_group_grant"
                 " WHERE resource_type = ? AND resource_key = ?",
@@ -31,7 +31,7 @@ class ResourceGroupGrantRepo:
         return {str(row["user_group_id"]) for row in rows}
 
     def group_ids_by_resource(self, resource_type: str) -> dict[str, set[str]]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT resource_key, user_group_id FROM resource_group_grant"
                 " WHERE resource_type = ?",

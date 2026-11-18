@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Drawer,
@@ -9,6 +17,7 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Tag,
@@ -33,13 +42,15 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import ConnectGuide from "./ConnectGuide";
 import MachineSwitcher from "./MachineSwitcher";
-import NodeWorkspace, { type InitialThread } from "./NodeWorkspace";
-import SharedSessions from "./SharedSessions";
+import type { InitialThread } from "./NodeWorkspace";
 import styles from "./index.module.less";
 
+const NodeWorkspace = lazy(() => import("./NodeWorkspace"));
+const SharedSessions = lazy(() => import("./SharedSessions"));
 const { Paragraph, Text } = Typography;
 const TEAM_KEY = "octop.codexHub.team";
 const NODE_POLL_MS = 15000;
+const EMPTY_NODES: CodexNode[] = [];
 
 function readPref(): string | null {
   try {
@@ -80,7 +91,11 @@ export default function CodexHubPage({
   const { t } = useTranslation();
   const [teams, setTeams] = useState<CodexTeam[]>([]);
   const [teamId, setTeamId] = useState<string | null>(readPref());
-  const [nodes, setNodes] = useState<CodexNode[]>([]);
+  const [nodeList, setNodeList] = useState<{
+    teamId: string;
+    nodes: CodexNode[];
+  }>();
+  const pendingNodeList = useRef<{ teamId: string } | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [teamModal, setTeamModal] = useState<"create" | "edit" | null>(null);
@@ -95,6 +110,9 @@ export default function CodexHubPage({
   const me = useCurrentUser();
 
   const team = teams.find((x) => x.team_id === teamId) ?? null;
+  const visibleTeamId = team?.team_id;
+  const nodes =
+    nodeList && nodeList.teamId === teamId ? nodeList.nodes : EMPTY_NODES;
   const node = nodes.find((x) => x.node_id === nodeId) ?? null;
   const fail = useCallback(
     (err: unknown) =>
@@ -118,17 +136,29 @@ export default function CodexHubPage({
     }
   }, [fail]);
 
-  const loadNodes = useCallback(async () => {
-    if (!teamId) {
-      setNodes([]);
-      return;
-    }
-    try {
-      setNodes(await codexHubApi.listNodes(teamId));
-    } catch (err) {
-      fail(err);
-    }
-  }, [teamId, fail]);
+  const loadNodes = useCallback(
+    async (background = false) => {
+      if (!teamId || (background && pendingNodeList.current?.teamId === teamId))
+        return;
+      const request = { teamId };
+      pendingNodeList.current = request;
+      try {
+        const next = await codexHubApi.listNodes(teamId);
+        if (pendingNodeList.current !== request) return;
+        setNodeList((prev) =>
+          prev?.teamId === teamId &&
+          JSON.stringify(prev.nodes) === JSON.stringify(next)
+            ? prev
+            : { teamId, nodes: next },
+        );
+      } catch (err) {
+        if (pendingNodeList.current === request && !background) fail(err);
+      } finally {
+        if (pendingNodeList.current === request) pendingNodeList.current = null;
+      }
+    },
+    [teamId, fail],
+  );
 
   useEffect(() => {
     void loadTeams();
@@ -140,11 +170,16 @@ export default function CodexHubPage({
   }, [teamId]);
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible || view !== "machines" || !visibleTeamId) return;
     void loadNodes();
-    const timer = setInterval(() => void loadNodes(), NODE_POLL_MS);
-    return () => clearInterval(timer);
-  }, [isVisible, loadNodes]);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void loadNodes(true);
+    }, NODE_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      pendingNodeList.current = null;
+    };
+  }, [isVisible, view, visibleTeamId, loadNodes]);
 
   const canConnect = !!team && team.my_role !== "viewer";
 
@@ -227,7 +262,7 @@ export default function CodexHubPage({
       } else if (key === "share") {
         void codexHubApi
           .updateNode(n.node_id, { name: n.name, shared: !n.shared })
-          .then(loadNodes, fail);
+          .then(() => loadNodes(), fail);
       } else if (key === "token") {
         Modal.confirm({
           title: t("codexHub.node.rotateConfirm"),
@@ -241,7 +276,8 @@ export default function CodexHubPage({
         Modal.confirm({
           title: t("codexHub.node.deleteConfirm", { name: n.name }),
           okButtonProps: { danger: true },
-          onOk: () => codexHubApi.deleteNode(n.node_id).then(loadNodes, fail),
+          onOk: () =>
+            codexHubApi.deleteNode(n.node_id).then(() => loadNodes(), fail),
         });
       }
     },
@@ -331,7 +367,7 @@ export default function CodexHubPage({
       <NodeWorkspace
         key={node.node_id}
         node={node}
-        isVisible={isVisible}
+        isVisible={isVisible && view === "machines"}
         sidebarTop={switcher}
         initialThread={
           pendingOpen?.nodeId === node.node_id ? pendingOpen.thread : null
@@ -374,27 +410,29 @@ export default function CodexHubPage({
       <div
         className={view === "machines" ? styles.viewPane : styles.paneHidden}
       >
-        {content}
+        <Suspense fallback={<Spin />}>{content}</Suspense>
       </div>
       {view === "shared" && (
         <div className={styles.viewPane}>
-          <SharedSessions
-            teams={teams}
-            focusShareId={focusShare}
-            onForked={(result) => {
-              setPendingOpen({
-                nodeId: result.node_id,
-                thread: {
-                  id: result.thread_id,
-                  name: result.name,
-                  cwd: result.cwd,
-                },
-              });
-              if (result.team_id !== teamId) setTeamId(result.team_id);
-              setFocusShare(null);
-              setView("machines");
-            }}
-          />
+          <Suspense fallback={<Spin />}>
+            <SharedSessions
+              teams={teams}
+              focusShareId={focusShare}
+              onForked={(result) => {
+                setPendingOpen({
+                  nodeId: result.node_id,
+                  thread: {
+                    id: result.thread_id,
+                    name: result.name,
+                    cwd: result.cwd,
+                  },
+                });
+                if (result.team_id !== teamId) setTeamId(result.team_id);
+                setFocusShare(null);
+                setView("machines");
+              }}
+            />
+          </Suspense>
         </div>
       )}
     </>

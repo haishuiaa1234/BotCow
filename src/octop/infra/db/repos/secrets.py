@@ -13,7 +13,7 @@ class SecretRepo:
         self._db = db
 
     def get(self, k: str) -> bytes | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT v FROM secrets WHERE k = ?", (k,)).fetchone()
         return bytes(r["v"]) if r else None
 

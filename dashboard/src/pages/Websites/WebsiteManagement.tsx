@@ -44,6 +44,8 @@ export default function WebsiteManagement() {
   const { message } = App.useApp();
   const [sites, setSites] = useState<ManagedWebsite[]>([]);
   const [users, setUsers] = useState<WebsiteUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersFailed, setUsersFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<ManagedWebsite>();
@@ -61,12 +63,7 @@ export default function WebsiteManagement() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [rows, people] = await Promise.all([
-        websiteApi.manage(),
-        websiteApi.users(),
-      ]);
-      setSites(rows);
-      setUsers(people);
+      setSites(await websiteApi.manage());
       setFailed(false);
     } catch {
       setFailed(true);
@@ -78,20 +75,40 @@ export default function WebsiteManagement() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!open || visibility !== "selected") return;
+    let active = true;
+    setUsersLoading(true);
+    setUsersFailed(false);
+    void websiteApi
+      .users()
+      .then((people) => {
+        if (active) setUsers(people);
+      })
+      .catch(() => {
+        if (active) setUsersFailed(true);
+      })
+      .finally(() => {
+        if (active) setUsersLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, visibility]);
+
   const edit = (site?: ManagedWebsite) => {
     setEditing(site);
     form.resetFields();
     form.setFieldsValue(site ? { ...defaults, ...site } : defaults);
     setOpen(true);
   };
-  const changed = async () => {
+  const changed = () => {
     window.dispatchEvent(new Event(WEBSITES_CHANGED));
-    await load();
   };
   const save = async (input: WebsiteInput) => {
     setSaving(true);
     try {
-      await websiteApi.save(
+      const site = await websiteApi.save(
         {
           ...input,
           user_ids: input.visibility === "all" ? [] : input.user_ids,
@@ -100,9 +117,20 @@ export default function WebsiteManagement() {
         },
         editing?.website_id,
       );
+      setSites((previous) =>
+        [
+          ...previous.filter((row) => row.website_id !== site.website_id),
+          site,
+        ].sort(
+          (a, b) =>
+            a.sort_order - b.sort_order ||
+            a.name.toLowerCase().localeCompare(b.name.toLowerCase()) ||
+            a.website_id.localeCompare(b.website_id),
+        ),
+      );
       setOpen(false);
       message.success(t("websites.saved"));
-      await changed();
+      changed();
     } catch {
       message.error(t("websites.saveFailed"));
     } finally {
@@ -112,7 +140,10 @@ export default function WebsiteManagement() {
   const remove = async (site: ManagedWebsite) => {
     try {
       await websiteApi.remove(site.website_id);
-      await changed();
+      setSites((previous) =>
+        previous.filter((row) => row.website_id !== site.website_id),
+      );
+      changed();
     } catch {
       message.error(t("websites.saveFailed"));
     }
@@ -146,7 +177,7 @@ export default function WebsiteManagement() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           {t("websites.manage")}
         </Typography.Title>
-        <Button type="primary" onClick={() => edit()}>
+        <Button type="primary" disabled={loading} onClick={() => edit()}>
           {t("websites.add")}
         </Button>
       </div>
@@ -354,6 +385,7 @@ export default function WebsiteManagement() {
             <Form.Item
               name="user_ids"
               label={t("websites.users")}
+              extra={usersFailed ? t("websites.loadFailed") : undefined}
               rules={[
                 {
                   required: true,
@@ -365,6 +397,7 @@ export default function WebsiteManagement() {
             >
               <Select
                 mode="multiple"
+                loading={usersLoading}
                 optionFilterProp="label"
                 options={users.map((u) => ({
                   value: u.id,

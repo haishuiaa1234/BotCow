@@ -229,7 +229,7 @@ class UserManager:
         return self._users.get(username)
 
     def get_by_id(self, user_id: int) -> User | None:
-        for u in self._users.values():
+        for u in tuple(self._users.values()):
             if u.id == user_id:
                 return u
         return None

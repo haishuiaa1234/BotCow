@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("", summary="Health check")
-async def health(server: Any = Depends(get_server)) -> dict[str, Any]:
+def health(server: Any = Depends(get_server)) -> dict[str, Any]:
     """Liveness probe: database reachability, user count, and loaded agents. No auth required."""
     bound = server.database_bound
     users = server.user_manager.count() if server.user_manager is not None else 0

@@ -41,7 +41,9 @@ export default function WebsiteView() {
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refresh();
+    }, 30_000);
     window.addEventListener("focus", refresh);
     window.addEventListener(WEBSITES_CHANGED, refresh);
     return () => {

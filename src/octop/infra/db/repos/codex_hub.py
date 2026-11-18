@@ -213,12 +213,12 @@ class CodexHubRepo:
         return row
 
     def get_team(self, team_id: str) -> CodexTeamRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT * FROM codex_teams WHERE team_id = ?", (team_id,)).fetchone()
         return CodexTeamRow.from_row(r) if r else None
 
     def list_teams_for_user(self, user_id: int) -> list[CodexTeamRow]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT t.* FROM codex_teams t JOIN codex_team_members m "
                 "ON m.team_id = t.team_id WHERE m.user_id = ? ORDER BY t.created_at, t.id",
@@ -248,7 +248,7 @@ class CodexHubRepo:
     # ── members ──────────────────────────────────────────────────────────
 
     def list_members(self, team_id: str) -> list[CodexMemberRow]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 f"{_MEMBER_SELECT} WHERE m.team_id = ? ORDER BY m.created_at, u.username",
                 (team_id,),
@@ -256,7 +256,7 @@ class CodexHubRepo:
         return map_rows(rows, CodexMemberRow)
 
     def get_member(self, team_id: str, user_id: int) -> CodexMemberRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute(
                 f"{_MEMBER_SELECT} WHERE m.team_id = ? AND m.user_id = ?",
                 (team_id, user_id),
@@ -307,7 +307,7 @@ class CodexHubRepo:
         return row
 
     def get_node(self, node_id: str) -> CodexNodeRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT * FROM codex_nodes WHERE node_id = ?", (node_id,)).fetchone()
         return CodexNodeRow.from_row(r) if r else None
 
@@ -319,7 +319,7 @@ class CodexHubRepo:
         return CodexNodeRow.from_row(r) if r else None
 
     def list_nodes(self, team_id: str) -> list[CodexNodeRow]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT * FROM codex_nodes WHERE team_id = ? ORDER BY created_at, id",
                 (team_id,),

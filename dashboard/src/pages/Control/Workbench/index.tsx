@@ -6,11 +6,11 @@ import PageShell from "../../../layouts/PageShell";
 import { usePathTabs } from "../../../hooks/usePathTabs";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import { userCan, userCanAny } from "../../../utils/permissions";
-import TerminalPage from "../Terminal";
-import RemoteBrowserPage from "../RemoteBrowser";
-import CloudHostsPage from "../CloudHosts";
 import styles from "./index.module.less";
 
+const TerminalPage = lazy(() => import("../Terminal"));
+const RemoteBrowserPage = lazy(() => import("../RemoteBrowser"));
+const CloudHostsPage = lazy(() => import("../CloudHosts"));
 const CodexHubPage = lazy(() => import("../../Codex"));
 
 export type WorkbenchTab = "terminal" | "browser" | "cloud" | "codex";
@@ -97,7 +97,9 @@ export default function WorkbenchPage({
             style={{ display: activeTab === "browser" ? "flex" : "none" }}
             aria-hidden={activeTab !== "browser"}
           >
-            <RemoteBrowserPage embedded isVisible={browserVisible} />
+            <Suspense fallback={<Spin />}>
+              <RemoteBrowserPage embedded isVisible={browserVisible} />
+            </Suspense>
           </div>
         )}
         {isMounted("terminal") && (
@@ -106,7 +108,9 @@ export default function WorkbenchPage({
             style={{ display: activeTab === "terminal" ? "flex" : "none" }}
             aria-hidden={activeTab !== "terminal"}
           >
-            <TerminalPage embedded isVisible={terminalVisible} />
+            <Suspense fallback={<Spin />}>
+              <TerminalPage embedded isVisible={terminalVisible} />
+            </Suspense>
           </div>
         )}
         {isMounted("cloud") && (
@@ -115,7 +119,9 @@ export default function WorkbenchPage({
             style={{ display: activeTab === "cloud" ? "flex" : "none" }}
             aria-hidden={activeTab !== "cloud"}
           >
-            <CloudHostsPage isVisible={isVisible && activeTab === "cloud"} />
+            <Suspense fallback={<Spin />}>
+              <CloudHostsPage isVisible={isVisible && activeTab === "cloud"} />
+            </Suspense>
           </div>
         )}
         {isMounted("codex") && (

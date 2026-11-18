@@ -196,6 +196,8 @@ def _row_dict(
     owner_username: str | None = None,
     bootstrap_pending: bool | None = None,
     server: Any | None = None,
+    share_targets: tuple[list[int], list[str]] | None = None,
+    group_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     cfg = parse_config_json(row.config_json)
     public_cfg = {
@@ -244,7 +246,9 @@ def _row_dict(
         **agent_runtime_values(cfg),
     }
     if server is not None:
-        shared_user_ids, shared_role_ids = share_target_ids(server, row.agent_id)
+        shared_user_ids, shared_role_ids = (
+            share_targets if share_targets is not None else share_target_ids(server, row.agent_id)
+        )
         payload["shared_user_ids"] = shared_user_ids
         payload["shared_role_ids"] = shared_role_ids
     if payload["kind"] == "team":
@@ -263,13 +267,14 @@ def _row_dict(
                 RESOURCE_EXPERT,
                 row.agent_id,
                 shared=payload["is_shared"],
+                group_ids=group_ids,
             )
         )
     return payload
 
 
 @router.get("", summary="List agents")
-async def list_agents(
+def list_agents(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
     scope: Literal["mine", "all"] = Query(
@@ -294,39 +299,38 @@ async def list_agents(
     registry = server.app_runtime.agent_registry
     if scope == "all":
         rows = registry.list_rows()
-        user_ids = {r.user_id for r in rows if r.user_id is not None}
-        username_by_id: dict[int, str] = {}
-        for uid in user_ids:
-            owner = server.services.user_repo.get(uid)
-            if owner is not None:
-                username_by_id[uid] = owner.username
-        payloads = [
-            _row_dict(
-                r,
-                viewer_user_id=user.id,
-                owner_username=username_by_id.get(r.user_id) if r.user_id is not None else None,
-                bootstrap_pending=_bootstrap_pending_for(server, r.agent_id),
-                server=server,
-            )
-            for r in rows
-        ]
-        return _attach_unread_counts(server, user.id, payloads)
+    else:
+        owned = registry.list_agents(user.id)
+        shared = server.services.agent_repo.list_shared(
+            exclude_user_id=user.id,
+            user_id=user.id,
+            role_id=user.role,
+            viewer_user_id=None if user.is_admin else user.id,
+        )
+        rows = list({row.agent_id: row for row in [*shared, *owned]}.values())
+    if not rows:
+        return []
 
-    owned = registry.list_agents(user.id)
-    shared = server.services.agent_repo.list_shared(
-        exclude_user_id=user.id,
-        user_id=user.id,
-        role_id=user.role,
-        viewer_user_id=None if user.is_admin else user.id,
-    )
-    rows = list({row.agent_id: row for row in [*shared, *owned]}.values())
-    owner_username_by_id: dict[int, str] = {user.id: user.username}
-    for row in shared:
-        if row.user_id is None or row.user_id in owner_username_by_id:
-            continue
-        owner = server.services.user_repo.get(row.user_id)
+    usernames: dict[int, str] = {user.id: user.username} if scope == "mine" else {}
+    owner_ids = {row.user_id for row in rows if row.user_id is not None}
+    for owner_id in owner_ids - usernames.keys():
+        owner = server.services.user_repo.get(owner_id)
         if owner is not None:
-            owner_username_by_id[row.user_id] = owner.username
+            usernames[owner_id] = owner.username
+
+    share_targets_by_agent: dict[str, tuple[list[int], list[str]]] = {}
+    for target in server.services.agent_share_target_repo.list_for_agents(
+        [row.agent_id for row in rows]
+    ):
+        users, roles = share_targets_by_agent.setdefault(target.agent_id, ([], []))
+        if target.target_type == "user":
+            users.append(int(target.target_id))
+        elif target.target_type == "role":
+            roles.append(target.target_id)
+    grants = server.services.repos.resource_group_grant_repo
+    group_ids_by_agent = (
+        grants.group_ids_by_resource(RESOURCE_EXPERT) if any(r.is_shared for r in rows) else {}
+    )
     return _attach_unread_counts(
         server,
         user.id,
@@ -334,11 +338,11 @@ async def list_agents(
             _row_dict(
                 r,
                 viewer_user_id=user.id,
-                owner_username=(
-                    owner_username_by_id.get(r.user_id) if r.user_id is not None else None
-                ),
-                bootstrap_pending=_bootstrap_pending_for(server, r.agent_id),
+                owner_username=(usernames.get(r.user_id) if r.user_id is not None else None),
+                bootstrap_pending=not registry.is_bootstrapped(r.agent_id, row=r),
                 server=server,
+                share_targets=share_targets_by_agent.get(r.agent_id, ([], [])),
+                group_ids=group_ids_by_agent.get(r.agent_id, set()),
             )
             for r in rows
         ],

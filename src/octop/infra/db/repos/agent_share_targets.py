@@ -32,11 +32,17 @@ class AgentShareTargetRepo:
         self._db = db
 
     def list_for_agent(self, agent_id: str) -> list[AgentShareTargetRow]:
-        with self._db.connect() as conn:
+        return self.list_for_agents([agent_id])
+
+    def list_for_agents(self, agent_ids: list[str]) -> list[AgentShareTargetRow]:
+        if not agent_ids:
+            return []
+        placeholders = ",".join("?" for _ in agent_ids)
+        with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT * FROM agent_share_targets WHERE agent_id = ? "
+                f"SELECT * FROM agent_share_targets WHERE agent_id IN ({placeholders}) "  # noqa: S608
                 "ORDER BY CASE target_type WHEN 'user' THEN 0 ELSE 1 END, target_id",
-                (agent_id,),
+                tuple(agent_ids),
             ).fetchall()
         return map_rows(rows, AgentShareTargetRow)
 

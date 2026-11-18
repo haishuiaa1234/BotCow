@@ -70,7 +70,10 @@ describe("website SSO administration", () => {
   });
 
   it("edits and preserves the opt-in authentication mode and callback", async () => {
-    vi.mocked(websiteApi.save).mockResolvedValue(site);
+    vi.mocked(websiteApi.save).mockResolvedValue({
+      ...site,
+      name: "Updated App",
+    });
     render(
       <App>
         <WebsiteManagement />
@@ -82,6 +85,7 @@ describe("website SSO administration", () => {
     expect(await screen.findByLabelText("websites.ssoCallback")).toHaveValue(
       site.sso_callback_url,
     );
+    expect(websiteApi.users).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "websites.save" }));
     await waitFor(() =>
       expect(websiteApi.save).toHaveBeenCalledWith(
@@ -92,6 +96,23 @@ describe("website SSO administration", () => {
         "app-one",
       ),
     );
+    expect(await screen.findByText("Updated App")).toBeInTheDocument();
+    expect(websiteApi.manage).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads audience candidates when editing a site with selected users", async () => {
+    vi.mocked(websiteApi.manage).mockResolvedValue([
+      { ...site, visibility: "selected", user_ids: [1] },
+    ]);
+    render(
+      <App>
+        <WebsiteManagement />
+      </App>,
+    );
+    const edit = await screen.findByRole("button", { name: "websites.edit" });
+    expect(websiteApi.users).not.toHaveBeenCalled();
+    fireEvent.click(edit);
+    await waitFor(() => expect(websiteApi.users).toHaveBeenCalled());
   });
 
   it("requires confirmation and removes the generated secret after closing", async () => {

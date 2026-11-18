@@ -118,7 +118,7 @@ class SessionRepo:
         self._db = db
 
     def get(self, session_key: str) -> SessionRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute(
                 "SELECT * FROM sessions WHERE session_key = ?", (session_key,)
             ).fetchone()
@@ -295,7 +295,7 @@ class SessionRepo:
         if not agent_ids:
             return {}
         placeholders = sql_in_placeholders(len(agent_ids))
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 f"SELECT agent_id, SUM(unread_count) AS total FROM sessions "
                 f"WHERE user_id = ? AND agent_id IN ({placeholders}) "
@@ -308,7 +308,7 @@ class SessionRepo:
         if not thread_ids:
             return {}
         placeholders = sql_in_placeholders(len(thread_ids))
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 f"SELECT thread_id, SUM(unread_count) AS unread_count FROM sessions "
                 f"WHERE thread_id IN ({placeholders}) AND unread_count > 0 "

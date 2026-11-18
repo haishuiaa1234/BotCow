@@ -16,14 +16,14 @@ class WebsiteRepo:
         self._db = db
 
     def list_values(self) -> list[str]:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT value FROM settings WHERE key LIKE ?", (_PREFIX + "%",)
             ).fetchall()
         return [str(row["value"]) for row in rows]
 
     def get(self, website_id: str) -> str | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             row = conn.execute(
                 "SELECT value FROM settings WHERE key = ?", (_PREFIX + website_id,)
             ).fetchone()

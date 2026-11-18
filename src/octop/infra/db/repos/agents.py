@@ -186,7 +186,7 @@ class AgentRepo:
         return agent_id
 
     def get(self, agent_id: str) -> AgentRow | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
         return AgentRow.from_row(r) if r else None
 
@@ -195,7 +195,7 @@ class AgentRepo:
         if not include_disabled:
             sql += " AND enabled = 1"
         sql += " ORDER BY created_at ASC, id ASC"
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(sql, (user_id,)).fetchall()
         return map_rows(rows, AgentRow)
 
@@ -222,7 +222,7 @@ class AgentRepo:
         if not include_disabled:
             sql += " WHERE enabled = 1"
         sql += " ORDER BY created_at ASC, id ASC"
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(sql).fetchall()
         return map_rows(rows, AgentRow)
 
@@ -279,7 +279,7 @@ class AgentRepo:
             sql += " AND (a.user_id IS NULL OR a.user_id != ?)"
             params.append(exclude_user_id)
         sql += " ORDER BY a.created_at ASC, a.id ASC"
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(sql, params).fetchall()
         return map_rows(rows, AgentRow)
 

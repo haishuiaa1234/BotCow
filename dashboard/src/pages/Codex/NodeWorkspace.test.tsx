@@ -820,7 +820,10 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
   it("opens files and git for the session's workspace", async () => {
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Web app"));
-    fireEvent.click(await screen.findByText("Fix the login bug"));
+    const session = await screen.findByRole("button", {
+      name: /Fix the login bug/,
+    });
+    fireEvent.keyDown(session, { key: "Enter" });
     await screen.findByText("please fix");
 
     fireEvent.click(screen.getByText("codexHub.tab.files"));

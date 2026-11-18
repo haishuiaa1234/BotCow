@@ -6,6 +6,7 @@ to ``/setup``.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -33,7 +34,11 @@ def install(app: Any, server: Any) -> None:
             open_exact.extend(("/api/docs", "/api/openapi.json"))
         if path in open_exact or any(path.startswith(p) for p in _OPEN_PREFIXES):
             return await call_next(request)
-        if server.user_manager is None or server.user_manager.count() == 0:
+        users = server.user_manager
+        if (
+            users is None
+            or await asyncio.get_running_loop().run_in_executor(None, users.count) == 0
+        ):
             return JSONResponse(
                 status_code=503,
                 content={"setup_required": True},

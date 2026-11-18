@@ -9,6 +9,7 @@ attached as ``X-Octop-Access-Token`` on the response.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -48,8 +49,11 @@ def install(app: Any, server: Any) -> None:
             authorization=request.headers.get("authorization"),
             access_token=request.query_params.get("access_token"),
         )
+        loop = asyncio.get_running_loop()
         try:
-            request.state.octop_user = authenticate_request(request, server)
+            request.state.octop_user = await loop.run_in_executor(
+                None, authenticate_request, request, server
+            )
         except OctopError as exc:
             # Middleware returns directly (skips FastAPI exception handlers).
             if exc.status >= 500:
@@ -66,7 +70,14 @@ def install(app: Any, server: Any) -> None:
         response = await call_next(request)
         if raw is not None:
             try:
-                renewed = maybe_sliding_renew_token(server, raw, request.state.octop_user)
+                renewed = await loop.run_in_executor(
+                    None,
+                    maybe_sliding_renew_token,
+                    server,
+                    raw,
+                    request.state.octop_user,
+                    getattr(request.state, "octop_verified_expiration", None),
+                )
             except OctopError:
                 renewed = None
             if renewed:

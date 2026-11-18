@@ -6,11 +6,13 @@ import {
   type WebsiteLink,
 } from "../../api/modules/websites";
 
+const EMPTY_LINKS: WebsiteLink[] = [];
+
 /** Revalidate on focus and every 30s so permission changes reach open dashboards. */
 export function useWebsites(): WebsiteLink[] {
   const userId = useCurrentUser()?.id;
   const [state, setState] = useState<{ userId?: number; links: WebsiteLink[] }>(
-    { links: [] },
+    { links: EMPTY_LINKS },
   );
   useEffect(() => {
     if (!userId) return;
@@ -20,13 +22,28 @@ export function useWebsites(): WebsiteLink[] {
       const current = ++sequence;
       try {
         const links = await websiteApi.list();
-        if (alive && current === sequence) setState({ userId, links });
+        if (alive && current === sequence) {
+          setState((prev) =>
+            prev.userId === userId &&
+            JSON.stringify(prev.links) === JSON.stringify(links)
+              ? prev
+              : { userId, links },
+          );
+        }
       } catch {
-        if (alive && current === sequence) setState({ userId, links: [] });
+        if (alive && current === sequence) {
+          setState((prev) =>
+            prev.userId === userId && prev.links.length === 0
+              ? prev
+              : { userId, links: EMPTY_LINKS },
+          );
+        }
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refresh();
+    }, 30_000);
     window.addEventListener("focus", refresh);
     window.addEventListener(WEBSITES_CHANGED, refresh);
     return () => {
@@ -36,5 +53,5 @@ export function useWebsites(): WebsiteLink[] {
       window.removeEventListener(WEBSITES_CHANGED, refresh);
     };
   }, [userId]);
-  return state.userId === userId ? state.links : [];
+  return state.userId === userId ? state.links : EMPTY_LINKS;
 }

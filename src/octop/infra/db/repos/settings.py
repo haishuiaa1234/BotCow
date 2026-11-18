@@ -12,7 +12,7 @@ class SettingsRepo:
         self._db = db
 
     def get(self, key: str) -> str | None:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             r = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return r["value"] if r else None
 

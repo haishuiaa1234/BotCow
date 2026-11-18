@@ -132,7 +132,10 @@ def _decode(server: OctopServer, token: str) -> dict[str, Any]:
 
 
 def resolve_user_from_token(server: OctopServer, token: str) -> User:
-    payload = _decode(server, token)
+    return _resolve_user_from_claims(server, _decode(server, token))
+
+
+def _resolve_user_from_claims(server: OctopServer, payload: dict[str, Any]) -> User:
     try:
         purpose = token_purpose(payload)
     except InvalidToken as exc:
@@ -164,13 +167,19 @@ def resolve_user_from_token(server: OctopServer, token: str) -> User:
     return user
 
 
-def maybe_sliding_renew_token(server: OctopServer, token: str, user: User) -> str | None:
+def maybe_sliding_renew_token(
+    server: OctopServer, token: str, user: User, verified_expiration: int | None = None
+) -> str | None:
     """Return a fresh access token when ``token`` is past the sliding renew threshold.
 
     Threshold is two-thirds of ``access_token_ttl_seconds`` remaining. Active clients
     that pick up ``ACCESS_TOKEN_RESPONSE_HEADER`` stay signed in without re-login.
     """
     assert server.services is not None
+    ttl = int(server.services.config.access_token_ttl_seconds)
+    threshold = max(1, int(ttl * _SLIDING_RENEW_REMAINING_FRACTION))
+    if verified_expiration is not None and verified_expiration - int(time.time()) >= threshold:
+        return None
     payload = _decode(server, token)
     try:
         purpose = token_purpose(payload)
@@ -182,9 +191,7 @@ def maybe_sliding_renew_token(server: OctopServer, token: str, user: User) -> st
         row = server.services.user_repo.get(user.id)
         if row is not None and int(row.mfa_version) != 0:
             return None
-    ttl = int(server.services.config.access_token_ttl_seconds)
     remaining = int(payload["exp"]) - int(time.time())
-    threshold = max(1, int(ttl * _SLIDING_RENEW_REMAINING_FRACTION))
     if remaining >= threshold:
         return None
     secret = server.services.secret_repo.get("jwt")
@@ -212,7 +219,12 @@ def authenticate_request(request: Request, server: OctopServer) -> User:
     )
     if not raw:
         raise OctopError(ErrorCode.AUTH_FAILED, "missing credentials")
-    return resolve_user_from_token(server, raw)
+    payload = _decode(server, raw)
+    user = _resolve_user_from_claims(server, payload)
+    expiration = payload.get("exp")
+    if expiration is not None:
+        request.state.octop_verified_expiration = int(expiration)
+    return user
 
 
 async def current_user(

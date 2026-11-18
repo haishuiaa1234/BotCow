@@ -61,7 +61,7 @@ class ThreadMessageRepo:
         self._db = db
 
     def head(self, thread_id: str) -> int:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             row = conn.execute(
                 "SELECT COALESCE(MAX(seq),0) FROM thread_messages WHERE thread_id=?", (thread_id,)
             ).fetchone()
@@ -78,7 +78,7 @@ class ThreadMessageRepo:
         if not ids:
             return set()
         placeholders = ",".join("?" for _ in ids)
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             rows = conn.execute(
                 f"SELECT DISTINCT thread_id FROM thread_messages "  # noqa: S608 - placeholders only
                 f"WHERE thread_id IN ({placeholders})",
@@ -97,7 +97,7 @@ class ThreadMessageRepo:
         return [ThreadMessageRow.from_row(row) for row in rows]
 
     def projection_status(self, thread_id: str) -> str:
-        with self._db.connect() as conn:
+        with self._db.read() as conn:
             row = conn.execute(
                 "SELECT status FROM thread_history_projection WHERE thread_id = ?",
                 (thread_id,),

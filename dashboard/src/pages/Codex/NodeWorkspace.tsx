@@ -1672,6 +1672,14 @@ export default function NodeWorkspace({
   /** One session row; `project` is set when listed under a project. */
   const renderThread = (thread: ThreadSummary, project: string | null) => {
     const pending = requests.filter((r) => r.thread_id === thread.id).length;
+    const select = () => {
+      if (project) setWorkspace(project);
+      setLocalThreads((prev) =>
+        prev.some((row) => row.id === thread.id) ? prev : [...prev, thread],
+      );
+      setTab("chat");
+      void openThread(thread.id);
+    };
     return (
       <div
         key={thread.id}
@@ -1682,13 +1690,9 @@ export default function NodeWorkspace({
             ? `${styles.sessionItem} ${styles.sessionActive}`
             : styles.sessionItem
         }
-        onClick={() => {
-          if (project) setWorkspace(project);
-          setTab("chat");
-          void openThread(thread.id);
-        }}
+        onClick={select}
         onKeyDown={(e) => {
-          if (e.key === "Enter") void openThread(thread.id);
+          if (e.key === "Enter" && e.target === e.currentTarget) select();
         }}
       >
         <MessageSquare size={12} className={styles.sessionIcon} />

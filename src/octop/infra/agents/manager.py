@@ -1604,12 +1604,12 @@ class AgentManager:
             self.persist_harness_config(agent_id, new_cfg)
         return out
 
-    def is_bootstrapped(self, agent_id: str) -> bool:
+    def is_bootstrapped(self, agent_id: str, *, row: AgentRow | None = None) -> bool:
         """Whether onboarding has completed for a running agent."""
         from octop.infra.agents.teams import is_team_agent  # noqa: PLC0415
 
         # Team hosts skip BOOTSTRAP.md; they are ready as soon as the row exists.
-        if is_team_agent(self.get_row(agent_id)):
+        if is_team_agent(row if row is not None else self.get_row(agent_id)):
             return True
         try:
             agent = self.get_agent(agent_id)

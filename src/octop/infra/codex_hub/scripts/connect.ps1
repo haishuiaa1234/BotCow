@@ -8,6 +8,25 @@
 # Afterwards: %USERPROFILE%\.octop-codex\restart.cmd / stop.cmd / connector.log
 
 & {
+    param([scriptblock]$install)
+
+    $server = $env:OCTOP_CODEX_SERVER
+    $token = $env:OCTOP_CODEX_TOKEN
+    if (-not $server -or -not $token) { throw 'OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN are required' }
+    $server = $server.TrimEnd('/')
+    $dir = Join-Path $env:USERPROFILE '.octop-codex'
+    New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
+    try {
+        $installLock = [IO.File]::Open((Join-Path $dir 'install.lock'), 'OpenOrCreate', 'Write', 'None')
+    } catch {
+        throw "Could not lock the Codex connector installation. If another setup is running, wait for it to finish. $_"
+    }
+    try {
+        & $install
+    } finally {
+        $installLock.Dispose()
+    }
+} {
     # Native tools write progress to stderr; under 'Stop' PowerShell 5.1 would
     # turn that into terminating errors, so exit codes are checked explicitly.
     $ErrorActionPreference = 'Continue'
@@ -39,30 +58,41 @@
     }
 
     function Stop-Connector {
+        param($dir, $taskName)
+
         # This install's connector (matched by its full path) and the codex
         # app-server it spawned, so their files are not in use. Children are
         # collected first: ending the task does not end them.
         $target = Join-Path $dir 'octop_codex_connector.py'
-        $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-        $ids = @($all | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -and $_.CommandLine.Contains($target) } |
+        $pattern = '^\s*(?:"[^"]+"|\S+)\s+"?' + [regex]::Escape($target) + '"?(?=\s|$)'
+        $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+        $ids = @($all | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match $pattern } |
             ForEach-Object { $_.ProcessId })
         for ($i = 0; $i -lt $ids.Count; $i++) {
-            $ids += @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] } | ForEach-Object { $_.ProcessId })
+            $ids += @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] -and $_.ProcessId -notin $ids } |
+                ForEach-Object { $_.ProcessId })
         }
-        schtasks /End /TN 'OctopCodexConnector' *> $null
-        foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        $processes = if ($ids.Count) { @(Get-Process -Id $ids -ErrorAction SilentlyContinue) }
+        schtasks /End /TN $taskName *> $null
+        if ($processes) {
+            Stop-Process -InputObject $processes -Force -ErrorAction SilentlyContinue
+            try {
+                Wait-Process -InputObject $processes -Timeout 10 -ErrorAction Stop
+            } catch {
+                throw "Could not stop the previous Codex connector. $_"
+            }
+        }
     }
     function Version-Of($text) {
         if ("$text" -match '(\d+)\.(\d+)\.(\d+)') { return [version]$Matches[0] }
         return $null
     }
 
-    $server = $env:OCTOP_CODEX_SERVER
-    $token = $env:OCTOP_CODEX_TOKEN
-    if (-not $server -or -not $token) { Fail 'OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN are required' }
-    $server = $server.TrimEnd('/')
-    $dir = Join-Path $env:USERPROFILE '.octop-codex'
-    New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
+    $taskName = 'OctopCodexConnector'
+    $script = Join-Path $dir 'octop_codex_connector.py'
+    $download = "$script.download"
+    # Fetch the replacement before stopping the old copy, even for a CLI upgrade.
+    Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/connector.py" -OutFile $download -ErrorAction Stop
 
     # 1. Codex CLI
     if (-not (Have codex)) {
@@ -84,7 +114,7 @@
             $latest = Version-Of (cmd /c "npm view @openai/codex version 2>nul")
             if ($current -and $latest -and $current -lt $latest) {
                 Say "Updating Codex CLI $current -> $latest"
-                Stop-Connector
+                Stop-Connector $dir $taskName
                 npm install -g @openai/codex@latest
                 if ($LASTEXITCODE -ne 0) { Say "Could not update Codex CLI (close any running codex and run this again); continuing with $current." }
                 Refresh-Path
@@ -120,8 +150,6 @@
 
     # 4. Background service. The token lives in connector.json (only this
     #    user can read it), never on the process command line.
-    $taskName = 'OctopCodexConnector'
-    $script = Join-Path $dir 'octop_codex_connector.py'
     $config = Join-Path $dir 'connector.json'
     $log = Join-Path $dir 'connector.log'
     $pythonw = Join-Path $dir 'venv\Scripts\pythonw.exe'
@@ -129,10 +157,8 @@
     if (-not $startupDir) { $startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
     $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
 
-    # Stop an older copy first so its files are not in use.
-    Stop-Connector
-
-    Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/connector.py" -OutFile $script -ErrorAction Stop
+    Stop-Connector $dir $taskName
+    Move-Item -LiteralPath $download -Destination $script -Force -ErrorAction Stop
     # npm also installs codex.ps1, which PowerShell prefers; Python needs codex.cmd/.exe.
     $codexBin = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1).Source
@@ -167,26 +193,22 @@
 
     $killPs1 = Join-Path $dir 'kill-connector.ps1'
     Set-Content -Path $killPs1 -Encoding UTF8 -Value @(
-        "`$target = '$($script -replace "'", "''")'",
-        "Get-CimInstance Win32_Process -Filter `"Name like 'python%'`" |",
-        "    Where-Object { `$_.CommandLine -and `$_.CommandLine.Contains(`$target) } |",
-        "    ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        "function Stop-Connector { ${function:Stop-Connector} }",
+        "Stop-Connector `$PSScriptRoot '$taskName'"
     )
     $kill = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$killPs1`""
     Set-Content -Path (Join-Path $dir 'restart.cmd') -Encoding ASCII -Value @(
         '@echo off',
-        "schtasks /End /TN $taskName >nul 2>&1",
-        $kill,
+        "$kill || exit /b 1",
         "schtasks /Run /TN $taskName >nul 2>&1 || start `"`" `"$pythonw`" $argLine",
         'echo Octop Codex connector restarted in the background.',
         'ping -n 4 127.0.0.1 >nul'
     )
     Set-Content -Path (Join-Path $dir 'stop.cmd') -Encoding ASCII -Value @(
         '@echo off',
-        "schtasks /End /TN $taskName >nul 2>&1",
+        "$kill || exit /b 1",
         "schtasks /Delete /TN $taskName /F >nul 2>&1",
         "del `"$startup`" >nul 2>&1",
-        $kill,
         'echo Octop Codex connector stopped and removed from startup.',
         'pause'
     )
@@ -210,6 +232,9 @@
     $how = if ($registered) { 'starts automatically when you sign in to Windows' } else { 'starts from the Startup folder' }
     Say "It $how. You can close this window."
     Say "Stop: $dir\stop.cmd    Restart: $dir\restart.cmd"
+
+    # The connector is running. Another launch may replace it while the dialog is open.
+    $installLock.Dispose()
 
     # Confirm in a dialog; the launcher window closes once it is dismissed.
     # Chinese is \u-escaped: PowerShell 5.1 reads a BOM-less file as ANSI.
