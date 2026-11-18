@@ -120,6 +120,8 @@
   border-radius: 16px 16px 4px 16px;
   background: var(--fn-bg-secondary);
   margin-left: auto;
+  margin-top: 12px;
+  margin-bottom: 20px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 
@@ -142,10 +144,60 @@
   }
 }
 
-.userText {
-  display: block;
-  white-space: pre-wrap;
+.userContent {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.userContentCollapsed {
+  max-height: 320px;
+  overflow: hidden;
+}
+
+.userContent .userMarkdown {
+  font-size: 14px;
+  line-height: 1.6;
+
+  p {
+    white-space: pre-wrap;
+  }
+
+  pre {
+    white-space: pre;
+    overflow-x: auto;
+  }
+}
+
+.userReplies {
+  margin: 0;
+
+  > div + div {
+    margin-top: 12px;
+  }
+
+  dt {
+    color: var(--fn-text-secondary);
+    margin-bottom: 4px;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.userExpand {
+  display: block;
+  border: 0;
+  padding: 6px 0 0;
+  background: transparent;
+  color: var(--fn-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--fn-text-primary);
+  }
 }
 
 .agentBlock {

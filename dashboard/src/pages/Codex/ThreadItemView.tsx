@@ -18,6 +18,7 @@ import Markdown from "../../components/Markdown/LazyMarkdown";
 import { DiffLines, DiffStat } from "./DiffView";
 import { fileName, mimeType, splitDiff, splitFileCitations } from "./chatUtils";
 import FileCitation from "./FileCitation";
+import UserMessageContent from "./UserMessageContent";
 import styles from "./index.module.less";
 
 /** One app-server ThreadItem (shape varies by `type`). */
@@ -192,7 +193,7 @@ export default function ThreadItemView({
               </div>
             </Image.PreviewGroup>
           )}
-          {text && <Text className={styles.userText}>{text}</Text>}
+          {text && <UserMessageContent text={text} onOpenFile={onOpenFile} />}
           {onUserAction && typeof item[TURN_ID] === "string" && (
             <div className={styles.userActions}>
               <Tooltip title={t("codexHub.message.edit")}>

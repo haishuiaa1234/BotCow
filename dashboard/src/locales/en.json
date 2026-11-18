@@ -8349,6 +8349,8 @@
     },
     "message": {
       "edit": "Edit and resend",
+      "showMore": "Show more",
+      "showLess": "Show less",
       "fork": "Fork from here",
       "editTitle": "Go back to this message?",
       "editHint": "This message and everything after it are removed from the session and the text is put back in the box. Files Codex already changed are not restored.",
