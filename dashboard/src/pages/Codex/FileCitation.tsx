@@ -10,13 +10,10 @@ import {
   Presentation,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  base64ToBytes,
-  type CodexNodeSession,
-} from "../../api/modules/codexHub";
+import { type CodexNodeSession } from "../../api/modules/codexHub";
 import { message } from "@/utils/antdMessage";
-import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
-import { fileName, mimeType } from "./chatUtils";
+import { fileName } from "./chatUtils";
+import { downloadCodexFile } from "./downloadFile";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
@@ -67,12 +64,7 @@ export default function FileCitation({
     if (!session) return;
     setBusy(true);
     try {
-      const res = await session.call<{ dataBase64?: string }>(
-        "fs/readFile",
-        threadId ? { path, octopThreadId: threadId } : { path },
-      );
-      const bytes = new Uint8Array(base64ToBytes(res?.dataBase64 ?? ""));
-      await saveBlobAsFile(new Blob([bytes], { type: mimeType(path) }), name);
+      await downloadCodexFile(session, path, threadId);
     } catch (err) {
       message.error(err instanceof Error ? err.message : t("codexHub.failed"));
     } finally {

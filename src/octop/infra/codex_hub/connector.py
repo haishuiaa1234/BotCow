@@ -10,6 +10,7 @@ apart from:
 * optional ``workspace_roots``: ``cwd`` / file paths sent from the web must
   stay under them; read-only file calls may also reach the working directory
   of a thread app-server has reported (e.g. one started in the Codex app);
+  Exact-file reads of thread citations verified by the hub are also allowed;
 * server→client requests (approvals) are replayed after a reconnect until
   answered, so a dropped socket never strands a running turn.
 """
@@ -42,7 +43,8 @@ logger = logging.getLogger(__name__)
 #    reconnect within a second after a server restart.
 # 4: with workspace roots, read-only file calls also reach known thread directories.
 # 5: verbatim (``\\?\D:\...``) Windows paths compare like plain ones.
-CONNECTOR_VERSION = "5"
+# 6: exact-file read grants for thread citations validated by the hub.
+CONNECTOR_VERSION = "6"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -430,12 +432,23 @@ class CodexConnector:
 
     def _check_cwd(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         method = msg.get("method")
-        if not self._roots or method is None:
+        if method is None:
             return None
         params = msg.get("params")
         if not isinstance(params, dict):
             params = {}
             msg["params"] = params
+        cited_path = params.pop("octopCitedPath", None)
+        if not self._roots:
+            return None
+        # Sent only after the hub checks the actual thread history. This is
+        # scoped to one exact file and cannot authorize writes or directories.
+        if (
+            method in {"fs/readFile", "fs/getMetadata"}
+            and isinstance(cited_path, str)
+            and cited_path == params.get("path")
+        ):
+            return None
         if method in _PATH_METHODS:
             paths = [params.get("path")]
         elif method == "fuzzyFileSearch":

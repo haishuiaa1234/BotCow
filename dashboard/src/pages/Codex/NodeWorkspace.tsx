@@ -58,6 +58,7 @@ import ChatComposer, {
   type UploadFile,
 } from "./ChatComposer";
 import FilePreview from "./FilePreview";
+import { downloadCodexFile } from "./downloadFile";
 import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
 import { ShareThreadModal } from "./ShareDialogs";
@@ -1000,15 +1001,16 @@ export default function NodeWorkspace({
     }
   };
 
-  const openFile = useCallback(
+  const resolveFile = useCallback(
     (href: string) => {
       const base =
         threads.find((x) => x.id === threadId)?.cwd ||
         cwd.trim() ||
         (workspace !== ALL_WORKSPACES ? workspace : null);
       const ref = parseFileRef(href, base);
-      if (ref) setPreview(ref);
-      else message.warning(t("codexHub.preview.unresolved", { path: href }));
+      if (!ref)
+        message.warning(t("codexHub.preview.unresolved", { path: href }));
+      return ref;
     },
     [threads, threadId, cwd, workspace, t],
   );
@@ -1024,6 +1026,22 @@ export default function NodeWorkspace({
     );
     return res?.dataBase64 ?? "";
   }, []);
+
+  const openFile = (href: string) => {
+    const ref = resolveFile(href);
+    if (ref) setPreview(ref);
+  };
+
+  const downloadFile = async (href: string) => {
+    const ref = resolveFile(href);
+    const current = sessionRef.current;
+    if (!ref || !current) return;
+    try {
+      await downloadCodexFile(current, ref.path, threadId);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t("codexHub.failed"));
+    }
+  };
 
   const interrupt = async () => {
     const session = sessionRef.current;
@@ -1302,7 +1320,9 @@ export default function NodeWorkspace({
                     key={`process-${processKey}`}
                     items={processGroups.get(processKey) ?? [item]}
                     session={session}
+                    threadId={threadId}
                     onOpenFile={openFile}
+                    onDownloadFile={(href) => void downloadFile(href)}
                     isStreaming={processIsStreaming(processKey, runningTurn)}
                   />
                 );
@@ -1314,6 +1334,7 @@ export default function NodeWorkspace({
                   session={session}
                   threadId={threadId}
                   onOpenFile={openFile}
+                  onDownloadFile={(href) => void downloadFile(href)}
                   onUserAction={canOperate ? onUserAction : undefined}
                 />
               );

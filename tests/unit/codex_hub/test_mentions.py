@@ -36,6 +36,13 @@ def test_mentioned_relative_to_thread_cwd() -> None:
     assert not mentioned("/home/me/shared/config.yaml", texts, [])
 
 
+def test_mentioned_url_encoded_chinese_path() -> None:
+    assert mentioned(
+        "D:/验收GENESIS/环化 DNB.pdf",
+        ["[报告](file:///D:/%E9%AA%8C%E6%94%B6GENESIS/%E7%8E%AF%E5%8C%96%20DNB.pdf)"],
+    )
+
+
 class _Node:
     def __init__(self, paginated: bool = False) -> None:
         self.calls: list[str] = []

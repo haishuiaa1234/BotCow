@@ -153,6 +153,7 @@ export default function ThreadItemView({
   item,
   session,
   onOpenFile,
+  onDownloadFile,
   onUserAction,
   threadId,
 }: {
@@ -162,6 +163,7 @@ export default function ThreadItemView({
   threadId?: string | null;
   /** Open a file link / path from this item in the preview drawer. */
   onOpenFile?: (href: string) => void;
+  onDownloadFile?: (href: string) => void;
   /** Fork from / edit and resend a user message (needs its turn id). */
   onUserAction?: (action: UserMessageAction, item: CodexItem) => void;
 }) {
@@ -234,6 +236,7 @@ export default function ThreadItemView({
                 className={styles.agentMarkdown}
                 content={part.text}
                 onLocalLinkClick={onOpenFile}
+                onLocalLinkDownload={onDownloadFile}
               />
             ),
           )}
@@ -249,6 +252,7 @@ export default function ThreadItemView({
             className={styles.agentMarkdown}
             content={str(item.text)}
             onLocalLinkClick={onOpenFile}
+            onLocalLinkDownload={onDownloadFile}
           />
         </div>
       );
@@ -411,6 +415,7 @@ export default function ThreadItemView({
             className={styles.agentMarkdown}
             content={str(item.review)}
             onLocalLinkClick={onOpenFile}
+            onLocalLinkDownload={onDownloadFile}
           />
         </div>
       );

@@ -16,6 +16,7 @@ import {
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { getDocKind } from "../../utils/docKind";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+import { message } from "@/utils/antdMessage";
 import { fileName, mimeType, previewKind, type FileRef } from "./chatUtils";
 import { useRequirementPool } from "./requirementPool";
 import styles from "./index.module.less";
@@ -104,10 +105,14 @@ export default function FilePreview({
     () => (blob ? Promise.resolve(blob) : Promise.reject(new Error("empty"))),
     [blob],
   );
-  const download = useCallback(
-    () => (blob ? saveBlobAsFile(blob, fileName(path)) : undefined),
-    [blob, path],
-  );
+  const download = useCallback(async () => {
+    if (!blob) return;
+    try {
+      await saveBlobAsFile(blob, fileName(path));
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t("codexHub.failed"));
+    }
+  }, [blob, path, t]);
 
   useEffect(
     () => () => {
@@ -219,12 +224,11 @@ export default function FilePreview({
               )}
             </Button>
           )}
-          {blobUrl && (
+          {blob && (
             <Button
               size="small"
               icon={<Download size={14} />}
-              href={blobUrl}
-              download={fileName(path)}
+              onClick={() => void download()}
             >
               {t("codexHub.preview.download")}
             </Button>

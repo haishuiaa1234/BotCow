@@ -13,6 +13,10 @@ import type {
 } from "../../api/modules/codexHub";
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+const saveDownload = vi.hoisted(() =>
+  vi.fn(async (_blob: Blob, _name: string) => {}),
+);
+vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: saveDownload }));
 const responds: Array<{ id: string; answer: unknown }> = [];
 const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
@@ -311,6 +315,7 @@ const expandProcessSummary = () => {
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    saveDownload.mockClear();
     calls.length = 0;
     responds.length = 0;
     gits.length = 0;
@@ -722,6 +727,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       }),
     );
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "common.download" }),
+    );
+    await waitFor(() => expect(saveDownload).toHaveBeenCalledOnce());
+    expect(saveDownload.mock.calls[0][1]).toBe("notes.md");
     fireEvent.click(await screen.findByText("notes"));
     await waitFor(() =>
       expect(calls.find((c) => c.method === "fs/readFile")?.params).toEqual({

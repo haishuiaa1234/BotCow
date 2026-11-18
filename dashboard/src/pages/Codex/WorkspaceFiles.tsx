@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button, Empty, Space, Spin, Tag, Tree, Typography } from "antd";
 import type { DataNode, EventDataNode } from "antd/es/tree";
-import { RefreshCw, Save } from "lucide-react";
+import { Download, RefreshCw, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   base64ToBytes,
@@ -11,6 +11,7 @@ import {
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
 import { message } from "@/utils/antdMessage";
+import { downloadCodexFile } from "./downloadFile";
 import styles from "./index.module.less";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -80,6 +81,7 @@ export default function WorkspaceFiles({
   const [fileLoading, setFileLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const dirty = view?.kind === "text" && draft !== view.text;
 
   const list = useCallback(
@@ -157,6 +159,18 @@ export default function WorkspaceFiles({
     }
   };
 
+  const download = async () => {
+    if (!path) return;
+    setDownloading(true);
+    try {
+      await downloadCodexFile(session, path);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t("codexHub.failed"));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className={styles.panelSplit}>
       <div className={styles.panelSide}>
@@ -201,18 +215,29 @@ export default function WorkspaceFiles({
                   <Tag color="orange">{t("codexHub.files.unsaved")}</Tag>
                 )}
               </Space>
-              {canEdit && view?.kind === "text" && (
+              <Space size={6}>
                 <Button
                   size="small"
-                  type="primary"
-                  icon={<Save size={12} />}
-                  disabled={!dirty}
-                  loading={saving}
-                  onClick={() => void save()}
+                  icon={<Download size={12} />}
+                  disabled={fileLoading || !view}
+                  loading={downloading}
+                  onClick={() => void download()}
                 >
-                  {t("codexHub.files.save")}
+                  {t("codexHub.preview.download")}
                 </Button>
-              )}
+                {canEdit && view?.kind === "text" && (
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<Save size={12} />}
+                    disabled={!dirty}
+                    loading={saving}
+                    onClick={() => void save()}
+                  >
+                    {t("codexHub.files.save")}
+                  </Button>
+                )}
+              </Space>
             </div>
             <div
               className={styles.editorBody}

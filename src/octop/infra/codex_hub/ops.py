@@ -44,7 +44,16 @@ async def guard_paths(
     path that thread mentions is readable even outside the workspaces.
     """
     thread_id = params.pop(THREAD_PARAM, None)
-    if client.is_node_owner or method not in PATH_METHODS:
+    # This marker is hub-owned: never accept one supplied by a browser.
+    params.pop("octopCitedPath", None)
+    if method not in PATH_METHODS:
+        return
+    citation_read = method in {"fs/readFile", "fs/getMetadata"}
+    if client.is_node_owner and not (
+        citation_read
+        and thread_id
+        and (relay.link_info(client.node_id) or {}).get("workspace_roots")
+    ):
         return
     roots = await relay.workspaces.roots(relay, client.node_id)
     for path in _paths_of(method, params):
@@ -60,7 +69,13 @@ async def guard_paths(
         ):
             # ".." is folded so the node reads exactly the path that was checked.
             params["path"] = resolve_dots(path)
+            if citation_read:
+                # The connector must apply the same exact-file exception as
+                # the hub, without widening its configured workspace roots.
+                params["octopCitedPath"] = params["path"]
             continue
+        if client.is_node_owner:
+            continue  # The connector still enforces its configured roots.
         raise PermissionError(f"path outside shared workspaces: {path}")
 
 

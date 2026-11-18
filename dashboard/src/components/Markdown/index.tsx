@@ -274,6 +274,7 @@ export interface MarkdownProps {
    * instead of navigating, e.g. Codex answers referencing files on a machine.
    */
   onLocalLinkClick?: (href: string) => void;
+  onLocalLinkDownload?: (href: string) => void;
 }
 
 const WEB_OR_SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*:|#)/;
@@ -302,6 +303,7 @@ const Markdown = memo(function Markdown({
   workspaceAgentId,
   onOpenWorkspaceFile,
   onLocalLinkClick,
+  onLocalLinkDownload,
 }: MarkdownProps) {
   const isDark = useIsDark();
   const { t } = useTranslation();
@@ -457,16 +459,29 @@ const Markdown = memo(function Markdown({
           } & AnchorHTMLAttributes<HTMLAnchorElement>) {
             if (onLocalLinkClick && isFileHref(href)) {
               return (
-                <a
-                  href={href}
-                  {...props}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onLocalLinkClick(href);
-                  }}
-                >
-                  {children}
-                </a>
+                <span className={styles.workspaceFileLink}>
+                  <a
+                    href={href}
+                    {...props}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onLocalLinkClick(href);
+                    }}
+                  >
+                    {children}
+                  </a>
+                  {onLocalLinkDownload && (
+                    <button
+                      type="button"
+                      className={styles.filePreviewButton}
+                      title={t("common.download")}
+                      aria-label={t("common.download")}
+                      onClick={() => onLocalLinkDownload(href)}
+                    >
+                      <Download size={14} aria-hidden />
+                    </button>
+                  )}
+                </span>
               );
             }
             if (isAuthDownloadHref(href)) {

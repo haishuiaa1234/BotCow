@@ -381,7 +381,7 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
                 },
             )
             rpc = await _expect_rpc(conn, "fs/readFile")
-            assert rpc["params"] == {"path": "d:/docs/spec.md"}
+            assert rpc["params"] == {"path": "d:/docs/spec.md", "octopCitedPath": "d:/docs/spec.md"}
             await _reply(conn, rpc, {"dataBase64": "aGk="})
             assert (await _next_op(carol, "result"))["result"] == {"dataBase64": "aGk="}
             for i, path in ((21, "D:/docs/other.md"), (22, "D:/docs")):

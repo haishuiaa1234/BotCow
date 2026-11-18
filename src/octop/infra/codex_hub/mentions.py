@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
+from urllib.parse import unquote
 
 from octop.infra.codex_hub.workspace import _windowsish, normalize_path
 
@@ -100,7 +101,7 @@ def mentioned(path: str, texts: Iterable[str], cwds: Iterable[str] = ()) -> bool
         if rel and "/" in rel:
             needles.add(rel)
     for raw in texts:
-        text = raw.replace("\\", "/")
+        text = unquote(raw).replace("\\", "/")
         if fold:
             text = text.lower()
         if any(_contains(text, n) for n in needles):

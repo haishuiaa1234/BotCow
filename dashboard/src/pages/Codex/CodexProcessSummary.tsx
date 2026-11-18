@@ -35,7 +35,9 @@ function processItemsWithContent(items: CodexItem[]): CodexItem[] {
 interface CodexProcessSummaryProps {
   items: CodexItem[];
   session?: CodexNodeSession | null;
+  threadId?: string | null;
   onOpenFile?: (href: string) => void;
+  onDownloadFile?: (href: string) => void;
   isStreaming?: boolean;
 }
 
@@ -43,7 +45,9 @@ interface CodexProcessSummaryProps {
 function CodexProcessSummary({
   items,
   session,
+  threadId,
   onOpenFile,
+  onDownloadFile,
   isStreaming = false,
 }: CodexProcessSummaryProps) {
   const { t } = useTranslation();
@@ -143,7 +147,9 @@ function CodexProcessSummary({
                 <ThreadItemView
                   item={item}
                   session={session}
+                  threadId={threadId}
                   onOpenFile={onOpenFile}
+                  onDownloadFile={onDownloadFile}
                 />
               </div>
             ),
