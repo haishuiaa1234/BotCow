@@ -9,8 +9,7 @@ interface OctopSpinnerProps {
 
 /**
  * Loading indicator wired globally as the antd Spin indicator: a faint
- * track with a short brand arc and an empty center. The logo splash stays
- * on the first-paint boot screen in index.html.
+ * track with a short brand arc and an empty center.
  */
 export default function OctopSpinner({ className }: OctopSpinnerProps) {
   return (

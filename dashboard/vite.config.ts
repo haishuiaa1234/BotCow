@@ -203,13 +203,14 @@ export default defineConfig(({ mode }) => {
           skipWaiting: false,
           runtimeCaching: [
             {
-              // Always revalidate the HTML shell so a new deploy is picked up
-              // without a hard refresh. Last good copy is kept for offline.
+              // Let online reloads wait for the network. A timeout could display
+              // an older shell while the new response is still on its way.
               urlPattern: ({ request }) => request.mode === "navigate",
               handler: "NetworkFirst",
               options: {
-                cacheName: "html-shell",
-                networkTimeoutSeconds: 3,
+                // Ignore navigation responses saved before the workspace refresh.
+                cacheName: "workspace-html-shell",
+                precacheFallback: { fallbackURL: "offline.html" },
                 expiration: {
                   maxEntries: 8,
                   maxAgeSeconds: 24 * 60 * 60,

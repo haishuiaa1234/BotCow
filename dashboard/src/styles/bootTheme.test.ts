@@ -37,9 +37,6 @@ describe("boot favicon branding", () => {
           brand === "dinfectome" ? "image/svg+xml" : "image/x-icon",
         );
       });
-      expect(doc.querySelector("#octop-boot-logo")?.getAttribute("src")).toBe(
-        brand === "dinfectome" ? "/dinfectome-logo.webp" : "/geneseeq-logo.png",
-      );
     },
   );
 });
@@ -91,13 +88,12 @@ describe("index.html boot theme", () => {
     );
   });
 
-  it("keeps the branded boot logo inside the desktop chrome shell", () => {
-    expect(INDEX_HTML).toContain('id="octop-chrome"');
-    expect(INDEX_HTML).toContain('id="octop-stage"');
-    expect(INDEX_HTML).toContain('src="/geneseeq-logo.png"');
-    expect(INDEX_HTML).toContain('id="octop-boot-logo"');
-    expect(INDEX_HTML).toContain('fetch("/api/settings/branding"');
-    expect(INDEX_HTML).toContain('logo.src = "/dinfectome-logo.webp"');
+  it("shows a neutral loading status inside the desktop chrome shell", () => {
+    const doc = new DOMParser().parseFromString(INDEX_HTML, "text/html");
+    expect(doc.querySelector("#octop-chrome")).not.toBeNull();
+    const status = doc.querySelector("#octop-stage #root [role='status']");
+    expect(status?.textContent?.trim()).toBe("Loading…");
+    expect(status?.querySelector("img, svg")).toBeNull();
   });
 
   it("shows the shared arc beside the status line", () => {

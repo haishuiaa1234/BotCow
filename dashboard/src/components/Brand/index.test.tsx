@@ -12,6 +12,7 @@ vi.mock("../../hooks/useServerBrand", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => {
+      if (key === "common.loading") return zh.common.loading;
       const app = zh.app as Record<string, string>;
       return app[key.replace("app.", "")] ?? key;
     },
@@ -63,24 +64,17 @@ describe("Brand", () => {
     );
   });
 
-  it.each([
-    ["default", "/geneseeq-logo.png"],
-    ["dinfectome", "/dinfectome-logo.webp"],
-  ])(
-    "shows the workspace name while loading with the %s brand",
-    (brand, logo) => {
+  it.each(["default", "dinfectome"])(
+    "shows only the requested loading status with the %s brand",
+    (brand) => {
       branding.brand = brand;
-      const { rerender } = render(<BrandLoading viewport label="正在加载…" />);
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "workspace正在加载…",
-      );
-      expect(screen.getByRole("img")).toHaveAttribute("src", logo);
+      const { rerender } = render(<BrandLoading viewport />);
+      expect(screen.getByRole("status").textContent).toBe(zh.common.loading);
+      expect(screen.queryByRole("img")).not.toBeInTheDocument();
 
       rerender(<BrandLoading label="正在切换页面…" />);
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "workspace正在切换页面…",
-      );
-      expect(screen.getByRole("img")).toHaveAttribute("src", logo);
+      expect(screen.getByRole("status")).toHaveTextContent(/^正在切换页面…$/);
+      expect(screen.queryByRole("img")).not.toBeInTheDocument();
     },
   );
 });

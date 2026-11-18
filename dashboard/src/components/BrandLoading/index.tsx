@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 
-import Brand from "../Brand";
 import OctopSpinner from "../OctopSpinner";
 import styles from "./BrandLoading.module.less";
 
@@ -12,9 +11,7 @@ interface BrandLoadingProps {
 }
 
 /**
- * Full-page wait: the horizontal lockup above the shared arc and a status
- * line. Same composition as the shell splash and the first-paint boot
- * screen in index.html.
+ * Full-page loading indicator shared by authentication and lazy routes.
  */
 export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
   const { t } = useTranslation();
@@ -25,13 +22,10 @@ export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
       role="status"
       aria-live="polite"
     >
-      <div className={styles.stack}>
-        <Brand variant="auth" />
-        <p className={styles.status}>
-          <OctopSpinner />
-          <span>{label ?? t("common.loading")}</span>
-        </p>
-      </div>
+      <p className={styles.status}>
+        <OctopSpinner />
+        <span>{label ?? t("common.loading")}</span>
+      </p>
     </div>
   );
 }

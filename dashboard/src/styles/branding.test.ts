@@ -125,7 +125,6 @@ describe("Geneseeq workbench identity", () => {
         .querySelector('meta[name="apple-mobile-web-app-title"]')
         ?.getAttribute("content"),
     ).toBe(name);
-    expect(doc.querySelector("#octop-boot-name")?.textContent).toBe(name);
     expect(doc.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(
       "/geneseeq-favicon.ico",
     );

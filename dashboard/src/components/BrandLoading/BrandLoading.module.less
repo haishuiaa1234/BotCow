@@ -20,13 +20,6 @@
   min-height: 100dvh;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  animation: brandLoadingIn 420ms ease-out both;
-}
-
 .status {
   --octop-spinner-size: 22px;
   --octop-spinner-ring-width: 2px;
@@ -34,7 +27,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 24px 0 0;
+  margin: 0;
+  animation: brandLoadingIn 420ms ease-out both;
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
@@ -54,7 +48,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stack {
+  .status {
     animation: none;
   }
 }
