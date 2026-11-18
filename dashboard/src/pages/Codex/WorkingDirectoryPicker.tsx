@@ -5,24 +5,32 @@ import { useTranslation } from "react-i18next";
 import {
   joinRemotePath,
   type CodexDirEntry,
+  type CodexNode,
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
+import { message } from "@/utils/antdMessage";
+import { getDesktopBridge } from "@/utils/desktopBridge";
 import styles from "./index.module.less";
+
+const CONNECTOR_SYSTEM = { darwin: "darwin", linux: "linux", win32: "windows" };
 
 export default function WorkingDirectoryPicker({
   session,
   roots,
+  nativeHost,
   value,
   onChange,
   disabled,
 }: {
   session: CodexNodeSession | null;
   roots: string[];
+  nativeHost: Pick<CodexNode, "hostname" | "platform"> | null;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
+  const [picking, setPicking] = useState(false);
   // Null is a closed dialog; an empty stack shows the available roots.
   const [stack, setStack] = useState<string[] | null>(null);
   const [listing, setListing] = useState<{
@@ -61,6 +69,32 @@ export default function WorkingDirectoryPicker({
       }))
     : roots.map((root) => ({ name: root, path: root }));
 
+  const openPicker = async () => {
+    const desktop = getDesktopBridge();
+    if (desktop && nativeHost?.hostname && nativeHost.platform) {
+      setPicking(true);
+      try {
+        const local = await desktop.getPlatformInfo();
+        const system = nativeHost.platform.split(" ", 1)[0].toLowerCase();
+        if (
+          local.hostname?.toLowerCase() === nativeHost.hostname.toLowerCase() &&
+          CONNECTOR_SYSTEM[local.platform] === system
+        ) {
+          const selected = await desktop.openDirectoryPicker();
+          if (selected) onChange(selected);
+          return;
+        }
+      } catch {
+        message.error(t("codexHub.directory.nativeFailed"));
+      } finally {
+        setPicking(false);
+      }
+    }
+    const start = value.trim();
+    setListing(null);
+    setStack(start ? [start] : []);
+  };
+
   return (
     <>
       <Space.Compact block size="small">
@@ -74,11 +108,8 @@ export default function WorkingDirectoryPicker({
         <Button
           icon={<FolderOpen size={14} />}
           disabled={disabled || !session}
-          onClick={() => {
-            const start = value.trim();
-            setListing(null);
-            setStack(start ? [start] : []);
-          }}
+          loading={picking}
+          onClick={() => void openPicker()}
         >
           {t("codexHub.directory.choose")}
         </Button>

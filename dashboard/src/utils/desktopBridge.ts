@@ -21,6 +21,7 @@ export interface DesktopUpdateCheckResult {
 export interface DesktopPlatformInfo {
   platform: "darwin" | "win32" | "linux";
   arch: string;
+  hostname?: string;
   isDesktop: true;
 }
 

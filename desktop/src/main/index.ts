@@ -15,7 +15,7 @@ import {
 } from "electron";
 import { execFileSync, spawn } from "node:child_process";
 import { constants as fsConstants, existsSync, promises as fs } from "node:fs";
-import { type as osType, release as osRelease } from "node:os";
+import { hostname, type as osType, release as osRelease } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -407,8 +407,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.getPlatformInfo, (): PlatformInfo => ({
     platform: process.platform as PlatformInfo["platform"],
     arch: process.arch,
+    hostname: hostname(),
     isDesktop: true,
   }));
+
+  ipcMain.handle(IPC_CHANNELS.openDirectoryPicker, async (event): Promise<string | null> => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || event.senderFrame !== event.sender.mainFrame) return null;
+    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
 
   ipcMain.handle(IPC_CHANNELS.windowsMenuModel, () => {
     if (!usesCaptionOverlay()) return null;

@@ -20,6 +20,7 @@ export interface ClientSettings {
 export interface PlatformInfo {
   platform: "darwin" | "win32" | "linux";
   arch: string;
+  hostname: string;
   isDesktop: true;
 }
 

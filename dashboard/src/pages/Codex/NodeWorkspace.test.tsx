@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CodexNode,
   CodexSessionFrame,
@@ -330,6 +330,58 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     isOwner = false;
     workspaceRoots = [];
     shareLookup = { share: null, fork_origin: null };
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses the native folder picker for the local desktop Codex", async () => {
+    isOwner = true;
+    const openDirectoryPicker = vi
+      .fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("D:\\source\\my project");
+    vi.stubGlobal("octopDesktop", {
+      getPlatformInfo: async () => ({
+        platform: "win32",
+        hostname: "DEV-PC",
+      }),
+      openDirectoryPicker,
+    });
+    render(
+      <NodeWorkspace
+        node={{ ...node, hostname: "dev-pc", platform: "Windows AMD64" }}
+      />,
+    );
+    const choose = screen.getByRole("button", {
+      name: "codexHub.directory.choose",
+    });
+    await waitFor(() => expect(choose).toBeEnabled());
+
+    await act(async () => fireEvent.click(choose));
+    const cwd = screen.getByRole("textbox", {
+      name: "codexHub.directory.label",
+    });
+    expect(cwd).toHaveValue("");
+
+    await act(async () => fireEvent.click(choose));
+    expect(openDirectoryPicker).toHaveBeenCalledTimes(2);
+    expect(cwd).toHaveValue("D:\\source\\my project");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      {
+        target: { value: "Summarize the project" },
+      },
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(
+        calls.find(({ method }) => method === "thread/start")?.params,
+      ).toEqual({
+        cwd: "D:\\source\\my project",
+      }),
+    );
   });
 
   it("uses a folder on the selected machine when sending the first message", async () => {

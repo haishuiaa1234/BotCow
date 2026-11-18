@@ -1392,6 +1392,7 @@ export default function NodeWorkspace({
             <WorkingDirectoryPicker
               session={session}
               roots={directoryRoots}
+              nativeHost={isOwner ? node : null}
               value={cwd}
               onChange={setCwd}
               disabled={!socketOpen || sending}
