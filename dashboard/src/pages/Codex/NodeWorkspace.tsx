@@ -811,10 +811,11 @@ export default function NodeWorkspace({
     return [...new Set(paths)];
   }, [workspaceRoots, workspaces, threads, isOwner, node.platform]);
 
-  const activeRoot =
-    workspace !== ALL_WORKSPACES
-      ? workspace
-      : threads.find((x) => x.id === threadId)?.cwd ?? null;
+  const activeRoot = !threadId
+    ? cwd.trim() || null
+    : workspace !== ALL_WORKSPACES
+    ? workspace
+    : threads.find((x) => x.id === threadId)?.cwd ?? null;
 
   const subscribeProcess = useCallback(
     (handle: string, listener: ProcessListener) => {

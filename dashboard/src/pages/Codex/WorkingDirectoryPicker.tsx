@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Input, Modal, Space, Spin, Typography } from "antd";
-import { ArrowUp, Folder, FolderOpen } from "lucide-react";
+import { ArrowUp, Folder, FolderPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   joinRemotePath,
@@ -98,6 +98,14 @@ export default function WorkingDirectoryPicker({
   return (
     <>
       <Space.Compact block size="small">
+        <Button
+          icon={<FolderPlus size={14} />}
+          disabled={disabled || !session}
+          loading={picking}
+          onClick={() => void openPicker()}
+        >
+          {t("codexHub.project.create")}
+        </Button>
         <Input
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -105,14 +113,6 @@ export default function WorkingDirectoryPicker({
           aria-label={t("codexHub.directory.label")}
           disabled={disabled}
         />
-        <Button
-          icon={<FolderOpen size={14} />}
-          disabled={disabled || !session}
-          loading={picking}
-          onClick={() => void openPicker()}
-        >
-          {t("codexHub.directory.choose")}
-        </Button>
       </Space.Compact>
       <Modal
         open={stack !== null && !disabled}

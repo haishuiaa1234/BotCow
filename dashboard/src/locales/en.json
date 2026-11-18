@@ -8167,7 +8167,7 @@
     },
     "directory": {
       "label": "Working directory",
-      "choose": "Choose folder",
+      "choose": "Choose a project folder",
       "use": "Use this folder",
       "up": "Go up one level",
       "empty": "This folder has no subfolders.",
@@ -8275,6 +8275,7 @@
       "restart": "Restart"
     },
     "project": {
+      "create": "New project",
       "more": "More projects",
       "title": "Projects",
       "search": "Search sessions",

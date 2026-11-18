@@ -397,7 +397,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       />,
     );
     const choose = screen.getByRole("button", {
-      name: "codexHub.directory.choose",
+      name: "codexHub.project.create",
     });
     await waitFor(() => expect(choose).toBeEnabled());
 
@@ -428,11 +428,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
   });
 
-  it("uses a folder on the selected machine when sending the first message", async () => {
+  it("starts a new project conversation in the selected machine folder", async () => {
     workspaceRoots = ["D:\\shared"];
     render(<NodeWorkspace node={node} />);
     const choose = await screen.findByRole("button", {
-      name: "codexHub.directory.choose",
+      name: "codexHub.project.create",
     });
     await waitFor(() => expect(choose).toBeEnabled());
     fireEvent.click(choose);
@@ -455,6 +455,15 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         .map(({ params }) => params.path),
     ).toEqual(["D:\\shared", "D:\\shared\\src"]);
     expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+
+    fireEvent.click(screen.getByText("codexHub.tab.files"));
+    await waitFor(() =>
+      expect(
+        calls.filter(({ method }) => method === "fs/readDirectory").at(2)
+          ?.params,
+      ).toEqual({ path: "D:\\shared\\src" }),
+    );
+    fireEvent.click(screen.getByText("codexHub.tab.chat"));
 
     fireEvent.change(
       screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
