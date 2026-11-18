@@ -44,7 +44,7 @@ function Splash() {
             <span className={styles.track} />
             <span className={styles.ring} />
           </span>
-          {isZh ? `正在启动${name}服务…` : `Starting ${name}…`}
+          {isZh ? `正在启动 ${name} 服务…` : `Starting ${name}…`}
         </p>
       </div>
     </main>

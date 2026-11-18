@@ -26,7 +26,7 @@ const APPROVAL_DECISIONS = ["accept", "acceptForSession", "decline"] as const;
 const OTHER = "__other__";
 
 const DECLINED: RequestAnswer = {
-  error: { code: -32000, message: "declined from Octop web" },
+  error: { code: -32000, message: "declined from workspace web" },
 };
 
 interface Question {

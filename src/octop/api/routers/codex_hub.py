@@ -89,7 +89,7 @@ class TeamOut(BaseModel):
 
 
 class MemberAddBody(BaseModel):
-    username: str = Field(..., min_length=1, description="Existing Octop username")
+    username: str = Field(..., min_length=1, description="Existing workspace username")
     role: Literal["admin", "member", "viewer"] = "member"
 
 
@@ -731,7 +731,7 @@ async def update_requirement(
 @router.delete(
     _REQ_PATH,
     summary="Withdraw a thread's requirement",
-    description="Operate access required. Removes the requirement from Octop so the thread "
+    description="Operate access required. Removes the requirement from workspace so the thread "
     "can submit a new one; the requirement platform is not notified. 404 "
     "`CODEX_REQUIREMENT_NOT_FOUND` when the thread has none.",
     response_model=OkOut,
@@ -909,7 +909,7 @@ def connect_ps1() -> PlainTextResponse:
 @router.get(
     "/codex/connector.py",
     summary="Standalone connector (Python + websockets only)",
-    description="The same connector as `octop codex connect`, runnable without the Octop package.",
+    description="The same connector as `octop codex connect`, runnable without installing workspace.",
     response_class=PlainTextResponse,
 )
 def connector_py() -> PlainTextResponse:

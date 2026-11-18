@@ -105,7 +105,7 @@ def bridge_failure_from_dial(exc: BaseException) -> OctopError:
     if code == 4004 or "self connect" in reason:
         return OctopError(
             ErrorCode.BRIDGE_SELF_CONNECT,
-            "cannot link this Octop instance to itself",
+            "cannot link this workspace instance to itself",
         )
     if code == 4003 and "permission" in reason:
         return OctopError(
@@ -177,7 +177,7 @@ def _annotate_bridge_dial_error(exc: BaseException) -> str:
     detail = str(exc)
     status = _handshake_http_status(exc)
     if status == 404:
-        return f"{detail}; peer may not support Bridge yet (needs 智能工作台 with /api/bridge/ws)"
+        return f"{detail}; peer may not support Bridge yet (needs workspace with /api/bridge/ws)"
     if status == 403:
         return (
             f"{detail}; the peer refused the WebSocket handshake. "
@@ -447,7 +447,7 @@ class BridgeManager:
         if is_self_peer_url(peer_base_url, self._advertise_base_url):
             raise OctopError(
                 ErrorCode.BRIDGE_SELF_CONNECT,
-                "cannot link this 智能工作台 instance to itself",
+                "cannot link this workspace instance to itself",
             )
         other = self._find_peer_link(
             owner_user_id,
@@ -1418,7 +1418,7 @@ class BridgeManager:
         if not is_tunnel_path_allowed(method, path):
             raise OctopError(
                 ErrorCode.BRIDGE_REMOTE_UNSUPPORTED,
-                "This action is not available through the remote bridge. Manage it on the peer 智能工作台.",
+                "This action is not available through the remote bridge. Manage it on the peer workspace.",
             )
         sess = await self._require_live_session(connection_id)
         if body:
@@ -1457,7 +1457,7 @@ class BridgeManager:
             if code_raw == ErrorCode.BRIDGE_REMOTE_UNSUPPORTED.value:
                 raise OctopError(
                     ErrorCode.BRIDGE_REMOTE_UNSUPPORTED,
-                    "This action is not available through the remote bridge. Manage it on the peer 智能工作台.",
+                    "This action is not available through the remote bridge. Manage it on the peer workspace.",
                 )
             raise OctopError(
                 ErrorCode.BRIDGE_TUNNEL_FAILED,

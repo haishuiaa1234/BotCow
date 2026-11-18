@@ -370,7 +370,7 @@ export function codexWindowsLauncher(token: string): string {
   const server = codexServerUrl();
   return [
     "@echo off",
-    "title Octop Codex",
+    "title workspace Codex",
     `set "OCTOP_CODEX_SERVER=${server}"`,
     `set "OCTOP_CODEX_TOKEN=${token}"`,
     'set "OCTOP_PS1=%TEMP%\\octop-codex-connect.ps1"',

@@ -130,7 +130,7 @@ def _validate_bridge_visibility(
 
 class BridgeCreateBody(BaseModel):
     peer_base_url: str = Field(
-        ..., description="Remote 智能工作台 base URL, e.g. https://cloud.example"
+        ..., description="Remote workspace base URL, e.g. https://cloud.example"
     )
     peer_username: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
@@ -159,13 +159,13 @@ class BridgeCreateBody(BaseModel):
 
 
 class BridgeProbeBody(BaseModel):
-    peer_base_url: str = Field(..., description="Remote 智能工作台 base URL")
+    peer_base_url: str = Field(..., description="Remote workspace base URL")
     peer_username: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
 
 
 class BridgeConnectionProbeBody(BaseModel):
-    peer_base_url: str = Field(..., description="Remote 智能工作台 base URL")
+    peer_base_url: str = Field(..., description="Remote workspace base URL")
     peer_username: str = Field(..., min_length=1)
     password: str | None = Field(
         default=None,
@@ -180,7 +180,7 @@ def _bridge(server: Any) -> Any:
     return rt.bridge_manager
 
 
-@router.post("/bridge/probe", summary="Probe a remote 智能工作台 (login + list experts)")
+@router.post("/bridge/probe", summary="Probe a remote workspace (login + list experts)")
 async def probe_peer(
     body: BridgeProbeBody,
     user: Any = Depends(require_permission("bridge")),
@@ -352,7 +352,7 @@ class BridgePatchBody(BaseModel):
     peer_base_url: str | None = Field(
         default=None,
         min_length=1,
-        description="Remote 智能工作台 base URL (re-login when changed)",
+        description="Remote workspace base URL (re-login when changed)",
     )
     peer_username: str | None = Field(
         default=None,

@@ -984,7 +984,7 @@ write_systemd_units() {
 
     cat > "/etc/systemd/system/${SVC_XVNC}.service" << UNIT_EOF
 [Unit]
-Description=Octop virtual desktop - Xvnc
+Description=workspace virtual desktop - Xvnc
 After=network.target
 
 [Service]
@@ -1000,7 +1000,7 @@ UNIT_EOF
 
     cat > "/etc/systemd/system/${SVC_SESSION}.service" << UNIT_EOF
 [Unit]
-Description=Octop virtual desktop - D-Bus session
+Description=workspace virtual desktop - D-Bus session
 After=${SVC_XVNC}.service
 Wants=${SVC_XVNC}.service
 
@@ -1016,7 +1016,7 @@ UNIT_EOF
 
     cat > "/etc/systemd/system/${SVC_OPENBOX}.service" << UNIT_EOF
 [Unit]
-Description=Octop virtual desktop - Openbox
+Description=workspace virtual desktop - Openbox
 After=${SVC_XVNC}.service ${SVC_SESSION}.service
 Wants=${SVC_XVNC}.service
 

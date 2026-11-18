@@ -8,7 +8,7 @@ import en from "../locales/en.json";
 import { websiteLocales } from "../pages/Websites/locales";
 
 const dashboard = resolve(__dirname, "../..");
-const name = "智能工作台";
+const name = "workspace";
 const html = readFileSync(resolve(dashboard, "index.html"), "utf8").replaceAll(
   "%BASE_URL%",
   "/",
@@ -36,7 +36,7 @@ describe("Geneseeq workbench identity", () => {
           "utf8",
         ),
       );
-      const oldBrand = /Octop|OCTOP(?!_)/;
+      const oldBrand = /Octop|OCTOP(?!_)|智能工作台/;
       for (const copy of [frontend, backend, websiteLocales[locale]]) {
         expect(
           displayStrings(copy).filter((text) => oldBrand.test(text)),
@@ -76,7 +76,7 @@ describe("Geneseeq workbench identity", () => {
     function visit(node: ts.Node) {
       if (
         (ts.isStringLiteralLike(node) || ts.isJsxText(node)) &&
-        /\bOctop(?:Bot)?\b|\bOCTOP\b/.test(node.text)
+        /\bOctop(?:Bot)?\b|\bOCTOP\b|智能工作台/.test(node.text)
       ) {
         stale.push(node.text);
       }
@@ -135,8 +135,6 @@ describe("Geneseeq workbench identity", () => {
     for (const locale of [zh, en]) {
       expect(locale.app.name).toBe(name);
       expect(locale.app.pageTitle).toBe(name);
-      expect(JSON.stringify(locale)).not.toContain("世和智能工作台");
-      expect(JSON.stringify(locale)).not.toContain("分析部智能工作台");
     }
   });
 

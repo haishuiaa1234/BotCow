@@ -5,5 +5,5 @@ export function normalizeShellBrand(value: unknown): ShellBrand {
 }
 
 export function shellBrandName(brand: ShellBrand): string {
-  return brand === "dinfectome" ? "Dinfectome" : "智能工作台";
+  return brand === "dinfectome" ? "Dinfectome" : "workspace";
 }

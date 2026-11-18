@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
+import { shellBrandName } from "../../shared/shell-brand";
 
 /**
  * Windows application menu. The transparent caption overlay hides the native
@@ -66,7 +67,7 @@ export interface WindowsAppMenuLabels {
   about: string;
 }
 
-export function windowsAppMenuLabels(locale: string, productName = "Octop"): WindowsAppMenuLabels {
+export function windowsAppMenuLabels(locale: string, productName = shellBrandName("default")): WindowsAppMenuLabels {
   if (locale.toLowerCase().startsWith("zh")) {
     return {
       file: "文件",
@@ -94,7 +95,7 @@ function command(
 }
 
 /** What the page draws. One list per top-level menu, in title order. */
-export function windowsMenuModel(locale: string, productName = "Octop"): WindowsMenuModel {
+export function windowsMenuModel(locale: string, productName = shellBrandName("default")): WindowsMenuModel {
   const labels = windowsAppMenuLabels(locale, productName);
   const zh = locale.toLowerCase().startsWith("zh");
   const text = (zhLabel: string, enLabel: string) => (zh ? zhLabel : enLabel);
@@ -136,7 +137,7 @@ export function windowsMenuModel(locale: string, productName = "Octop"): Windows
 export function windowsApplicationMenu(
   locale: string,
   onAbout: () => void,
-  productName = "Octop",
+  productName = shellBrandName("default"),
 ): MenuItemConstructorOptions[] {
   const model = windowsMenuModel(locale, productName);
   return model.titles.map((label, index) => ({

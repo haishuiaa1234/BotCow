@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "智能工作台",
-  "short_name": "智能工作台",
-  "description": "智能工作台",
+  "name": "workspace",
+  "short_name": "workspace",
+  "description": "workspace",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

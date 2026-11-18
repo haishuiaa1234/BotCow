@@ -328,7 +328,7 @@ async def _upgrade_worker(
     )
 
 
-@router.post("/upgrade", summary="Upgrade 智能工作台")
+@router.post("/upgrade", summary="Upgrade workspace")
 async def trigger_upgrade(
     request: Request,
     body: UpgradeBody = Body(default_factory=UpgradeBody),

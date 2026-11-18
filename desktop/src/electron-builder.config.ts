@@ -21,13 +21,16 @@ if (!/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(electronVersion)) {
 const artifactName = process.env.OCTOP_PLATFORM
   ? `Octop-desktop-${process.env.OCTOP_PLATFORM}-${productVersion}.\${ext}`
   : `Octop-desktop-\${os}-\${arch}-\${version}.\${ext}`;
-const productName = "Octop";
+const productName = "workspace";
+// Existing installs and update handoffs use these executable and bundle names.
+const executableName = "Octop";
 
 export default {
   extraMetadata: { version: electronVersion },
   artifactName,
   appId: "com.tencent.octop",
   productName,
+  executableName,
   // extraResources places the portable tree outside asar. The shell reads
   // Dashboard from portable/packages/octop/dashboard, so it is not copied again.
   asar: true,
@@ -62,10 +65,10 @@ export default {
   afterPack(context: { electronPlatformName: string; appOutDir: string }): void {
     if (context.electronPlatformName !== "darwin") return;
     writeMacPrivacyLocalizations(
-      join(context.appOutDir, `${productName}.app`, "Contents", "Resources"),
+      join(context.appOutDir, `${executableName}.app`, "Contents", "Resources"),
     );
   },
-  // develop's drag-to-Applications art (resources/dmg-background.jpeg).
+  // Drag-to-Applications art (resources/dmg-background.jpeg).
   // The 600×400 PNG sets the window size; the @2x sibling becomes the HiDPI TIFF.
   // Coordinates are icon centers, on the chevron.
   dmg: {
@@ -98,7 +101,7 @@ export default {
     executableName: "octop",
     icon: "resources/icon.png",
     category: "Utility",
-    maintainer: "Octop",
+    maintainer: productName,
   },
   deb: {
     // package.json name is octop-desktop. fpm package names live on the target,

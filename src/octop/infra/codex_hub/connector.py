@@ -1,4 +1,4 @@
-"""Local connector: bridge this machine's ``codex app-server`` to an Octop server.
+"""Local connector: bridge this machine's ``codex app-server`` to a workspace server.
 
 Runs on a team member's machine (``octop codex connect``). It spawns the
 official ``codex app-server`` over stdio — so every thread lives in the same
@@ -355,7 +355,7 @@ class CodexConnector:
                 "params": {
                     "clientInfo": {
                         "name": "octop_codex_hub",
-                        "title": "Octop Codex Mirror",
+                        "title": "workspace Codex Mirror",
                         "version": CONNECTOR_VERSION,
                     },
                     # Unlocks project/list and process/spawn (web terminal).
@@ -538,7 +538,7 @@ def _setup_logging(verbose: bool, log_file: str | None) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     """Standalone entry: the server serves this file at ``/api/codex/connector.py``.
 
-    Lets a machine join with only Python + ``websockets`` installed (no Octop
+    Lets a machine join with only Python + ``websockets`` installed (no workspace
     package). ``octop codex connect`` is the packaged equivalent. The one-click
     scripts run it as a background service with ``--config`` (keeps the token
     out of the process list) and ``--log-file``.
@@ -546,7 +546,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     import argparse  # noqa: PLC0415
     import os  # noqa: PLC0415
 
-    parser = argparse.ArgumentParser(description="Connect this machine's Codex CLI to Octop.")
+    parser = argparse.ArgumentParser(description="Connect this machine's Codex CLI to workspace.")
     parser.add_argument("--config", help="JSON file with server / token / codex_bin")
     parser.add_argument("--server")
     parser.add_argument("--token")

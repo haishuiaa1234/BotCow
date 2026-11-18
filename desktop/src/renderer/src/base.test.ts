@@ -81,8 +81,8 @@ test("深色主题覆盖底色，浅色仍是默认", () => {
   assert.equal(dark.declarations["--brand"], "#f08b9a");
 });
 
-test("壳启动横版标与仪表盘是同一对图", () => {
-  for (const name of ["logo_horizontal_dark.png", "logo_horizontal_white.png"]) {
+test("壳启动页和仪表盘使用相同的品牌图片", () => {
+  for (const name of ["geneseeq-logo.png", "dinfectome-logo.webp"]) {
     const shell = readFileSync(new URL(`./assets/${name}`, import.meta.url));
     const dashboard = readFileSync(
       new URL(`../../../../dashboard/public/${name}`, import.meta.url),

@@ -10,7 +10,7 @@ import click
 
 @click.group()
 def codex() -> None:
-    """Share this machine's local Codex with an Octop Codex Mirror team."""
+    """Share this machine's local Codex with a workspace Codex Mirror team."""
 
 
 @codex.command("connect")
@@ -19,7 +19,7 @@ def codex() -> None:
     "server_url",
     required=True,
     envvar="OCTOP_CODEX_SERVER",
-    help="Octop server URL, e.g. https://octop.example.com",
+    help="workspace server URL, e.g. https://workspace.example.com",
 )
 @click.option(
     "--token",
@@ -43,7 +43,7 @@ def connect(
     workspace_roots: tuple[str, ...],
     verbose: bool,
 ) -> None:
-    """Run `codex app-server` locally and relay it to the Octop server.
+    """Run `codex app-server` locally and relay it to the workspace server.
 
     Sessions use this machine's own ~/.codex, so threads started online show up
     in `codex resume` locally and vice versa. Press Ctrl+C to stop.

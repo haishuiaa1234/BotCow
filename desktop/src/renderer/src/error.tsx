@@ -88,7 +88,7 @@ function ErrorPage() {
   }, []);
 
   const name = shellBrandName(normalizeShellBrand(new URLSearchParams(window.location.search).get("brand")));
-  const title = payload.title ?? `${name}无法启动`;
+  const title = payload.title ?? `${name} 无法启动`;
   useEffect(() => { document.title = title; }, [title]);
   const { message, detail, version } = payload;
 

@@ -198,7 +198,7 @@ export default function ProfileOverview({
           items={state.aboutMe.map((a) => atomToConceptItem(a, t, timeZone))}
           emptyHint={t(
             "memory.terminal.emptyAboutMe",
-            "智能工作台还在了解你，多聊几次就会补上",
+            "workspace还在了解你，多聊几次就会补上",
           )}
           onViewAll={onViewAll}
         />
@@ -219,7 +219,7 @@ export default function ProfileOverview({
           title={t("memory.terminal.toldMe", "你提到的事实")}
           subtitle={t(
             "memory.terminal.toldMeDesc",
-            "最近被智能工作台记下的关键内容",
+            "最近被workspace记下的关键内容",
           )}
           loading={firstLoading}
           items={state.toldMe.map((a) => atomToConceptItem(a, t, timeZone))}

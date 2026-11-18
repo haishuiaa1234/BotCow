@@ -115,7 +115,7 @@ start_process() {
         fi
     fi
 
-    log_msg "Starting Octop (native) on port ${PORT} ..."
+    log_msg "Starting workspace (native) on port ${PORT} ..."
 
     if [ ! -f "${DATA_DIR}/.octop/octop.db" ] && [ ! -f "${DATA_DIR}/octop.db" ]; then
         log_msg "数据库尚未初始化，先执行 --prepare"
@@ -158,7 +158,7 @@ start_process() {
         if port_ready; then
             trap - INT TERM HUP
             rm -f "${DATA_DIR}/octop-start-error.txt" "${PKGVAR}/last-error.txt"
-            log_msg "Octop pid=$octop_pid 端口 ${PORT} 已就绪"
+            log_msg "workspace pid=$octop_pid 端口 ${PORT} 已就绪"
             return 0
         fi
         if ! kill -0 "$octop_pid" 2>/dev/null; then

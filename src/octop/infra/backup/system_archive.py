@@ -456,7 +456,7 @@ def restore_system_backup(
         if archive_history.is_file() and not allow_legacy_history:
             raise OctopError(
                 ErrorCode.SLASH_BAD_ARGS,
-                "Stop Octop and use the backup restore CLI for a history v2 archive",
+                "Stop workspace and use the backup restore CLI for a history v2 archive",
             )
         is_migration = _is_migration_backup(manifest)
 
