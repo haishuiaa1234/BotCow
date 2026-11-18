@@ -481,7 +481,10 @@ export function joinRemotePath(dir: string, name: string): string {
 /** Is `path` the workspace `root` or inside it (POSIX or Windows paths)? */
 export function remotePathWithin(path: string, root: string): boolean {
   const norm = (p: string) => {
-    const s = p.replace(/\\/g, "/").replace(/\/+$/, "");
+    const s = p
+      .replace(/\\/g, "/")
+      .replace(/^\/\/\?\/(?=[a-z]:)/i, "")
+      .replace(/\/+$/, "");
     return /^[a-zA-Z]:/.test(s) ? s.toLowerCase() : s;
   };
   const a = norm(path);

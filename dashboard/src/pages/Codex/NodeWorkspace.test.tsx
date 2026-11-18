@@ -162,7 +162,9 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
               {
                 id: "t1",
                 preview: "Fix the login bug",
-                cwd: "D:\\code\\web",
+                cwd: scopedListingUnavailable
+                  ? "\\\\?\\d:\\code\\web"
+                  : "D:\\code\\web",
                 updatedAt: desktopChanged ? 8 : 2,
               },
               {
@@ -982,7 +984,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
   });
 
-  it("lists legacy sessions when the app-server cannot filter by project ID", async () => {
+  it("lists legacy Windows sessions whose paths use the verbatim prefix", async () => {
     scopedListingUnavailable = true;
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Web app"));
