@@ -8165,6 +8165,15 @@
       "forkContinue": "Continue in a copy",
       "forked": "Copied to a new session; you can send now"
     },
+    "directory": {
+      "label": "Working directory",
+      "choose": "Choose folder",
+      "use": "Use this folder",
+      "up": "Go up one level",
+      "empty": "This folder has no subfolders.",
+      "noRoots": "No folders are available to browse on this machine. You can enter a path manually.",
+      "loadFailed": "Could not read the folder"
+    },
     "access": {
       "operate": "Can operate",
       "view": "View only",

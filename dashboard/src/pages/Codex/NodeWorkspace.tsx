@@ -91,6 +91,7 @@ import {
   type FileRef,
   type TokenUsageInfo,
 } from "./chatUtils";
+import WorkingDirectoryPicker from "./WorkingDirectoryPicker";
 import WorkspaceFiles from "./WorkspaceFiles";
 import WorkspaceGit from "./WorkspaceGit";
 import WorkspaceTerminal, { type ProcessListener } from "./WorkspaceTerminal";
@@ -303,6 +304,7 @@ export default function NodeWorkspace({
   const [online, setOnline] = useState(node.online);
   const [access, setAccess] = useState<CodexNodeAccess>(node.access);
   const [isOwner, setIsOwner] = useState(false);
+  const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
   const [session, setSession] = useState<CodexNodeSession | null>(null);
   const [projects, setProjects] = useState<CodexProject[]>([]);
   const [tab, setTab] = useState<WorkspaceTab>("chat");
@@ -361,6 +363,14 @@ export default function NodeWorkspace({
     if (frame.op === "hello" || frame.op === "node") {
       setOnline(frame.online);
       setRequests(frame.requests ?? []);
+      const roots = frame.info?.workspace_roots;
+      setWorkspaceRoots(
+        Array.isArray(roots)
+          ? roots.filter(
+              (root): root is string => typeof root === "string" && !!root,
+            )
+          : [],
+      );
       if (frame.access) setAccess(frame.access);
       if (frame.op === "hello") setIsOwner(!!frame.is_node_owner);
       return;
@@ -763,6 +773,24 @@ export default function NodeWorkspace({
         .filter((p): p is { path: string; name: string | null } => !!p.path),
     [projects],
   );
+
+  const directoryRoots = useMemo(() => {
+    if (workspaceRoots.length) return [...new Set(workspaceRoots)];
+    const paths = [
+      ...workspaces.map(({ path }) => path),
+      ...threads.flatMap(({ cwd }) => (cwd ? [cwd] : [])),
+    ];
+    if (isOwner) {
+      const drives = paths.flatMap((path) => {
+        const drive = path.match(/^[a-z]:[\\/]/i)?.[0];
+        return drive ? [drive] : [];
+      });
+      const windows =
+        /^windows\b/i.test(node.platform ?? "") || drives.length > 0;
+      paths.unshift(...(windows ? (drives.length ? drives : ["C:\\"]) : ["/"]));
+    }
+    return [...new Set(paths)];
+  }, [workspaceRoots, workspaces, threads, isOwner, node.platform]);
 
   const activeRoot =
     workspace !== ALL_WORKSPACES
@@ -1361,12 +1389,12 @@ export default function NodeWorkspace({
       {canOperate && (
         <div className={styles.composer}>
           {!threadId && (
-            <Input
-              size="small"
+            <WorkingDirectoryPicker
+              session={session}
+              roots={directoryRoots}
               value={cwd}
-              onChange={(e) => setCwd(e.target.value)}
-              placeholder={t("codexHub.thread.cwdPlaceholder")}
-              addonBefore="cwd"
+              onChange={setCwd}
+              disabled={!socketOpen || sending}
             />
           )}
           <ChatComposer

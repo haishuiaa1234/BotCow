@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -26,6 +27,7 @@ let oldConnector = false;
 // The Codex app wrote to t1 and started t9 (seen only by polling).
 let desktopChanged = false;
 let isOwner = false;
+let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
 Element.prototype.scrollIntoView = vi.fn();
@@ -79,7 +81,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           onFrame({
             op: "hello",
             online: true,
-            info: null,
+            info: { workspace_roots: workspaceRoots },
             requests: [],
             access: "operate",
             is_node_owner: isOwner,
@@ -208,6 +210,9 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           }
           throw new Error("thread t1 already has an active writer");
         }
+        if (method === "thread/start") {
+          return { thread: { id: "new-thread", cwd: params.cwd } };
+        }
         if (method === "model/list") {
           return {
             data: [
@@ -323,7 +328,54 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
+    workspaceRoots = [];
     shareLookup = { share: null, fork_origin: null };
+  });
+
+  it("uses a folder on the selected machine when sending the first message", async () => {
+    workspaceRoots = ["D:\\shared"];
+    render(<NodeWorkspace node={node} />);
+    const choose = await screen.findByRole("button", {
+      name: "codexHub.directory.choose",
+    });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    const picker = within(await screen.findByRole("dialog"));
+    fireEvent.click(picker.getByRole("button", { name: "D:\\shared" }));
+    const src = await picker.findByRole("button", { name: "src" });
+    expect(picker.queryByText("README.md")).toBeNull();
+    fireEvent.click(src);
+    const useFolder = picker.getByRole("button", {
+      name: "codexHub.directory.use",
+    });
+    await waitFor(() => expect(useFolder).toBeEnabled());
+    fireEvent.click(useFolder);
+    expect(
+      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+    ).toHaveValue("D:\\shared\\src");
+    expect(
+      calls
+        .filter(({ method }) => method === "fs/readDirectory")
+        .map(({ params }) => params.path),
+    ).toEqual(["D:\\shared", "D:\\shared\\src"]);
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      {
+        target: { value: "Summarize this project" },
+      },
+    );
+    pressEnter();
+    await waitFor(() =>
+      expect(
+        calls.find(({ method }) => method === "turn/start")?.params.threadId,
+      ).toBe("new-thread"),
+    );
+    expect(
+      calls.find(({ method }) => method === "thread/start")?.params,
+    ).toEqual({ cwd: "D:\\shared\\src" });
+    expect(choose).not.toBeInTheDocument();
   });
 
   it("opens a thread just forked from a shared session without reading it", async () => {

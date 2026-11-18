@@ -394,6 +394,17 @@
   gap: 6px;
 }
 
+.directoryList {
+  max-height: min(360px, 45vh);
+  overflow: auto;
+
+  :global(.ant-btn) {
+    justify-content: flex-start;
+    width: max-content;
+    min-width: 100%;
+  }
+}
+
 .composerBox {
   position: relative;
   border: 1px solid var(--fn-border-input);
