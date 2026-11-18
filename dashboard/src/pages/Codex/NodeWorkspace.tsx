@@ -143,54 +143,8 @@ function sortThreads(a: ThreadSummary, b: ThreadSummary) {
   return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
 }
 
-/** Request the next page as it comes into view, with an explicit button for retry. */
-function ProjectPageButton({
-  cursor,
-  disabled,
-  autoLoad,
-  onLoad,
-  children,
-}: {
-  cursor: string;
-  disabled: boolean;
-  autoLoad: boolean;
-  onLoad: () => void;
-  children: ReactNode;
-}) {
-  const marker = useRef<HTMLDivElement>(null);
-  const loadRef = useRef(onLoad);
-  loadRef.current = onLoad;
-  useEffect(() => {
-    const target = marker.current;
-    if (
-      !target ||
-      disabled ||
-      !autoLoad ||
-      typeof IntersectionObserver === "undefined"
-    )
-      return;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      loadRef.current();
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [autoLoad, cursor, disabled]);
-
-  return (
-    <div ref={marker}>
-      <Button
-        type="link"
-        size="small"
-        block
-        disabled={disabled}
-        onClick={onLoad}
-      >
-        {children}
-      </Button>
-    </div>
-  );
+function projectKey(id: string) {
+  return `project:${id}`;
 }
 
 /** Last path segment, for both POSIX and Windows cwd values. */
@@ -393,6 +347,14 @@ export default function NodeWorkspace({
   const listCursor = listPage?.nextCursor;
   const ready = isVisible && socketOpen && online;
   const wantsRecent = sideView === "recent" || expanded.size > 0;
+  // The machine-wide listing can scan session files. Give the project's first
+  // page priority, then use the shared list to pick up older unassigned chats.
+  const canLoadRecent =
+    sideView === "recent" ||
+    Array.from(expanded).some((id) => {
+      const page = threadPages[projectKey(id)];
+      return page && !page.loading;
+    });
   const threads = useMemo(() => {
     const summaries = Object.values(threadPages).flatMap(({ items }) => items);
     return Array.from(
@@ -647,9 +609,9 @@ export default function NodeWorkspace({
   }, [ready, projectPage, loadProjects]);
 
   useEffect(() => {
-    if (ready && wantsRecent && !search && !recentPage)
+    if (ready && canLoadRecent && !search && !recentPage)
       void loadThreads("recent", recentParams);
-  }, [ready, wantsRecent, search, recentPage, loadThreads]);
+  }, [ready, canLoadRecent, search, recentPage, loadThreads]);
 
   useEffect(() => {
     if (!ready || !search) return;
@@ -853,7 +815,7 @@ export default function NodeWorkspace({
   // spinner, no error banner, never while a turn runs or a load / send is in
   // flight here, and the open session only when its `updatedAt` moved.
   useEffect(() => {
-    if (!ready || (!wantsRecent && !threadId)) return;
+    if (!ready || (!canLoadRecent && !threadId)) return;
     let stopped = false;
     let inFlight = false;
     const tick = async () => {
@@ -908,7 +870,7 @@ export default function NodeWorkspace({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [ready, wantsRecent, threadId, loadThreads]);
+  }, [ready, canLoadRecent, threadId, loadThreads]);
 
   // Like the Codex app: only projects the user created are folders; every
   // other session is listed under "Recent", newest first.
@@ -936,6 +898,15 @@ export default function NodeWorkspace({
       }),
     [projectPage?.items],
   );
+
+  useEffect(() => {
+    if (!ready || sideView !== "projects" || search) return;
+    for (const { id, threadParams } of workspaces) {
+      const key = projectKey(id);
+      if (expanded.has(id) && !threadPages[key])
+        void loadThreads(key, threadParams);
+    }
+  }, [ready, sideView, search, workspaces, expanded, threadPages, loadThreads]);
 
   const directoryRoots = useMemo(() => {
     if (workspaceRoots.length) return [...new Set(workspaceRoots)];
@@ -986,7 +957,6 @@ export default function NodeWorkspace({
     ).sort(sortThreads);
   }, [search, recentPage, listPage, localThreads, threads]);
 
-  const projectKey = (id: string) => `project:${id}`;
   const refreshSidebar = () => {
     if (search) {
       void loadThreads(searchKey, { ...recentParams, searchTerm: search });
@@ -998,7 +968,7 @@ export default function NodeWorkspace({
             void loadThreads(projectKey(project.id), project.threadParams);
         }
       }
-      if (wantsRecent) void loadThreads("recent", recentParams);
+      if (canLoadRecent) void loadThreads("recent", recentParams);
     }
     if (needsRequirements) loadRequirements();
   };
@@ -1027,7 +997,7 @@ export default function NodeWorkspace({
   }: (typeof workspaces)[number]) => {
     const key = projectKey(id);
     const open = expanded.has(id);
-    if (!open && ready && (!threadPages[key] || threadPages[key].error)) {
+    if (!open && ready && threadPages[key]?.error) {
       void loadThreads(key, threadParams);
     }
     setExpanded((prev) => {
@@ -1854,9 +1824,12 @@ export default function NodeWorkspace({
                       ),
                     ).sort(sortThreads)
                   : [];
-                const loading =
-                  page?.loading || !recentPage || recentPage.loading;
-                const moreCursor = page?.nextCursor ?? recentPage?.nextCursor;
+                const loading = !page || page.loading;
+                const recentLoading = !recentPage || recentPage.loading;
+                const moreFromProject = !!page?.nextCursor;
+                const moreCursor = moreFromProject
+                  ? page.nextCursor
+                  : recentPage?.nextCursor;
                 return (
                   <div key={id} className={styles.project}>
                     <div
@@ -1905,10 +1878,11 @@ export default function NodeWorkspace({
                         {projectThreads.map((thread) =>
                           renderThread(thread, path),
                         )}
-                        {recentPage?.error && (
+                        {recentPage?.error && !moreFromProject && (
                           <Alert type="error" message={recentPage.error} />
                         )}
-                        {loading ? (
+                        {!projectThreads.length &&
+                        (loading || recentLoading) ? (
                           <div className={styles.hint}>
                             <Spin size="small" />
                           </div>
@@ -1920,28 +1894,28 @@ export default function NodeWorkspace({
                           </Text>
                         ) : null}
                         {moreCursor && (
-                          <ProjectPageButton
-                            cursor={moreCursor}
-                            disabled={!!loading || !ready}
-                            autoLoad={!!page?.nextCursor && !page.error}
-                            onLoad={() => {
-                              if (page?.nextCursor) {
-                                void loadThreads(
-                                  key,
-                                  project.threadParams,
-                                  page.nextCursor,
-                                );
-                              } else if (recentPage?.nextCursor) {
-                                void loadThreads(
-                                  "recent",
-                                  recentParams,
-                                  recentPage.nextCursor,
-                                );
-                              }
-                            }}
+                          <Button
+                            type="link"
+                            size="small"
+                            block
+                            loading={moreFromProject ? loading : recentLoading}
+                            disabled={!ready || loading}
+                            onClick={() =>
+                              void (moreFromProject
+                                ? loadThreads(
+                                    key,
+                                    project.threadParams,
+                                    moreCursor,
+                                  )
+                                : loadThreads(
+                                    "recent",
+                                    recentParams,
+                                    moreCursor,
+                                  ))
+                            }
                           >
                             {t("codexHub.thread.more")}
-                          </ProjectPageButton>
+                          </Button>
                         )}
                       </>
                     )}

@@ -30,6 +30,8 @@ let oldConnector = false;
 let desktopChanged = false;
 let paginatedSidebar = false;
 let scopedListingUnavailable = false;
+let waitForProjectPage: Promise<void> | undefined;
+let waitForRecentPage: Promise<void> | undefined;
 const sidebarProjects = Array.from({ length: 12 }, (_, i) => ({
   id: "p" + (i + 1),
   recencyAt: i === 10 ? null : i + 1,
@@ -118,6 +120,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
             if (params.searchTerm)
               return { data: [projectThread(2, 1, 10)], nextCursor: null };
             if (params.projectId === "p12") {
+              if (!params.cursor) await waitForProjectPage;
               return params.cursor
                 ? {
                     data: [
@@ -141,6 +144,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
             }
             if (params.projectId)
               return { data: [projectThread(11, 1, 801)], nextCursor: null };
+            if (!params.cursor) await waitForRecentPage;
             return params.cursor
               ? {
                   data: [
@@ -448,6 +452,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     waitForFirstThread = undefined;
     paginatedSidebar = false;
     scopedListingUnavailable = false;
+    waitForProjectPage = undefined;
+    waitForRecentPage = undefined;
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
@@ -985,21 +991,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   it("pages projects and expanded sessions independently", async () => {
     paginatedSidebar = true;
-    let reachNextPage: (() => void) | undefined;
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(
-          private onVisible: (entries: { isIntersecting: boolean }[]) => void,
-        ) {}
-        observe(target: Element) {
-          if (target.textContent === "codexHub.thread.more") {
-            reachNextPage = () => this.onVisible([{ isIntersecting: true }]);
-          }
-        }
-        disconnect() {}
-      },
-    );
+    let finishProjectPage!: () => void;
+    waitForProjectPage = new Promise((resolve) => {
+      finishProjectPage = resolve;
+    });
+    let finishRecentPage!: () => void;
+    waitForRecentPage = new Promise((resolve) => {
+      finishRecentPage = resolve;
+    });
     render(<NodeWorkspace node={node} />);
 
     const sidebar = within(screen.getByRole("complementary"));
@@ -1021,6 +1020,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ]);
 
     fireEvent.click(latest);
+    expect(listingCalls().slice(1)).toEqual([
+      {
+        method: "thread/list",
+        params: { projectId: "p12", limit: 5, sortKey: "updated_at" },
+      },
+    ]);
+    await act(async () => finishProjectPage());
     await sidebar.findByText("P12 session 7");
     expect(sessionNames(12)).toEqual([
       "P12 session 7",
@@ -1044,14 +1050,18 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toBe(false);
 
     const latestProject = within(latest.parentElement!);
-    expect(reachNextPage).toBeDefined();
-    act(() => reachNextPage?.());
+    const more = latestProject.getByRole("button", {
+      name: "codexHub.thread.more",
+    });
+    expect(more).toBeEnabled();
+    fireEvent.click(more);
     expect(await latestProject.findByText("P12 session 1")).toBeTruthy();
     expect(listingCalls().at(-1)?.params).toMatchObject({
       projectId: "p12",
       cursor: "older-for-p12",
     });
 
+    await act(async () => finishRecentPage());
     fireEvent.click(latestProject.getByText("codexHub.thread.more"));
     expect(
       await latestProject.findByText("Unassigned in a subdirectory"),
