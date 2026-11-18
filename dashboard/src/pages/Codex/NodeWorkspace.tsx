@@ -129,7 +129,6 @@ function projectRoot(project: CodexProject): string | null {
 }
 const THREAD_PAGE = 100;
 const PROJECT_PAGE = 10;
-const PROJECT_THREAD_PAGE = 5;
 
 function threadActivity(thread: ThreadSummary | undefined) {
   return thread?.updatedAt ?? thread?.createdAt ?? 0;
@@ -328,9 +327,6 @@ export default function NodeWorkspace({
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
   const [projectLimit, setProjectLimit] = useState(PROJECT_PAGE);
-  const [projectThreadLimits, setProjectThreadLimits] = useState<
-    Record<string, number>
-  >({});
   const [recentLimit, setRecentLimit] = useState(THREAD_PAGE);
   const processListeners = useRef(new Map<string, ProcessListener>());
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -542,7 +538,6 @@ export default function NodeWorkspace({
     setOpened(new Set(["chat"]));
     setExpanded(null);
     setProjectLimit(PROJECT_PAGE);
-    setProjectThreadLimits({});
     setRecentLimit(THREAD_PAGE);
     pinnedRef.current = [];
     resumedRef.current = new Set();
@@ -587,8 +582,8 @@ export default function NodeWorkspace({
       session === sessionRef.current && request === threadLoadRef.current;
     setThreadsLoading(true);
     try {
-      // Codex lists project roots without thread counts. Count every summary
-      // page here so the badges include sessions hidden behind "More".
+      // Codex lists project roots without thread counts. Load every summary
+      // page so expanded projects include all their sessions and full counts.
       const [first, projectList] = await Promise.all([
         listThreadPage(session),
         session
@@ -1606,7 +1601,6 @@ export default function NodeWorkspace({
             onChange={(e) => {
               setQuery(e.target.value);
               setProjectLimit(PROJECT_PAGE);
-              setProjectThreadLimits({});
               setRecentLimit(THREAD_PAGE);
             }}
             placeholder={t("codexHub.project.search")}
@@ -1644,8 +1638,6 @@ export default function NodeWorkspace({
             ) : (
               groups.slice(0, projectLimit).map((g, index) => {
                 const open = !!search || (expanded?.has(g.path) ?? index === 0);
-                const limit =
-                  projectThreadLimits[g.path] ?? PROJECT_THREAD_PAGE;
                 return (
                   <div key={g.path} className={styles.project}>
                     <div
@@ -1684,30 +1676,8 @@ export default function NodeWorkspace({
                         />
                       )}
                     </div>
-                    {open && (
-                      <>
-                        {g.threads
-                          .slice(0, limit)
-                          .map((thread) => renderThread(thread, g.path))}
-                        {g.threads.length > limit && (
-                          <Button
-                            type="link"
-                            size="small"
-                            block
-                            onClick={() =>
-                              setProjectThreadLimits((prev) => ({
-                                ...prev,
-                                [g.path]:
-                                  (prev[g.path] ?? PROJECT_THREAD_PAGE) +
-                                  PROJECT_THREAD_PAGE,
-                              }))
-                            }
-                          >
-                            {t("codexHub.thread.more")}
-                          </Button>
-                        )}
-                      </>
-                    )}
+                    {open &&
+                      g.threads.map((thread) => renderThread(thread, g.path))}
                   </div>
                 );
               })

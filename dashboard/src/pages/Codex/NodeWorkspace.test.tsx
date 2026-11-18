@@ -740,7 +740,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(screen.getByText("Tune the importer")).toBeTruthy();
   });
 
-  it("shows recent projects and sessions with independent More buttons and full counts", async () => {
+  it("shows all sessions in expanded projects while paging project folders", async () => {
     paginatedSidebar = true;
     render(<NodeWorkspace node={node} />);
 
@@ -768,6 +768,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "P12 session 5",
       "P12 session 4",
       "P12 session 3",
+      "P12 session 2",
+      "P12 session 1",
     ]);
     expect(
       calls
@@ -777,27 +779,31 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "thread/read")).toBe(false);
 
     const latestProject = within(latest.parentElement!);
-    fireEvent.click(latestProject.getByText("codexHub.thread.more"));
-    expect(sessionNames(12)).toHaveLength(7);
     expect(latestProject.queryByText("codexHub.thread.more")).toBeNull();
     expect(projectPaths()).toHaveLength(10);
 
     const next = sidebar.getByTitle("/code/project-11");
     expect(within(next).getByText("6")).toBeTruthy();
     fireEvent.click(next);
-    expect(sessionNames(11)).toHaveLength(5);
-    expect(screen.queryByText("P11 session 1")).toBeNull();
+    expect(sessionNames(11)).toHaveLength(6);
+    expect(screen.getByText("P11 session 1")).toBeTruthy();
 
     fireEvent.click(sidebar.getByText("codexHub.project.more"));
     expect(projectPaths()).toHaveLength(12);
     expect(sidebar.queryByText("codexHub.project.more")).toBeNull();
-    expect(sessionNames(11)).toHaveLength(5);
+    expect(sessionNames(11)).toHaveLength(6);
 
     fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
       target: { value: "P12 session 1" },
     });
     expect(projectPaths()).toEqual(["/code/project-12"]);
     expect(sessionNames(12)).toEqual(["P12 session 1"]);
+
+    fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
+      target: { value: "" },
+    });
+    expect(sessionNames(12)).toHaveLength(7);
+    expect(sessionNames(11)).toHaveLength(6);
   });
 
   it("quietly picks up changes made in the Codex app", async () => {
