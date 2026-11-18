@@ -1,6 +1,9 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +40,7 @@ import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
   CodexNodeSession,
+  CodexRpcError,
   joinRemotePath,
   remotePathWithin,
   type CodexNode,
@@ -57,7 +61,6 @@ import ChatComposer, {
   type SlashCommandName,
   type UploadFile,
 } from "./ChatComposer";
-import FilePreview from "./FilePreview";
 import { downloadCodexFile } from "./downloadFile";
 import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
@@ -92,15 +95,19 @@ import {
   type TokenUsageInfo,
 } from "./chatUtils";
 import WorkingDirectoryPicker from "./WorkingDirectoryPicker";
-import WorkspaceFiles from "./WorkspaceFiles";
-import WorkspaceGit from "./WorkspaceGit";
-import WorkspaceTerminal, { type ProcessListener } from "./WorkspaceTerminal";
+import type { ProcessListener } from "./WorkspaceTerminal";
+import { mergeById, usePagedCodexList } from "./usePagedCodexList";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
+const FilePreview = lazy(() => import("./FilePreview"));
+const WorkspaceFiles = lazy(() => import("./WorkspaceFiles"));
+const WorkspaceGit = lazy(() => import("./WorkspaceGit"));
+const WorkspaceTerminal = lazy(() => import("./WorkspaceTerminal"));
 
 interface ThreadSummary {
   id: string;
+  projectId?: string | null;
   name?: string | null;
   preview?: string | null;
   cwd?: string | null;
@@ -112,10 +119,10 @@ const ALL_WORKSPACES = "__all__";
 type WorkspaceTab = "chat" | "files" | "git" | "terminal";
 
 interface CodexProject {
-  id?: string;
+  id: string;
   name?: string | null;
   roots?: unknown[];
-  updatedAt?: number;
+  recencyAt?: number | null;
 }
 
 function projectRoot(project: CodexProject): string | null {
@@ -127,18 +134,63 @@ function projectRoot(project: CodexProject): string | null {
   }
   return null;
 }
-const THREAD_PAGE = 100;
-const PROJECT_PAGE = 10;
+const projectParams = { limit: 10, sortKey: "recencyAt" };
+const recentParams = { limit: 25, sortKey: "updated_at" };
+const PROJECT_THREAD_PAGE = 5;
+const TURN_PAGE = 20;
 
-function threadActivity(thread: ThreadSummary | undefined) {
-  return thread?.updatedAt ?? thread?.createdAt ?? 0;
+function sortThreads(a: ThreadSummary, b: ThreadSummary) {
+  return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
 }
 
-function listThreadPage(session: CodexNodeSession, cursor?: string) {
-  return session.call<{
-    data?: ThreadSummary[];
-    nextCursor?: string | null;
-  }>("thread/list", { limit: THREAD_PAGE, sortKey: "updated_at", cursor });
+/** Request the next page as it comes into view, with an explicit button for retry. */
+function ProjectPageButton({
+  cursor,
+  disabled,
+  autoLoad,
+  onLoad,
+  children,
+}: {
+  cursor: string;
+  disabled: boolean;
+  autoLoad: boolean;
+  onLoad: () => void;
+  children: ReactNode;
+}) {
+  const marker = useRef<HTMLDivElement>(null);
+  const loadRef = useRef(onLoad);
+  loadRef.current = onLoad;
+  useEffect(() => {
+    const target = marker.current;
+    if (
+      !target ||
+      disabled ||
+      !autoLoad ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadRef.current();
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [autoLoad, cursor, disabled]);
+
+  return (
+    <div ref={marker}>
+      <Button
+        type="link"
+        size="small"
+        block
+        disabled={disabled}
+        onClick={onLoad}
+      >
+        {children}
+      </Button>
+    </div>
+  );
 }
 
 /** Last path segment, for both POSIX and Windows cwd values. */
@@ -202,51 +254,59 @@ function appendField(
   return copy;
 }
 
-/** Oldest-first full history of a paginated thread via `thread/turns/list`. */
-async function listAllTurns(
+type OlderHistory = { cursor: string } | { turns: Turn[] };
+type HistoryPage = { turns: Turn[]; older: OlderHistory | null };
+
+async function listTurnPage(
   session: CodexNodeSession,
   threadId: string,
-): Promise<Turn[]> {
-  const turns: Turn[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: { data?: Turn[]; nextCursor?: string | null } =
-      await session.call("thread/turns/list", {
-        threadId,
-        cursor,
-        limit: 100,
-        sortDirection: "asc",
-        itemsView: "full",
-      });
-    turns.push(...(page?.data ?? []));
-    cursor = page?.nextCursor ?? null;
-  } while (cursor);
-  return turns;
+  cursor?: string,
+): Promise<HistoryPage> {
+  const page = await session.call<{
+    data?: Turn[];
+    nextCursor?: string | null;
+  }>("thread/turns/list", {
+    threadId,
+    cursor: cursor ?? null,
+    limit: TURN_PAGE,
+    sortDirection: "desc",
+    itemsView: "full",
+  });
+  return {
+    turns: [...(page?.data ?? [])].reverse(),
+    older: page?.nextCursor ? { cursor: page.nextCursor } : null,
+  };
 }
 
-/**
- * Read-only snapshot of a thread's turns: works even while the local IDE /
- * desktop app holds the thread (resuming waits until we send).
- */
+function legacyTurnPage(turns: Turn[]): HistoryPage {
+  const start = Math.max(0, turns.length - TURN_PAGE);
+  return {
+    turns: turns.slice(start),
+    older: start ? { turns: turns.slice(0, start) } : null,
+  };
+}
+
+/** Read without taking the writer slot from Codex desktop or the IDE. */
 async function readThreadTurns(
   session: CodexNodeSession,
   threadId: string,
-): Promise<Turn[]> {
+): Promise<HistoryPage> {
   try {
+    return await listTurnPage(session, threadId);
+  } catch (err) {
+    if (
+      !(err instanceof CodexRpcError && err.code === "-32601") &&
+      !/method not found|unknown method|unrecognized method|thread is not paginated|paginated_threads is not supported/i.test(
+        String(err),
+      )
+    ) {
+      throw err;
+    }
     const res = await session.call<{ thread?: { turns?: Turn[] } }>(
       "thread/read",
       { threadId, includeTurns: true },
     );
-    return res?.thread?.turns ?? [];
-  } catch (err) {
-    // Newer Codex stores long threads paginated and rejects full-history
-    // reads ("paginated_threads is not supported yet"); page turns instead.
-    if (
-      !String(err instanceof Error ? err.message : err).includes("paginated")
-    ) {
-      throw err;
-    }
-    return listAllTurns(session, threadId);
+    return legacyTurnPage(res?.thread?.turns ?? []);
   }
 }
 
@@ -255,21 +315,6 @@ async function readThreadTurns(
 export const AUTO_REFRESH_MS = 8000;
 /** Follow new messages only while the reader is near the bottom. */
 const STICK_PX = 120;
-
-function threadsChanged(prev: ThreadSummary[], next: ThreadSummary[]) {
-  return (
-    prev.length !== next.length ||
-    prev.some(
-      (x, i) =>
-        x.id !== next[i].id ||
-        x.updatedAt !== next[i].updatedAt ||
-        x.createdAt !== next[i].createdAt ||
-        x.cwd !== next[i].cwd ||
-        x.name !== next[i].name ||
-        x.preview !== next[i].preview,
-    )
-  );
-}
 
 /** Only compared when the session's `updatedAt` moved, not on every tick. */
 function itemsSignature(items: CodexItem[]): string {
@@ -305,12 +350,14 @@ export default function NodeWorkspace({
   sidebarTop,
   initialThread,
   onViewShare,
+  isVisible = true,
 }: {
   node: CodexNode;
   sidebarTop?: ReactNode;
   initialThread?: InitialThread | null;
   /** Show a shared session in the shared-sessions view. */
   onViewShare?: (shareId: string) => void;
+  isVisible?: boolean;
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -321,25 +368,50 @@ export default function NodeWorkspace({
   const [isOwner, setIsOwner] = useState(false);
   const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
   const [session, setSession] = useState<CodexNodeSession | null>(null);
-  const [projects, setProjects] = useState<CodexProject[]>([]);
+  const { pages: projectPages, load: loadProjects } =
+    usePagedCodexList<CodexProject>(sessionRef, "project/list");
+  const {
+    pages: threadPages,
+    load: loadThreads,
+    clear: clearThreadPage,
+  } = usePagedCodexList<ThreadSummary>(sessionRef, "thread/list");
   const [tab, setTab] = useState<WorkspaceTab>("chat");
   const [opened, setOpened] = useState<Set<WorkspaceTab>>(new Set(["chat"]));
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<Set<string> | null>(null);
-  const [projectLimit, setProjectLimit] = useState(PROJECT_PAGE);
-  const [recentLimit, setRecentLimit] = useState(THREAD_PAGE);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const processListeners = useRef(new Map<string, ProcessListener>());
-  const [threads, setThreads] = useState<ThreadSummary[]>([]);
-  const [threadsLoading, setThreadsLoading] = useState(false);
-  const threadLoadRef = useRef(0);
+  const [localThreads, setLocalThreads] = useState<ThreadSummary[]>([]);
   const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
   const [sideView, setSideView] = useState<"projects" | "recent">("projects");
-  const [projectsUnavailable, setProjectsUnavailable] = useState(false);
+  const search = query.trim();
+  const searchKey = `search:${search}`;
+  const projectPage = projectPages.projects;
+  const recentPage = threadPages.recent;
+  const listPage = search ? threadPages[searchKey] : recentPage;
+  const projectCursor = projectPage?.nextCursor;
+  const listCursor = listPage?.nextCursor;
+  const ready = isVisible && socketOpen && online;
+  const wantsRecent = sideView === "recent" || expanded.size > 0;
+  const threads = useMemo(() => {
+    const summaries = Object.values(threadPages).flatMap(({ items }) => items);
+    return Array.from(
+      new Map(
+        [...localThreads, ...summaries, ...(recentPage?.items ?? [])].map(
+          (thread) => [thread.id, thread],
+        ),
+      ).values(),
+    );
+  }, [localThreads, threadPages, recentPage]);
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
   const [items, setItems] = useState<CodexItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
+  const [olderHistory, setOlderHistory] = useState<OlderHistory | null>(null);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const historyRequest = useRef(0);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const prependAnchor = useRef<{ height: number; top: number } | null>(null);
   const [runningTurn, setRunningTurn] = useState<string | null>(null);
   const runningTurnRef = useRef<string | null>(null);
   const [requests, setRequests] = useState<CodexPendingRequest[]>([]);
@@ -360,9 +432,6 @@ export default function NodeWorkspace({
   );
   const [shareInfo, setShareInfo] = useState<CodexShareLookup | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
-  // Forked threads have no turns yet, so `thread/list` omits them until the
-  // first message; keep them in the sidebar meanwhile.
-  const pinnedRef = useRef<ThreadSummary[]>([]);
   const initialRef = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -371,9 +440,10 @@ export default function NodeWorkspace({
   const stickRef = useRef(true);
   const seenUpdateRef = useRef(new Map<string, number | null>());
   const threadsRef = useRef<ThreadSummary[]>([]);
+  const itemsRef = useRef<CodexItem[]>([]);
   const busyRef = useRef(false);
-  threadRef.current = threadId;
   threadsRef.current = threads;
+  itemsRef.current = items;
   const canOperate = access === "operate";
 
   const onFrame = useCallback((frame: CodexSessionFrame) => {
@@ -417,7 +487,7 @@ export default function NodeWorkspace({
     if (frame.method === "thread/started") {
       const thread = asRecord(asRecord(frame.params).thread);
       if (typeof thread.id === "string") {
-        setThreads((prev) =>
+        setLocalThreads((prev) =>
           prev.some((x) => x.id === thread.id)
             ? prev
             : [thread as unknown as ThreadSummary, ...prev],
@@ -527,19 +597,15 @@ export default function NodeWorkspace({
     const session = new CodexNodeSession(node.node_id, onFrame, setSocketOpen);
     sessionRef.current = session;
     setSession(session);
+    ++historyRequest.current;
+    threadRef.current = null;
     setThreadId(null);
     setItems([]);
-    setThreads([]);
-    setThreadsLoading(false);
-    setProjects([]);
-    setProjectsUnavailable(false);
+    setLocalThreads([]);
     setWorkspace(ALL_WORKSPACES);
     setTab("chat");
     setOpened(new Set(["chat"]));
-    setExpanded(null);
-    setProjectLimit(PROJECT_PAGE);
-    setRecentLimit(THREAD_PAGE);
-    pinnedRef.current = [];
+    setExpanded(new Set());
     resumedRef.current = new Set();
     return () => {
       session.close();
@@ -560,10 +626,10 @@ export default function NodeWorkspace({
       )
       .catch(() => setRequirements({}));
   }, [node.node_id]);
+  const needsRequirements = ready && (wantsRecent || !!search || !!threadId);
   useEffect(() => {
-    setRequirements({});
-    loadRequirements();
-  }, [loadRequirements]);
+    if (needsRequirements) loadRequirements();
+  }, [needsRequirements, loadRequirements]);
   const requirementChanged = useCallback((req: CodexRequirement) => {
     setRequirements((prev) => ({ ...prev, [req.thread_id]: req }));
   }, []);
@@ -574,47 +640,25 @@ export default function NodeWorkspace({
     });
   }, []);
 
-  const loadThreads = useCallback(async () => {
-    const session = sessionRef.current;
-    if (!session) return;
-    const request = ++threadLoadRef.current;
-    const isCurrent = () =>
-      session === sessionRef.current && request === threadLoadRef.current;
-    setThreadsLoading(true);
-    try {
-      // Codex lists project roots without thread counts. Load every summary
-      // page so expanded projects include all their sessions and full counts.
-      const [first, projectList] = await Promise.all([
-        listThreadPage(session),
-        session
-          .call<{ data?: CodexProject[] }>("project/list", {})
-          .catch(() => null),
-      ]);
-      const listed = new Map<string, ThreadSummary>();
-      let page = first;
-      while (isCurrent()) {
-        for (const thread of page?.data ?? []) listed.set(thread.id, thread);
-        if (!page?.nextCursor) break;
-        page = await listThreadPage(session, page.nextCursor);
-      }
-      if (!isCurrent()) return;
-      pinnedRef.current = pinnedRef.current.filter(
-        (thread) => !listed.has(thread.id),
-      );
-      setThreads([...pinnedRef.current, ...listed.values()]);
-      setProjects(projectList?.data ?? []);
-      setProjectsUnavailable(projectList === null);
-    } catch (err) {
-      if (isCurrent())
-        setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (isCurrent()) setThreadsLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    if (ready && !projectPage) void loadProjects("projects", projectParams);
+  }, [ready, projectPage, loadProjects]);
 
   useEffect(() => {
-    if (socketOpen && online) void loadThreads();
-  }, [socketOpen, online, loadThreads]);
+    if (ready && wantsRecent && !search && !recentPage)
+      void loadThreads("recent", recentParams);
+  }, [ready, wantsRecent, search, recentPage, loadThreads]);
+
+  useEffect(() => {
+    if (!ready || !search) return;
+    const timer = window.setTimeout(() => {
+      void loadThreads(searchKey, { ...recentParams, searchTerm: search });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      clearThreadPage(searchKey);
+    };
+  }, [ready, search, searchKey, loadThreads, clearThreadPage]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -653,28 +697,100 @@ export default function NodeWorkspace({
   const openThread = useCallback(async (id: string) => {
     const session = sessionRef.current;
     if (!session) return;
+    const request = ++historyRequest.current;
+    const isCurrent = () =>
+      session === sessionRef.current &&
+      request === historyRequest.current &&
+      id === threadRef.current;
+    threadRef.current = id;
     setThreadId(id);
     setItems([]);
+    setOlderHistory(null);
+    setOlderLoading(false);
+    prependAnchor.current = null;
     setError(null);
     resetTurnState();
     setLocked(false);
     setItemsLoading(true);
+    if (!threadsRef.current.some((thread) => thread.id === id)) {
+      // A direct link can open a conversation outside the loaded sidebar pages.
+      void session
+        .call<{ thread?: ThreadSummary }>("thread/read", { threadId: id })
+        .then(({ thread }) => {
+          if (isCurrent() && thread?.id === id) {
+            setLocalThreads((prev) => mergeById([thread], prev));
+          }
+        })
+        .catch(() => undefined);
+    }
     try {
-      const turns = await readThreadTurns(session, id);
-      if (threadRef.current === id) {
-        setItems(turnItems(turns));
-        stickRef.current = true;
-        seenUpdateRef.current.set(
-          id,
-          threadsRef.current.find((x) => x.id === id)?.updatedAt ?? null,
-        );
-      }
+      const page = await readThreadTurns(session, id);
+      if (!isCurrent()) return;
+      setItems((live) => {
+        const history = turnItems(page.turns);
+        const known = new Set(history.map(({ id }) => id));
+        return [...history, ...live.filter(({ id }) => !known.has(id))];
+      });
+      setOlderHistory(page.older);
+      stickRef.current = true;
+      seenUpdateRef.current.set(
+        id,
+        threadsRef.current.find((x) => x.id === id)?.updatedAt ?? null,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (isCurrent())
+        setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setItemsLoading(false);
+      if (request === historyRequest.current) setItemsLoading(false);
     }
   }, []);
+
+  const loadOlderHistory = async () => {
+    const session = sessionRef.current;
+    if (!session || !threadId || !olderHistory || olderLoading) return;
+    const request = historyRequest.current;
+    const isCurrent = () =>
+      session === sessionRef.current &&
+      request === historyRequest.current &&
+      threadId === threadRef.current;
+    setOlderLoading(true);
+    try {
+      const page =
+        "cursor" in olderHistory
+          ? await listTurnPage(session, threadId, olderHistory.cursor)
+          : legacyTurnPage(olderHistory.turns);
+      if (!isCurrent()) return;
+      const messages = messagesRef.current;
+      if (messages) {
+        prependAnchor.current = {
+          height: messages.scrollHeight,
+          top: messages.scrollTop,
+        };
+      }
+      stickRef.current = false;
+      setItems((current) => {
+        const known = new Set(current.map(({ id }) => id));
+        return [
+          ...turnItems(page.turns).filter(({ id }) => !known.has(id)),
+          ...current,
+        ];
+      });
+      setOlderHistory(page.older);
+    } catch (err) {
+      if (isCurrent())
+        setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (isCurrent()) setOlderLoading(false);
+    }
+  };
+
+  useLayoutEffect(() => {
+    const anchor = prependAnchor.current;
+    const messages = messagesRef.current;
+    if (!anchor || !messages) return;
+    messages.scrollTop = anchor.top + messages.scrollHeight - anchor.height;
+    prependAnchor.current = null;
+  }, [items]);
 
   // A thread just forked from a shared session: started by the server, it
   // has no turns yet (so it cannot be read or resumed) and is already loaded.
@@ -693,15 +809,19 @@ export default function NodeWorkspace({
       cwd: initialThread.cwd,
       createdAt: Math.floor(Date.now() / 1000),
     };
-    pinnedRef.current = [summary, ...pinnedRef.current];
-    setThreads((prev) =>
+    setLocalThreads((prev) =>
       prev.some((x) => x.id === summary.id) ? prev : [summary, ...prev],
     );
     if (initialThread.cwd) setWorkspace(initialThread.cwd);
     resumedRef.current.add(initialThread.id);
     setTab("chat");
+    ++historyRequest.current;
+    threadRef.current = initialThread.id;
     setThreadId(initialThread.id);
     setItems([]);
+    setItemsLoading(false);
+    setOlderHistory(null);
+    setOlderLoading(false);
     setError(null);
     setLocked(false);
   }, [initialThread, socketOpen, online, openThread]);
@@ -725,13 +845,13 @@ export default function NodeWorkspace({
     if (stickRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [items.length, requests.length]);
 
-  busyRef.current = sending || itemsLoading || threadsLoading || !!runningTurn;
+  busyRef.current = sending || itemsLoading || olderLoading || !!runningTurn;
 
   // Quietly pick up sessions / messages written by the Codex app or IDE: no
   // spinner, no error banner, never while a turn runs or a load / send is in
   // flight here, and the open session only when its `updatedAt` moved.
   useEffect(() => {
-    if (!socketOpen || !online) return;
+    if (!ready || (!wantsRecent && !threadId)) return;
     let stopped = false;
     let inFlight = false;
     const tick = async () => {
@@ -739,18 +859,14 @@ export default function NodeWorkspace({
       if (!session || inFlight || busyRef.current || document.hidden) return;
       inFlight = true;
       try {
-        const res = await listThreadPage(session);
-        if (stopped || session !== sessionRef.current || busyRef.current)
+        const page = await loadThreads("recent", recentParams, undefined, true);
+        if (
+          !page ||
+          stopped ||
+          session !== sessionRef.current ||
+          busyRef.current
+        )
           return;
-        const page = res?.data ?? [];
-        const fresh = new Set(page.map((x) => x.id));
-        pinnedRef.current = pinnedRef.current.filter((x) => !fresh.has(x.id));
-        const pinned = pinnedRef.current;
-        setThreads((prev) => {
-          const older = res?.nextCursor ? prev : pinned;
-          const next = [...page, ...older.filter((x) => !fresh.has(x.id))];
-          return threadsChanged(prev, next) ? next : prev;
-        });
         const id = threadRef.current;
         const current = id ? page.find((x) => x.id === id) : undefined;
         if (!id || !current || busyRef.current) return;
@@ -760,13 +876,25 @@ export default function NodeWorkspace({
           return;
         }
         if (seenUpdateRef.current.get(id) === updated) return;
-        const turns = await readThreadTurns(session, id);
+        const history = await readThreadTurns(session, id);
         if (stopped || threadRef.current !== id || busyRef.current) return;
         seenUpdateRef.current.set(id, updated);
-        const next = turnItems(turns);
-        setItems((prev) =>
-          itemsSignature(prev) === itemsSignature(next) ? prev : next,
-        );
+        const next = turnItems(history.turns);
+        const ids = new Set(next.map(({ id }) => id));
+        if (
+          itemsRef.current.length &&
+          !itemsRef.current.some(({ id }) => ids.has(id))
+        ) {
+          setOlderHistory(history.older);
+        }
+        setItems((prev) => {
+          const overlap = prev.findIndex(({ id }) => ids.has(id));
+          const merged =
+            overlap < 0 ? next : [...prev.slice(0, overlap), ...next];
+          return itemsSignature(prev) === itemsSignature(merged)
+            ? prev
+            : merged;
+        });
       } catch {
         // Best effort: the manual refresh still reports errors.
       } finally {
@@ -778,19 +906,33 @@ export default function NodeWorkspace({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [socketOpen, online]);
+  }, [ready, wantsRecent, threadId, loadThreads]);
 
   // Like the Codex app: only projects the user created are folders; every
   // other session is listed under "Recent", newest first.
   const workspaces = useMemo(
     () =>
-      projects.flatMap((project) => {
+      (projectPage?.items ?? []).flatMap((project) => {
         const path = projectRoot(project);
         return path
-          ? [{ path, name: project.name, updatedAt: project.updatedAt ?? 0 }]
+          ? [
+              {
+                id: project.id,
+                path,
+                label: project.name || workspaceLabel(path),
+                threadParams: {
+                  ...recentParams,
+                  limit: PROJECT_THREAD_PAGE,
+                  // Older sessions can have a working directory but no project assignment.
+                  ...(project.recencyAt === null
+                    ? { cwd: path }
+                    : { projectId: project.id }),
+                },
+              },
+            ]
           : [];
       }),
-    [projects],
+    [projectPage?.items],
   );
 
   const directoryRoots = useMemo(() => {
@@ -827,57 +969,48 @@ export default function NodeWorkspace({
     [],
   );
 
-  const sortedThreads = useMemo(
-    () => [...threads].sort((a, b) => threadActivity(b) - threadActivity(a)),
-    [threads],
-  );
-  const search = query.trim().toLowerCase();
-  const recentThreads = useMemo(
-    () =>
-      search
-        ? sortedThreads.filter((thread) =>
-            `${thread.name ?? ""} ${thread.preview ?? ""}`
-              .toLowerCase()
-              .includes(search),
-          )
-        : sortedThreads,
-    [sortedThreads, search],
-  );
+  const recentThreads = useMemo(() => {
+    if (!search)
+      return mergeById(recentPage?.items ?? [], localThreads).sort(sortThreads);
+    const term = search.toLowerCase();
+    const matches = (thread: ThreadSummary) =>
+      `${thread.name ?? ""} ${thread.preview ?? ""}`
+        .toLowerCase()
+        .includes(term);
+    // Older app-servers can ignore searchTerm and return an unfiltered page.
+    return mergeById(
+      (listPage?.items ?? []).filter(matches),
+      threads.filter(matches),
+    ).sort(sortThreads);
+  }, [search, recentPage, listPage, localThreads, threads]);
 
-  const projectGroups = useMemo(
-    () =>
-      workspaces
-        .map((w) => {
-          const threads = sortedThreads.filter(
-            (thread) => thread.cwd && remotePathWithin(thread.cwd, w.path),
-          );
-          return {
-            path: w.path,
-            label: w.name || workspaceLabel(w.path),
-            total: threads.length,
-            activity: Math.max(w.updatedAt, threadActivity(threads[0])),
-            threads,
-          };
-        })
-        .sort((a, b) => b.activity - a.activity),
-    [workspaces, sortedThreads],
-  );
-  const groups = useMemo(() => {
-    if (!search) return projectGroups;
-    const matching = new Set(recentThreads.map((thread) => thread.id));
-    return projectGroups
-      .map((g) => ({
-        ...g,
-        threads: g.threads.filter((thread) => matching.has(thread.id)),
-      }))
-      .filter((g) => g.threads.length > 0);
-  }, [projectGroups, recentThreads, search]);
+  const projectKey = (id: string) => `project:${id}`;
+  const refreshSidebar = () => {
+    if (search) {
+      void loadThreads(searchKey, { ...recentParams, searchTerm: search });
+    } else {
+      if (sideView === "projects") {
+        void loadProjects("projects", projectParams);
+        for (const project of workspaces) {
+          if (expanded.has(project.id))
+            void loadThreads(projectKey(project.id), project.threadParams);
+        }
+      }
+      if (wantsRecent) void loadThreads("recent", recentParams);
+    }
+    if (needsRequirements) loadRequirements();
+  };
 
   const newThread = (path?: string) => {
     const target = path ?? (workspace === ALL_WORKSPACES ? "" : workspace);
     if (path && path !== NO_CWD) setWorkspace(path);
+    ++historyRequest.current;
+    threadRef.current = null;
     setThreadId(null);
     setItems([]);
+    setItemsLoading(false);
+    setOlderHistory(null);
+    setOlderLoading(false);
     setError(null);
     resetTurnState();
     setLocked(false);
@@ -885,11 +1018,20 @@ export default function NodeWorkspace({
     setCwd(target === NO_CWD ? "" : target);
   };
 
-  const toggleProject = (path: string) => {
+  const toggleProject = ({
+    id,
+    path,
+    threadParams,
+  }: (typeof workspaces)[number]) => {
+    const key = projectKey(id);
+    const open = expanded.has(id);
+    if (!open && ready && (!threadPages[key] || threadPages[key].error)) {
+      void loadThreads(key, threadParams);
+    }
     setExpanded((prev) => {
-      const next = new Set(prev ?? [groups[0]?.path ?? path]);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
+      const next = new Set(prev);
+      if (open) next.delete(id);
+      else next.add(id);
       return next;
     });
     if (path === NO_CWD) return;
@@ -935,14 +1077,18 @@ export default function NodeWorkspace({
       const forked = res?.thread;
       if (!forked?.id) throw new Error("thread/fork returned no id");
       resumedRef.current.add(forked.id);
-      setThreads((prev) =>
+      setLocalThreads((prev) =>
         prev.some((x) => x.id === forked.id) ? prev : [forked, ...prev],
       );
       if (lastTurnId) {
         await openThread(forked.id);
       } else {
+        ++historyRequest.current;
         setThreadId(forked.id);
         threadRef.current = forked.id;
+        setItemsLoading(false);
+        setOlderHistory(null);
+        setOlderLoading(false);
       }
       setLocked(false);
       message.success(t("codexHub.thread.forked"));
@@ -1301,6 +1447,7 @@ export default function NodeWorkspace({
   const chatPane = (
     <>
       <div
+        ref={messagesRef}
         className={styles.messages}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -1358,6 +1505,16 @@ export default function NodeWorkspace({
           />
         )}
         <Spin spinning={itemsLoading}>
+          {olderHistory && (
+            <Button
+              type="link"
+              block
+              loading={olderLoading}
+              onClick={() => void loadOlderHistory()}
+            >
+              {t("messages.loadMore")}
+            </Button>
+          )}
           {items.length === 0 && !itemsLoading && (
             <Text type="secondary" className={styles.hint}>
               {threadId
@@ -1508,7 +1665,7 @@ export default function NodeWorkspace({
   const pane = (key: WorkspaceTab, body: ReactNode) =>
     opened.has(key) ? (
       <div key={key} className={tab === key ? styles.pane : styles.paneHidden}>
-        {body}
+        <Suspense fallback={<Spin size="small" />}>{body}</Suspense>
       </div>
     ) : null;
 
@@ -1576,10 +1733,8 @@ export default function NodeWorkspace({
                   size="small"
                   type="text"
                   icon={<RefreshCw size={14} />}
-                  onClick={() => {
-                    void loadThreads();
-                    loadRequirements();
-                  }}
+                  disabled={!ready}
+                  onClick={refreshSidebar}
                 />
               </Tooltip>
               {canOperate && online && (
@@ -1599,61 +1754,123 @@ export default function NodeWorkspace({
             allowClear
             prefix={<Search size={12} />}
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setProjectLimit(PROJECT_PAGE);
-              setRecentLimit(THREAD_PAGE);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder={t("codexHub.project.search")}
           />
         </div>
         <div className={styles.projectTree}>
-          <Spin spinning={threadsLoading}>
-            {!online ? (
-              <Text type="secondary" className={styles.hint}>
-                {t("codexHub.node.offlineTitle")}
-              </Text>
-            ) : sideView === "recent" ? (
-              recentThreads.length === 0 ? (
+          {!online ? (
+            <Text type="secondary" className={styles.hint}>
+              {t("codexHub.node.offlineTitle")}
+            </Text>
+          ) : search || sideView === "recent" ? (
+            <Spin
+              spinning={
+                !listPage || (listPage.loading && !listPage.items.length)
+              }
+            >
+              {listPage?.error && (
+                <Alert type="error" message={listPage.error} />
+              )}
+              {recentThreads.map((thread) => renderThread(thread, null))}
+              {listPage &&
+                !listPage.loading &&
+                !listPage.error &&
+                recentThreads.length === 0 && (
+                  <Text type="secondary" className={styles.hint}>
+                    {t("codexHub.thread.empty")}
+                  </Text>
+                )}
+              {listCursor && (
+                <Button
+                  type="link"
+                  size="small"
+                  block
+                  loading={listPage?.loading}
+                  disabled={!ready}
+                  onClick={() =>
+                    void loadThreads(
+                      search ? searchKey : "recent",
+                      search
+                        ? { ...recentParams, searchTerm: search }
+                        : recentParams,
+                      listCursor,
+                    )
+                  }
+                >
+                  {t("codexHub.thread.more")}
+                </Button>
+              )}
+            </Spin>
+          ) : (
+            <Spin
+              spinning={
+                !projectPage || (projectPage.loading && !workspaces.length)
+              }
+            >
+              {projectPage?.error ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  className={styles.hint}
+                  message={
+                    /experimentalApi|method not found|unknown method|unrecognized method/i.test(
+                      projectPage.error,
+                    )
+                      ? t("codexHub.project.unavailable")
+                      : projectPage.error
+                  }
+                />
+              ) : projectPage &&
+                !projectPage.loading &&
+                workspaces.length === 0 ? (
                 <Text type="secondary" className={styles.hint}>
-                  {t("codexHub.thread.empty")}
+                  {t("codexHub.project.empty")}
                 </Text>
-              ) : (
-                recentThreads
-                  .slice(0, recentLimit)
-                  .map((thread) => renderThread(thread, null))
-              )
-            ) : projectsUnavailable ? (
-              <Alert
-                type="warning"
-                showIcon
-                className={styles.hint}
-                message={t("codexHub.project.unavailable")}
-              />
-            ) : groups.length === 0 ? (
-              <Text type="secondary" className={styles.hint}>
-                {search
-                  ? t("codexHub.thread.empty")
-                  : t("codexHub.project.empty")}
-              </Text>
-            ) : (
-              groups.slice(0, projectLimit).map((g, index) => {
-                const open = !!search || (expanded?.has(g.path) ?? index === 0);
+              ) : null}
+              {workspaces.map((project) => {
+                const { id, path, label } = project;
+                const key = projectKey(id);
+                const page = threadPages[key];
+                const open = expanded.has(id);
+                // Older desktop/CLI sessions can lack projectId. Keep the path
+                // matches from the shared, paginated recent list, including subfolders.
+                const projectThreads = open
+                  ? mergeById(
+                      threads.filter(
+                        (thread) =>
+                          thread.projectId === id ||
+                          (thread.cwd && remotePathWithin(thread.cwd, path)),
+                      ),
+                      (page?.items ?? []).filter(
+                        (thread) => !thread.cwd && !thread.projectId,
+                      ),
+                    ).sort(sortThreads)
+                  : [];
+                const loading =
+                  page?.loading || !recentPage || recentPage.loading;
+                const moreCursor = page?.nextCursor ?? recentPage?.nextCursor;
                 return (
-                  <div key={g.path} className={styles.project}>
+                  <div key={id} className={styles.project}>
                     <div
                       role="button"
                       tabIndex={0}
-                      title={g.path}
+                      title={path}
                       aria-expanded={open}
                       className={
-                        workspace === g.path
+                        workspace === path
                           ? `${styles.projectHead} ${styles.projectActive}`
                           : styles.projectHead
                       }
-                      onClick={() => toggleProject(g.path)}
+                      onClick={() => toggleProject(project)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") toggleProject(g.path);
+                        if (
+                          e.target === e.currentTarget &&
+                          (e.key === "Enter" || e.key === " ")
+                        ) {
+                          e.preventDefault();
+                          toggleProject(project);
+                        }
                       }}
                     >
                       {open ? (
@@ -1662,8 +1879,7 @@ export default function NodeWorkspace({
                         <ChevronRight size={14} />
                       )}
                       <Folder size={14} />
-                      <span className={styles.projectName}>{g.label}</span>
-                      <span className={styles.projectCount}>{g.total}</span>
+                      <span className={styles.projectName}>{label}</span>
                       {canOperate && (
                         <Button
                           size="small"
@@ -1672,41 +1888,75 @@ export default function NodeWorkspace({
                           icon={<Plus size={12} />}
                           onClick={(e) => {
                             e.stopPropagation();
-                            newThread(g.path);
+                            newThread(path);
                           }}
                         />
                       )}
                     </div>
-                    {open &&
-                      g.threads.map((thread) => renderThread(thread, g.path))}
+                    {open && (
+                      <>
+                        {projectThreads.map((thread) =>
+                          renderThread(thread, path),
+                        )}
+                        {recentPage?.error && (
+                          <Alert type="error" message={recentPage.error} />
+                        )}
+                        {loading ? (
+                          <div className={styles.hint}>
+                            <Spin size="small" />
+                          </div>
+                        ) : !recentPage?.error &&
+                          !projectThreads.length &&
+                          !moreCursor ? (
+                          <Text type="secondary" className={styles.hint}>
+                            {t("codexHub.thread.empty")}
+                          </Text>
+                        ) : null}
+                        {moreCursor && (
+                          <ProjectPageButton
+                            cursor={moreCursor}
+                            disabled={!!loading || !ready}
+                            autoLoad={!!page?.nextCursor && !page.error}
+                            onLoad={() => {
+                              if (page?.nextCursor) {
+                                void loadThreads(
+                                  key,
+                                  project.threadParams,
+                                  page.nextCursor,
+                                );
+                              } else if (recentPage?.nextCursor) {
+                                void loadThreads(
+                                  "recent",
+                                  recentParams,
+                                  recentPage.nextCursor,
+                                );
+                              }
+                            }}
+                          >
+                            {t("codexHub.thread.more")}
+                          </ProjectPageButton>
+                        )}
+                      </>
+                    )}
                   </div>
                 );
-              })
-            )}
-            {online &&
-              (sideView === "recent"
-                ? recentThreads.length > recentLimit
-                : !projectsUnavailable && groups.length > projectLimit) && (
+              })}
+              {projectCursor && (
                 <Button
                   type="link"
                   size="small"
                   block
-                  onClick={() => {
-                    if (sideView === "recent") {
-                      setRecentLimit((limit) => limit + THREAD_PAGE);
-                    } else {
-                      setProjectLimit((limit) => limit + PROJECT_PAGE);
-                    }
-                  }}
+                  loading={projectPage?.loading}
+                  disabled={!ready}
+                  onClick={() =>
+                    void loadProjects("projects", projectParams, projectCursor)
+                  }
                 >
-                  {t(
-                    sideView === "recent"
-                      ? "codexHub.thread.more"
-                      : "codexHub.project.more",
-                  )}
+                  {t("codexHub.project.more")}
                 </Button>
               )}
-          </Spin>
+            </Spin>
+          )}
         </div>
       </aside>
 
@@ -1842,13 +2092,17 @@ export default function NodeWorkspace({
           </div>
         )}
       </main>
-      <FilePreview
-        session={session}
-        target={preview}
-        nodeId={canOperate ? node.node_id : ""}
-        threadId={threadId}
-        onClose={() => setPreview(null)}
-      />
+      {preview && (
+        <Suspense fallback={null}>
+          <FilePreview
+            session={session}
+            target={preview}
+            nodeId={canOperate ? node.node_id : ""}
+            threadId={threadId}
+            onClose={() => setPreview(null)}
+          />
+        </Suspense>
+      )}
       <ShareThreadModal
         open={shareOpen}
         nodeId={node.node_id}

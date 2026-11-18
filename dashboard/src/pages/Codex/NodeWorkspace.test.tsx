@@ -23,19 +23,23 @@ const gits: Array<{ action: string; cwd: string }> = [];
 let emit: (frame: CodexSessionFrame) => void = () => {};
 // Newer Codex rejects full-history reads of paginated threads.
 let paginatedRead = false;
+let waitForFirstThread: Promise<void> | undefined;
 let oldConnector = false;
 // The Codex app wrote to t1 and started t9 (seen only by polling).
 let desktopChanged = false;
 let paginatedSidebar = false;
+let scopedListingUnavailable = false;
 const sidebarProjects = Array.from({ length: 12 }, (_, i) => ({
+  id: "p" + (i + 1),
+  recencyAt: i === 10 ? null : i + 1,
   name: `Project ${i + 1}`,
   roots: [`/code/project-${i + 1}`],
-  updatedAt: i === 2 ? 850 : 0,
 }));
 const projectThread = (project: number, number: number, updatedAt: number) => ({
   id: `p${project}-t${number}`,
   name: `P${project} session ${number}`,
   cwd: `/code/project-${project}`,
+  projectId: "p" + project,
   createdAt: number,
   updatedAt,
 });
@@ -105,33 +109,51 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
       async call(method: string, params: Record<string, unknown> = {}) {
         calls.push({ method, params });
         if (method === "thread/list") {
+          if (params.projectId && scopedListingUnavailable)
+            throw new Error(
+              "thread/list.projectId requires experimentalApi capability",
+            );
           if (paginatedSidebar) {
+            if (params.searchTerm)
+              return { data: [projectThread(2, 1, 10)], nextCursor: null };
+            if (params.projectId === "p12") {
+              return params.cursor
+                ? {
+                    data: [
+                      projectThread(12, 2, 902),
+                      projectThread(12, 1, 901),
+                    ],
+                    nextCursor: null,
+                  }
+                : {
+                    data: Array.from({ length: 5 }, (_, i) =>
+                      projectThread(12, i + 3, 903 + i),
+                    ),
+                    nextCursor: "older-for-p12",
+                  };
+            }
+            if (params.cwd === "/code/project-11") {
+              return {
+                data: [{ ...projectThread(11, 1, 801), projectId: null }],
+                nextCursor: null,
+              };
+            }
+            if (params.projectId)
+              return { data: [projectThread(11, 1, 801)], nextCursor: null };
             return params.cursor
               ? {
                   data: [
-                    projectThread(12, 1, 901),
-                    projectThread(12, 2, 902),
-                    projectThread(11, 1, 801),
+                    {
+                      id: "legacy",
+                      preview: "Unassigned in a subdirectory",
+                      cwd: "/code/project-12/nested",
+                    },
                   ],
                   nextCursor: null,
                 }
-              : {
-                  data: [
-                    ...sidebarProjects
-                      .slice(0, 10)
-                      .flatMap((_, i) =>
-                        i === 2 ? [] : [projectThread(i + 1, 1, i + 1)],
-                      ),
-                    ...Array.from({ length: 5 }, (_, i) =>
-                      projectThread(11, i + 2, i + 802),
-                    ),
-                    ...Array.from({ length: 5 }, (_, i) =>
-                      projectThread(12, i + 3, i + 903),
-                    ),
-                  ],
-                  nextCursor: "older",
-                };
+              : { data: [], nextCursor: "older-recent" };
           }
+          if (params.projectId) return { data: [] };
           return {
             data: [
               ...(desktopChanged
@@ -154,6 +176,14 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           };
         }
         if (method === "thread/read") {
+          if (!params.includeTurns)
+            return {
+              thread: {
+                id: params.threadId,
+                name: "Linked thread",
+                cwd: "D:\\unlisted",
+              },
+            };
           if (paginatedRead) {
             throw new Error("paginated_threads is not supported yet");
           }
@@ -192,6 +222,26 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           };
         }
         if (method === "thread/turns/list") {
+          if (waitForFirstThread) {
+            if (params.threadId !== "t1") {
+              return {
+                data: [
+                  {
+                    id: "other",
+                    items: [
+                      {
+                        id: "a2",
+                        type: "userMessage",
+                        content: [{ type: "text", text: "Importer history" }],
+                      },
+                    ],
+                  },
+                ],
+              };
+            }
+            await waitForFirstThread;
+          }
+          if (!paginatedRead) throw new Error("Method not found");
           return params.cursor
             ? {
                 data: [
@@ -230,8 +280,12 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           }
           return {
             data: paginatedSidebar
-              ? sidebarProjects
+              ? params.cursor
+                ? sidebarProjects.slice(0, 2).reverse()
+                : sidebarProjects.slice(2).reverse()
               : [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
+            nextCursor:
+              paginatedSidebar && !params.cursor ? "more-projects" : null,
           };
         }
         if (method === "fs/readDirectory") {
@@ -368,7 +422,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     responds.length = 0;
     gits.length = 0;
     paginatedRead = false;
+    waitForFirstThread = undefined;
     paginatedSidebar = false;
+    scopedListingUnavailable = false;
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
@@ -604,13 +660,35 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method.startsWith("fs/write"))).toBe(false);
   });
 
-  it("pages turns when Codex rejects a full-history read", async () => {
+  it("loads the newest turns and fetches earlier turns on request", async () => {
     paginatedRead = true;
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
     fireEvent.click(await screen.findByText("Fix the login bug"));
+    expect(await screen.findByText("first page")).toBeTruthy();
+    expect(screen.queryByText("second page")).toBeNull();
+    expect(
+      calls.filter(
+        (c) => c.method.startsWith("thread/") && c.method !== "thread/list",
+      ),
+    ).toEqual([
+      {
+        method: "thread/turns/list",
+        params: {
+          threadId: "t1",
+          cursor: null,
+          limit: 20,
+          sortDirection: "desc",
+          itemsView: "full",
+        },
+      },
+    ]);
+
+    fireEvent.click(screen.getByText("messages.loadMore"));
     expect(await screen.findByText("second page")).toBeTruthy();
-    expect(screen.getByText("first page")).toBeTruthy();
-    expect(screen.queryByText(/paginated_threads/)).toBeNull();
+    expect(
+      screen.getAllByText(/first page|second page/).map((el) => el.textContent),
+    ).toEqual(["second page", "first page"]);
     expect(
       calls
         .filter((c) => c.method === "thread/turns/list")
@@ -618,9 +696,44 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toEqual([null, "c2"]);
   });
 
+  it("opens a direct link without loading any session-list pages", async () => {
+    paginatedRead = true;
+    render(
+      <NodeWorkspace
+        node={node}
+        initialThread={{
+          id: "unlisted",
+          name: null,
+          cwd: null,
+          existing: true,
+        }}
+      />,
+    );
+    expect(await screen.findByText("Linked thread")).toBeTruthy();
+    expect(await screen.findByText("first page")).toBeTruthy();
+    expect(calls.some((c) => c.method === "thread/list")).toBe(false);
+  });
+
+  it("keeps the selected conversation when an earlier request finishes late", async () => {
+    paginatedRead = true;
+    let finishFirstThread!: () => void;
+    waitForFirstThread = new Promise((resolve) => {
+      finishFirstThread = resolve;
+    });
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("codexHub.project.recent"));
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    fireEvent.click(screen.getByText("Tune the importer"));
+    expect(await screen.findByText("Importer history")).toBeTruthy();
+    await act(async () => finishFirstThread());
+    expect(screen.queryByText("first page")).toBeNull();
+    expect(screen.getByText("Importer history")).toBeTruthy();
+  });
+
   it("opens history read-only, streams deltas and answers approvals", async () => {
     // react-i18next is auto-mocked in src/test/setup.ts: t(key) -> key.
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
     fireEvent.click(await screen.findByText("Fix the login bug"));
     expect(await screen.findByText("please fix")).toBeTruthy();
     expandProcessSummary();
@@ -639,7 +752,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       calls
         .map((c) => c.method)
         .filter((m) => m !== "project/list" && m !== "model/list"),
-    ).toEqual(["thread/list", "thread/read"]);
+    ).toEqual([
+      "thread/list",
+      "thread/list",
+      "thread/turns/list",
+      "thread/read",
+    ]);
     expect(calls.find((c) => c.method === "thread/read")?.params).toEqual({
       threadId: "t1",
       includeTurns: true,
@@ -675,6 +793,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   it("offers a copy when the local IDE holds the thread", async () => {
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
     fireEvent.click(await screen.findByText("Fix the login bug"));
     await screen.findByText("please fix");
     fireEvent.change(
@@ -700,6 +819,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   it("opens files and git for the session's workspace", async () => {
     render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
     fireEvent.click(await screen.findByText("Fix the login bug"));
     await screen.findByText("please fix");
 
@@ -727,7 +847,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(screen.getByText("machines-rail")).toBeTruthy();
     // "Projects" (default): only projects the user created, named as in Codex;
     // a session outside them is not turned into an "etl" folder.
-    expect(await screen.findByText("Web app")).toBeTruthy();
+    const project = await screen.findByText("Web app");
+    expect(screen.queryByText("Fix the login bug")).toBeNull();
+    fireEvent.click(project);
     expect(await screen.findByText("Fix the login bug")).toBeTruthy();
     expect(screen.queryByText("etl")).toBeNull();
     expect(screen.queryByText("Tune the importer")).toBeNull();
@@ -744,81 +866,135 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       target: { value: "importer" },
     });
     await waitFor(() =>
-      expect(screen.queryByText("Fix the login bug")).toBeNull(),
+      expect(calls.some(({ params }) => params.searchTerm === "importer")).toBe(
+        true,
+      ),
     );
+    expect(screen.queryByText("Fix the login bug")).toBeNull();
     expect(screen.getByText("Tune the importer")).toBeTruthy();
   });
 
-  it("shows all sessions in expanded projects while paging project folders", async () => {
+  it("pages projects and expanded sessions independently", async () => {
     paginatedSidebar = true;
+    let reachNextPage: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          private onVisible: (entries: { isIntersecting: boolean }[]) => void,
+        ) {}
+        observe(target: Element) {
+          if (target.textContent === "codexHub.thread.more") {
+            reachNextPage = () => this.onVisible([{ isIntersecting: true }]);
+          }
+        }
+        disconnect() {}
+      },
+    );
     render(<NodeWorkspace node={node} />);
 
     const sidebar = within(screen.getByRole("complementary"));
     const projectPaths = () =>
       sidebar.getAllByTitle(/^\/code\/project-/).map((row) => row.title);
     const sessionNames = (project: number) =>
-      screen
+      sidebar
         .getAllByText(new RegExp(`^P${project} session `))
         .map((el) => el.textContent);
+    const listingCalls = () =>
+      calls.filter(
+        (c) => c.method === "thread/list" || c.method === "project/list",
+      );
     const latest = await sidebar.findByTitle("/code/project-12");
-    expect(within(latest).getByText("7")).toBeTruthy();
     expect(projectPaths()).toHaveLength(10);
-    expect(projectPaths().slice(0, 3)).toEqual([
-      "/code/project-12",
-      "/code/project-3",
-      "/code/project-11",
+    expect(latest.getAttribute("aria-expanded")).toBe("false");
+    expect(listingCalls()).toEqual([
+      { method: "project/list", params: { limit: 10, sortKey: "recencyAt" } },
     ]);
-    const emptyProject = sidebar.getByTitle("/code/project-3");
-    expect(within(emptyProject).getByText("0")).toBeTruthy();
-    expect(screen.queryByTitle("/code/project-2")).toBeNull();
+
+    fireEvent.click(latest);
+    await sidebar.findByText("P12 session 7");
     expect(sessionNames(12)).toEqual([
       "P12 session 7",
       "P12 session 6",
       "P12 session 5",
       "P12 session 4",
       "P12 session 3",
-      "P12 session 2",
-      "P12 session 1",
     ]);
     expect(
-      calls
-        .filter((c) => c.method === "thread/list")
-        .map((c) => c.params.cursor),
-    ).toEqual([undefined, "older"]);
-    expect(calls.some((c) => c.method === "thread/read")).toBe(false);
+      listingCalls()
+        .slice(1)
+        .map((c) => [c.params.projectId, c.params.cursor]),
+    ).toEqual([
+      ["p12", undefined],
+      [undefined, undefined],
+    ]);
+    expect(
+      calls.some(
+        (c) => c.method.startsWith("thread/") && c.method !== "thread/list",
+      ),
+    ).toBe(false);
 
     const latestProject = within(latest.parentElement!);
-    expect(latestProject.queryByText("codexHub.thread.more")).toBeNull();
-    expect(projectPaths()).toHaveLength(10);
+    expect(reachNextPage).toBeDefined();
+    act(() => reachNextPage?.());
+    expect(await latestProject.findByText("P12 session 1")).toBeTruthy();
+    expect(listingCalls().at(-1)?.params).toMatchObject({
+      projectId: "p12",
+      cursor: "older-for-p12",
+    });
 
-    const next = sidebar.getByTitle("/code/project-11");
-    expect(within(next).getByText("6")).toBeTruthy();
-    fireEvent.click(next);
-    expect(sessionNames(11)).toHaveLength(6);
-    expect(screen.getByText("P11 session 1")).toBeTruthy();
+    fireEvent.click(latestProject.getByText("codexHub.thread.more"));
+    expect(
+      await latestProject.findByText("Unassigned in a subdirectory"),
+    ).toBeTruthy();
+    expect(listingCalls().at(-1)?.params.cursor).toBe("older-recent");
+    expect(latestProject.queryByText("codexHub.thread.more")).toBeNull();
+
+    const count = listingCalls().length;
+    fireEvent.click(latest);
+    fireEvent.click(latest);
+    expect(listingCalls()).toHaveLength(count);
+
+    fireEvent.click(sidebar.getByTitle("/code/project-11"));
+    expect(await sidebar.findByText("P11 session 1")).toBeTruthy();
+    expect(listingCalls().at(-1)?.params).toMatchObject({
+      cwd: "/code/project-11",
+    });
 
     fireEvent.click(sidebar.getByText("codexHub.project.more"));
+    await sidebar.findByTitle("/code/project-2");
     expect(projectPaths()).toHaveLength(12);
-    expect(sidebar.queryByText("codexHub.project.more")).toBeNull();
-    expect(sessionNames(11)).toHaveLength(6);
+    expect(listingCalls().at(-1)).toMatchObject({
+      method: "project/list",
+      params: { cursor: "more-projects" },
+    });
+    expect(listingCalls().some((c) => c.params.projectId === "p2")).toBe(false);
 
     fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
-      target: { value: "P12 session 1" },
+      target: { value: "P2 session 1" },
     });
-    expect(projectPaths()).toEqual(["/code/project-12"]);
-    expect(sessionNames(12)).toEqual(["P12 session 1"]);
+    expect(await sidebar.findByText("P2 session 1")).toBeTruthy();
+    expect(listingCalls().at(-1)?.params).toMatchObject({
+      searchTerm: "P2 session 1",
+    });
+  });
 
-    fireEvent.change(screen.getByPlaceholderText("codexHub.project.search"), {
-      target: { value: "" },
-    });
-    expect(sessionNames(12)).toHaveLength(7);
-    expect(sessionNames(11)).toHaveLength(6);
+  it("lists legacy sessions when the app-server cannot filter by project ID", async () => {
+    scopedListingUnavailable = true;
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
+    expect(await screen.findByText("Fix the login bug")).toBeTruthy();
+    expect(screen.queryByText("Tune the importer")).toBeNull();
   });
 
   it("quietly picks up changes made in the Codex app", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<NodeWorkspace node={node} />);
+      const project = await screen.findByText("Web app");
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      expect(calls.some((c) => c.method === "thread/list")).toBe(false);
+      fireEvent.click(project);
       fireEvent.click(await screen.findByText("Fix the login bug"));
       expect(await screen.findByText("please fix")).toBeTruthy();
       const reads = () =>

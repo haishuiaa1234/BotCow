@@ -331,6 +331,7 @@ export default function CodexHubPage({
       <NodeWorkspace
         key={node.node_id}
         node={node}
+        isVisible={isVisible}
         sidebarTop={switcher}
         initialThread={
           pendingOpen?.nodeId === node.node_id ? pendingOpen.thread : null
