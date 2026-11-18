@@ -90,11 +90,6 @@ export interface CodexRequirement {
   updated_at: number;
 }
 
-export interface CodexRequirementBody {
-  title: string;
-  content: string;
-}
-
 /** Text fields sent to the requirement platform when submitting. */
 export interface CodexRequirementText {
   hospital_project_id: string;
@@ -123,6 +118,16 @@ export interface CodexRequirementSubmitBody extends CodexRequirementText {
   document?: CodexRequirementFile | null;
   report_templates?: CodexRequirementFile[];
   positive_examples?: CodexRequirementFile[];
+}
+
+export interface CodexRequirementEdit extends CodexRequirementText {
+  expected_revision: number;
+  editable: boolean;
+  existing_attachments: string[];
+}
+
+export interface CodexRequirementUpdateBody extends CodexRequirementSubmitBody {
+  expected_revision: number;
 }
 
 export type CodexRequirementField = keyof CodexRequirementText;
@@ -268,6 +273,8 @@ export const codexHubApi = {
     request<CodexRequirementDraft>(
       `${requirementPath(nodeId, threadId)}/draft`,
     ),
+  getRequirementEdit: (nodeId: string, threadId: string) =>
+    request<CodexRequirementEdit>(`${requirementPath(nodeId, threadId)}/edit`),
   getRequirementSuggestions: (
     nodeId: string,
     threadId: string,
@@ -284,7 +291,7 @@ export const codexHubApi = {
   updateRequirement: (
     nodeId: string,
     threadId: string,
-    body: CodexRequirementBody,
+    body: CodexRequirementUpdateBody,
   ) =>
     request<CodexRequirement>(requirementPath(nodeId, threadId), {
       ...json(body),

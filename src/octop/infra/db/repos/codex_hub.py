@@ -417,13 +417,13 @@ class CodexHubRepo:
         return map_rows(rows, CodexRequirementRow)
 
     def update_requirement(
-        self, requirement_id: str, *, title: str, content: str, events: str
+        self, requirement_id: str, *, title: str, content: str, events: str, status: str
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
-                "UPDATE codex_requirements SET title = ?, content = ?, events = ?, "
+                "UPDATE codex_requirements SET title = ?, content = ?, events = ?, status = ?, "
                 "updated_at = ? WHERE requirement_id = ?",
-                (title, content, events, now_ts(), requirement_id),
+                (title, content, events, status, now_ts(), requirement_id),
             )
 
     def delete_requirement(self, requirement_id: str) -> None:

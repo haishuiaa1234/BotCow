@@ -167,6 +167,111 @@ async def test_http_platform_reports_the_platform_error() -> None:
     assert err.value.details["reason"] == "HTTP 422: 医院项目号不存在"
 
 
+@pytest.mark.asyncio
+async def test_http_platform_loads_the_submitters_ticket_and_updates_the_same_number() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"revision": 3, "editable": True})
+        return httpx.Response(200, json={"requirementNo": "REQ-001", "scoringPassed": True})
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "secret", transport=httpx.MockTransport(handler)
+    )
+    current = await platform.get("REQ-001")
+    draft = RequirementDraft("J147", "New title", "Original ![old](/old.png)", "")
+    receipt = await platform.update(
+        "REQ-001", draft, revision=current["revision"], idempotency_key="edit-k1"
+    )
+    assert seen[0].url.path == "/api/v1/external/requirements/REQ-001"
+    assert seen[0].headers["Authorization"] == "Bearer secret"
+    assert seen[1].method == "PATCH"
+    assert seen[1].url.path == "/api/v1/requirements/REQ-001"
+    assert seen[1].headers["Idempotency-Key"] == "edit-k1"
+    assert json.loads(seen[1].content) == {
+        "expectedRevision": 3,
+        "title": "New title",
+        "description": "Original ![old](/old.png)",
+        "acceptanceCriteria": "",
+    }
+    assert receipt.number == "REQ-001"
+
+
+@pytest.mark.asyncio
+async def test_http_platform_update_includes_replacement_attachments() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"requirementNo": "REQ-001"})
+
+    file = Attachment(name="new.docx", size=3, content="YWJj")
+    image = Attachment(name="new.png", size=3, content="YWJj", ref="fig1")
+    draft = RequirementDraft(
+        "J147",
+        "title",
+        "![new]({{image:fig1}})",
+        "criteria",
+        attachments={
+            "document": (file,),
+            "reportTemplates": (file,),
+            "positiveExamples": (file,),
+            "images": (image,),
+        },
+    )
+    platform = HttpRequirementPlatform(
+        "https://req.example", "secret", transport=httpx.MockTransport(handler)
+    )
+    await platform.update("REQ-001", draft, revision=2, idempotency_key="edit-k2")
+    body = seen[0]
+    assert body["expectedRevision"] == 2
+    assert body["document"] == {
+        "format": "file",
+        "encoding": "base64",
+        "name": "new.docx",
+        "size": 3,
+        "content": "YWJj",
+    }
+    assert body["reportTemplates"] == body["positiveExamples"] == [file.payload()]
+    assert body["images"] == [image.payload()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 404, 409, 500])
+async def test_http_platform_update_does_not_report_success_on_rejection(status: int) -> None:
+    platform = HttpRequirementPlatform(
+        "https://req.example",
+        "secret",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(status, json={"message": "cannot edit"})
+        ),
+    )
+    with pytest.raises(OctopError) as err:
+        await platform.update(
+            "REQ-001", RequirementDraft("J147", "t", "d"), revision=1, idempotency_key="edit-k"
+        )
+    assert err.value.code == ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR
+    assert f"HTTP {status}" in err.value.details["reason"]
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_platform_cannot_silently_update_only_the_local_copy() -> None:
+    with pytest.raises(OctopError):
+        await LocalRequirementPlatform().get("REQ-001")
+    with pytest.raises(OctopError):
+        await LocalRequirementPlatform().update(
+            "REQ-001", RequirementDraft("J147", "t", "d"), revision=1, idempotency_key="edit-k"
+        )
+
+
+def test_source_link_is_not_duplicated_when_updating_prefilled_text() -> None:
+    url = "https://octop.example/workbench/codex?node=n&thread=t1"
+    once = with_source("original", url)
+    assert with_source(once, url) == once
+
+
 def test_thread_files_lists_named_documents_newest_first() -> None:
     turns = [
         {

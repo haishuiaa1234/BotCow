@@ -4,8 +4,8 @@ One ticket per (node, thread). With ``requirement_platform.token`` configured,
 ``HttpRequirementPlatform`` creates the ticket on the requirement platform
 (``POST /api/v1/requirements``) and the platform's number and scoring are kept
 in ``codex_requirements``. Without a token, ``LocalRequirementPlatform`` issues
-a placeholder number and nothing leaves Octop. Edits and withdrawals stay local:
-the platform's change endpoints are not wired yet.
+a placeholder number and nothing leaves Octop. Editing reads the current platform
+revision and updates the original ticket; withdrawals still stay local.
 
 The draft (text found in the thread, files it names) comes back at once; AI
 candidates (``requirement_ai``) are requested per field separately so the user
@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx
 
@@ -140,6 +141,14 @@ class RequirementPlatform(Protocol):
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         """Create the ticket on the platform."""
 
+    async def get(self, number: str) -> dict[str, Any]:
+        """Read the submitter's current ticket and revision."""
+
+    async def update(
+        self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
+    ) -> PlatformReceipt:
+        """Update the same ticket, rejecting a stale revision."""
+
 
 class LocalRequirementPlatform:
     """Placeholder used when no platform token is configured."""
@@ -147,6 +156,14 @@ class LocalRequirementPlatform:
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         day = datetime.now(UTC).strftime("%Y%m%d")
         return PlatformReceipt(number=f"REQ-{day}-{secrets.token_hex(3).upper()}")
+
+    async def get(self, number: str) -> dict[str, Any]:
+        raise _platform_error("requirement platform token is not configured")
+
+    async def update(
+        self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
+    ) -> PlatformReceipt:
+        raise _platform_error("requirement platform token is not configured")
 
 
 class HttpRequirementPlatform:
@@ -158,13 +175,48 @@ class HttpRequirementPlatform:
         self._transport = transport
 
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
+        data = await self._request("POST", self._url, draft.payload(), idempotency_key)
+        return self._receipt(data)
+
+    async def get(self, number: str) -> dict[str, Any]:
+        url = (
+            self._url.removesuffix("/requirements")
+            + "/external/requirements/"
+            + quote(number, safe="")
+        )
+        data = await self._request("GET", url)
+        revision = data.get("revision")
+        if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+            raise _platform_error("response has no valid revision")
+        return data
+
+    async def update(
+        self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
+    ) -> PlatformReceipt:
+        body = draft.payload()
+        body.pop("hospitalProjectId")
+        body.pop("deliveryMode")
+        body["expectedRevision"] = revision
+        body["acceptanceCriteria"] = draft.acceptance_criteria
+        data = await self._request(
+            "PATCH", self._url + "/" + quote(number, safe=""), body, idempotency_key
+        )
+        receipt = self._receipt(data)
+        if receipt.number != number:
+            raise _platform_error("response requirementNo does not match the updated ticket")
+        return receipt
+
+    async def _request(
+        self, method: str, url: str, body: dict[str, Any] | None = None, key: str = ""
+    ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._token}",
-            "Idempotency-Key": idempotency_key,
         }
+        if key:
+            headers["Idempotency-Key"] = key
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
-                resp = await client.post(self._url, json=draft.payload(), headers=headers)
+                resp = await client.request(method, url, json=body, headers=headers)
         except httpx.HTTPError as exc:
             raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
         if resp.status_code not in (200, 201):
@@ -173,7 +225,13 @@ class HttpRequirementPlatform:
             data = resp.json()
         except ValueError as exc:
             raise _platform_error("response is not JSON") from exc
-        number = data.get("requirementNo") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            raise _platform_error("response is not an object")
+        return data
+
+    @staticmethod
+    def _receipt(data: dict[str, Any]) -> PlatformReceipt:
+        number = data.get("requirementNo")
         if not isinstance(number, str) or not number:
             raise _platform_error("response has no requirementNo")
         passed = data.get("scoringPassed")
@@ -327,21 +385,79 @@ class RequirementService:
         self._audit(user, "submit", row)
         return self._dict(row)
 
-    def update(
-        self, user: User, node_id: str, thread_id: str, *, title: str, content: str
+    async def edit(self, user: User, node_id: str, thread_id: str) -> dict[str, Any]:
+        self.require_operate(user, node_id)
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        data = await self._platform.get(row.number)
+        return {
+            "expected_revision": data["revision"],
+            "editable": data.get("editable") is True,
+            "hospital_project_id": data.get("hospitalProjectId", ""),
+            "title": data.get("title", row.title),
+            "description": data.get("description", ""),
+            "acceptance_criteria": data.get("acceptanceCriteria", ""),
+            "existing_attachments": [
+                f["name"] for f in [*data.get("files", []), *data.get("images", [])]
+            ],
+        }
+
+    async def update(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        *,
+        expected_revision: int,
+        hospital_project_id: str,
+        title: str,
+        description: str,
+        acceptance_criteria: str = "",
+        source_url: str = "",
+        attachments: dict[str, list[AttachmentIn]] | None = None,
+        relay: RpcCaller | None = None,
     ) -> dict[str, Any]:
         self.require_operate(user, node_id)
         repo = self._services.codex_hub_repo
         row = repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
-        title, content = _clean(title, TITLE_MAX), _clean(content, DESCRIPTION_MAX)
-        events = [*_events(row), _event("updated", user)]
+        draft = RequirementDraft(
+            hospital_project_id=_clean(hospital_project_id, 64),
+            title=_clean(title, TITLE_MAX),
+            description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
+            acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
+            attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
+        )
+        key = idempotency_key(node_id, thread_id, draft)
+        edit_key = (
+            "octop-edit-"
+            + hashlib.sha256(f"{row.number}:{expected_revision}:{key}".encode()).hexdigest()
+        )
+        receipt = await self._platform.update(
+            row.number, draft, revision=expected_revision, idempotency_key=edit_key
+        )
+        events = [
+            *_events(row),
+            _event("updated", user, attachments=draft.attachment_names() or None),
+        ]
+        if receipt.scoring_passed is not None:
+            events.append(
+                _event(
+                    "scorePassed" if receipt.scoring_passed else "scoreRejected",
+                    None,
+                    score=receipt.score,
+                )
+            )
         repo.update_requirement(
             row.requirement_id,
-            title=title,
-            content=content,
+            title=draft.title,
+            content=compose_content(draft.description, draft.acceptance_criteria),
             events=json.dumps(events, ensure_ascii=False),
+            status=("rejected" if receipt.scoring_passed is False else "submitted")
+            if receipt.scoring_passed is not None
+            else row.status,
         )
         fresh = repo.get_requirement(node_id, thread_id)
         assert fresh is not None  # noqa: S101
@@ -395,7 +511,8 @@ def with_source(description: str, source_url: str) -> str:
         return description
     if len(url) > _URL_MAX or not re.match(r"^https?://[^\s()<>]+$", url):
         raise OctopError(ErrorCode.FORBIDDEN, "source_url must be an http(s) URL", status=400)
-    return f"{description}\n\n{SOURCE_LABEL}[{SOURCE_LINK_TEXT}]({url})"
+    suffix = f"\n\n{SOURCE_LABEL}[{SOURCE_LINK_TEXT}]({url})"
+    return description if description.endswith(suffix) else description + suffix
 
 
 async def _load_attachments(

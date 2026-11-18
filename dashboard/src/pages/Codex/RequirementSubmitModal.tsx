@@ -26,6 +26,7 @@ import {
   type CodexDraftCandidate,
   type CodexDraftFile,
   type CodexRequirement,
+  type CodexRequirementEdit,
   type CodexRequirementDraft,
   type CodexRequirementField,
   type CodexRequirementFile,
@@ -120,12 +121,15 @@ interface Review extends CodexRequirementText {
 
 interface Props {
   open: boolean;
+  /** Existing ticket when editing; the same form and review steps are reused. */
+  requirement?: CodexRequirement | null;
   teamId?: string;
   nodeId: string;
   threadId: string;
   /** Title fallback when the conversation yields none (the thread name). */
   defaultTitle: string;
   onClose: () => void;
+  /** Called after either a new submission or an update is saved. */
   onSubmitted: (req: CodexRequirement) => void;
   /**
    * Base64 of a file on the machine, read with this browser's preview access.
@@ -160,14 +164,16 @@ const citedShots = (shots: Screenshot[], ...texts: string[]) =>
   shots.filter((s) => texts.some((x) => x.includes(`{{image:${s.ref}}}`)));
 
 /**
- * Submit a thread's requirement to the requirement platform. Titles and
+ * Submit or update a thread's requirement on the requirement platform. Titles and
  * descriptions are AI summaries of the conversation (plus text found in it)
  * to pick from or overwrite; screenshots are cited inline; attachments are
  * files the conversation names or uploads. The user reviews everything on a
- * confirm step, then submits.
+ * confirm step, then saves. Editing prefills the current platform ticket and
+ * submits its revision, keeping attachment categories without new files.
  */
 export default function RequirementSubmitModal({
   open,
+  requirement,
   teamId,
   nodeId,
   threadId,
@@ -182,6 +188,8 @@ export default function RequirementSubmitModal({
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<CodexRequirementDraft>(EMPTY_DRAFT);
   const [draftError, setDraftError] = useState<unknown>(null);
+  const [editing, setEditing] = useState<CodexRequirementEdit | null>(null);
+  const [editError, setEditError] = useState<unknown>(null);
   const fallbackTitle = useRef(defaultTitle);
   fallbackTitle.current = defaultTitle;
   const [ai, setAi] = useState(aiLoading);
@@ -213,12 +221,30 @@ export default function RequirementSubmitModal({
     setUploads(emptySlots(() => []));
     setShots([]);
     setDraftError(null);
+    setEditing(null);
+    setEditError(null);
     setDraft(EMPTY_DRAFT);
     setAi(aiLoading());
     form.resetFields();
+    if (requirement) {
+      codexHubApi
+        .getRequirementEdit(nodeId, threadId)
+        .then((current) => {
+          if (!alive) return;
+          setEditing(current);
+          for (const field of FIELDS) {
+            if (!form.isFieldTouched(field))
+              form.setFieldValue(field, current[field]);
+          }
+        })
+        .catch((err: unknown) => {
+          if (alive) setEditError(err ?? new Error("edit failed"));
+        });
+    }
     setLoading(true);
     // Fill only what the user has not typed meanwhile — nothing here blocks input.
     const fillEmpty = (values: Partial<CodexRequirementText>) => {
+      if (requirement) return;
       for (const field of Object.keys(values) as CodexRequirementField[]) {
         const value = values[field];
         if (!String(form.getFieldValue(field) ?? "").trim()) {
@@ -464,13 +490,14 @@ export default function RequirementSubmitModal({
 
   const submit = async () => {
     if (!review) return;
+    if (requirement && (!editing || !editing.editable)) return;
     setSaving(true);
     try {
       const { files: _files, images, ...text } = review;
       const [document, reportTemplates, positiveExamples] = await Promise.all(
         SLOTS.map(({ slot }) => attachments(slot)),
       );
-      const saved = await codexHubApi.submitRequirement(nodeId, threadId, {
+      const body = {
         ...text,
         source_url: sourceUrl,
         images: images.map(
@@ -482,11 +509,24 @@ export default function RequirementSubmitModal({
         document: document[0] ?? null,
         report_templates: reportTemplates,
         positive_examples: positiveExamples,
-      });
+      };
+      const saved = requirement
+        ? await codexHubApi.updateRequirement(nodeId, threadId, {
+            ...body,
+            expected_revision: editing!.expected_revision,
+          })
+        : await codexHubApi.submitRequirement(nodeId, threadId, body);
       pool.clear();
       onSubmitted(saved);
       message.success(
-        t("codexHub.requirement.submitted", { number: saved.number }),
+        t(
+          requirement
+            ? "codexHub.requirement.updated"
+            : "codexHub.requirement.submitted",
+          {
+            number: saved.number,
+          },
+        ),
       );
     } catch (err) {
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
@@ -533,6 +573,7 @@ export default function RequirementSubmitModal({
   };
 
   const choices = (field: CodexRequirementField) => {
+    if (requirement && field === "hospital_project_id") return null;
     const list = candidates(field);
     const status = aiStatus(field);
     // A single conversation match was prefilled; AI candidates always show.
@@ -758,7 +799,13 @@ export default function RequirementSubmitModal({
     <Modal
       open={open}
       width={760}
-      title={t("codexHub.requirement.submitTitle")}
+      title={
+        requirement
+          ? t("codexHub.requirement.updateTitle", {
+              number: requirement.number,
+            })
+          : t("codexHub.requirement.submitTitle")
+      }
       onCancel={onClose}
       destroyOnHidden
       footer={
@@ -772,13 +819,21 @@ export default function RequirementSubmitModal({
               loading={saving}
               onClick={() => void submit()}
             >
-              {t("codexHub.requirement.confirmSubmit")}
+              {t(
+                requirement
+                  ? "codexHub.requirement.confirmUpdate"
+                  : "codexHub.requirement.confirmSubmit",
+              )}
             </Button>
           </Space>
         ) : (
           <Space>
             <Button onClick={onClose}>{t("common.cancel")}</Button>
-            <Button type="primary" onClick={() => void toReview()}>
+            <Button
+              type="primary"
+              disabled={!!requirement && (!editing || !editing.editable)}
+              onClick={() => void toReview()}
+            >
               {t("codexHub.requirement.next")}
             </Button>
           </Space>
@@ -786,7 +841,34 @@ export default function RequirementSubmitModal({
       }
     >
       <div>
-        {loading && !review && (
+        {requirement && !editing && !editError && (
+          <Alert
+            type="info"
+            showIcon
+            icon={<Spin size="small" />}
+            style={{ marginBottom: 12 }}
+            message={t("codexHub.requirement.extracting")}
+          />
+        )}
+        {editError != null && (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t("codexHub.requirement.editFailed", {
+              reason: apiErrorMessage(editError, t("codexHub.failed"), t),
+            })}
+          />
+        )}
+        {editing && !editing.editable && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t("codexHub.requirement.notEditable")}
+          />
+        )}
+        {loading && !review && !requirement && (
           <Alert
             type="info"
             showIcon
@@ -828,11 +910,17 @@ export default function RequirementSubmitModal({
             <Form.Item noStyle name="hospital_project_id" rules={required}>
               <Input
                 maxLength={64}
+                disabled={!!requirement}
                 placeholder={t("codexHub.requirement.projectIdPlaceholder")}
               />
             </Form.Item>
             {extra("hospital_project_id") && (
               <Text type="secondary">{extra("hospital_project_id")}</Text>
+            )}
+            {requirement && (
+              <Text type="secondary">
+                {t("codexHub.requirement.projectLocked")}
+              </Text>
             )}
           </Form.Item>
           <Form.Item label={label("title")} required>
@@ -843,6 +931,16 @@ export default function RequirementSubmitModal({
           </Form.Item>
           {textArea("description", 6, 10000)}
           {textArea("acceptance_criteria", 4, 5000)}
+          {!!editing?.existing_attachments.length && (
+            <Form.Item
+              label={t("codexHub.requirement.existingAttachments")}
+              extra={t("codexHub.requirement.keepAttachmentsHint")}
+            >
+              {editing.existing_attachments.map((name, index) => (
+                <Tag key={index}>{name}</Tag>
+              ))}
+            </Form.Item>
+          )}
           {SLOTS.map(({ slot }) => attachmentField(slot))}
           <Form.Item
             label={t("codexHub.requirement.source")}
@@ -856,9 +954,25 @@ export default function RequirementSubmitModal({
             <Alert
               type="info"
               showIcon
-              message={t("codexHub.requirement.confirmHint")}
+              message={t(
+                requirement
+                  ? "codexHub.requirement.confirmUpdateHint"
+                  : "codexHub.requirement.confirmHint",
+              )}
             />
             <Descriptions column={1} size="small" bordered>
+              {!!editing?.existing_attachments.length && (
+                <Descriptions.Item
+                  label={t("codexHub.requirement.existingAttachments")}
+                >
+                  {editing.existing_attachments.map((name, index) => (
+                    <Tag key={index}>{name}</Tag>
+                  ))}
+                  <Text type="secondary">
+                    {t("codexHub.requirement.keepAttachmentsHint")}
+                  </Text>
+                </Descriptions.Item>
+              )}
               {FIELDS.map((field) => (
                 <Descriptions.Item key={field} label={label(field)}>
                   {review[field] ? (

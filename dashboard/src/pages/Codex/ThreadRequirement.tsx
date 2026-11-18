@@ -4,9 +4,6 @@ import {
   Button,
   Descriptions,
   Drawer,
-  Form,
-  Input,
-  Modal,
   Popconfirm,
   Progress,
   Space,
@@ -21,7 +18,6 @@ import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
   type CodexRequirement,
-  type CodexRequirementBody,
   type CodexRequirementStatus,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
@@ -78,9 +74,7 @@ export default function ThreadRequirement({
   const [req, setReq] = useState<CodexRequirement | null>(null);
   const [mode, setMode] = useState<"submit" | "update" | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [form] = Form.useForm<CodexRequirementBody>();
 
   useEffect(() => {
     let alive = true;
@@ -95,9 +89,6 @@ export default function ThreadRequirement({
   }, [nodeId, threadId]);
 
   const open = (next: "submit" | "update") => {
-    if (next === "update" && req) {
-      form.setFieldsValue({ title: req.title, content: req.content });
-    }
     setMode(next);
   };
 
@@ -105,19 +96,6 @@ export default function ThreadRequirement({
     setReq(next);
     onChange?.(next);
     setMode(null);
-  };
-
-  const save = async () => {
-    const body = await form.validateFields();
-    setSaving(true);
-    try {
-      saved(await codexHubApi.updateRequirement(nodeId, threadId, body));
-      message.success(t("codexHub.requirement.updated"));
-    } catch (err) {
-      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
-    } finally {
-      setSaving(false);
-    }
   };
 
   const withdraw = async () => {
@@ -167,7 +145,8 @@ export default function ThreadRequirement({
       )}
 
       <RequirementSubmitModal
-        open={mode === "submit"}
+        open={mode !== null}
+        requirement={mode === "update" ? req : null}
         teamId={teamId}
         nodeId={nodeId}
         threadId={threadId}
@@ -176,49 +155,6 @@ export default function ThreadRequirement({
         onSubmitted={saved}
         readFile={readFile}
       />
-
-      <Modal
-        open={mode === "update"}
-        title={t("codexHub.requirement.updateTitle", { number: req?.number })}
-        okText={t("codexHub.requirement.update")}
-        confirmLoading={saving}
-        onOk={() => void save()}
-        onCancel={() => setMode(null)}
-        destroyOnHidden
-      >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item
-            name="title"
-            label={t("codexHub.requirement.fieldTitle")}
-            rules={[
-              {
-                required: true,
-                whitespace: true,
-                message: t("codexHub.requirement.required"),
-              },
-            ]}
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item
-            name="content"
-            label={t("codexHub.requirement.fieldContent")}
-            rules={[
-              {
-                required: true,
-                whitespace: true,
-                message: t("codexHub.requirement.required"),
-              },
-            ]}
-          >
-            <Input.TextArea
-              rows={6}
-              maxLength={10000}
-              placeholder={t("codexHub.requirement.contentPlaceholder")}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
 
       <Drawer
         open={detailOpen && !!req}

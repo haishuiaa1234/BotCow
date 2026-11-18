@@ -3,17 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CodexAiField,
   CodexRequirement,
-  CodexRequirementBody,
+  CodexRequirementEdit,
   CodexRequirementDraft,
   CodexRequirementSubmitBody,
   CodexRequirementSuggestions,
+  CodexRequirementUpdateBody,
 } from "../../api/modules/codexHub";
 
 const calls: Array<{
   op: string;
-  body?: CodexRequirementBody | CodexRequirementSubmitBody;
+  body?: CodexRequirementSubmitBody | CodexRequirementUpdateBody;
 }> = [];
 let stored: CodexRequirement | null = null;
+let currentEdit: CodexRequirementEdit;
+let editError: Error | null = null;
+let updateError: Error | null = null;
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -67,7 +71,10 @@ const suggestions = (field: CodexAiField) =>
     else answer();
   });
 
-const ticket = (body: CodexRequirementBody): CodexRequirement => ({
+const ticket = (body: {
+  title: string;
+  content: string;
+}): CodexRequirement => ({
   requirement_id: "r1",
   number: "REQ-20261115-ABC123",
   node_id: "n1",
@@ -87,6 +94,10 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
     getRequirement: async () => stored,
+    getRequirementEdit: async () => {
+      if (editError) throw editError;
+      return currentEdit;
+    },
     getRequirementDraft: async () => currentDraft,
     getRequirementSuggestions: (_n: string, _t: string, field: CodexAiField) =>
       suggestions(field),
@@ -102,10 +113,15 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
     updateRequirement: async (
       _n: string,
       _t: string,
-      body: CodexRequirementBody,
+      body: CodexRequirementUpdateBody,
     ) => {
       calls.push({ op: "update", body });
-      stored = { ...ticket(body), status: "developing", progress: 40 };
+      if (updateError) throw updateError;
+      stored = {
+        ...ticket({ title: body.title, content: body.description }),
+        status: "developing",
+        progress: 40,
+      };
       return stored;
     },
     withdrawRequirement: async () => {
@@ -127,6 +143,17 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     currentDraft = draft;
     holdAi = false;
     releaseAi = [];
+    currentEdit = {
+      expected_revision: 3,
+      editable: true,
+      hospital_project_id: "J147",
+      title: "Platform title",
+      description: "Platform details",
+      acceptance_criteria: "Platform criteria",
+      existing_attachments: ["Original.docx"],
+    };
+    editError = null;
+    updateError = null;
     window.localStorage.clear();
   });
 
@@ -379,20 +406,40 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     );
     fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
     fireEvent.click(await screen.findByText("codexHub.requirement.update"));
-    expect(await screen.findByDisplayValue("Old details")).toBeTruthy();
-    fireEvent.change(screen.getByDisplayValue("Old details"), {
+    expect(await screen.findByDisplayValue("Platform details")).toBeTruthy();
+    expect(screen.getByDisplayValue("Platform title")).toBeTruthy();
+    expect(screen.getByDisplayValue("Platform criteria")).toBeTruthy();
+    expect(screen.getByDisplayValue("J147")).toBeDisabled();
+    expect(screen.getByText("Original.docx")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "codexHub.requirement.attachments.documentcodexHub.requirement.attachments.optional",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue("Platform details"), {
       target: { value: "New details" },
     });
-    fireEvent.click(
-      screen
-        .getAllByText("codexHub.requirement.update")
-        .at(-1)!
-        .closest("button")!,
-    );
+    fireEvent.click(button("codexHub.requirement.next"));
+    expect(
+      await screen.findByText("codexHub.requirement.confirmUpdateHint"),
+    ).toBeTruthy();
+    expect(calls).toEqual([]);
+    fireEvent.click(button("codexHub.requirement.confirmUpdate"));
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         op: "update",
-        body: { title: "Old", content: "New details" },
+        body: {
+          expected_revision: 3,
+          hospital_project_id: "J147",
+          title: "Platform title",
+          description: "New details",
+          acceptance_criteria: "Platform criteria",
+          source_url: `${window.location.origin}/workbench/codex?node=n1&thread=t1`,
+          images: [],
+          document: null,
+          report_templates: [],
+          positive_examples: [],
+        },
       }),
     );
     expect(
@@ -420,6 +467,85 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(screen.queryByText("codexHub.requirement.submit")).toBeNull();
     expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
     expect(screen.queryByText("codexHub.requirement.withdraw")).toBeNull();
+  });
+
+  it("blocks updates when the platform ticket cannot be loaded or edited", async () => {
+    stored = ticket({ title: "Old", content: "Old details" });
+    editError = new Error("platform unavailable");
+    const { unmount } = render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    fireEvent.click(button("codexHub.requirement.update"));
+    expect(
+      await screen.findByText("codexHub.requirement.editFailed"),
+    ).toBeTruthy();
+    expect(button("codexHub.requirement.next")).toBeDisabled();
+    expect(calls).toEqual([]);
+    unmount();
+
+    editError = null;
+    currentEdit.editable = false;
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    fireEvent.click(button("codexHub.requirement.update"));
+    expect(
+      await screen.findByText("codexHub.requirement.notEditable"),
+    ).toBeTruthy();
+    expect(button("codexHub.requirement.next")).toBeDisabled();
+    expect(calls).toEqual([]);
+  });
+
+  it("sends new attachments on update and keeps the edited form after a conflict", async () => {
+    stored = ticket({ title: "Old", content: "Old details" });
+    updateError = new Error("HTTP 409: revision conflict");
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(await screen.findByText(/REQ-20261115-ABC123/));
+    fireEvent.click(button("codexHub.requirement.update"));
+    await screen.findByDisplayValue("Platform details");
+    const input =
+      document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1];
+    fireEvent.change(input, {
+      target: { files: [new File(["replacement"], "New.docx")] },
+    });
+    await screen.findByText(/New.docx/);
+    fireEvent.click(button("codexHub.requirement.next"));
+    fireEvent.click(
+      (await screen.findByText("codexHub.requirement.confirmUpdate")).closest(
+        "button",
+      )!,
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].op).toBe("update");
+    expect(calls[0].body?.document).toMatchObject({
+      name: "New.docx",
+      content: "cmVwbGFjZW1lbnQ=",
+    });
+    expect(stored?.title).toBe("Old");
+    await waitFor(() =>
+      expect(button("codexHub.requirement.back")).not.toBeDisabled(),
+    );
+    fireEvent.click(button("codexHub.requirement.back"));
+    expect(screen.getByDisplayValue("Platform details")).toBeTruthy();
   });
 
   it("withdraws from the detail drawer after confirming", async () => {

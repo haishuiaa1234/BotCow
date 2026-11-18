@@ -491,22 +491,57 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
 
 
 @pytest.mark.asyncio
-async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
+async def test_thread_requirement_submit_update_and_view(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from octop.infra.codex_hub.requirements import PlatformReceipt, RequirementDraft
+
+    updates: list[tuple[RequirementDraft, int, str]] = []
+    fail_update = False
+
+    class Platform:
+        async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
+            return PlatformReceipt(number="REQ-20261118-001")
+
+        async def get(self, number: str) -> dict[str, Any]:
+            return {
+                "revision": 1,
+                "editable": True,
+                "hospitalProjectId": "J147",
+                "title": "Export CSV",
+                "description": "Add CSV export",
+                "acceptanceCriteria": "A CSV file downloads",
+                "files": [{"name": "original.docx"}],
+                "images": [],
+            }
+
+        async def update(
+            self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
+        ) -> PlatformReceipt:
+            from octop.infra.errors import ErrorCode, OctopError
+
+            if fail_update:
+                raise OctopError(ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR, "platform unavailable")
+            updates.append((draft, revision, idempotency_key))
+            return PlatformReceipt(number=number, scoring_passed=True, score=88)
+
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: Platform())
     client, _srv, admin = env
     ctx = await _team_with_node(client, admin)
     path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement"
 
     r = await client.get(path, headers=ctx["bob"])
     assert r.status_code == 200 and r.json() is None
-    r = await client.put(path, json={"title": "x", "content": "y"}, headers=ctx["bob"])
-    assert r.status_code == 404
-    assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
     body = {
         "hospital_project_id": "J147",
         "title": "Export CSV",
         "description": "Add CSV export",
         "acceptance_criteria": "A CSV file downloads",
     }
+    edit_body = {**body, "expected_revision": 1}
+    r = await client.put(path, json=edit_body, headers=ctx["bob"])
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
     # Viewers watch but cannot submit; outsiders cannot see the machine.
     r = await client.post(path, json=body, headers=ctx["carol"])
     assert r.status_code == 403
@@ -523,8 +558,7 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     r = await client.post(path, json=body, headers=ctx["bob"])
     assert r.status_code == 200, r.text
     req = r.json()
-    # No platform token in tests: the number is a local placeholder.
-    assert req["number"].startswith("REQ-")
+    assert req["number"] == "REQ-20261118-001"
     assert (req["status"], req["progress"], req["result"]) == ("submitted", 0, None)
     assert req["content"] == "Add CSV export\n\n【验收条件】\nA CSV file downloads"
     assert [(e["kind"], e["by"], e["hospital_project_id"]) for e in req["events"]] == [
@@ -534,16 +568,51 @@ async def test_thread_requirement_submit_update_and_view(env: Env) -> None:
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_EXISTS"
 
+    r = await client.get(f"{path}/edit", headers=ctx["alice"])
+    assert r.status_code == 200, r.text
+    assert r.json()["expected_revision"] == 1
+    assert r.json()["description"] == "Add CSV export"
+    assert r.json()["existing_attachments"] == ["original.docx"]
+    r = await client.get(f"{path}/edit", headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.put(path, json=edit_body, headers=ctx["carol"])
+    assert r.status_code == 403
+    r = await client.put(path, json={**edit_body, "expected_revision": 0}, headers=ctx["alice"])
+    assert r.status_code == 422
+
     r = await client.put(
-        path, json={"title": "Export CSV + XLSX", "content": "Both formats"}, headers=ctx["alice"]
+        path,
+        json={
+            **edit_body,
+            "title": "Export CSV + XLSX",
+            "description": "Both formats",
+            "acceptance_criteria": "",
+            "document": {"name": "new.docx", "content": "ZG9jeA=="},
+        },
+        headers=ctx["alice"],
     )
     assert r.status_code == 200, r.text
     updated = r.json()
     assert updated["number"] == req["number"]
     assert updated["title"] == "Export CSV + XLSX"
-    assert [e["kind"] for e in updated["events"]] == ["submitted", "updated"]
+    assert [e["kind"] for e in updated["events"]] == ["submitted", "updated", "scorePassed"]
+    assert updated["status"] == "submitted"
+    assert updates[0][1] == 1
+    assert updates[0][0].attachments["document"][0].name == "new.docx"
+    assert len(updates[0][2]) <= 128
+    fail_update = True
+    r = await client.put(path, json=edit_body, headers=ctx["alice"])
+    assert r.status_code == 502
     r = await client.get(path, headers=ctx["carol"])
     assert r.json()["content"] == "Both formats"
+    assert r.json()["events"] == updated["events"]
+    schema = client._octop_app.openapi()  # type: ignore[attr-defined]
+    assert schema["paths"]["/api/codex/nodes/{node_id}/threads/{thread_id}/requirement/edit"][
+        "get"
+    ]["summary"]
+    assert (
+        "expected_revision" in schema["components"]["schemas"]["RequirementUpdateBody"]["required"]
+    )
     # The session list reads every requirement on the machine at once.
     listing = f"/api/codex/nodes/{ctx['node_id']}/requirements"
     r = await client.get(listing, headers=ctx["carol"])

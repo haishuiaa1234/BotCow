@@ -144,11 +144,6 @@ class NodeTokenOut(BaseModel):
     token: str = Field(description="Connector token — shown once; store it on the machine")
 
 
-class RequirementBody(BaseModel):
-    title: str = Field(..., min_length=1, max_length=200)
-    content: str = Field(..., min_length=1, max_length=10000, description="Requirement details")
-
-
 class RequirementFileIn(BaseModel):
     path: str = Field(
         default="",
@@ -205,6 +200,30 @@ class RequirementSubmitBody(BaseModel):
         default_factory=list,
         description="Test inputs / positive examples / expected reports, up to 30 × 50 MB",
     )
+
+    def attachments_in(self) -> dict[str, list[AttachmentIn]]:
+        return {
+            "images": [f.to_in() for f in self.images],
+            "document": [self.document.to_in()] if self.document else [],
+            "reportTemplates": [f.to_in() for f in self.report_templates],
+            "positiveExamples": [f.to_in() for f in self.positive_examples],
+        }
+
+
+class RequirementUpdateBody(RequirementSubmitBody):
+    expected_revision: int = Field(
+        ..., ge=1, description="Revision returned by /edit; stale revisions are rejected"
+    )
+
+
+class RequirementEditOut(BaseModel):
+    expected_revision: int = Field(description="Current platform revision, used when updating")
+    editable: bool = Field(description="False once claimed or processed on the platform")
+    hospital_project_id: str = Field(description="Original hospital project; cannot be changed")
+    title: str
+    description: str
+    acceptance_criteria: str
+    existing_attachments: list[str] = Field(description="Current platform file and image names")
 
 
 class DraftCandidateOut(BaseModel):
@@ -581,6 +600,22 @@ async def get_requirement(
 
 
 @router.get(
+    _REQ_PATH + "/edit",
+    summary="Load the current platform requirement for editing",
+    description="Operate access and a configured platform token required. Reads the original "
+    "ticket, current revision, editability and existing attachment names from the platform.",
+    response_model=RequirementEditOut,
+)
+async def edit_requirement(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementEditOut:
+    return RequirementEditOut(**await _requirements(server).edit(user, node_id, thread_id))
+
+
+@router.get(
     _REQ_PATH + "/draft",
     summary="Prefill a requirement from the thread's conversation",
     description="Operate access required; the machine must be online. Fast (no model): "
@@ -654,12 +689,7 @@ async def submit_requirement(
         description=body.description,
         acceptance_criteria=body.acceptance_criteria,
         source_url=body.source_url,
-        attachments={
-            "images": [f.to_in() for f in body.images],
-            "document": [body.document.to_in()] if body.document else [],
-            "reportTemplates": [f.to_in() for f in body.report_templates],
-            "positiveExamples": [f.to_in() for f in body.positive_examples],
-        },
+        attachments=body.attachments_in(),
         relay=_relay(server),
     )
     return RequirementOut(**req)
@@ -668,19 +698,32 @@ async def submit_requirement(
 @router.put(
     _REQ_PATH,
     summary="Update a thread's requirement",
-    description="Operate access required. Replaces the title and details in Octop only; "
-    "the requirement platform is not updated.",
+    description="Operate access and a configured platform token required. Updates the original "
+    "platform ticket and re-scores it before saving locally. Supply expected_revision from "
+    "/edit; stale revisions and claimed tickets are rejected. New attachments replace their "
+    "category; categories with no new files and existing inline image references are preserved. "
+    "The hospital project cannot be changed.",
     response_model=RequirementOut,
 )
 async def update_requirement(
     node_id: str,
     thread_id: str,
-    body: RequirementBody,
+    body: RequirementUpdateBody,
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementOut:
-    req = RequirementService(server.services).update(
-        user, node_id, thread_id, title=body.title, content=body.content
+    req = await _requirements(server).update(
+        user,
+        node_id,
+        thread_id,
+        expected_revision=body.expected_revision,
+        hospital_project_id=body.hospital_project_id,
+        title=body.title,
+        description=body.description,
+        acceptance_criteria=body.acceptance_criteria,
+        source_url=body.source_url,
+        attachments=body.attachments_in(),
+        relay=_relay(server),
     )
     return RequirementOut(**req)
 
