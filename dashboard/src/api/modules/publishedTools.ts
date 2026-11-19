@@ -16,11 +16,9 @@ export interface PublishedTool extends ToolSettings {
   api_enabled: boolean;
 }
 
-export type ToolOutput = Record<string, unknown>;
-
 export interface ToolRun {
   version: number;
-  result: ToolOutput;
+  result: unknown;
 }
 
 export type ExecutorKind = "machine" | "agent" | "codex";
@@ -50,7 +48,7 @@ export const publishedToolsApi = {
   list: () => request<PublishedTool[]>(tools),
   get: (id: string) => request<PublishedTool>(`${tools}/${id}`),
   verify: (file: File) =>
-    requestUpload<ToolOutput>(`${tools}/verify`, fileBody("package", file)),
+    requestUpload<unknown>(`${tools}/verify`, fileBody("package", file)),
   publish: (file: File, name: string, description: string) => {
     const body = fileBody("package", file);
     body.set("name", name);
@@ -70,8 +68,11 @@ export const publishedToolsApi = {
         method: "PUT",
       },
     ),
-  run: (id: string, file: File) =>
-    requestUpload<ToolRun>(`${tools}/${id}/run`, fileBody("file", file)),
+  run: (id: string, file?: File) =>
+    requestUpload<ToolRun>(
+      `${tools}/${id}/run`,
+      file ? fileBody("file", file) : new FormData(),
+    ),
   issueToken: (id: string) =>
     request<{ token: string }>(`${tools}/${id}/token`, { method: "POST" }),
   revokeToken: (id: string) =>

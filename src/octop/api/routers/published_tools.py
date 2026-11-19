@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, JsonValue, StringConstraints
 
 from octop.api.common.upload_limit import read_upload_capped
 from octop.api.deps import current_user, get_server, require_permission
@@ -58,7 +58,9 @@ class ToolToken(BaseModel):
 
 class ToolResult(BaseModel):
     version: int = Field(description="Version of the tool used for this run.")
-    result: dict[str, Any] = Field(description="JSON object emitted by the tool.")
+    result: JsonValue = Field(
+        description="JSON or UTF-8 text emitted by the tool, or null for no output."
+    )
 
 
 class ExecutorAttach(BaseModel):
@@ -86,10 +88,10 @@ async def _read_package(package: UploadFile) -> bytes:
     return await read_upload_capped(package, max_bytes=MAX_PACKAGE_BYTES)
 
 
-async def _run(row: Mapping[str, Any], file: UploadFile) -> ToolResult:
-    data = await read_upload_capped(file, max_bytes=MAX_INPUT_BYTES)
+async def _run(row: Mapping[str, Any], file: UploadFile | None) -> ToolResult:
+    data = await read_upload_capped(file, max_bytes=MAX_INPUT_BYTES) if file is not None else b""
     result = await asyncio.get_running_loop().run_in_executor(
-        None, run_script, bytes(row["script"]), data
+        None, run_script, bytes(row["script"]), data, file.filename if file is not None else None
     )
     return ToolResult(version=row["version"], result=result)
 
@@ -102,9 +104,7 @@ def list_tools(
 
 
 @router.post("/published-tools/verify", summary="Test a tool ZIP against its sample")
-async def verify_tool(
-    package: UploadFile = File(), _user: User = Depends(_publisher)
-) -> dict[str, Any]:
+async def verify_tool(package: UploadFile = File(), _user: User = Depends(_publisher)) -> JsonValue:
     data = await _read_package(package)
     verified = await asyncio.get_running_loop().run_in_executor(None, verify_package, data)
     return verified.result
@@ -165,10 +165,12 @@ async def replace_tool_package(
     return ToolSummary(**item)
 
 
-@router.post("/published-tools/{tool_id}/run", summary="Run a tool with an Excel workbook")
+@router.post("/published-tools/{tool_id}/run", summary="Run a tool with an optional input")
 async def run_tool(
     tool_id: str,
-    file: Annotated[UploadFile, File(description="Excel workbook to validate.")],
+    file: Annotated[
+        UploadFile | None, File(description="Optional binary, text, or JSON input.")
+    ] = None,
     user: User = Depends(_tool_user),
     tools: PublishedTools = Depends(_tools),
 ) -> ToolResult:
@@ -203,11 +205,13 @@ def revoke_token(
 @router.post(
     "/v1/tool-api/{tool_id}/run",
     summary="Run a published tool from a business workflow",
-    description="Send an Excel workbook in multipart field `file` and use the tool's own bearer token.",
+    description="Use the tool's bearer token. Send optional input in multipart field `file` or omit the request body for tools without input.",
 )
 async def run_tool_external(
     tool_id: str,
-    file: Annotated[UploadFile, File(description="Excel workbook to validate.")],
+    file: Annotated[
+        UploadFile | None, File(description="Optional binary, text, or JSON input.")
+    ] = None,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     tools: PublishedTools = Depends(_tools),
     server: OctopServer = Depends(get_server),

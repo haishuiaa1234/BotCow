@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   publishedToolsApi,
   type PublishedTool,
-  type ToolOutput,
 } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
 import ToolResultView from "./ToolResultView";
@@ -27,7 +26,7 @@ export default function PublishToolModal({
   const [path, setPath] = useState("");
   const [verified, setVerified] = useState<{
     file: File;
-    result: ToolOutput;
+    result: unknown;
   }>();
   const [pending, setPending] = useState<"verify" | "publish">();
   const [error, setError] = useState("");

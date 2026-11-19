@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
+from subprocess import CompletedProcess, TimeoutExpired
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import httpx
@@ -12,6 +15,7 @@ from octop.infra import published_tools
 from octop.infra.server import OctopServer
 from tests.support.app import octop_client, write_octop_config
 from tests.support.auth import bearer, create_user, resolve_user_id
+from tests.support.fakes import fake_bin_path
 
 Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
 TOOLS = "/api/published-tools"
@@ -19,11 +23,20 @@ EXECUTORS = "/api/tool-executors"
 
 
 def _package(expected: str = '{"issues": []}') -> dict[str, tuple[str, bytes]]:
+    return _zip_upload(
+        {
+            "tool.py": "print('{\"issues\": []}')",
+            "sample.xlsx": b"sample workbook",
+            "expected.json": expected,
+        }
+    )
+
+
+def _zip_upload(entries: dict[str, str | bytes]) -> dict[str, tuple[str, bytes]]:
     content = BytesIO()
     with ZipFile(content, "w") as archive:
-        archive.writestr("tool.py", "print('{\"issues\": []}')")
-        archive.writestr("sample.xlsx", b"sample workbook")
-        archive.writestr("expected.json", expected)
+        for name, data in entries.items():
+            archive.writestr(name, data)
     return {"package": ("tool.zip", content.getvalue())}
 
 
@@ -35,9 +48,10 @@ async def test_publish_share_run_and_revoke_tool(env: Env, monkeypatch: pytest.M
     outsider = await create_user(client, admin, username="outsider", permissions=[])
     reader_id = await resolve_user_id(client, admin, "colleague")
 
-    def fake_run(script: bytes, data: bytes) -> dict[str, list[object]]:
+    def fake_run(script: bytes, data: bytes, filename: str | None) -> dict[str, list[object]]:
         assert b"issues" in script
         assert data in {b"sample workbook", b"uploaded workbook"}
+        assert filename in {"sample.xlsx", "weekly.xlsx"}
         return {"issues": []}
 
     monkeypatch.setattr(published_tools, "run_script", fake_run)
@@ -86,6 +100,85 @@ async def test_publish_share_run_and_revoke_tool(env: Env, monkeypatch: pytest.M
     assert run.json() == {"version": 2, "result": {"issues": []}}
     assert (await client.delete(f"{path}/token", headers=author)).status_code == 204
     assert (await client.post(external, headers=integration, files=workbook)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_tool_supports_arbitrary_file_text_json_and_empty_input(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _server, admin = env
+    encoded = b64encode(b"column\n42\n").decode("ascii")
+    file_result = {"files": [{"name": "result.csv", "content_base64": encoded}]}
+    outputs_for_inputs = {
+        ("input.csv", b"column\n42\n"): b"CSV processed\n",
+        ("input.txt", b"hello"): b"Text processed\n",
+        (
+            "input.pdf",
+            b"%PDF-sample",
+        ): f'{{"files":[{{"name":"result.csv","content_base64":"{encoded}"}}]}}'.encode(),
+        ("input.json", b'{"count":3}'): b"[1,2,3]\n",
+        ("input", b""): b"",
+    }
+    running: dict[str, bytes] = {}
+
+    def docker(args: list[str], **_: object) -> CompletedProcess[bytes]:
+        command = args[1]
+        output = b""
+        if command == "run":
+            container = args[args.index("--name") + 1]
+            mount = args[args.index("--mount") + 1]
+            host_path = Path(
+                mount.removeprefix("type=bind,source=").removesuffix(",target=/work,readonly")
+            )
+            name = args[-1].removeprefix("/work/")
+            running[container] = outputs_for_inputs[name, (host_path / name).read_bytes()]
+        elif command == "wait":
+            output = b"0\n"
+        elif command == "logs":
+            output = running[args[-1]]
+        elif command == "rm":
+            del running[args[-1]]
+        else:
+            pytest.fail(f"unexpected Docker command {command}")
+        return CompletedProcess(args, 0, output, b"")
+
+    monkeypatch.setattr(
+        published_tools, "shutil", SimpleNamespace(which=lambda _: fake_bin_path("docker"))
+    )
+    monkeypatch.setattr(
+        published_tools, "subprocess", SimpleNamespace(run=docker, TimeoutExpired=TimeoutExpired)
+    )
+    package = _zip_upload(
+        {"tool.py": "pass", "sample.csv": b"column\n42\n", "expected.txt": "CSV processed\n"}
+    )
+    trial = await client.post(f"{TOOLS}/verify", headers=admin, files=package)
+    assert trial.status_code == 200, trial.text
+    assert trial.json() == "CSV processed"
+    published = await client.post(
+        TOOLS, headers=admin, data={"name": "Convert attachments"}, files=package
+    )
+    assert published.status_code == 201, published.text
+    path = f"{TOOLS}/{published.json()['tool_id']}"
+    for filename, data, expected in (
+        ("file.txt", b"hello", "Text processed"),
+        ("upload.PDF", b"%PDF-sample", file_result),
+        ("input.json", b'{"count":3}', [1, 2, 3]),
+    ):
+        run = await client.post(f"{path}/run", headers=admin, files={"file": (filename, data)})
+        assert run.status_code == 200, run.text
+        assert run.json() == {"version": 1, "result": expected}
+
+    no_sample = _zip_upload({"tool.py": "pass"})
+    updated = await client.put(f"{path}/package", headers=admin, files=no_sample)
+    assert updated.status_code == 200, updated.text
+    issued = await client.post(f"{path}/token", headers=admin)
+    external = await client.post(
+        f"/api/v1/tool-api/{published.json()['tool_id']}/run",
+        headers=bearer(issued.json()["token"]),
+    )
+    assert external.status_code == 200, external.text
+    assert external.json() == {"version": 2, "result": None}
+    assert not running
 
 
 @pytest.mark.asyncio

@@ -89,20 +89,37 @@ export default function ToolDetail({ toolId }: { toolId: string }) {
   );
 }
 
+type InputKind = "file" | "text" | "json" | "none";
+
 function RunTool({ tool }: { tool: PublishedTool }) {
   const { t } = useTranslation();
+  const [inputKind, setInputKind] = useState<InputKind>("file");
   const [file, setFile] = useState<File>();
+  const [text, setText] = useState("");
   const [run, setRun] = useState<ToolRun>();
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
 
   async function submit() {
-    if (!file) return;
     setError("");
     setRun(undefined);
+    if (inputKind === "json") {
+      try {
+        JSON.parse(text);
+      } catch {
+        setError(t("toolCenter.invalidJson"));
+        return;
+      }
+    }
+    const input =
+      inputKind === "text" || inputKind === "json"
+        ? new File([text], inputKind === "json" ? "input.json" : "input.txt")
+        : inputKind === "file"
+        ? file
+        : undefined;
     setRunning(true);
     try {
-      setRun(await publishedToolsApi.run(tool.tool_id, file));
+      setRun(await publishedToolsApi.run(tool.tool_id, input));
     } catch (cause) {
       setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
     } finally {
@@ -113,25 +130,54 @@ function RunTool({ tool }: { tool: PublishedTool }) {
   return (
     <Card title={t("toolCenter.run")} size="small">
       <Space direction="vertical" style={{ width: "100%" }}>
+        <Select<InputKind>
+          aria-label={t("toolCenter.inputKind")}
+          value={inputKind}
+          disabled={running || !tool.enabled}
+          options={(["file", "text", "json", "none"] as const).map((kind) => ({
+            value: kind,
+            label: t(`toolCenter.inputKinds.${kind}`),
+          }))}
+          onChange={(kind) => {
+            setInputKind(kind);
+            setFile(undefined);
+            setError("");
+            setRun(undefined);
+          }}
+        />
+        {(inputKind === "text" || inputKind === "json") && (
+          <Input.TextArea
+            aria-label={t(`toolCenter.inputKinds.${inputKind}`)}
+            rows={4}
+            value={text}
+            disabled={running || !tool.enabled}
+            onChange={(event) => {
+              setText(event.target.value);
+              setError("");
+              setRun(undefined);
+            }}
+          />
+        )}
         <Space wrap>
-          <label>
-            {t("toolCenter.input")}{" "}
-            <input
-              type="file"
-              accept=".xlsx"
-              disabled={running || !tool.enabled}
-              onChange={(event) => {
-                setFile(event.target.files?.[0]);
-                setError("");
-                setRun(undefined);
-              }}
-            />
-          </label>
+          {inputKind === "file" && (
+            <label>
+              {t("toolCenter.input")}{" "}
+              <input
+                type="file"
+                disabled={running || !tool.enabled}
+                onChange={(event) => {
+                  setFile(event.target.files?.[0]);
+                  setError("");
+                  setRun(undefined);
+                }}
+              />
+            </label>
+          )}
           <Button
             type="primary"
             icon={<Play size={14} />}
             loading={running}
-            disabled={!file || !tool.enabled}
+            disabled={(inputKind === "file" && !file) || !tool.enabled}
             onClick={() => void submit()}
           >
             {t("toolCenter.run")}
