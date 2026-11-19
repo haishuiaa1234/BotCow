@@ -164,6 +164,8 @@ def classify_stream_error_message(message: str) -> str | None:
 
     if (
         "context_length_exceeded" in lower
+        or "exceed_context_size_error" in lower
+        or "exceeds the available context size" in lower
         or "maximum context length" in lower
         or "prompt is too long" in lower
         or "input tokens exceed" in lower

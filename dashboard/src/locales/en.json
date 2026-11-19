@@ -3796,7 +3796,7 @@
     "modelPurposeHint": "Embedding models are only used for knowledge-base retrieval and stay out of chat / Auto.",
     "contextWindow": "Context Window (tokens)",
     "contextWindowPlaceholder": "e.g. 128000 (128K)",
-    "contextWindowHint": "Used for the context-usage hint. An inexact value does not block chat.",
+    "contextWindowHint": "Enter the window supported by your model server. The workbench uses it to estimate usage and compress history for expert mentions. To serve a larger window, also update the inference server configuration.",
     "maxTokens": "Max Output Tokens",
     "maxTokensPlaceholder": "e.g. 16000 (16K)",
     "apiMode": "OpenAI API Mode",

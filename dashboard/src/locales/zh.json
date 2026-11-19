@@ -3796,7 +3796,7 @@
     "modelPurposeHint": "向量模型只用于知识库检索，不会出现在聊天与 Auto 列表中。",
     "contextWindow": "上下文窗口（Token 数）",
     "contextWindowPlaceholder": "如 128000（128K）",
-    "contextWindowHint": "用于上下文占用提示。不准不影响能不能聊。",
+    "contextWindowHint": "填写模型服务实际支持的窗口大小。工作台会据此估算占用，并在 @专家 时压缩历史。要扩大服务实际可用的窗口，请同步调整推理服务配置。",
     "maxTokens": "最大输出 Token",
     "maxTokensPlaceholder": "如 16000（16K）",
     "apiMode": "OpenAI API 模式",

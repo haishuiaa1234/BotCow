@@ -17,7 +17,7 @@ import json
 import logging
 import posixpath
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, unquote, urlencode
@@ -26,6 +26,13 @@ from weakref import WeakValueDictionary
 from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
 
 from octop.i18n import tr
+from octop.i18n.domains.stream import (
+    CONTEXT_LENGTH,
+    classify_stream_error_message,
+    stream_error_message,
+)
+from octop.infra.agents.settings.profile import parse_config_json
+from octop.infra.agents.settings.runtime_limits import agent_max_input_tokens
 from octop.infra.agents.teams.service import agent_kind
 from octop.infra.bridge.ids import BridgeAgentRef, parse_bridge_agent_id
 from octop.infra.codex_hub.mentions import mentioned, resolve_dots
@@ -43,6 +50,7 @@ from octop.infra.history.projection import TurnHistoryTracker
 from octop.infra.openim.artifacts import MAX_ARTIFACT_BYTES, GroupArtifact, GroupArtifacts
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.discussions import DiscussionService
+from octop.infra.openim.expert_context import DEFAULT_WINDOW, expert_history
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
@@ -88,6 +96,67 @@ class BotAnswer:
     text: str
     files: list[GroupArtifact] | None = None
     execution: dict[str, str] | None = None
+
+
+@dataclass
+class GroupQuestion:
+    text: str
+    context: list[str]
+    source: str
+    asker: str
+    locale: str
+    retry_window: int | None = None
+
+    def prompt(self, *, expert_window: int | None = None) -> str:
+        expert_window = self.retry_window or expert_window
+        lines = [line.strip() for line in self.context[-CONTEXT_LINES:] if line.strip()]
+        source = self.source
+        if expert_window is None:
+            history = "\n".join(clip(line, CONTEXT_LINE_LIMIT) for line in lines)
+        else:
+            # Bound individual IM entries before ranking, keeping both ends
+            # because the last sentence often contains the decision.
+            half = CONTEXT_LINE_LIMIT // 2 - 1
+            lines = [
+                line if len(line) <= CONTEXT_LINE_LIMIT else line[:half] + "…" + line[-half:]
+                for line in lines
+            ]
+            history, source = expert_history(
+                self.text, lines, source, locale=self.locale, asker=self.asker, window=expert_window
+            )
+        prompt = tr(
+            "im.bot_prompt",
+            self.locale,
+            context=history or "-",
+            asker=self.asker,
+            text=self.text.strip(),
+        )
+        if source:
+            prompt += "\n\n" + tr("im.collaboration_context_prompt", self.locale, context=source)
+        return prompt
+
+    def compact_retry(self, prompt: str, window: int, reason: str) -> GroupQuestion | None:
+        """A provider may serve a smaller window than the catalog advertised."""
+        if self.retry_window is not None or not _context_failure(reason):
+            return None
+        compact = replace(self, retry_window=min(DEFAULT_WINDOW, max(1, window // 4)))
+        if len(compact.prompt()) < len(prompt):
+            return compact
+        return None
+
+
+def _context_failure(reason: str) -> bool:
+    return classify_stream_error_message(reason) == CONTEXT_LENGTH or reason in {
+        CONTEXT_LENGTH,
+        stream_error_message(CONTEXT_LENGTH, "en"),
+        stream_error_message(CONTEXT_LENGTH, "zh"),
+    }
+
+
+def _failure(reason: str, locale: str) -> str:
+    if _context_failure(reason):
+        reason = tr("im.bot_context_limit", locale)
+    return tr("im.bot_failed", locale, reason=reason)
 
 
 def bot_user_id(kind: BotKind, ref: str) -> str:
@@ -205,6 +274,7 @@ class GroupBotService:
                 "name": str(agent.get("name") or agent["remote_agent_id"]),
                 "kind": "expert",
                 "im_user_id": bot_user_id("agent", agent["agent_id"]),
+                "max_input_length": agent_max_input_tokens(agent),
             }
             for batch in batches
             for agent in batch
@@ -362,9 +432,7 @@ class GroupBotService:
         kind, ref = parsed
         bot_name = str(by_id[bot_id].get("nickname") or bot_id)
         asker = user.display_name or user.username
-        prompt = _prompt(text, context, asker=asker, locale=locale)
-        if source_context:
-            prompt += "\n\n" + tr("im.collaboration_context_prompt", locale, context=source_context)
+        question = GroupQuestion(text, context, source_context, asker, locale)
 
         async def post(text: str, ex: str = "") -> None:
             await self._im.client.send_group_text(
@@ -393,7 +461,13 @@ class GroupBotService:
                     meta = _load_ex(roster[bot_id].get("ex"))
                     if kind == "agent" and (cloud := parse_bridge_agent_id(ref)) is not None:
                         if collaboration and isinstance(meta.get("added_by"), int):
-                            answer = await self._answer_cloud(user, cloud, group_id, prompt, locale)
+                            answer = await self._answer_cloud(
+                                user,
+                                cloud,
+                                group_id,
+                                question,
+                                locale,
+                            )
                         else:
                             answer = BotAnswer(tr("im.bot_unavailable", locale))
                     elif kind == "agent":
@@ -401,7 +475,7 @@ class GroupBotService:
                             ref,
                             group_id,
                             meta,
-                            prompt,
+                            question,
                             locale,
                             asker=user,
                             collaboration=collaboration,
@@ -409,15 +483,19 @@ class GroupBotService:
                         )
                     else:
                         answer = await self._answer_codex(
-                            user, ref, group_id, meta, prompt, locale, private=bool(source_context)
+                            user,
+                            ref,
+                            group_id,
+                            meta,
+                            question.prompt(),
+                            locale,
+                            private=bool(source_context),
                         )
             except OctopError as exc:
-                answer = BotAnswer(tr("im.bot_failed", locale, reason=exc.message))
+                answer = BotAnswer(_failure(exc.message, locale))
             except Exception as exc:
                 logger.exception("group bot %s failed", bot_id)
-                answer = BotAnswer(
-                    tr("im.bot_failed", locale, reason=str(exc) or type(exc).__name__)
-                )
+                answer = BotAnswer(_failure(str(exc) or type(exc).__name__, locale))
             metadata: dict[str, Any] = {}
             if answer.execution:
                 metadata["codex_execution"] = answer.execution
@@ -435,7 +513,7 @@ class GroupBotService:
         agent_id: str,
         group_id: str,
         meta: dict[str, Any],
-        prompt: str,
+        question: GroupQuestion,
         locale: str,
         *,
         asker: User,
@@ -459,15 +537,18 @@ class GroupBotService:
         ):
             return BotAnswer(tr("im.bot_expert_no_access", locale))
         actor_id = asker.id if collaboration and not team else inviter
+        # The workbench already supplied the group transcript. Replaying the
+        # checkpoint as well would accumulate a second copy on every mention.
+        isolated = private or (collaboration and not team and bool(question.context))
         if team:
             # Inbox follow-ups can outlive this stream. The room identifies the
             # destination and stays separate from other requests to the same team.
             subject = f"{_TEAM_ROOM_SUBJECT}{quote(group_id, safe='')}/{new_short_id()}"
         elif shared:
-            scope = f"/{new_short_id()}" if private else ""
+            scope = f"/{new_short_id()}" if isolated else ""
             subject = f"im-shared/{quote(group_id, safe='')}/{actor_id}{scope}"
         else:
-            scope = f"{group_id}-{new_short_id()}" if private else group_id
+            scope = f"{group_id}-{new_short_id()}" if isolated else group_id
             subject = f"im-{scope}"
         session_key = ThreadRegistry.make_key(
             agent_id=agent_id,
@@ -486,7 +567,15 @@ class GroupBotService:
             self._threads.set_title_if_null, thread_id, tr("im.bot_thread_title", locale)
         )
         tracker = None
-        if shared:
+        window = agent_max_input_tokens(parse_config_json(row.config_json))
+        if collaboration and not team:
+            model_window = await asyncio.to_thread(
+                self._processor.text_turn_input_capacity, agent_id, thread_id, actor_id
+            )
+            if model_window is not None:
+                window = min(window, model_window) if window else model_window
+        prompt = question.prompt(expert_window=None if team else window or DEFAULT_WINDOW)
+        if collaboration and not team:
             chunks = self._processor.iter_turn_chunks(
                 InboundMessage(
                     channel_id=WS_CHANNEL_ID,
@@ -513,20 +602,26 @@ class GroupBotService:
             tracker = TurnHistoryTracker.from_request(request)
             chunks = self._agents.stream(agent_id, request)
         parts: list[str] = []
+        started = False
+        failure: str | None = None
         before = await asyncio.to_thread(self._threads.get_thread, thread_id)
         try:
             async for chunk in chunks:
                 if tracker is not None:
                     tracker.observe(chunk)
                 kind = chunk.get("type")
+                if kind not in ("thread", "turn.started", "error", "done", "turn.ended"):
+                    started = True
                 if kind in ("token", "delta"):
                     parts.append(str(chunk.get("content") or chunk.get("text") or ""))
                 elif kind == "hitl_required":
                     return BotAnswer(tr("im.bot_needs_input", locale))
                 elif kind == "error":
-                    return BotAnswer(
-                        tr("im.bot_failed", locale, reason=str(chunk.get("message") or ""))
-                    )
+                    failure = str(chunk.get("message") or "")
+        except Exception as exc:
+            if not _context_failure(str(exc)):
+                raise
+            failure = str(exc)
         finally:
             if tracker is not None and tracker.inputs:
                 try:
@@ -537,6 +632,21 @@ class GroupBotService:
                     )
                 except Exception:
                     logger.warning("failed to project group bot turn", exc_info=True)
+        if failure is not None:
+            if collaboration and not team and not started:
+                retry = question.compact_retry(prompt, window or DEFAULT_WINDOW, failure)
+                if retry is not None:
+                    return await self._answer_agent(
+                        agent_id,
+                        group_id,
+                        meta,
+                        retry,
+                        locale,
+                        asker=asker,
+                        collaboration=True,
+                        private=True,
+                    )
+            return BotAnswer(_failure(failure, locale))
         answer = strip_thinking("".join(parts)).strip()
         after = await asyncio.to_thread(self._threads.get_thread, thread_id)
         previous = set(before.artifacts) if before else set()
@@ -601,14 +711,15 @@ class GroupBotService:
         return data
 
     async def _answer_cloud(
-        self, user: User, ref: BridgeAgentRef, group_id: str, prompt: str, locale: str
+        self, user: User, ref: BridgeAgentRef, group_id: str, question: GroupQuestion, locale: str
     ) -> BotAnswer:
         bridge = self._bridge
-        if bridge is None or not any(
-            agent["agent_id"] == ref.agent_id
-            for agent in await self._cloud_experts(user, {ref.connection_id})
-        ):
+        experts = await self._cloud_experts(user, {ref.connection_id})
+        expert = next((agent for agent in experts if agent["agent_id"] == ref.agent_id), None)
+        if bridge is None or expert is None:
             return BotAnswer(tr("im.bot_expert_no_access", locale))
+        window = expert["max_input_length"] or DEFAULT_WINDOW
+        prompt = question.prompt(expert_window=window)
         channel = ThreadRegistry.CHANNEL_DASHBOARD
         session_key = ThreadRegistry.make_key(
             agent_id=ref.remote_agent_id,
@@ -619,10 +730,13 @@ class GroupBotService:
         parts: list[str] = []
         thread_id = ""
         failure: str | None = None
+        started = False
 
         async def receive(frame: dict[str, Any]) -> None:
-            nonlocal thread_id, failure
+            nonlocal thread_id, failure, started
             kind = frame.get("type")
+            if kind not in ("thread", "turn.started", "error", "done", "turn.ended"):
+                started = True
             if kind == "thread":
                 thread_id = str(frame.get("thread_id") or "")
             elif kind in ("token", "delta"):
@@ -630,7 +744,7 @@ class GroupBotService:
             elif kind == "hitl_required":
                 failure = tr("im.bot_needs_input", locale)
             elif kind == "error":
-                failure = tr("im.bot_failed", locale, reason=str(frame.get("message") or ""))
+                failure = str(frame.get("message") or "")
 
         await bridge.relay_user_turn(
             connection_id=ref.connection_id,
@@ -641,7 +755,14 @@ class GroupBotService:
             stop_after_turn=True,
         )
         if failure is not None:
-            return BotAnswer(failure)
+            if (
+                not started
+                and (retry := question.compact_retry(prompt, window, failure)) is not None
+            ):
+                return await self._answer_cloud(user, ref, group_id, retry, locale)
+            if failure == tr("im.bot_needs_input", locale):
+                return BotAnswer(failure)
+            return BotAnswer(_failure(failure, locale))
         refs = await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
         return BotAnswer(strip_thinking("".join(parts)).strip() or tr("im.bot_empty", locale), refs)
 
@@ -875,14 +996,3 @@ def _load_ex(raw: Any) -> dict[str, Any]:
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
-
-
-def _prompt(text: str, context: list[str], *, asker: str, locale: str) -> str:
-    lines = [clip(line, CONTEXT_LINE_LIMIT) for line in context[-CONTEXT_LINES:] if line.strip()]
-    return tr(
-        "im.bot_prompt",
-        locale,
-        context="\n".join(lines) or "-",
-        asker=asker,
-        text=text.strip(),
-    )

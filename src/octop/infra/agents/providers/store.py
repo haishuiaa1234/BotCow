@@ -224,6 +224,17 @@ class AutoRouteCandidate:
     max_input_tokens: int
 
 
+def _input_capacity(model: dict[str, Any]) -> int:
+    caps = []
+    for field in ("context_window", "max_input_tokens"):
+        raw = model.get(field)
+        if isinstance(raw, (str, int)) and str(raw).isascii() and str(raw).isdigit():
+            cap = int(raw)
+            if cap > 0:
+                caps.append(cap)
+    return min(caps, default=0)
+
+
 def _infer_model_input_modalities(
     model_id: str,
     explicit: list[str] | None = None,
@@ -391,6 +402,16 @@ class ProviderStore:
                 return _model_dict_supports_image(model)
         return False
 
+    def model_input_capacity(self, ref: str) -> int | None:
+        """Input capacity recorded in the dashboard model configuration."""
+        provider, _, model_id = ref.partition("/")
+        row = self._provider_repo.get_by_name(provider) if model_id else None
+        if row is not None:
+            for model in row.get_models():
+                if model.get("id") == model_id:
+                    return _input_capacity(model) or None
+        return None
+
     def resolve_multimodal_model_ref(self) -> str | None:
         """First enabled image-capable model across usable providers."""
         for row in self.iter_usable_rows():
@@ -451,15 +472,10 @@ class ProviderStore:
                 model_id = str(model.get("id") or "").strip()
                 if not model_id:
                     continue
-                raw_capacity = model.get("max_input_tokens") or model.get("context_window") or 0
-                try:
-                    capacity = max(0, int(raw_capacity))
-                except (TypeError, ValueError):
-                    capacity = 0
                 candidates.append(
                     AutoRouteCandidate(
                         ref=f"{row.name}/{model_id}",
-                        max_input_tokens=capacity,
+                        max_input_tokens=_input_capacity(model),
                     )
                 )
         return candidates

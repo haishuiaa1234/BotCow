@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage
+from octop_harness.context_usage import estimate_tokens
 from octop_harness.teams.processor import ReplyEvent
 from octop_harness.teams.util import PeerCall
 from pytest import MonkeyPatch
@@ -911,6 +912,95 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
         f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}", headers=alice
     )
     assert artifact.status_code == 200 and artifact.content == b"# Reviewed"
+
+
+async def test_owner_expert_receives_compressed_history_on_followup_mentions(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    owner = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    agent_id, _ = await _chat_thread(client, srv, owner)
+    group = await client.post(
+        "/api/im/discussions",
+        headers=owner,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": await _codex_node(client, owner),
+            "thread_id": "source",
+            "agent_ids": [agent_id],
+        },
+    )
+    assert group.status_code == 200, group.text
+    thread_ids = []
+    prompt_sizes = []
+    served_window = 4096
+    started = False
+
+    async def stream(aid: str, request: dict[str, Any]) -> Any:
+        assert aid == agent_id
+        assert request["configurable"]["octop_auto_route"]
+        thread_ids.append(request["thread_id"])
+        prompt = request["messages"][-1].content
+        prompt_sizes.append(estimate_tokens(prompt))
+        if started:
+            yield {"type": "token", "content": "正在处理"}
+        # Model stub with room reserved for the expert instructions and tools.
+        if prompt_sizes[-1] + 2800 > served_window:
+            raise RuntimeError("Error code: 502 - exceed_context_size_error")
+        assert "当前问题" in prompt and "最新进度" in prompt
+        yield {"type": "token", "content": "已核对"}
+
+    assert srv.app_runtime is not None
+    monkeypatch.setattr(srv.app_runtime.agent_registry, "stream", stream)
+    path = f"/api/im/discussions/{group.json()['discussion_id']}/dispatch"
+    body = {
+        "text": "当前问题",
+        "bot_user_ids": [bot_user_id("agent", agent_id)],
+        "context": [f"{i}: " + "历史内容" * 120 for i in range(29)] + ["最新进度"],
+    }
+    for n in (1, 2):
+        assert (await client.post(path, json=body, headers=owner)).status_code == 202
+        await _wait_for(lambda expected=n: len(im.messages) == expected)
+        assert im.messages[-1]["content"]["content"] == "@owner 已核对"
+    assert len(set(thread_ids)) == 2
+    response = await client.post(path, json={**body, "text": "大" * 6000}, headers=owner)
+    assert response.status_code == 202
+    await _wait_for(lambda: len(im.messages) == 3)
+    assert "调大模型服务的上下文窗口" in im.messages[-1]["content"]["content"]
+
+    # The dashboard model editor saves these fields through the provider API.
+    assert srv.services is not None
+    provider = srv.services.provider_repo.get_by_name("openai")
+    assert provider is not None
+    models = provider.get_models()
+    models[0].update(context_window=65536, max_input_tokens=32768)
+    configured = await client.patch(
+        f"/api/admin/providers/{provider.id}", headers=admin, json={"models": models}
+    )
+    assert configured.status_code == 200, configured.text
+    served_window = 65536
+    assert (await client.post(path, json=body, headers=owner)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 4)
+    assert im.messages[-1]["content"]["content"] == "@owner 已核对"
+    assert 4096 < prompt_sizes[-1] < 9000
+
+    # An optimistic catalog entry and a real 4K server: retry once in a
+    # fresh session and publish only the recovered answer.
+    served_window = 4096
+    calls = len(thread_ids)
+    assert (await client.post(path, json=body, headers=owner)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 5)
+    assert im.messages[-1]["content"]["content"] == "@owner 已核对"
+    assert len(thread_ids) == calls + 2 and thread_ids[-1] != thread_ids[-2]
+    assert prompt_sizes[-2] > 4096 and prompt_sizes[-1] + 2800 < 4096
+
+    started = True
+    calls = len(thread_ids)
+    assert (await client.post(path, json=body, headers=owner)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 6)
+    assert "调大模型服务的上下文窗口" in im.messages[-1]["content"]["content"]
+    assert len(thread_ids) == calls + 1
 
 
 async def test_collaboration_can_tag_visible_shared_experts_and_rechecks_access(

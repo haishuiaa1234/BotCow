@@ -742,6 +742,13 @@ class GlobalProcessor:
             user_id=user_id,
         ).model_ref
 
+    def text_turn_input_capacity(self, agent_id: str, thread_id: str, user_id: int) -> int | None:
+        """Look up the selected dashboard text model's configured input window."""
+        ref = self._resolve_harness_model(
+            agent_id, thread_id, None, needs_multimodal=False, user_id=user_id
+        )
+        return self._agent_manager.providers.model_input_capacity(ref) if ref else None
+
     def _resolve_harness_model_route(
         self,
         agent_id: str,

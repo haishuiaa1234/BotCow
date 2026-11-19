@@ -55,6 +55,16 @@ def test_context_length_failure_allows_failover_without_quarantine() -> None:
     assert decision.kind == "context_length"
 
 
+def test_proxy_502_with_model_token_limits_is_an_input_error() -> None:
+    decision = classify_model_failure(
+        RuntimeError(
+            """Error code: 502 - {'error': '{"error":{"code":400,"message":"request (10736 tokens) exceeds the available context size (4096 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":10736,"n_ctx":4096}}'}"""
+        )
+    )
+    assert decision.failover and decision.scope is FailureScope.NONE
+    assert decision.kind == "context_length"
+
+
 def test_non_health_failure_releases_half_open_probe() -> None:
     now = 100.0
     health = ModelHealthRegistry(clock=lambda: now)

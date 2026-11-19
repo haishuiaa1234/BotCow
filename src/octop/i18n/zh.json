@@ -1255,6 +1255,7 @@
     "bot_prompt": "你在一个工作群里被 @ 了。群里最近的消息：\n{context}\n\n{asker} 对你说：{text}\n\n请根据内容完成任务并直接给出结果，你的回复会发到群里。",
     "bot_thread_title": "工作群讨论",
     "bot_failed": "处理失败：{reason}",
+    "bot_context_limit": "请求超出了模型的上下文窗口。可以缩短本次提问，或请管理员调大模型服务的上下文窗口、为专家选择更大窗口的模型。",
     "bot_unavailable": "这个专家已不可用（拉它进群的人已不再拥有它）。",
     "bot_expert_no_access": "当前账号无法使用这个专家。",
     "bot_needs_input": "这个任务需要人工确认，请到专家对话里继续。",

@@ -1255,6 +1255,7 @@
     "bot_prompt": "You were @-mentioned in a work group chat. Recent messages:\n{context}\n\n{asker} said to you: {text}\n\nDo what is asked and reply with the result; your reply is posted to the group.",
     "bot_thread_title": "Group chat discussion",
     "bot_failed": "Failed: {reason}",
+    "bot_context_limit": "The request exceeds this model’s context window. Shorten the current question, or ask the administrator to increase the model server’s context window or select a model with a larger window for this expert.",
     "bot_unavailable": "This expert is no longer available (whoever added it no longer owns it).",
     "bot_expert_no_access": "This expert is currently unavailable to your account.",
     "bot_needs_input": "This task needs a confirmation; continue it in the expert chat.",
