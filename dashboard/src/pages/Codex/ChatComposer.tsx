@@ -181,6 +181,7 @@ export default function ChatComposer({
     text: string,
     recipients: CollaborationRecipient[],
     includeSource: boolean,
+    summarizeSource: boolean,
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
@@ -205,6 +206,7 @@ export default function ChatComposer({
     "codex",
   );
   const [includeSource, setIncludeSource] = useState(true);
+  const [summarizeSource, setSummarizeSource] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
@@ -216,6 +218,7 @@ export default function ChatComposer({
     previousCollaborationThread.current = collaborationThreadId;
     setDestination("codex");
     setIncludeSource(true);
+    setSummarizeSource(false);
     if (recipients.length === 0) return;
     setRecipients([]);
     setDraft("");
@@ -437,10 +440,12 @@ export default function ChatComposer({
             draft.trim(),
             recipients,
             recipients.length > 0 && includeSource,
+            recipients.length > 0 && includeSource && summarizeSource,
           )
         ) {
           setDraft("");
           setRecipients([]);
+          setSummarizeSource(false);
         }
       } finally {
         setOpening(false);
@@ -634,9 +639,19 @@ export default function ChatComposer({
           <Checkbox
             checked={includeSource}
             disabled={opening || !draft.trim()}
-            onChange={(event) => setIncludeSource(event.target.checked)}
+            onChange={(event) => {
+              setIncludeSource(event.target.checked);
+              if (!event.target.checked) setSummarizeSource(false);
+            }}
           >
             {t("codexHub.collaboration.includeContext")}
+          </Checkbox>
+          <Checkbox
+            checked={summarizeSource}
+            disabled={opening || !includeSource || !draft.trim()}
+            onChange={(event) => setSummarizeSource(event.target.checked)}
+          >
+            {t("codexHub.collaboration.summarizeContext")}
           </Checkbox>
         </div>
       )}

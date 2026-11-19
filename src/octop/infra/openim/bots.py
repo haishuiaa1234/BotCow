@@ -73,6 +73,8 @@ CONTEXT_LINES = 30
 CONTEXT_LINE_LIMIT = 500
 ANSWER_LIMIT = 8000
 CODEX_TURN_TIMEOUT = 1800.0
+SUMMARY_TIMEOUT = 20.0
+SUMMARY_LIMIT = 2400
 RESULT_FILE_EXTENSIONS = FILE_EXTENSIONS | {"svg"}
 _RESULT_LINK = re.compile(r"\]\((?:<([^>]+)>|([^()\s]+))\)")
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:/")
@@ -385,6 +387,7 @@ class GroupBotService:
         bot_user_ids: list[str],
         context: list[str],
         include_source: bool,
+        summarize_source: bool,
         locale: str,
     ) -> list[asyncio.Task[None]]:
         people = [im_user_id(uid) for uid in dict.fromkeys(user_ids) if uid != user.id]
@@ -395,6 +398,8 @@ class GroupBotService:
         group_id, source = await discussions.collaboration_dispatch(
             user, discussion_id, people + bots, include_source=include_source
         )
+        if source and summarize_source:
+            source = await self._summarize_context(source, locale)
         await discussions.share_source_text(user, people, text=text, context=source, locale=locale)
         return [
             await self.ask(
@@ -409,6 +414,25 @@ class GroupBotService:
             )
             for bot in bots
         ]
+
+    async def _summarize_context(self, source: str, locale: str) -> str:
+        try:
+            model = self._agents.host_models.get(None)
+            raw = await asyncio.wait_for(
+                model.ainvoke_text(
+                    source,
+                    system=tr("im.collaboration_summary_system", locale),
+                    timeout_s=SUMMARY_TIMEOUT,
+                ),
+                timeout=SUMMARY_TIMEOUT,
+            )
+            summary = strip_thinking(str(raw or "")).strip()
+        except Exception as exc:
+            logger.warning("collaboration summary failed: %s", type(exc).__name__)
+            raise OctopError(ErrorCode.IM_CONTEXT_SUMMARY_FAILED, "context summary failed") from exc
+        if not summary:
+            raise OctopError(ErrorCode.IM_CONTEXT_SUMMARY_FAILED, "empty context summary")
+        return clip(summary, SUMMARY_LIMIT)
 
     async def ask(
         self,

@@ -354,7 +354,8 @@
     "CODEX_SHARE_TOO_LARGE": "这个 Codex 会话太大，无法共享（上限 20 MB）。",
     "IM_NOT_CONFIGURED": "即时通讯（OpenIM）尚未配置，请联系管理员。",
     "IM_UPSTREAM_ERROR": "即时通讯服务（OpenIM）请求失败：{{reason}}",
-    "IM_GROUP_INVALID": "群聊需要一个名称，并至少选择一位其他成员。"
+    "IM_GROUP_INVALID": "群聊需要一个名称，并至少选择一位其他成员。",
+    "IM_CONTEXT_SUMMARY_FAILED": "消息已发送，但上下文摘要生成失败，任务未派发。请重新点名后重试。"
   },
   "messages": {
     "connecting": "正在连接消息服务…",
@@ -8367,6 +8368,7 @@
       "textOnly": "请移除附件后再将草稿转入协作。",
       "destination": "发送目标",
       "includeContext": "向被点名者提供近期 Codex 对话上下文",
+      "summarizeContext": "总结上下文",
       "dispatchFailed": "消息已发送，但任务派发或上下文分享失败。"
     },
     "composer": {

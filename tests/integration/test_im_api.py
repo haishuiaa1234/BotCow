@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from octop_harness.context_usage import estimate_tokens
 from octop_harness.teams.processor import ReplyEvent
@@ -469,8 +470,9 @@ async def test_codex_collaboration_does_not_share_private_history(env: Env) -> N
     assert transcript.status_code == 404
 
 
+@pytest.mark.parametrize("mode", ["recent", "summary", "summary_failure"])
 async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients(
-    env: Env, monkeypatch: MonkeyPatch
+    env: Env, monkeypatch: MonkeyPatch, mode: str
 ) -> None:
     client, srv, admin = env
     im = _enable(srv)
@@ -523,26 +525,52 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
         return await original(target, method, params, **kwargs)
 
     monkeypatch.setattr(relay, "call", call)
+    prompts: list[str] = []
+
+    class SummaryModel:
+        async def ainvoke_text(self, text: str, **kwargs: Any) -> str:
+            prompts.append(text)
+            if mode == "summary_failure":
+                raise TimeoutError
+            return "Decision: preserve the export format."
+
+    assert srv.app_runtime is not None
+    monkeypatch.setattr(srv.app_runtime.agent_registry.host_models, "get", lambda _: SummaryModel())
     path = f"/api/im/discussions/{group['discussion_id']}/dispatch"
     body = {
         "text": "Review this",
         "user_ids": [ids["bob"]],
         "bot_user_ids": [f"octop_codex_{node_id}"],
         "include_source_context": True,
+        "summarize_source_context": mode != "recent",
     }
     denied = await client.post(path, json={**body, "user_ids": [ids["carol"]]}, headers=bob)
     assert denied.status_code == 403
-    assert not im.messages
-    assert (await client.post(path, json=body, headers=alice)).status_code == 202
+    assert not im.messages and not prompts
+    response = await client.post(path, json=body, headers=alice)
+    if mode != "recent":
+        assert len(prompts) == 1 and "private answer" in prompts[0]
+        assert "tool secret" not in prompts[0] and "unfinished" not in prompts[0]
+    else:
+        assert not prompts
+    if mode == "summary_failure":
+        assert response.status_code == 502
+        assert response.json()["error"]["code"] == "IM_CONTEXT_SUMMARY_FAILED"
+        assert not im.messages and not calls
+        return
+    assert response.status_code == 202, response.text
     await _wait_for(lambda: len(im.messages) == 2)
     direct = [m for m in im.messages if m["recvID"]]
     assert len(direct) == 1 and direct[0]["recvID"] == f"octop_{ids['bob']}"
     assert direct[0]["sessionType"] == 1
-    assert "private answer" in str(direct) and "tool secret" not in str(direct)
+    expected = "preserve the export format" if mode == "summary" else "private answer"
+    assert expected in str(direct) and "tool secret" not in str(direct)
     assert all("private question" not in str(m) for m in im.messages if m["groupID"])
     turn = next(c for c in calls if c["method"] == "turn/start")
     prompt = turn["params"]["input"][0]["text"]
-    assert "private question" in prompt and "private answer" in prompt
+    assert expected in prompt
+    if mode == "summary":
+        assert "private question" not in prompt and "private answer" not in prompt
     assert "tool secret" not in prompt and "unfinished" not in prompt
     assert next(c for c in calls if c["method"] == "thread/start")["params"] == {"ephemeral": True}
     assert "thread_id" not in json.loads(im.ex[(group["group_id"], f"octop_codex_{node_id}")])

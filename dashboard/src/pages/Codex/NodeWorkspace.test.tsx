@@ -1481,6 +1481,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         await screen.findByRole("option", { name: /Build server/ }),
       );
       expect(im.startDiscussion).not.toHaveBeenCalled();
+      const summary = screen.getByRole("checkbox", {
+        name: "codexHub.collaboration.summarizeContext",
+      });
+      expect(summary).not.toBeChecked();
+      fireEvent.click(summary);
       key(box, "Enter");
       expect(
         await screen.findByRole("complementary", {
@@ -1506,6 +1511,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
               "octop_codex_n2",
             ],
             include_source_context: true,
+            summarize_source_context: true,
           }),
         ),
       );

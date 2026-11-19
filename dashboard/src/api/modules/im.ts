@@ -57,6 +57,7 @@ export interface ImCollaborationDispatch {
   bot_user_ids: string[];
   context: string[];
   include_source_context: boolean;
+  summarize_source_context?: boolean;
 }
 
 export interface ImGroupBody extends ImBotPicks {

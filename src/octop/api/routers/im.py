@@ -420,6 +420,9 @@ class CollaborationDispatchBody(BaseModel):
     include_source_context: bool = Field(
         default=False, description="Share recent source chat text only with the named recipients"
     )
+    summarize_source_context: bool = Field(
+        default=False, description="Summarize the shared source chat text before sending it"
+    )
 
 
 @router.post(
@@ -445,6 +448,7 @@ async def dispatch_collaboration(
         bot_user_ids=body.bot_user_ids,
         context=body.context,
         include_source=body.include_source_context,
+        summarize_source=body.summarize_source_context,
         locale=resolve_request_locale(request),
     ):
         _RUNNING.add(task)

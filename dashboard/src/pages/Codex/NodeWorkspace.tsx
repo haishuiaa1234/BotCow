@@ -1550,6 +1550,7 @@ export default function NodeWorkspace({
     text: string,
     recipients: CollaborationRecipient[],
     includeSource: boolean,
+    summarizeSource: boolean,
   ) => {
     if (!threadId || !canOperate || !imEnabled || !user) return false;
     const target = {
@@ -1638,6 +1639,7 @@ export default function NodeWorkspace({
             bot_user_ids: botIds,
             context,
             include_source_context: includeSource,
+            summarize_source_context: summarizeSource,
           });
         } catch (err) {
           message.warning(

@@ -354,7 +354,8 @@
     "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB).",
     "IM_NOT_CONFIGURED": "Instant messaging (OpenIM) is not configured. Contact your administrator.",
     "IM_UPSTREAM_ERROR": "The instant messaging service (OpenIM) request failed: {{reason}}",
-    "IM_GROUP_INVALID": "A group needs a name and at least one other member."
+    "IM_GROUP_INVALID": "A group needs a name and at least one other member.",
+    "IM_CONTEXT_SUMMARY_FAILED": "The message was sent, but the context summary failed and the task was not dispatched. Mention the recipients again to retry."
   },
   "messages": {
     "connecting": "Connecting to messaging…",
@@ -8367,6 +8368,7 @@
       "textOnly": "Remove attachments before moving this draft to collaboration.",
       "destination": "Send to",
       "includeContext": "Share recent Codex context with mentioned recipients",
+      "summarizeContext": "Summarize context",
       "dispatchFailed": "Message sent, but dispatch or context sharing failed."
     },
     "composer": {
