@@ -256,6 +256,12 @@ class RequirementSuggestionsOut(BaseModel):
     )
 
 
+class RequirementSuggestionsBatchOut(BaseModel):
+    title: RequirementSuggestionsOut
+    description: RequirementSuggestionsOut
+    acceptance_criteria: RequirementSuggestionsOut
+
+
 class RequirementEventOut(BaseModel):
     at: int = Field(description="Unix seconds")
     kind: str = Field(
@@ -624,7 +630,7 @@ async def edit_requirement(
     description="Operate access required; the machine must be online. Fast (no model): "
     "each field lists the candidates found in the conversation, best first — several mean "
     "the user picks one — and `files` lists the attachment-like files it names. AI "
-    "summaries come from `/suggestions/{field}`.",
+    "summaries come from `/suggestions`.",
     response_model=RequirementDraftOut,
 )
 async def requirement_draft(
@@ -642,8 +648,7 @@ async def requirement_draft(
     summary="AI-summarize one requirement field from the thread",
     description="Operate access required; the machine must be online. The host model "
     "proposes about three candidates for the title, description or acceptance criteria, "
-    "using only what the conversation says. Slow (model calls, up to ~90 s); the dashboard "
-    "requests every field at once and lets the user type meanwhile. Model failures come "
+    "using only what the conversation says. Model failures come "
     "back as `error` with whatever candidates did arrive, not as an HTTP error.",
     response_model=RequirementSuggestionsOut,
 )
@@ -662,6 +667,30 @@ async def requirement_suggestions(
         user, node_id, thread_id, field, _relay(server), models
     )
     return RequirementSuggestionsOut.model_validate(out)
+
+
+@router.get(
+    _REQ_PATH + "/suggestions",
+    summary="AI-summarize all requirement fields",
+    description="Operate access required; reads the thread once and uses one model call for "
+    "title, description and acceptance criteria. Missing sections fall back to the per-field "
+    "summarizer.",
+    response_model=RequirementSuggestionsBatchOut,
+)
+async def requirement_suggestions_batch(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementSuggestionsBatchOut:
+    try:
+        models = require_host_models(server)
+    except OctopError:
+        models = None
+    out = await _requirements(server).suggestions_all(
+        user, node_id, thread_id, _relay(server), models
+    )
+    return RequirementSuggestionsBatchOut.model_validate(out)
 
 
 @router.post(

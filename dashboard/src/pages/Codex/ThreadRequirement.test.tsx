@@ -6,6 +6,7 @@ import type {
   CodexRequirementEdit,
   CodexRequirementDraft,
   CodexRequirementSubmitBody,
+  CodexRequirementSuggestionsBatch,
   CodexRequirementSuggestions,
   CodexRequirementUpdateBody,
 } from "../../api/modules/codexHub";
@@ -58,6 +59,7 @@ const aiAnswers: Record<CodexAiField, string[]> = {
 /** Each AI request waits until the test releases it (they are slow for real). */
 let releaseAi: Array<() => void> = [];
 let holdAi = false;
+let aiBatchCalls = 0;
 const suggestions = (field: CodexAiField) =>
   new Promise<CodexRequirementSuggestions>((resolve) => {
     const answer = () =>
@@ -66,6 +68,34 @@ const suggestions = (field: CodexAiField) =>
         candidates: currentDraft === aiDraft ? aiAnswers[field] : [],
         available: true,
         error: "",
+      });
+    if (holdAi) releaseAi.push(answer);
+    else answer();
+  });
+const batchSuggestions = () =>
+  new Promise<CodexRequirementSuggestionsBatch>((resolve) => {
+    aiBatchCalls += 1;
+    const answer = () =>
+      resolve({
+        title: {
+          field: "title",
+          candidates: currentDraft === aiDraft ? aiAnswers.title : [],
+          available: true,
+          error: "",
+        },
+        description: {
+          field: "description",
+          candidates: currentDraft === aiDraft ? aiAnswers.description : [],
+          available: true,
+          error: "",
+        },
+        acceptance_criteria: {
+          field: "acceptance_criteria",
+          candidates:
+            currentDraft === aiDraft ? aiAnswers.acceptance_criteria : [],
+          available: true,
+          error: "",
+        },
       });
     if (holdAi) releaseAi.push(answer);
     else answer();
@@ -101,6 +131,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
     getRequirementDraft: async () => currentDraft,
     getRequirementSuggestions: (_n: string, _t: string, field: CodexAiField) =>
       suggestions(field),
+    getRequirementSuggestionsBatch: () => batchSuggestions(),
     submitRequirement: async (
       _n: string,
       _t: string,
@@ -143,6 +174,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     currentDraft = draft;
     holdAi = false;
     releaseAi = [];
+    aiBatchCalls = 0;
     currentEdit = {
       expected_revision: 3,
       editable: true,
@@ -306,7 +338,8 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       .closest(".ant-form-item")!
       .querySelector("input")!;
     fireEvent.change(titleBox, { target: { value: "我先填的标题" } });
-    expect(releaseAi).toHaveLength(3);
+    expect(releaseAi).toHaveLength(1);
+    expect(aiBatchCalls).toBe(1);
     releaseAi.forEach((answer) => answer());
     // The AI candidates appear without touching what was typed.
     expect(await screen.findByText("AI 标题二")).toBeTruthy();

@@ -10,7 +10,13 @@ import httpx
 import pytest
 
 from octop.config import RequirementPlatformConfig
-from octop.infra.codex_hub.requirement_ai import parse_block, parse_titles, suggest_field
+from octop.infra.codex_hub.requirement_ai import (
+    parse_batch,
+    parse_block,
+    parse_titles,
+    suggest_all,
+    suggest_field,
+)
 from octop.infra.codex_hub.requirement_draft import allowed_file, extract_draft, thread_files
 from octop.infra.codex_hub.requirements import (
     Attachment,
@@ -314,6 +320,14 @@ def test_parse_titles_and_descriptions_from_plain_text() -> None:
     assert parse_block("无。", 100) == ""
 
 
+def test_parse_batch_reports_missing_sections_for_fallback() -> None:
+    out, missing = parse_batch("<<<TITLE>>>\n标题\n<<<DESCRIPTION>>>\n<<<CANDIDATE>>>\n说明")
+
+    assert out.title.values == ["标题"]
+    assert out.description.values == ["说明"]
+    assert missing == ("acceptance_criteria",)
+
+
 class _Models:
     """Host model stub: answers by prompt kind, records prompts and overlap."""
 
@@ -367,6 +381,58 @@ async def test_suggest_field_keeps_answers_when_some_calls_fail() -> None:
     assert out.errors == ["RuntimeError: upstream 500"] and not out.failed
     out = await suggest_field(_Models(fail_all=True), turns, "description")
     assert out.failed and out.values == [] and len(out.errors) == 3
+
+
+class _BatchModels:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get(self, _spec: str | None) -> _BatchModels:
+        return self
+
+    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+        self.calls += 1
+        assert "<<<TITLE>>>" in prompt
+        return """<<<TITLE>>>
+J147 小结填充
+J147 检测小结自动填充
+<<<DESCRIPTION>>>
+<<<CANDIDATE>>>
+把小结填进报告。
+<<<CANDIDATE>>>
+空值时隐藏小结。
+<<<ACCEPTANCE_CRITERIA>>>
+<<<CANDIDATE>>>
+当小结为空时，报告隐藏小结。
+"""
+
+
+class _FailingBatchModels(_BatchModels):
+    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+        self.calls += 1
+        raise RuntimeError("upstream 500")
+
+
+@pytest.mark.asyncio
+async def test_suggest_all_uses_one_model_call_for_all_fields() -> None:
+    models = _BatchModels()
+    out = await suggest_all(models, _turns(("user", "J147 检测小结自动填充")))
+
+    assert models.calls == 1
+    assert out.title.values == ["J147 小结填充", "J147 检测小结自动填充"]
+    assert out.description.values == ["把小结填进报告。", "空值时隐藏小结。"]
+    assert out.acceptance_criteria.values == ["当小结为空时，报告隐藏小结。"]
+    assert out.missing == ()
+
+
+@pytest.mark.asyncio
+async def test_suggest_all_does_not_retry_when_batch_model_fails() -> None:
+    models = _FailingBatchModels()
+    out = await suggest_all(models, _turns(("user", "J147 检测小结自动填充")))
+
+    assert models.calls == 1
+    assert out.missing == ()
+    assert out.title.errors == ["RuntimeError: upstream 500"]
 
 
 def test_payload_carries_attachments_in_platform_shape() -> None:

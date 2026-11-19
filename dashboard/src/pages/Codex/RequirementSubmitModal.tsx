@@ -47,7 +47,7 @@ const FIELDS: CodexRequirementField[] = [
   "description",
   "acceptance_criteria",
 ];
-/** Fields the host model summarizes, each requested on its own. */
+/** Fields the host model summarizes. */
 const AI_FIELDS: CodexAiField[] = [
   "title",
   "description",
@@ -273,33 +273,38 @@ export default function RequirementSubmitModal({
         fillEmpty({ title: fallbackTitle.current.slice(0, 200) });
       })
       .finally(() => alive && setLoading(false));
-    // AI summaries arrive per field, in the background; they never fill a field.
-    for (const field of AI_FIELDS) {
-      codexHubApi
-        .getRequirementSuggestions(nodeId, threadId, field)
-        .then((res) => {
-          if (!alive) return;
-          setAi((cur) => ({
-            ...cur,
-            [field]: {
+    // One batch request shares the thread read and model context across fields.
+    codexHubApi
+      .getRequirementSuggestionsBatch(nodeId, threadId)
+      .then((result) => {
+        if (!alive) return;
+        setAi((cur) => {
+          const next = { ...cur };
+          for (const field of AI_FIELDS) {
+            const res = result[field];
+            next[field] = {
               status: res.available ? "done" : "unavailable",
               candidates: res.candidates,
               error: res.error,
-            },
-          }));
-        })
-        .catch((err: unknown) => {
-          if (!alive) return;
-          setAi((cur) => ({
-            ...cur,
-            [field]: {
+            };
+          }
+          return next;
+        });
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setAi((cur) => {
+          const next = { ...cur };
+          for (const field of AI_FIELDS) {
+            next[field] = {
               status: "done",
               candidates: [],
               error: apiErrorMessage(err, t("codexHub.failed"), t),
-            },
-          }));
+            };
+          }
+          return next;
         });
-    }
+      });
     return () => {
       alive = false;
     };

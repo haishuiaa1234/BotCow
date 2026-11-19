@@ -8,13 +8,14 @@ a placeholder number and nothing leaves Octop. Editing reads the current platfor
 revision and updates the original ticket; withdrawals still stay local.
 
 The draft (text found in the thread, files it names) comes back at once; AI
-candidates (``requirement_ai``) are requested per field separately so the user
+candidates (``requirement_ai``) are requested in the background so the user
 can keep typing while they arrive. Attachments are files the conversation
 names (read from the machine at submit time) or uploads.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -33,7 +34,7 @@ import httpx
 from octop.config import RequirementPlatformConfig
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
 from octop.infra.codex_hub.policy import NodeAccess
-from octop.infra.codex_hub.requirement_ai import AiField, suggest_field
+from octop.infra.codex_hub.requirement_ai import AI_FIELDS, AiField, suggest_all, suggest_field
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
     DESCRIPTION_MAX,
@@ -325,6 +326,64 @@ class RequirementService:
             logger.warning("requirement %s summary errors node=%s: %s", name, node_id, ai.errors)
             out["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
         out["candidates"] = ai.values
+        return out
+
+    async def suggestions_all(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        relay: RpcCaller,
+        models: Any,
+    ) -> dict[str, dict[str, Any]]:
+        """AI candidates for all fields, sharing one thread read and model call."""
+        self.require_operate(user, node_id)
+        out: dict[str, dict[str, Any]] = {
+            name: {
+                "field": name,
+                "candidates": [],
+                "available": models is not None,
+                "error": "",
+            }
+            for name in AI_FIELDS
+        }
+        if models is None:
+            return out
+        started = time.monotonic()
+        _thread, turns = await read_thread(relay, node_id, thread_id)
+        read_time = time.monotonic() - started
+        batch = await suggest_all(models, turns)
+        fallback_names = batch.missing
+        total_calls = batch.title.calls
+        if fallback_names:
+            fallback = await asyncio.gather(
+                *(suggest_field(models, turns, name) for name in fallback_names),
+                return_exceptions=True,
+            )
+            for name, ai in zip(fallback_names, fallback, strict=True):
+                field_out = out[name]
+                if isinstance(ai, BaseException):
+                    if not isinstance(ai, Exception):
+                        raise ai
+                    field_out["error"] = f"{type(ai).__name__}: {ai}"[:300]
+                    continue
+                total_calls += ai.calls
+                field_out["candidates"] = ai.values
+                field_out["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
+        for name in AI_FIELDS:
+            if name in fallback_names:
+                continue
+            ai = getattr(batch, name)
+            out[name]["candidates"] = ai.values
+            out[name]["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
+        logger.info(
+            "requirement summary batch node=%s calls=%d fallback=%d read=%.2fs model=%.2fs",
+            node_id,
+            total_calls,
+            len(fallback_names),
+            read_time,
+            time.monotonic() - started - read_time,
+        )
         return out
 
     async def submit(

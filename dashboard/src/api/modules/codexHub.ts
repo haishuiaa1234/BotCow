@@ -170,6 +170,12 @@ export interface CodexRequirementSuggestions {
   error: string;
 }
 
+export interface CodexRequirementSuggestionsBatch {
+  title: CodexRequirementSuggestions;
+  description: CodexRequirementSuggestions;
+  acceptance_criteria: CodexRequirementSuggestions;
+}
+
 const requirementPath = (nodeId: string, threadId: string) =>
   `/codex/nodes/${nodeId}/threads/${encodeURIComponent(threadId)}/requirement`;
 /** A session someone shared (`/codex/shares`); a server-side snapshot. */
@@ -282,6 +288,10 @@ export const codexHubApi = {
   ) =>
     request<CodexRequirementSuggestions>(
       `${requirementPath(nodeId, threadId)}/suggestions/${field}`,
+    ),
+  getRequirementSuggestionsBatch: (nodeId: string, threadId: string) =>
+    request<CodexRequirementSuggestionsBatch>(
+      `${requirementPath(nodeId, threadId)}/suggestions`,
     ),
   submitRequirement: (
     nodeId: string,

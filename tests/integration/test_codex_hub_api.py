@@ -645,6 +645,51 @@ async def test_thread_requirement_submit_update_and_view(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missing_criteria", [False, True])
+async def test_requirement_batch_reads_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch, missing_criteria: bool
+) -> None:
+    client, _srv, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement/suggestions"
+    prompts: list[str] = []
+    reads: list[str] = []
+
+    class Models:
+        def get(self, _spec: str | None) -> Models:
+            return self
+
+        async def ainvoke_text(self, prompt: str, **_kwargs: Any) -> str:
+            prompts.append(prompt)
+            if "<<<TITLE>>>" in prompt:
+                answer = "<<<TITLE>>>\nTitle\n<<<DESCRIPTION>>>\n<<<CANDIDATE>>>\nDescription"
+                if not missing_criteria:
+                    answer += "\n<<<ACCEPTANCE_CRITERIA>>>\n<<<CANDIDATE>>>\nCriteria"
+                return answer
+            assert "验收条件（" in prompt
+            return "Criteria"
+
+    async def read_thread(_relay: Any, _node: str, thread: str) -> tuple[dict, list]:
+        reads.append(thread)
+        return {}, [{"items": [{"type": "agentMessage", "text": "Example conversation"}]}]
+
+    monkeypatch.setattr("octop.api.routers.codex_hub.require_host_models", lambda _: Models())
+    monkeypatch.setattr("octop.infra.codex_hub.requirements.read_thread", read_thread)
+    denied = await client.get(path, headers=ctx["carol"])
+    assert denied.status_code == 403
+    assert not reads and not prompts
+
+    response = await client.get(path, headers=ctx["bob"])
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["title"]["candidates"] == ["Title"]
+    assert result["description"]["candidates"] == ["Description"]
+    assert result["acceptance_criteria"]["candidates"] == ["Criteria"]
+    assert reads == ["t1"]
+    assert len(prompts) == (4 if missing_criteria else 1)
+
+
+@pytest.mark.asyncio
 async def test_thread_requirement_draft_reads_the_conversation(env: Env) -> None:
     client, _srv, admin = env
     ctx = await _team_with_node(client, admin)
