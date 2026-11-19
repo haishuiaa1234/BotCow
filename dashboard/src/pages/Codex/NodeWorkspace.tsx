@@ -135,7 +135,7 @@ function projectRoot(project: CodexProject): string | null {
   return null;
 }
 const projectParams = { limit: 10, sortKey: "recencyAt" };
-const recentParams = { limit: 25, sortKey: "updated_at" };
+const recentParams = { limit: 25, sortKey: "updated_at", useStateDbOnly: true };
 const PROJECT_THREAD_PAGE = 5;
 const TURN_PAGE = 20;
 
@@ -160,7 +160,7 @@ function isWriterLock(err: unknown): boolean {
   );
 }
 
-export type Turn = { id?: string; items?: CodexItem[] };
+export type Turn = { id?: string; items?: CodexItem[]; itemsView?: string };
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object"
@@ -215,6 +215,7 @@ async function listTurnPage(
   session: CodexNodeSession,
   threadId: string,
   cursor?: string,
+  itemsView: "summary" | "full" = "full",
 ): Promise<HistoryPage> {
   const page = await session.call<{
     data?: Turn[];
@@ -224,7 +225,7 @@ async function listTurnPage(
     cursor: cursor ?? null,
     limit: TURN_PAGE,
     sortDirection: "desc",
-    itemsView: "full",
+    itemsView,
   });
   return {
     turns: [...(page?.data ?? [])].reverse(),
@@ -244,9 +245,10 @@ function legacyTurnPage(turns: Turn[]): HistoryPage {
 async function readThreadTurns(
   session: CodexNodeSession,
   threadId: string,
+  itemsView: "summary" | "full" = "summary",
 ): Promise<HistoryPage> {
   try {
-    return await listTurnPage(session, threadId);
+    return await listTurnPage(session, threadId, undefined, itemsView);
   } catch (err) {
     if (
       !(err instanceof CodexRpcError && err.code === "-32601") &&
@@ -370,6 +372,9 @@ export default function NodeWorkspace({
   const [threadId, setThreadId] = useState<string | null>(null);
   const [items, setItems] = useState<CodexItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
+  const [historyView, setHistoryView] = useState<
+    "summary" | "loading" | "full" | null
+  >(null);
   const [olderHistory, setOlderHistory] = useState<OlderHistory | null>(null);
   const [olderLoading, setOlderLoading] = useState(false);
   const historyRequest = useRef(0);
@@ -669,6 +674,7 @@ export default function NodeWorkspace({
     threadRef.current = id;
     setThreadId(id);
     setItems([]);
+    setHistoryView(null);
     setOlderHistory(null);
     setOlderLoading(false);
     prependAnchor.current = null;
@@ -690,6 +696,11 @@ export default function NodeWorkspace({
     try {
       const page = await readThreadTurns(session, id);
       if (!isCurrent()) return;
+      setHistoryView(
+        page.turns.some((turn) => turn.itemsView === "summary")
+          ? "summary"
+          : null,
+      );
       setItems((live) => {
         const history = turnItems(page.turns);
         const known = new Set(history.map(({ id }) => id));
@@ -709,9 +720,61 @@ export default function NodeWorkspace({
     }
   }, []);
 
+  const loadExecutionDetails = async () => {
+    const session = sessionRef.current;
+    if (!session || !threadId || historyView !== "summary" || olderLoading)
+      return;
+    const request = historyRequest.current;
+    const isCurrent = () =>
+      session === sessionRef.current &&
+      request === historyRequest.current &&
+      threadId === threadRef.current;
+    setHistoryView("loading");
+    setError(null);
+    try {
+      const page = await readThreadTurns(session, threadId, "full");
+      if (!isCurrent()) return;
+      const full = turnItems(page.turns);
+      const loadedIds = new Set(full.map(({ id }) => id));
+      const loadedTurns = new Set(page.turns.map(({ id }) => id));
+      setItems((current) => {
+        const remaining = current.filter(({ id }) => !loadedIds.has(id));
+        const firstMatch = remaining.findIndex(
+          (item) =>
+            typeof item[TURN_ID] === "string" && loadedTurns.has(item[TURN_ID]),
+        );
+        const firstLoaded = current.findIndex(({ id }) => loadedIds.has(id));
+        const insertAt =
+          firstLoaded < 0
+            ? firstMatch < 0
+              ? remaining.length
+              : firstMatch
+            : firstLoaded;
+        return [
+          ...remaining.slice(0, insertAt),
+          ...full,
+          ...remaining.slice(insertAt),
+        ];
+      });
+      setHistoryView("full");
+    } catch (err) {
+      if (isCurrent()) {
+        setError(err instanceof Error ? err.message : String(err));
+        setHistoryView("summary");
+      }
+    }
+  };
+
   const loadOlderHistory = async () => {
     const session = sessionRef.current;
-    if (!session || !threadId || !olderHistory || olderLoading) return;
+    if (
+      !session ||
+      !threadId ||
+      !olderHistory ||
+      olderLoading ||
+      historyView === "loading"
+    )
+      return;
     const request = historyRequest.current;
     const isCurrent = () =>
       session === sessionRef.current &&
@@ -783,6 +846,7 @@ export default function NodeWorkspace({
     threadRef.current = initialThread.id;
     setThreadId(initialThread.id);
     setItems([]);
+    setHistoryView(null);
     setItemsLoading(false);
     setOlderHistory(null);
     setOlderLoading(false);
@@ -809,7 +873,12 @@ export default function NodeWorkspace({
     if (stickRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [items.length, requests.length]);
 
-  busyRef.current = sending || itemsLoading || olderLoading || !!runningTurn;
+  busyRef.current =
+    sending ||
+    itemsLoading ||
+    olderLoading ||
+    historyView === "loading" ||
+    !!runningTurn;
 
   // Quietly pick up sessions / messages written by the Codex app or IDE: no
   // spinner, no error banner, never while a turn runs or a load / send is in
@@ -840,8 +909,19 @@ export default function NodeWorkspace({
           return;
         }
         if (seenUpdateRef.current.get(id) === updated) return;
-        const history = await readThreadTurns(session, id);
+        const history = await readThreadTurns(
+          session,
+          id,
+          historyView === "full" ? "full" : "summary",
+        );
         if (stopped || threadRef.current !== id || busyRef.current) return;
+        if (historyView !== "full") {
+          setHistoryView(
+            history.turns.some((turn) => turn.itemsView === "summary")
+              ? "summary"
+              : null,
+          );
+        }
         seenUpdateRef.current.set(id, updated);
         const next = turnItems(history.turns);
         const ids = new Set(next.map(({ id }) => id));
@@ -870,7 +950,7 @@ export default function NodeWorkspace({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [ready, canLoadRecent, threadId, loadThreads]);
+  }, [ready, canLoadRecent, threadId, historyView, loadThreads]);
 
   // Like the Codex app: only projects the user created are folders; every
   // other session is listed under "Recent", newest first.
@@ -980,6 +1060,7 @@ export default function NodeWorkspace({
     threadRef.current = null;
     setThreadId(null);
     setItems([]);
+    setHistoryView(null);
     setItemsLoading(false);
     setOlderHistory(null);
     setOlderLoading(false);
@@ -1477,11 +1558,23 @@ export default function NodeWorkspace({
           />
         )}
         <Spin spinning={itemsLoading}>
+          {(historyView === "summary" || historyView === "loading") && (
+            <Button
+              type="link"
+              block
+              loading={historyView === "loading"}
+              disabled={olderLoading}
+              onClick={() => void loadExecutionDetails()}
+            >
+              {t("codexHub.thread.loadExecutionDetails")}
+            </Button>
+          )}
           {olderHistory && (
             <Button
               type="link"
               block
               loading={olderLoading}
+              disabled={historyView === "loading"}
               onClick={() => void loadOlderHistory()}
             >
               {t("messages.loadMore")}

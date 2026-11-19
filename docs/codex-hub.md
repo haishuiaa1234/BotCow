@@ -56,7 +56,7 @@
 
 ### 打开会话 / 本机正在使用的会话
 
-- 打开会话用只读的 `thread/read`（`includeTurns: true`）显示历史，不占用会话；第一次发送时才 `thread/resume` 接管。
+- 会话列表优先查询本机 Codex 状态索引。打开会话先用只读的 `thread/turns/list` 分页加载近期用户消息和回复；需要查看命令输出等过程记录时，点击「加载近期执行详情」。旧版 Codex 仍通过只读 `thread/read` 加载历史。第一次发送时才用 `thread/resume` 接管会话。
 - Codex 同一会话只允许一个写入方。如果本机的 VS Code 插件 / Codex 桌面版正开着这个会话，`thread/resume` 会返回 `already has an active writer`：网页提示"正在本机打开"，可以关闭本机的会话后再发送，或点「复制为新会话继续」（`thread/fork`，完整保留历史）。
 
 ### 对话：尽量与 Codex 客户端一致

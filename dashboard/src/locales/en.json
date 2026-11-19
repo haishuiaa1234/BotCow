@@ -8156,6 +8156,7 @@
       "interrupt": "Stop",
       "noItems": "This session is empty",
       "draftHint": "Type a task to start a new session. It is saved in this machine's ~/.codex, so codex resume works locally too.",
+      "loadExecutionDetails": "Load recent execution details",
       "running": "Codex is working…",
       "cwdPlaceholder": "Working directory (empty = machine default)",
       "inputPlaceholder": "Message Codex — Enter to send, Shift+Enter for a new line",

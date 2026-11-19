@@ -8156,6 +8156,7 @@
       "interrupt": "停止",
       "noItems": "该会话暂无内容",
       "draftHint": "输入任务开始新会话。会话保存在这台机器的 ~/.codex 中，本地用 codex resume 也能继续。",
+      "loadExecutionDetails": "加载近期执行详情",
       "running": "Codex 正在处理…",
       "cwdPlaceholder": "工作目录（留空使用机器默认目录）",
       "inputPlaceholder": "给 Codex 发消息，Enter 发送，Shift+Enter 换行",

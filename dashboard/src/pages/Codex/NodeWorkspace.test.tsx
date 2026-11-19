@@ -275,7 +275,17 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
                         type: "userMessage",
                         content: [{ type: "text", text: "first page" }],
                       },
+                      ...(params.itemsView === "full"
+                        ? [
+                            {
+                              id: "a1",
+                              type: "agentMessage",
+                              text: "execution detail",
+                            },
+                          ]
+                        : []),
                     ],
+                    itemsView: params.itemsView,
                   },
                 ],
                 nextCursor: "c2",
@@ -818,7 +828,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
           cursor: null,
           limit: 20,
           sortDirection: "desc",
-          itemsView: "full",
+          itemsView: "summary",
         },
       },
     ]);
@@ -833,6 +843,19 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         .filter((c) => c.method === "thread/turns/list")
         .map((c) => c.params.cursor),
     ).toEqual([null, "c2"]);
+
+    expect(screen.queryByText("execution detail")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "codexHub.thread.loadExecutionDetails",
+      }),
+    );
+    expect(await screen.findByText("execution detail")).toBeTruthy();
+    expect(screen.getAllByText("first page")).toHaveLength(1);
+    expect(screen.getByText("second page")).toBeTruthy();
+    expect(
+      calls.filter((c) => c.method === "thread/turns/list").at(-1)?.params,
+    ).toMatchObject({ cursor: null, itemsView: "full" });
   });
 
   it("opens a direct link without loading any session-list pages", async () => {
@@ -1050,7 +1073,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(listingCalls().slice(1)).toEqual([
       {
         method: "thread/list",
-        params: { projectId: "p12", limit: 5, sortKey: "updated_at" },
+        params: {
+          projectId: "p12",
+          limit: 5,
+          sortKey: "updated_at",
+          useStateDbOnly: true,
+        },
       },
     ]);
     await act(async () => finishProjectPage());
