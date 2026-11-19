@@ -21,12 +21,24 @@ const im = vi.hoisted(() => ({
   bots: vi.fn(),
   findDiscussion: vi.fn(),
   startDiscussion: vi.fn(),
+  dispatchCollaboration: vi.fn(),
+  sendMessage: vi.fn(),
+  createTextAtMessage: vi.fn(),
+  getAdvancedHistoryMessageList: vi.fn(async () => ({
+    data: { messageList: [] },
+  })),
 }));
+const user = vi.hoisted(() => ({ id: 1 }));
+vi.mock("../../hooks/useCurrentUser", () => ({ useCurrentUser: () => user }));
 vi.mock("../../api/modules/im", () => ({ imApi: im }));
 vi.mock("../../context/imStore", () => ({
   useImEnabled: () => im.enabled,
   useImSnapshot: () => ({ phase: "loading" }),
-  imStore: { start: vi.fn() },
+  imStore: {
+    start: vi.fn(),
+    sdk: () => im,
+    publishMessages: vi.fn(),
+  },
 }));
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -1394,7 +1406,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it("hands a confirmed person and machine draft to the collaboration in place", async () => {
+  it("sends a confirmed mention from one composer and keeps both conversations visible", async () => {
     im.enabled = true;
     im.contacts.mockResolvedValue([
       { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
@@ -1411,6 +1423,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ],
     });
     im.findDiscussion.mockResolvedValue(null);
+    im.createTextAtMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
+    im.sendMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
+    im.dispatchCollaboration.mockResolvedValue({ accepted: true });
     im.startDiscussion.mockResolvedValue({
       discussion_id: "d1",
       group_id: "g1",
@@ -1444,10 +1459,24 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         node_id: "n1",
         member_user_ids: [7],
         node_ids: ["n2"],
+        agent_ids: [],
       });
-      expect(discussionDock.get()?.draft?.text).toBe(
-        "@Xiaolin @Build server check the tests",
+      await waitFor(() =>
+        expect(im.dispatchCollaboration).toHaveBeenCalledWith(
+          "d1",
+          expect.objectContaining({
+            user_ids: [7],
+            bot_user_ids: ["octop_codex_n2"],
+            include_source_context: true,
+          }),
+        ),
       );
+      expect(
+        screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      ).toBeVisible();
+      expect(
+        screen.getAllByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      ).toHaveLength(1);
       expect(calls.some((c) => c.method === "turn/start")).toBe(false);
     } finally {
       im.enabled = false;

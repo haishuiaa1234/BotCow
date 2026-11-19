@@ -13,6 +13,7 @@ import json
 from typing import Any, Literal
 
 from octop.i18n import tr
+from octop.infra.codex_hub.mentions import read_thread
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirements import RequirementService
@@ -31,9 +32,12 @@ from octop.infra.openim.service import (
     im_user_id,
 )
 from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
 Kind = Literal["chat", "codex", "codex_collaboration"]
+SOURCE_TURNS = 6
+SOURCE_CHARS = 8000
 
 
 class DiscussionService:
@@ -166,6 +170,63 @@ class DiscussionService:
             )
         return await self._dict(user, row)
 
+    async def collaboration_dispatch(
+        self,
+        user: User,
+        discussion_id: str,
+        recipients: list[str],
+        *,
+        include_source: bool,
+    ) -> tuple[str, str]:
+        """Authorize the selected members and optionally read bounded source text."""
+        row = await asyncio.to_thread(self._repo.get, discussion_id)
+        if row is None or row.kind != "codex_collaboration" or not row.node_id:
+            raise OctopError(ErrorCode.NOT_FOUND, "collaboration not found")
+        sender = im_user_id(user.id)
+        required = set(recipients) | {sender}
+        present = await self._im.client.group_member_ids(row.group_id, sorted(required))
+        if not required.issubset(present):
+            raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
+        if not include_source:
+            return row.group_id, ""
+        if not user_has_permission(user, "codex_hub"):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        ctx = await asyncio.to_thread(
+            CodexHubService(self._services).node_context, user, row.node_id
+        )
+        if ctx.access < NodeAccess.VIEW:
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        try:
+            page = await self._relay.call(
+                row.node_id,
+                "thread/turns/list",
+                {
+                    "threadId": row.thread_id,
+                    "limit": SOURCE_TURNS + 1,
+                    "sortDirection": "desc",
+                    "itemsView": "summary",
+                },
+            )
+            turns = list(reversed(page.get("data") or []))
+        except OctopError as exc:
+            if exc.status != 502:
+                raise
+            _, turns = await read_thread(self._relay, row.node_id, row.thread_id)
+        return row.group_id, _recent_source_text(turns)
+
+    async def share_source_text(
+        self, user: User, recipients: list[str], *, text: str, context: str, locale: str
+    ) -> None:
+        if not context:
+            return
+        for recipient in recipients:
+            await self._im.client.send_direct_text(
+                sender_user_id=im_user_id(user.id),
+                sender_nickname=user.display_name or user.username,
+                recipient=recipient,
+                text=tr("im.collaboration_context_dm", locale, text=text, context=context),
+            )
+
     # ── read-only transcript ─────────────────────────────────────────────
 
     async def require_reader(self, user: User, discussion_id: str) -> ImDiscussionRow:
@@ -230,3 +291,25 @@ class DiscussionService:
             "owner_user_id": row.owner_user_id,
             "is_owner": row.owner_user_id == user.id,
         }
+
+
+def _recent_source_text(turns: list[Any]) -> str:
+    completed = [
+        turn for turn in turns if isinstance(turn, dict) and turn.get("status") == "completed"
+    ]
+    lines: list[str] = []
+    for turn in completed[-SOURCE_TURNS:]:
+        for item in turn.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "userMessage":
+                for part in item.get("content") or []:
+                    if (
+                        isinstance(part, dict)
+                        and part.get("type") == "text"
+                        and isinstance(part.get("text"), str)
+                    ):
+                        lines.append(f"[User] {part['text']}")
+            elif item.get("type") == "agentMessage" and isinstance(item.get("text"), str):
+                lines.append(f"[Assistant] {item['text']}")
+    return "\n\n".join(lines)[-SOURCE_CHARS:]

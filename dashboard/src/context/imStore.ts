@@ -156,6 +156,9 @@ export const imStore = {
     messageListeners.add(fn);
     return () => messageListeners.delete(fn);
   },
+  publishMessages(messages: MessageItem[]): void {
+    messageListeners.forEach((listener) => listener(messages));
+  },
   onGroupMembersChanged(fn: (groupID: string) => void): () => void {
     groupMemberListeners.add(fn);
     return () => groupMemberListeners.delete(fn);

@@ -372,6 +372,46 @@ class AskOut(BaseModel):
     accepted: bool = True
 
 
+class CollaborationDispatchBody(BaseModel):
+    text: str = Field(..., min_length=1, max_length=10000)
+    user_ids: list[int] = Field(default_factory=list, max_length=50)
+    bot_user_ids: list[str] = Field(default_factory=list, max_length=50)
+    context: list[str] = Field(default_factory=list, max_length=50)
+    include_source_context: bool = Field(
+        default=False, description="Share recent source chat text only with the named recipients"
+    )
+
+
+@router.post(
+    "/im/discussions/{discussion_id}/dispatch",
+    summary="Dispatch to named collaboration members",
+    description="After the group message is sent, dispatch to named bots and optionally send "
+    "recent source conversation text privately to the named people and bots.",
+    response_model=AskOut,
+    status_code=202,
+)
+async def dispatch_collaboration(
+    discussion_id: str,
+    body: CollaborationDispatchBody,
+    request: Request,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> AskOut:
+    for task in await _bots(server).dispatch_collaboration(
+        user,
+        discussion_id,
+        text=body.text,
+        user_ids=body.user_ids,
+        bot_user_ids=body.bot_user_ids,
+        context=body.context,
+        include_source=body.include_source_context,
+        locale=resolve_request_locale(request),
+    ):
+        _RUNNING.add(task)
+        task.add_done_callback(_RUNNING.discard)
+    return AskOut()
+
+
 @router.get(
     "/im/bots",
     summary="Experts and Codex machines you can add to a group",

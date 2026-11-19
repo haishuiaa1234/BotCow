@@ -462,6 +462,84 @@ async def test_codex_collaboration_does_not_share_private_history(env: Env) -> N
     assert transcript.status_code == 404
 
 
+async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients(
+    env: Env, monkeypatch: Any
+) -> None:
+    client, srv, admin = env
+    im = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    bob = await create_user(client, admin, username="bob")
+    await create_user(client, admin, username="carol")
+    ids = await _ids(client, alice)
+    node_id = await _codex_node(client, alice)
+    created = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node_id,
+            "thread_id": "private-thread",
+            "member_user_ids": [ids["bob"], ids["carol"]],
+            "node_ids": [node_id],
+        },
+        headers=alice,
+    )
+    assert created.status_code == 200, created.text
+    group = created.json()
+    calls = await _attach_fake_codex(srv, node_id)
+    relay = srv.codex_relay
+    original = relay.call
+
+    async def call(target: str, method: str, params: Any) -> Any:
+        if method == "thread/turns/list":
+            assert target == node_id and params["threadId"] == "private-thread"
+            return {
+                "data": [
+                    {
+                        "status": "completed",
+                        "items": [
+                            {
+                                "type": "userMessage",
+                                "content": [{"type": "text", "text": "private question"}],
+                            },
+                            {"type": "agentMessage", "text": "private answer"},
+                            {"type": "commandExecution", "aggregatedOutput": "tool secret"},
+                        ],
+                    },
+                    {
+                        "status": "inProgress",
+                        "items": [{"type": "agentMessage", "text": "unfinished"}],
+                    },
+                ]
+            }
+        return await original(target, method, params)
+
+    monkeypatch.setattr(relay, "call", call)
+    path = f"/api/im/discussions/{group['discussion_id']}/dispatch"
+    body = {
+        "text": "Review this",
+        "user_ids": [ids["bob"]],
+        "bot_user_ids": [f"octop_codex_{node_id}"],
+        "include_source_context": True,
+    }
+    denied = await client.post(path, json={**body, "user_ids": [ids["carol"]]}, headers=bob)
+    assert denied.status_code == 403
+    assert not im.messages
+    assert (await client.post(path, json=body, headers=alice)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 3)
+    direct = [m for m in im.messages if m["recvID"]]
+    assert len(direct) == 1 and direct[0]["recvID"] == f"octop_{ids['bob']}"
+    assert direct[0]["sessionType"] == 1
+    assert "private answer" in str(direct) and "tool secret" not in str(direct)
+    assert all("private question" not in str(m) for m in im.messages if m["groupID"])
+    turn = next(c for c in calls if c["method"] == "turn/start")
+    prompt = turn["params"]["input"][0]["text"]
+    assert "private question" in prompt and "private answer" in prompt
+    assert "tool secret" not in prompt and "unfinished" not in prompt
+    assert next(c for c in calls if c["method"] == "thread/start")["params"] == {"ephemeral": True}
+    assert "thread_id" not in json.loads(im.ex[(group["group_id"], f"octop_codex_{node_id}")])
+    assert "ex" not in im.messages[-1]
+
+
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
@@ -534,7 +612,7 @@ async def _attach_fake_codex(srv: OctopServer, node_id: str) -> list[dict[str, A
         result: Any = {}
         notes: list[dict[str, Any]] = []
         if method == "thread/start":
-            result = {"thread": {"id": "ct1"}}
+            result = {"thread": {"id": "ct1", "ephemeral": bool(m["params"].get("ephemeral"))}}
         elif method == "turn/start":
             result = {"turn": {"id": "turn1"}}
             item = {"type": "agentMessage", "id": "i1", "text": "Fixed the export."}

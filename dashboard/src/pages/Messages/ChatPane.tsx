@@ -118,6 +118,7 @@ interface Props {
   docked?: boolean;
   initialDraft?: { text: string; mentions: ReadonlyMap<string, string> };
   collaboration?: boolean;
+  externalComposer?: (quote: string) => void;
 }
 
 interface Participant {
@@ -133,6 +134,7 @@ export default function ChatPane({
   docked,
   initialDraft,
   collaboration,
+  externalComposer,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -558,13 +560,18 @@ export default function ChatPane({
                             const quote = displayText(m, everyone)
                               .slice(0, 1000)
                               .replaceAll("@", "＠");
-                            setDraft(
-                              (prev) =>
-                                `${prev ? `${prev.trimEnd()}\n\n` : ""}${quote
-                                  .split("\n")
-                                  .map((line) => `> ${line}`)
-                                  .join("\n")}\n\n`,
-                            );
+                            const quoted = quote
+                              .split("\n")
+                              .map((line) => `> ${line}`)
+                              .join("\n");
+                            if (externalComposer) externalComposer(quoted);
+                            else
+                              setDraft(
+                                (prev) =>
+                                  `${
+                                    prev ? `${prev.trimEnd()}\n\n` : ""
+                                  }${quoted}\n\n`,
+                              );
                           }
                         : undefined
                     }
@@ -574,114 +581,116 @@ export default function ChatPane({
             </>
           )}
         </div>
-        <div
-          className={styles.composer}
-          onPaste={(e) => {
-            const files = e.clipboardData?.files;
-            if (files?.length) {
-              e.preventDefault();
-              pickFiles(files, true);
-            }
-          }}
-        >
-          <div className={styles.attach}>
-            <Tooltip title={t("messages.sendImage")}>
-              <Button
-                type="text"
-                size="small"
-                icon={<ImagePlus size={16} />}
-                onClick={() => imageInput.current?.click()}
-                aria-label={t("messages.sendImage")}
-              />
-            </Tooltip>
-            <Tooltip title={t("messages.sendFile")}>
-              <Button
-                type="text"
-                size="small"
-                icon={<Paperclip size={16} />}
-                onClick={() => fileInput.current?.click()}
-                aria-label={t("messages.sendFile")}
-              />
-            </Tooltip>
-            <input
-              ref={imageInput}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                pickFiles(e.target.files, true);
-                e.target.value = "";
-              }}
-            />
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                pickFiles(e.target.files, false);
-                e.target.value = "";
-              }}
-            />
-          </div>
-          <Mentions
-            value={draft}
-            readOnly={sending}
-            autoSize={{ minRows: 2, maxRows: 8 }}
-            placeholder={
-              isGroup
-                ? t("messages.inputPlaceholderGroup")
-                : t("messages.inputPlaceholder")
-            }
-            options={mentionOptions}
-            filterOption={(input, option) =>
-              String(option?.value ?? "")
-                .toLowerCase()
-                .includes(input.toLowerCase())
-            }
-            onSearch={() => {
-              // Starting a mention: pick up anyone who joined meanwhile.
-              if (!mentioning.current && isGroup)
-                void refreshMembers().catch(() => undefined);
-              mentioning.current = true;
-            }}
-            onSelect={(option) => {
-              mentioning.current = false;
-              if (option.key && option.value) {
-                picked.current.set(String(option.value), String(option.key));
-              }
-            }}
-            onBlur={() => {
-              mentioning.current = false;
-            }}
-            onChange={(value) => {
-              setDraft(value);
-              if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
-            }}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing &&
-                !mentioning.current
-              ) {
+        {!externalComposer && (
+          <div
+            className={styles.composer}
+            onPaste={(e) => {
+              const files = e.clipboardData?.files;
+              if (files?.length) {
                 e.preventDefault();
-                void send();
+                pickFiles(files, true);
               }
             }}
-          />
-          <Button
-            type="primary"
-            icon={<SendHorizontal size={16} />}
-            loading={sending}
-            disabled={!draft.trim()}
-            onClick={() => void send()}
-            aria-label={t("messages.send")}
           >
-            {t("messages.send")}
-          </Button>
-        </div>
+            <div className={styles.attach}>
+              <Tooltip title={t("messages.sendImage")}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ImagePlus size={16} />}
+                  onClick={() => imageInput.current?.click()}
+                  aria-label={t("messages.sendImage")}
+                />
+              </Tooltip>
+              <Tooltip title={t("messages.sendFile")}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<Paperclip size={16} />}
+                  onClick={() => fileInput.current?.click()}
+                  aria-label={t("messages.sendFile")}
+                />
+              </Tooltip>
+              <input
+                ref={imageInput}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  pickFiles(e.target.files, true);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  pickFiles(e.target.files, false);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+            <Mentions
+              value={draft}
+              readOnly={sending}
+              autoSize={{ minRows: 2, maxRows: 8 }}
+              placeholder={
+                isGroup
+                  ? t("messages.inputPlaceholderGroup")
+                  : t("messages.inputPlaceholder")
+              }
+              options={mentionOptions}
+              filterOption={(input, option) =>
+                String(option?.value ?? "")
+                  .toLowerCase()
+                  .includes(input.toLowerCase())
+              }
+              onSearch={() => {
+                // Starting a mention: pick up anyone who joined meanwhile.
+                if (!mentioning.current && isGroup)
+                  void refreshMembers().catch(() => undefined);
+                mentioning.current = true;
+              }}
+              onSelect={(option) => {
+                mentioning.current = false;
+                if (option.key && option.value) {
+                  picked.current.set(String(option.value), String(option.key));
+                }
+              }}
+              onBlur={() => {
+                mentioning.current = false;
+              }}
+              onChange={(value) => {
+                setDraft(value);
+                if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
+              }}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  !mentioning.current
+                ) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <Button
+              type="primary"
+              icon={<SendHorizontal size={16} />}
+              loading={sending}
+              disabled={!draft.trim()}
+              onClick={() => void send()}
+              aria-label={t("messages.send")}
+            >
+              {t("messages.send")}
+            </Button>
+          </div>
+        )}
       </div>
       {showTranscript && (
         <Suspense fallback={<Spin className={styles.centered} />}>

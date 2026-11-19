@@ -122,17 +122,34 @@ class OpenIMClient:
     async def send_group_text(
         self, *, sender_user_id: str, sender_nickname: str, group_id: str, text: str, ex: str = ""
     ) -> None:
+        await self._send_text(sender_user_id, sender_nickname, text, group_id=group_id, ex=ex)
+
+    async def send_direct_text(
+        self, *, sender_user_id: str, sender_nickname: str, recipient: str, text: str
+    ) -> None:
+        await self._send_text(sender_user_id, sender_nickname, text, recipient=recipient)
+
+    async def _send_text(
+        self,
+        sender_user_id: str,
+        sender_nickname: str,
+        text: str,
+        *,
+        group_id: str = "",
+        recipient: str = "",
+        ex: str = "",
+    ) -> None:
         await self._call(
             "/msg/send_msg",
             {
                 "sendID": sender_user_id,
-                "recvID": "",
+                "recvID": recipient,
                 "groupID": group_id,
                 "senderNickname": sender_nickname,
                 "senderPlatformID": WEB_PLATFORM_ID,
                 "content": {"content": text},
                 "contentType": TEXT_CONTENT_TYPE,
-                "sessionType": GROUP_SESSION_TYPE,
+                "sessionType": GROUP_SESSION_TYPE if group_id else 1,
                 "isOnlineOnly": False,
                 "notOfflinePush": False,
                 **({"ex": ex} if ex else {}),

@@ -8,7 +8,17 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Button, Image, Input, Modal, Select, Tag, Tooltip } from "antd";
+import {
+  Button,
+  Checkbox,
+  Image,
+  Input,
+  Modal,
+  Segmented,
+  Select,
+  Tag,
+  Tooltip,
+} from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import {
   File as FileIcon,
@@ -101,6 +111,7 @@ export type CollaborationRecipient = {
   name: string;
 } & (
   | { kind: "person"; id: number }
+  | { kind: "agent"; id: string }
   | { kind: "machine"; id: string; online: boolean }
 );
 
@@ -132,6 +143,8 @@ export default function ChatComposer({
   onSubmit,
   onCollaborate,
   collaborationThreadId,
+  collaborationOpen,
+  collaborationQuote,
   onCommand,
   onInterrupt,
   tools,
@@ -159,8 +172,11 @@ export default function ChatComposer({
   onCollaborate?: (
     text: string,
     recipients: CollaborationRecipient[],
+    includeSource: boolean,
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
+  collaborationOpen?: boolean;
+  collaborationQuote?: { text: string } | null;
   onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
   /** Extra controls shown right after the model / effort pickers. */
@@ -178,6 +194,10 @@ export default function ChatComposer({
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [destination, setDestination] = useState<"codex" | "collaboration">(
+    "codex",
+  );
+  const [includeSource, setIncludeSource] = useState(true);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
@@ -186,11 +206,27 @@ export default function ChatComposer({
   useLayoutEffect(() => {
     if (previousCollaborationThread.current === collaborationThreadId) return;
     previousCollaborationThread.current = collaborationThreadId;
+    setDestination("codex");
     if (recipients.length === 0) return;
     setRecipients([]);
     setDraft("");
     setConfirming(false);
   }, [collaborationThreadId, recipients.length]);
+
+  useEffect(() => {
+    if (!collaborationOpen) setDestination("codex");
+  }, [collaborationOpen]);
+
+  useEffect(() => {
+    if (!collaborationQuote) return;
+    setDraft((prev) =>
+      [prev.trimEnd(), collaborationQuote.text, ""]
+        .filter((s, i) => s || i > 0)
+        .join("\n\n"),
+    );
+    setDestination("collaboration");
+    areaRef.current?.focus();
+  }, [collaborationQuote]);
 
   useEffect(() => {
     if (!prefill) return;
@@ -221,6 +257,12 @@ export default function ChatComposer({
             id: c.user_id,
             imId: c.im_user_id,
             name: c.display_name || c.username,
+          })),
+          ...bots.agents.map((a) => ({
+            kind: "agent" as const,
+            id: a.agent_id,
+            imId: a.im_user_id,
+            name: a.name,
           })),
           ...bots.codex.map((n) => ({
             kind: "machine" as const,
@@ -343,8 +385,11 @@ export default function ChatComposer({
     void addFiles(Array.from(e.dataTransfer.files));
   };
 
+  const sendsToGroup =
+    recipients.length > 0 ||
+    (collaborationOpen && destination === "collaboration");
   const canSend =
-    !disabled &&
+    (!disabled || sendsToGroup) &&
     (!!draft.trim() ||
       recipients.length > 0 ||
       images.length > 0 ||
@@ -361,13 +406,23 @@ export default function ChatComposer({
   };
 
   const submit = async () => {
-    if (!canSend || sending) return;
-    if (recipients.length) {
+    if (!canSend || sending || opening) return;
+    if (sendsToGroup) {
       if (!onCollaborate || images.length || uploads.length) {
         message.warning(t("codexHub.collaboration.textOnly"));
         return;
       }
-      setConfirming(true);
+      if (recipients.length) {
+        setIncludeSource(true);
+        setConfirming(true);
+      } else if (draft.trim()) {
+        setOpening(true);
+        try {
+          if (await onCollaborate(draft.trim(), [], false)) setDraft("");
+        } finally {
+          setOpening(false);
+        }
+      }
       return;
     }
     const cmd = parseSlash(draft.trim());
@@ -498,6 +553,8 @@ export default function ChatComposer({
                   <span className={styles.suggestionHint}>
                     {s.recipient.kind === "person"
                       ? t("messages.pickColleagues")
+                      : s.recipient.kind === "agent"
+                      ? t("messages.pickAgents")
                       : t(
                           s.recipient.online
                             ? "messages.pickCodex"
@@ -531,6 +588,22 @@ export default function ChatComposer({
           ))}
         </div>
       )}
+      {(collaborationOpen || recipients.length > 0) && (
+        <Segmented
+          aria-label={t("codexHub.collaboration.destination")}
+          size="small"
+          value={sendsToGroup ? "collaboration" : "codex"}
+          disabled={recipients.length > 0 || opening}
+          onChange={setDestination}
+          options={[
+            { value: "codex", label: t("codexHub.tab.chat") },
+            {
+              value: "collaboration",
+              label: t("codexHub.collaboration.title"),
+            },
+          ]}
+        />
+      )}
       <Modal
         open={confirming}
         title={t("codexHub.collaboration.confirm")}
@@ -544,7 +617,7 @@ export default function ChatComposer({
           if (!onCollaborate || opening) return;
           setOpening(true);
           try {
-            if (await onCollaborate(draft.trim(), recipients)) {
+            if (await onCollaborate(draft.trim(), recipients, includeSource)) {
               setDraft("");
               setRecipients([]);
               setConfirming(false);
@@ -557,6 +630,15 @@ export default function ChatComposer({
         {recipients.map((r) => (
           <Tag key={r.imId}>{r.name}</Tag>
         ))}
+        <div>
+          <Checkbox
+            checked={includeSource}
+            disabled={opening || !draft.trim()}
+            onChange={(event) => setIncludeSource(event.target.checked)}
+          >
+            {t("codexHub.collaboration.includeContext")}
+          </Checkbox>
+        </div>
       </Modal>
       {images.length > 0 && (
         <Image.PreviewGroup>
@@ -602,6 +684,7 @@ export default function ChatComposer({
       <Input.TextArea
         ref={areaRef}
         value={draft}
+        readOnly={opening}
         variant="borderless"
         onChange={(e) => {
           setDraft(e.target.value);
@@ -741,7 +824,7 @@ export default function ChatComposer({
               size="small"
               aria-label={t("codexHub.composer.send")}
               icon={<Send size={14} />}
-              loading={sending}
+              loading={sending || opening}
               disabled={!canSend}
               onClick={() => void submit()}
             />

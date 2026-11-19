@@ -26,9 +26,11 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.process import build_harness_request
 from octop.infra.gateway.threads import ThreadRegistry
 from octop.infra.history.projection import TurnHistoryTracker
+from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
 from octop.infra.utils.llm_text import strip_thinking
+from octop.infra.utils.ulid import new_short_id
 
 if TYPE_CHECKING:
     from octop.infra.agents.manager import AgentManager
@@ -176,6 +178,40 @@ class GroupBotService:
 
     # ── answering an @-mention ───────────────────────────────────────────
 
+    async def dispatch_collaboration(
+        self,
+        user: User,
+        discussion_id: str,
+        *,
+        text: str,
+        user_ids: list[int],
+        bot_user_ids: list[str],
+        context: list[str],
+        include_source: bool,
+        locale: str,
+    ) -> list[asyncio.Task[None]]:
+        people = [im_user_id(uid) for uid in dict.fromkeys(user_ids) if uid != user.id]
+        bots = list(dict.fromkeys(bot_user_ids))
+        if not (people or bots) or any(parse_bot(bot) is None for bot in bots):
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "invalid collaboration recipients")
+        discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
+        group_id, source = await discussions.collaboration_dispatch(
+            user, discussion_id, people + bots, include_source=include_source
+        )
+        await discussions.share_source_text(user, people, text=text, context=source, locale=locale)
+        return [
+            await self.ask(
+                user,
+                group_id,
+                bot,
+                text=text,
+                context=context,
+                locale=locale,
+                source_context=source,
+            )
+            for bot in bots
+        ]
+
     async def ask(
         self,
         user: User,
@@ -185,6 +221,7 @@ class GroupBotService:
         text: str,
         context: list[str],
         locale: str,
+        source_context: str = "",
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
         parsed = parse_bot(bot_id)
@@ -198,6 +235,8 @@ class GroupBotService:
         bot_name = str(by_id[bot_id].get("nickname") or bot_id)
         asker = user.display_name or user.username
         prompt = _prompt(text, context, asker=asker, locale=locale)
+        if source_context:
+            prompt += "\n\n" + tr("im.collaboration_context_prompt", locale, context=source_context)
 
         async def post(text: str, ex: str = "") -> None:
             await self._im.client.send_group_text(
@@ -215,10 +254,11 @@ class GroupBotService:
             ex = ""
             try:
                 if kind == "agent":
-                    answer = await self._answer_agent(ref, group_id, meta, prompt, locale)
+                    scope = f"{group_id}-{new_short_id()}" if source_context else group_id
+                    answer = await self._answer_agent(ref, scope, meta, prompt, locale)
                 else:
                     answer, execution = await self._answer_codex(
-                        user, ref, group_id, meta, prompt, locale
+                        user, ref, group_id, meta, prompt, locale, private=bool(source_context)
                     )
                     if execution is not None:
                         ex = json.dumps({"codex_execution": execution})
@@ -296,6 +336,8 @@ class GroupBotService:
         meta: dict[str, Any],
         prompt: str,
         locale: str,
+        *,
+        private: bool = False,
     ) -> tuple[str, dict[str, str] | None]:
         hub = CodexHubService(self._services)
         try:
@@ -307,7 +349,7 @@ class GroupBotService:
         if not self._relay.is_online(node_id):
             return tr("im.bot_offline", locale), None
 
-        thread_id = meta.get("thread_id")
+        thread_id = None if private else meta.get("thread_id")
         if isinstance(thread_id, str) and thread_id:
             try:
                 await self._relay.call(
@@ -316,22 +358,31 @@ class GroupBotService:
             except OctopError:
                 thread_id = None
         if not thread_id:
-            res = await self._relay.call(node_id, "thread/start", {})
-            thread = res.get("thread") if isinstance(res, dict) else None
-            thread_id = thread.get("id") if isinstance(thread, dict) else None
+            res = await self._relay.call(
+                node_id, "thread/start", {"ephemeral": True} if private else {}
+            )
+            raw_thread = res.get("thread") if isinstance(res, dict) else None
+            thread = raw_thread if isinstance(raw_thread, dict) else {}
+            thread_id = thread.get("id")
             if not isinstance(thread_id, str) or not thread_id:
                 raise OctopError(ErrorCode.INTERNAL_ERROR, "thread/start returned no id")
-            with contextlib.suppress(OctopError):
-                await self._relay.call(
-                    node_id,
-                    "thread/name/set",
-                    {"threadId": thread_id, "name": tr("im.bot_thread_title", locale)},
+            if private:
+                if thread.get("ephemeral") is not True:
+                    return tr("im.collaboration_private_unavailable", locale), None
+            else:
+                with contextlib.suppress(OctopError):
+                    await self._relay.call(
+                        node_id,
+                        "thread/name/set",
+                        {"threadId": thread_id, "name": tr("im.bot_thread_title", locale)},
+                    )
+                await self._write_ex(
+                    group_id, bot_user_id("codex", node_id), {**meta, "thread_id": thread_id}
                 )
-            await self._write_ex(
-                group_id, bot_user_id("codex", node_id), {**meta, "thread_id": thread_id}
-            )
 
-        execution = {"team": ctx.node.team_id, "node": node_id, "thread": thread_id}
+        execution = (
+            None if private else {"team": ctx.node.team_id, "node": node_id, "thread": thread_id}
+        )
         answers: list[str] = []
         done: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
 

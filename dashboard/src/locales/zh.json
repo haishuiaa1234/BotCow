@@ -8360,10 +8360,13 @@
       "title": "协作",
       "confirm": "确认协作参与者",
       "open": "打开协作",
-      "back": "返回 Codex 对话",
+      "back": "关闭协作",
       "quote": "引用回复",
       "execution": "查看执行",
-      "textOnly": "请移除附件后再将草稿转入协作。"
+      "textOnly": "请移除附件后再将草稿转入协作。",
+      "destination": "发送目标",
+      "includeContext": "向被点名者提供近期 Codex 对话上下文",
+      "dispatchFailed": "消息已发送，但任务派发或上下文分享失败。"
     },
     "composer": {
       "send": "发送",

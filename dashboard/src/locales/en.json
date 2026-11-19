@@ -8360,10 +8360,13 @@
       "title": "Collaborate",
       "confirm": "Confirm participants",
       "open": "Open collaboration",
-      "back": "Back to Codex conversation",
+      "back": "Close collaboration",
       "quote": "Quote reply",
       "execution": "View execution",
-      "textOnly": "Remove attachments before moving this draft to collaboration."
+      "textOnly": "Remove attachments before moving this draft to collaboration.",
+      "destination": "Send to",
+      "includeContext": "Share recent Codex context with mentioned recipients",
+      "dispatchFailed": "Message sent, but dispatch or context sharing failed."
     },
     "composer": {
       "send": "Send",

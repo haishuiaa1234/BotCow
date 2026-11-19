@@ -58,7 +58,8 @@ import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { userCan } from "../../utils/permissions";
 import { message } from "@/utils/antdMessage";
 import { imApi } from "../../api/modules/im";
-import { useImEnabled } from "../../context/imStore";
+import { imStore, useImEnabled } from "../../context/imStore";
+import { contextLines, encodeMentions } from "../../utils/imMessages";
 import { apiErrorMessage } from "../../utils/apiError";
 import { discussionDock, useDiscussionDock } from "../Messages/dockStore";
 import { modal } from "@/utils/antdModal";
@@ -329,6 +330,9 @@ export default function NodeWorkspace({
 }) {
   const { t } = useTranslation();
   const user = useCurrentUser();
+  const [collaborationQuote, setCollaborationQuote] = useState<{
+    text: string;
+  } | null>(null);
   const [publishingTool, setPublishingTool] = useState(false);
   const [publishedToolId, setPublishedToolId] = useState<string>();
   const timeZone = useServerTimezone();
@@ -1545,8 +1549,9 @@ export default function NodeWorkspace({
   const openCollaboration = async (
     text: string,
     recipients: CollaborationRecipient[],
+    includeSource: boolean,
   ) => {
-    if (!threadId || !canOperate || !imEnabled) return false;
+    if (!threadId || !canOperate || !imEnabled || !user) return false;
     const target = {
       kind: "codex_collaboration" as const,
       threadId,
@@ -1554,17 +1559,25 @@ export default function NodeWorkspace({
       title: "",
     };
     try {
-      const discussion = await imApi.startDiscussion({
-        kind: target.kind,
-        thread_id: threadId,
-        node_id: node.node_id,
-        member_user_ids: recipients.flatMap((r) =>
-          r.kind === "person" ? [r.id] : [],
-        ),
-        node_ids: recipients.flatMap((r) =>
-          r.kind === "machine" ? [r.id] : [],
-        ),
-      });
+      const discussion = recipients.length
+        ? await imApi.startDiscussion({
+            kind: target.kind,
+            thread_id: threadId,
+            node_id: node.node_id,
+            member_user_ids: recipients.flatMap((r) =>
+              r.kind === "person" ? [r.id] : [],
+            ),
+            node_ids: recipients.flatMap((r) =>
+              r.kind === "machine" ? [r.id] : [],
+            ),
+            agent_ids: recipients.flatMap((r) =>
+              r.kind === "agent" ? [r.id] : [],
+            ),
+          })
+        : collaborationOpen
+        ? dock?.discussion
+        : null;
+      if (!discussion) return false;
       if (threadId !== threadRef.current) return false;
       const mentions = new Map<string, string>();
       for (const { name, imId } of recipients) {
@@ -1573,16 +1586,63 @@ export default function NodeWorkspace({
           label = `${name} (${suffix})`;
         mentions.set(label, imId);
       }
-      discussionDock.open({
-        discussion,
-        target,
-        draft: {
-          text: [...Array.from(mentions.keys(), (name) => `@${name}`), text]
-            .join(" ")
-            .trim(),
-          mentions,
-        },
+      discussionDock.open({ discussion, target });
+      if (!text) return true;
+      await imStore.start(user.id);
+      if (threadId !== threadRef.current) return false;
+      const sdk = imStore.sdk();
+      const groupText = [
+        ...Array.from(mentions.keys(), (name) => `@${name}`),
+        text,
+      ]
+        .join(" ")
+        .trim();
+      const at = encodeMentions(groupText, mentions, true);
+      const botIds = recipients.flatMap((r) =>
+        r.kind === "person" ? [] : [r.imId],
+      );
+      const context = botIds.length
+        ? await sdk
+            .getAdvancedHistoryMessageList({
+              conversationID: discussion.conversation_id,
+              count: 30,
+              startClientMsgID: "",
+              viewType: 0,
+            })
+            .then(({ data }) => contextLines(data.messageList, 30))
+            .catch(() => [])
+        : [];
+      const { data: outgoing } = at.atUserIDList.length
+        ? await sdk.createTextAtMessage({
+            text: at.text,
+            atUserIDList: at.atUserIDList,
+            atUsersInfo: at.atUsersInfo,
+          })
+        : await sdk.createTextMessage(groupText);
+      if (threadId !== threadRef.current) return false;
+      const { data: sent } = await sdk.sendMessage({
+        recvID: "",
+        groupID: discussion.group_id,
+        message: outgoing,
       });
+      imStore.publishMessages([sent]);
+      if (recipients.length && (includeSource || botIds.length)) {
+        try {
+          await imApi.dispatchCollaboration(discussion.discussion_id, {
+            text: groupText,
+            user_ids: recipients.flatMap((r) =>
+              r.kind === "person" ? [r.id] : [],
+            ),
+            bot_user_ids: botIds,
+            context,
+            include_source_context: includeSource,
+          });
+        } catch (err) {
+          message.warning(
+            apiErrorMessage(err, t("codexHub.collaboration.dispatchFailed"), t),
+          );
+        }
+      }
       return true;
     } catch (err) {
       message.error(apiErrorMessage(err, t("messages.createFailed"), t));
@@ -1743,109 +1803,109 @@ export default function NodeWorkspace({
         <div ref={bottomRef} />
       </div>
       {plan && plan.steps.length > 0 && <PlanCard plan={plan} />}
-      {canOperate && (
-        <div className={styles.composer}>
-          {publishedToolId && (
-            <Alert
-              type="success"
-              showIcon
-              closable
-              onClose={() => setPublishedToolId(undefined)}
-              message={
-                <Link to={`/tool-center/${publishedToolId}`}>
-                  {t("toolCenter.publishedLink")}
-                </Link>
-              }
-            />
-          )}
-          {!threadId && (
-            <Input
-              size="small"
-              value={cwd}
-              onChange={(event) => setCwd(event.target.value)}
-              placeholder={t("codexHub.thread.cwdPlaceholder")}
-              aria-label={t("codexHub.directory.label")}
-              disabled={!socketOpen || sending}
-            />
-          )}
-          <ChatComposer
-            models={models}
-            model={model}
-            effort={effort}
-            activeModel={activeModel}
-            activeEffort={activeEffort}
-            onModelChange={setModel}
-            onEffortChange={setEffort}
-            running={!!runningTurn}
-            sending={sending}
-            disabled={!socketOpen}
-            usage={usage}
-            prefill={prefill}
-            searchFiles={searchFiles}
-            canUploadFiles={isOwner}
-            onSubmit={send}
-            collaborationThreadId={threadId}
-            onCollaborate={
-              imEnabled && threadId ? openCollaboration : undefined
-            }
-            onCommand={runCommand}
-            onInterrupt={() => void interrupt()}
-            tools={
-              threadId ? (
-                <>
-                  <ThreadRequirement
-                    teamId={node.team_id}
-                    nodeId={node.node_id}
-                    threadId={threadId}
-                    canOperate
-                    defaultTitle={title}
-                    onChange={requirementChanged}
-                    onWithdraw={() => requirementWithdrawn(threadId)}
-                    readFile={readMachineFile}
-                  />
-                  <DiscussionButton
-                    kind="codex"
-                    nodeId={node.node_id}
-                    threadId={threadId}
-                    title={title}
-                    canStart
-                  />
-                  <RequirementPoolButton
-                    nodeId={node.node_id}
-                    threadId={threadId}
-                    onOpen={(path) => setPreview({ path })}
-                  />
-                  {userCan(user, "tool_publish") && (
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<Wrench size={15} />}
-                      onClick={() => setPublishingTool(true)}
-                    >
-                      {t("toolCenter.publish")}
-                    </Button>
-                  )}
-                </>
-              ) : null
-            }
-          />
-          {publishingTool && (
-            <Suspense fallback={<Spin size="small" />}>
-              <PublishToolModal
-                readWorkspacePackage={
-                  socketOpen && searchRoot ? readWorkspacePackage : undefined
-                }
-                onClose={() => setPublishingTool(false)}
-                onSaved={(tool) => {
-                  setPublishingTool(false);
-                  setPublishedToolId(tool.tool_id);
-                }}
-              />
-            </Suspense>
-          )}
-        </div>
-      )}
     </>
+  );
+  const sharedComposer = canOperate && (
+    <div className={styles.composer}>
+      {publishedToolId && (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setPublishedToolId(undefined)}
+          message={
+            <Link to={`/tool-center/${publishedToolId}`}>
+              {t("toolCenter.publishedLink")}
+            </Link>
+          }
+        />
+      )}
+      {!threadId && (
+        <Input
+          size="small"
+          value={cwd}
+          onChange={(event) => setCwd(event.target.value)}
+          placeholder={t("codexHub.thread.cwdPlaceholder")}
+          aria-label={t("codexHub.directory.label")}
+          disabled={!socketOpen || sending}
+        />
+      )}
+      <ChatComposer
+        models={models}
+        model={model}
+        effort={effort}
+        activeModel={activeModel}
+        activeEffort={activeEffort}
+        onModelChange={setModel}
+        onEffortChange={setEffort}
+        running={!!runningTurn}
+        sending={sending}
+        disabled={!socketOpen}
+        usage={usage}
+        prefill={prefill}
+        searchFiles={searchFiles}
+        canUploadFiles={isOwner}
+        onSubmit={send}
+        collaborationThreadId={threadId}
+        collaborationOpen={collaborationOpen}
+        collaborationQuote={collaborationQuote}
+        onCollaborate={imEnabled && threadId ? openCollaboration : undefined}
+        onCommand={runCommand}
+        onInterrupt={() => void interrupt()}
+        tools={
+          threadId ? (
+            <>
+              <ThreadRequirement
+                teamId={node.team_id}
+                nodeId={node.node_id}
+                threadId={threadId}
+                canOperate
+                defaultTitle={title}
+                onChange={requirementChanged}
+                onWithdraw={() => requirementWithdrawn(threadId)}
+                readFile={readMachineFile}
+              />
+              <DiscussionButton
+                kind="codex"
+                nodeId={node.node_id}
+                threadId={threadId}
+                title={title}
+                canStart
+              />
+              <RequirementPoolButton
+                nodeId={node.node_id}
+                threadId={threadId}
+                onOpen={(path) => setPreview({ path })}
+              />
+              {userCan(user, "tool_publish") && (
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<Wrench size={15} />}
+                  onClick={() => setPublishingTool(true)}
+                >
+                  {t("toolCenter.publish")}
+                </Button>
+              )}
+            </>
+          ) : null
+        }
+      />
+      {publishingTool && (
+        <Suspense fallback={<Spin size="small" />}>
+          <PublishToolModal
+            readWorkspacePackage={
+              socketOpen && searchRoot ? readWorkspacePackage : undefined
+            }
+            onClose={() => setPublishingTool(false)}
+            onSaved={(tool) => {
+              setPublishingTool(false);
+              setPublishedToolId(tool.tool_id);
+            }}
+          />
+        </Suspense>
+      )}
+    </div>
   );
 
   const tabs: { value: WorkspaceTab; label: string; icon: ReactNode }[] = [
@@ -2279,18 +2339,23 @@ export default function NodeWorkspace({
           <div className={styles.mainBody}>
             {pane(
               "chat",
-              <div className={styles.chatWithDock}>
-                <div
-                  className={styles.chatPane}
-                  style={collaborationOpen ? { display: "none" } : undefined}
-                >
-                  {chatPane}
+              <div className={styles.sharedChat}>
+                <div className={styles.chatWithDock}>
+                  <div className={styles.chatPane}>{chatPane}</div>
+                  {collaborationOpen ? (
+                    <DiscussionDock
+                      kind="codex_collaboration"
+                      onQuote={
+                        canOperate
+                          ? (text) => setCollaborationQuote({ text })
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <DiscussionDock kind="codex" />
+                  )}
                 </div>
-                {collaborationOpen ? (
-                  <DiscussionDock kind="codex_collaboration" />
-                ) : (
-                  <DiscussionDock kind="codex" />
-                )}
+                {sharedComposer}
               </div>,
             )}
             {pane(

@@ -50,6 +50,14 @@ export interface ImAskBody {
   context: string[];
 }
 
+export interface ImCollaborationDispatch {
+  text: string;
+  user_ids: number[];
+  bot_user_ids: string[];
+  context: string[];
+  include_source_context: boolean;
+}
+
 export interface ImGroupBody extends ImBotPicks {
   member_user_ids: number[];
   name?: string;
@@ -118,6 +126,14 @@ export interface ImTranscript {
 }
 
 export const imApi = {
+  dispatchCollaboration: (id: string, body: ImCollaborationDispatch) =>
+    request<{ accepted: boolean }>(
+      `/im/discussions/${encodeURIComponent(id)}/dispatch`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
   findDiscussion: (kind: ImDiscussionKind, threadId: string) =>
     request<ImDiscussion | null>(
       `/im/discussions/lookup?kind=${kind}&thread_id=${encodeURIComponent(

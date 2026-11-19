@@ -25,7 +25,13 @@ const { Text } = Typography;
  * The open discussion as a column beside its conversation: the page lays it
  * out next to the conversation, which narrows to make room.
  */
-export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
+export default function DiscussionDock({
+  kind,
+  onQuote,
+}: {
+  kind: ImDiscussionKind;
+  onQuote?: (text: string) => void;
+}) {
   const { t } = useTranslation();
   const entry = useDiscussionDock();
   const [adding, setAdding] = useState(false);
@@ -70,6 +76,7 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
         key={discussion.group_id}
         discussion={discussion}
         draft={draft}
+        onQuote={onQuote}
       />
       <PickMembersModal
         open={adding}
@@ -100,7 +107,10 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
 function DiscussionChat({
   discussion,
   draft,
-}: Pick<DockEntry, "discussion" | "draft">) {
+  onQuote,
+}: Pick<DockEntry, "discussion" | "draft"> & {
+  onQuote?: (text: string) => void;
+}) {
   const { t } = useTranslation();
   const me = useCurrentUser();
   const im = useImSnapshot();
@@ -154,6 +164,7 @@ function DiscussionChat({
       docked
       initialDraft={draft}
       collaboration={discussion.kind === "codex_collaboration"}
+      externalComposer={onQuote}
     />
   );
 }
