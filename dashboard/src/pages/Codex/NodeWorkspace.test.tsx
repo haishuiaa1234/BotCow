@@ -473,7 +473,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("labels the sidebar and project session creation buttons", async () => {
+  it("uses labeled icon-only buttons to create sessions", async () => {
     render(<NodeWorkspace node={node} />);
 
     await screen.findByText("Web app");
@@ -481,7 +481,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       name: "codexHub.thread.new",
     });
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) expect(button).toBeVisible();
+    for (const button of buttons) expect(button).toHaveTextContent(/^$/);
   });
 
   it("uses the native folder picker for the local desktop Codex", async () => {

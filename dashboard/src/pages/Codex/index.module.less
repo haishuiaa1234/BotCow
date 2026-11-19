@@ -1063,10 +1063,15 @@
 
 .sideHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   min-height: 24px;
+
+  > :last-child {
+    margin-inline-start: auto;
+  }
 }
 
 .machineList {
@@ -1182,6 +1187,10 @@
 
   &:hover {
     background: var(--fn-bg-hover);
+
+    .projectAdd {
+      opacity: 1;
+    }
   }
 }
 
@@ -1195,6 +1204,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.projectAdd {
+  opacity: 0;
+
+  &:focus-visible {
+    opacity: 1;
+  }
 }
 
 .sessionItem {

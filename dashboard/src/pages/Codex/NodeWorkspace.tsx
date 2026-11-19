@@ -1809,26 +1809,29 @@ export default function NodeWorkspace({
                 { value: "recent", label: t("codexHub.project.recent") },
               ]}
             />
-            <Tooltip title={t("codexHub.thread.refresh")}>
-              <Button
-                size="small"
-                type="text"
-                icon={<RefreshCw size={14} />}
-                disabled={!ready}
-                onClick={refreshSidebar}
-              />
-            </Tooltip>
+            <Space size={2}>
+              <Tooltip title={t("codexHub.thread.refresh")}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<RefreshCw size={14} />}
+                  disabled={!ready}
+                  onClick={refreshSidebar}
+                />
+              </Tooltip>
+              {canOperate && online && (
+                <Tooltip title={t("codexHub.thread.new")}>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<Plus size={14} />}
+                    aria-label={t("codexHub.thread.new")}
+                    onClick={() => newThread()}
+                  />
+                </Tooltip>
+              )}
+            </Space>
           </div>
-          {canOperate && online && (
-            <Button
-              type="primary"
-              block
-              icon={<Plus size={14} />}
-              onClick={() => newThread()}
-            >
-              {t("codexHub.thread.new")}
-            </Button>
-          )}
           <Input
             size="small"
             allowClear
@@ -1966,8 +1969,8 @@ export default function NodeWorkspace({
                       {canOperate && (
                         <Button
                           size="small"
-                          color="primary"
-                          variant="outlined"
+                          type="text"
+                          className={styles.projectAdd}
                           icon={<Plus size={12} />}
                           aria-label={t("codexHub.thread.new")}
                           title={t("codexHub.thread.new")}
