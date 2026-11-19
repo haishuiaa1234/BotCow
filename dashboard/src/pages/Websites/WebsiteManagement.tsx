@@ -241,8 +241,9 @@ export default function WebsiteManagement() {
           },
           {
             title: t("websites.actions"),
+            width: 250,
             render: (_, row) => (
-              <Space>
+              <Space wrap>
                 <Button size="small" onClick={() => edit(row)}>
                   {t("websites.edit")}
                 </Button>
