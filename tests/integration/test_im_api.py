@@ -525,7 +525,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert denied.status_code == 403
     assert not im.messages
     assert (await client.post(path, json=body, headers=alice)).status_code == 202
-    await _wait_for(lambda: len(im.messages) == 3)
+    await _wait_for(lambda: len(im.messages) == 2)
     direct = [m for m in im.messages if m["recvID"]]
     assert len(direct) == 1 and direct[0]["recvID"] == f"octop_{ids['bob']}"
     assert direct[0]["sessionType"] == 1
@@ -538,6 +538,9 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert next(c for c in calls if c["method"] == "thread/start")["params"] == {"ephemeral": True}
     assert "thread_id" not in json.loads(im.ex[(group["group_id"], f"octop_codex_{node_id}")])
     assert "ex" not in im.messages[-1]
+    assert [m["content"]["content"] for m in im.messages if m["groupID"]] == [
+        "@alice Fixed the export."
+    ]
 
 
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:

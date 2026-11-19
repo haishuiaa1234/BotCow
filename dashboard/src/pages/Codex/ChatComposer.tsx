@@ -13,7 +13,6 @@ import {
   Checkbox,
   Image,
   Input,
-  Modal,
   Segmented,
   Select,
   Tag,
@@ -21,6 +20,7 @@ import {
 } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import {
+  Bot,
   File as FileIcon,
   ImagePlus,
   Paperclip,
@@ -192,7 +192,6 @@ export default function ChatComposer({
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
-  const [confirming, setConfirming] = useState(false);
   const [opening, setOpening] = useState(false);
   const [destination, setDestination] = useState<"codex" | "collaboration">(
     "codex",
@@ -207,10 +206,10 @@ export default function ChatComposer({
     if (previousCollaborationThread.current === collaborationThreadId) return;
     previousCollaborationThread.current = collaborationThreadId;
     setDestination("codex");
+    setIncludeSource(true);
     if (recipients.length === 0) return;
     setRecipients([]);
     setDraft("");
-    setConfirming(false);
   }, [collaborationThreadId, recipients.length]);
 
   useEffect(() => {
@@ -249,7 +248,7 @@ export default function ChatComposer({
   const { contacts, bots } = useParticipantOptions(
     !!onCollaborate && !!mention,
   );
-  const matchingRecipients: CollaborationRecipient[] =
+  const filteredRecipients: CollaborationRecipient[] =
     onCollaborate && mention
       ? [
           ...contacts.map((c) => ({
@@ -271,14 +270,18 @@ export default function ChatComposer({
             name: n.name,
             online: n.online,
           })),
-        ]
-          .filter(
-            (r) =>
-              r.name.toLowerCase().includes(mention.query.toLowerCase()) &&
-              !recipients.some((picked) => picked.imId === r.imId),
-          )
-          .slice(0, 12)
+        ].filter(
+          (r) =>
+            r.name.toLowerCase().includes(mention.query.toLowerCase()) &&
+            !recipients.some((picked) => picked.imId === r.imId),
+        )
       : [];
+  const matchingRecipients = (["person", "agent", "machine"] as const).flatMap(
+    (kind) =>
+      filteredRecipients
+        .filter((recipient) => recipient.kind === kind)
+        .slice(0, 4),
+  );
 
   useEffect(() => {
     if (mentionQuery === null || !searchFiles) {
@@ -412,16 +415,20 @@ export default function ChatComposer({
         message.warning(t("codexHub.collaboration.textOnly"));
         return;
       }
-      if (recipients.length) {
-        setIncludeSource(true);
-        setConfirming(true);
-      } else if (draft.trim()) {
-        setOpening(true);
-        try {
-          if (await onCollaborate(draft.trim(), [], false)) setDraft("");
-        } finally {
-          setOpening(false);
+      setOpening(true);
+      try {
+        if (
+          await onCollaborate(
+            draft.trim(),
+            recipients,
+            recipients.length > 0 && includeSource,
+          )
+        ) {
+          setDraft("");
+          setRecipients([]);
         }
+      } finally {
+        setOpening(false);
       }
       return;
     }
@@ -546,6 +553,8 @@ export default function ChatComposer({
                 <>
                   {s.recipient.kind === "machine" ? (
                     <TerminalSquare size={14} />
+                  ) : s.recipient.kind === "agent" ? (
+                    <Bot size={14} />
                   ) : (
                     <User size={14} />
                   )}
@@ -555,11 +564,10 @@ export default function ChatComposer({
                       ? t("messages.pickColleagues")
                       : s.recipient.kind === "agent"
                       ? t("messages.pickAgents")
-                      : t(
-                          s.recipient.online
-                            ? "messages.pickCodex"
-                            : "messages.offline",
-                        )}
+                      : t("messages.pickCodex")}
+                    {s.recipient.kind === "machine" && !s.recipient.online
+                      ? ` · ${t("messages.offline")}`
+                      : ""}
                   </span>
                 </>
               ) : (
@@ -604,32 +612,7 @@ export default function ChatComposer({
           ]}
         />
       )}
-      <Modal
-        open={confirming}
-        title={t("codexHub.collaboration.confirm")}
-        okText={t("codexHub.collaboration.open")}
-        confirmLoading={opening}
-        cancelButtonProps={{ disabled: opening }}
-        onCancel={() => {
-          if (!opening) setConfirming(false);
-        }}
-        onOk={async () => {
-          if (!onCollaborate || opening) return;
-          setOpening(true);
-          try {
-            if (await onCollaborate(draft.trim(), recipients, includeSource)) {
-              setDraft("");
-              setRecipients([]);
-              setConfirming(false);
-            }
-          } finally {
-            setOpening(false);
-          }
-        }}
-      >
-        {recipients.map((r) => (
-          <Tag key={r.imId}>{r.name}</Tag>
-        ))}
+      {recipients.length > 0 && (
         <div>
           <Checkbox
             checked={includeSource}
@@ -639,7 +622,7 @@ export default function ChatComposer({
             {t("codexHub.collaboration.includeContext")}
           </Checkbox>
         </div>
-      </Modal>
+      )}
       {images.length > 0 && (
         <Image.PreviewGroup>
           <div className={styles.attachRow}>

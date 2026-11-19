@@ -307,7 +307,9 @@ export default function ChatPane({
       const name = bot.nickname || bot.userID;
       imApi
         .ask(conversation.groupID, { bot_user_id: bot.userID, text, context })
-        .then(() => toast.info(t("messages.botWorking", { name })))
+        .then(() => {
+          if (!explicitMentions) toast.info(t("messages.botWorking", { name }));
+        })
         .catch((err) =>
           toast.error(apiErrorMessage(err, t("messages.botAskFailed"), t)),
         );

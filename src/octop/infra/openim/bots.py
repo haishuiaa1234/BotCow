@@ -208,6 +208,7 @@ class GroupBotService:
                 context=context,
                 locale=locale,
                 source_context=source,
+                acknowledge=False,
             )
             for bot in bots
         ]
@@ -222,6 +223,7 @@ class GroupBotService:
         context: list[str],
         locale: str,
         source_context: str = "",
+        acknowledge: bool = True,
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
         parsed = parse_bot(bot_id)
@@ -247,8 +249,12 @@ class GroupBotService:
                 ex=ex,
             )
 
-        # Acknowledge right away (and surface OpenIM errors to the caller).
-        await post(tr("im.bot_working", locale))
+        if acknowledge:
+            discussion = await asyncio.to_thread(
+                self._services.im_discussion_repo.by_group, group_id
+            )
+            if discussion is None or discussion.kind != "codex_collaboration":
+                await post(tr("im.bot_working", locale))
 
         async def run() -> None:
             ex = ""

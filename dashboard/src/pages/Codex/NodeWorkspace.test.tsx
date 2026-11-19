@@ -1406,13 +1406,20 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it("sends a confirmed mention from one composer and keeps both conversations visible", async () => {
+  it("sends people, agents, and Codex mentions from one composer without a confirmation", async () => {
     im.enabled = true;
     im.contacts.mockResolvedValue([
       { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        user_id: 20 + i,
+        im_user_id: `octop_${20 + i}`,
+        display_name: `Colleague ${i}`,
+      })),
     ]);
     im.bots.mockResolvedValue({
-      agents: [],
+      agents: [
+        { agent_id: "a2", name: "Review agent", im_user_id: "octop_agent_a2" },
+      ],
       codex: [
         {
           node_id: "n2",
@@ -1433,21 +1440,26 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     try {
       await openImporter();
-      typeInBox("check the tests @xia");
+      typeInBox("check the tests @");
+      expect(
+        await screen.findByRole("option", { name: /Review agent/ }),
+      ).toBeVisible();
+      expect(
+        await screen.findByRole("option", { name: /Build server/ }),
+      ).toBeVisible();
       fireEvent.mouseDown(
         await screen.findByRole("option", { name: /Xiaolin/ }),
+      );
+      typeInBox("check the tests @review");
+      fireEvent.mouseDown(
+        await screen.findByRole("option", { name: /Review agent/ }),
       );
       const box = typeInBox("check the tests @build");
       fireEvent.mouseDown(
         await screen.findByRole("option", { name: /Build server/ }),
       );
-      key(box, "Enter");
       expect(im.startDiscussion).not.toHaveBeenCalled();
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "codexHub.collaboration.open",
-        }),
-      );
+      key(box, "Enter");
       expect(
         await screen.findByRole("complementary", {
           name: "codexHub.collaboration.title",
@@ -1459,18 +1471,19 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         node_id: "n1",
         member_user_ids: [7],
         node_ids: ["n2"],
-        agent_ids: [],
+        agent_ids: ["a2"],
       });
       await waitFor(() =>
         expect(im.dispatchCollaboration).toHaveBeenCalledWith(
           "d1",
           expect.objectContaining({
             user_ids: [7],
-            bot_user_ids: ["octop_codex_n2"],
+            bot_user_ids: ["octop_agent_a2", "octop_codex_n2"],
             include_source_context: true,
           }),
         ),
       );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(
         screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
       ).toBeVisible();
