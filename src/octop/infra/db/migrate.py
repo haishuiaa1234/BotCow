@@ -2560,6 +2560,10 @@ def run_migrations(db: DatabasePool) -> None:
             sql = path.read_text(encoding="utf-8")
             with db.connect() as conn, conn.transaction():
                 _apply_postgresql_migration(conn, sql)
+                if version == 32:
+                    from octop.infra.db.file_store import copy_legacy_skill_package_files
+
+                    copy_legacy_skill_package_files(conn)
             if version == 3:
                 from octop.infra.db.repos.threads import repair_all_legacy_thread_titles
 

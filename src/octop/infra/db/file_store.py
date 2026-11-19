@@ -1,9 +1,8 @@
 """Runtime PostgreSQL tables for skill-package and knowledge bytes.
 
-Control-plane metadata already lives in ``public`` (``knowledge_bases``,
-``knowledge_documents``, ``skill_packages``). These tables use that same
-schema and are created on first open, not by numbered migrations.
-``CREATE EXTENSION vector`` stays an operator step (ADR 002).
+Skill-package files follow the active control-plane schema and are provisioned
+by migration 032. Knowledge tables use ``public`` and are created on first open.
+``CREATE EXTENSION vector`` remains an operator step (ADR 002).
 
 Older builds kept ``octop_knowledge`` and ``octop_skill_packages``. Those
 tables are renamed into ``public`` on first open. A primary key on a table
@@ -32,6 +31,60 @@ _LEGACY_TABLES = (
 )
 _LEGACY_SCHEMAS = ("octop_knowledge", "octop_skill_packages")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class _SkillPackageFileBackend(PostgresBackend):
+    """Use the control-plane DSN and the table provisioned by Octop."""
+
+    def __init__(self, database: DatabaseConfig, *, schema: str) -> None:
+        super().__init__(
+            PostgresConfig(host=database.host, schema=schema, table=SKILL_PACKAGE_FILES)
+        )
+        self._conninfo = database.postgresql_conninfo()
+
+    def _connect(self) -> Any:
+        import psycopg
+
+        return psycopg.connect(self._conninfo)
+
+
+def open_skill_package_files(database: DatabaseConfig) -> PostgresBackend:
+    """Open skill files in the same schema as the package metadata."""
+    import psycopg
+
+    with psycopg.connect(database.postgresql_conninfo()) as conn:
+        row = conn.execute("SELECT current_schema()").fetchone()
+    if row is None or row[0] is None:
+        raise RuntimeError(
+            "PostgreSQL search_path does not select a schema for skill package files"
+        )
+    return _SkillPackageFileBackend(database, schema=row[0])
+
+
+def copy_legacy_skill_package_files(conn: Any) -> None:
+    """Recover previously stored files for packages in the active schema."""
+    for schema, table in (("public", SKILL_PACKAGE_FILES), ("octop_skill_packages", "files")):
+        readable = conn.execute(
+            """
+            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = %s AND c.relname = %s
+              AND n.nspname <> current_schema()
+              AND has_schema_privilege(n.oid, 'USAGE')
+              AND has_table_privilege(c.oid, 'SELECT')
+            """,
+            (schema, table),
+        ).fetchone()
+        if readable is None:
+            continue
+        conn.execute(
+            f"""
+            INSERT INTO skill_package_files (path, content, created_at, modified_at)
+            SELECT ltrim(source.path, '/'), source.content, source.created_at, source.modified_at
+            FROM {_q(schema)}.{_q(table)} source
+            JOIN skill_packages p ON p.skill_package_id = split_part(ltrim(source.path, '/'), '/', 1)
+            ON CONFLICT (path) DO NOTHING
+            """
+        )
 
 
 def open_postgres_files(

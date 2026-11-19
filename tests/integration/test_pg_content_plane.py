@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from octop.config import DatabaseConfig
-from octop.infra.db.migrate import run_migrations
+from octop.infra.db.migrate import _MIGRATIONS_DIR, _apply_postgresql_migration, run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.repos.skill_packages import SkillPackageRepo
 from octop.infra.knowledge.blobs import KnowledgeBlobs
@@ -186,6 +186,13 @@ def test_legacy_files_primary_keys_do_not_collide(database: DatabaseConfig) -> N
 def test_skill_package_files_roundtrip_through_postgres(
     tmp_path: Path, database: DatabaseConfig
 ) -> None:
+    import psycopg
+
+    with psycopg.connect(database.postgresql_conninfo()) as conn:
+        conn.execute("CREATE TEMP TABLE _schema_version (version INTEGER) ON COMMIT DROP")
+        migration = _MIGRATIONS_DIR / "032_skill_package_files.pg.sql"
+        _apply_postgresql_migration(conn, migration.read_text(encoding="utf-8"))
+
     origin = _store(tmp_path / "a", database)
     row = origin.create(name="Pkg", description="", created_by="7")
     origin.write_skill(

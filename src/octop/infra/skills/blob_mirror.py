@@ -1,7 +1,7 @@
 """PostgreSQL mirror for one skill package's ``skills/`` tree.
 
 The control-plane row stays in ``skill_packages``. File bytes live in
-``public.skill_package_files``. Callers that still need a host directory
+``skill_package_files`` in the control-plane schema. Callers that still need a host directory
 (local ``skills_dir`` mount, ZIP export) read a mirror rebuilt from that table.
 """
 
@@ -24,15 +24,21 @@ class SkillPackageBlobMirror:
 
     def hydrate(self, pack_id: str) -> None:
         """Replace the local skills directory with the PostgreSQL copy."""
+        prefix = f"/{pack_id}/skills"
+        base = f"{prefix}/"
+        collected = self._backend._collect_recursive(prefix)
+        keys = tuple(self._backend._iter_prefix_object_keys(prefix))
+        # A package carried over from SQLite can still have its only copy on disk.
+        # An intentionally empty PostgreSQL package has a root directory marker.
+        if not collected and not keys:
+            return
+
         dest_root = self._root / pack_id
         dest_root.mkdir(parents=True, exist_ok=True)
         staging = dest_root / ".skills-staging"
         if staging.exists():
             shutil.rmtree(staging)
         staging.mkdir()
-        prefix = f"/{pack_id}/skills"
-        base = f"{prefix}/"
-        collected = self._backend._collect_recursive(prefix)
         for virtual_path, file_data in collected.items():
             if not virtual_path.startswith(base):
                 continue
@@ -43,7 +49,7 @@ class SkillPackageBlobMirror:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(CloudStorageBackend._file_data_to_bytes(file_data))
         marker_prefix = f"{pack_id}/skills/"
-        for key in self._backend._iter_prefix_object_keys(prefix):
+        for key in keys:
             text = str(key)
             if not text.endswith("/") or not text.startswith(marker_prefix):
                 continue

@@ -13,7 +13,7 @@ try:
 except ImportError:  # pragma: no cover - optional PostgreSQL driver
     pg_errors = None  # type: ignore[assignment]
 
-from octop.infra.db.file_store import SKILL_PACKAGE_FILES, open_postgres_files
+from octop.infra.db.file_store import open_skill_package_files
 from octop.infra.db.repos.skill_packages import SkillPackageRepo, SkillPackageRow
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.skills.blob_mirror import SkillPackageBlobMirror
@@ -71,7 +71,7 @@ class SkillPackageStore:
     """Persist skill package contents below a host-local root.
 
     When ``database`` is PostgreSQL, file bytes are stored in
-    ``public.skill_package_files`` and mirrored onto ``root`` for callers
+    ``skill_package_files`` and mirrored onto ``root`` for callers
     that still need a directory. SQLite leaves the directory as the only copy.
     """
 
@@ -81,7 +81,7 @@ class SkillPackageStore:
         self._blobs: SkillPackageBlobMirror | None = None
         if database is not None and getattr(database, "is_postgresql", False):
             self._blobs = SkillPackageBlobMirror(
-                open_postgres_files(database, schema="public", table=SKILL_PACKAGE_FILES),
+                open_skill_package_files(database),
                 root,
             )
 
