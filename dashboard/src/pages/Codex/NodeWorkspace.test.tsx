@@ -473,6 +473,17 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("labels the sidebar and project session creation buttons", async () => {
+    render(<NodeWorkspace node={node} />);
+
+    await screen.findByText("Web app");
+    const buttons = screen.getAllByRole("button", {
+      name: "codexHub.thread.new",
+    });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toBeVisible();
+  });
+
   it("uses the native folder picker for the local desktop Codex", async () => {
     isOwner = true;
     const openDirectoryPicker = vi

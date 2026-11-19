@@ -9,7 +9,7 @@ import {
   Spin,
   Typography,
 } from "antd";
-import { ArrowUp, Folder, FolderOpen, FolderPlus, Trash2 } from "lucide-react";
+import { ArrowUp, Folder, FolderPlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   joinRemotePath,
@@ -198,7 +198,8 @@ export default function WorkingDirectoryPicker({
   return (
     <>
       <Button
-        icon={<FolderOpen size={16} />}
+        type="primary"
+        icon={<FolderPlus size={16} />}
         disabled={disabled || !session}
         loading={picking}
         onClick={() => void openPicker()}
@@ -236,6 +237,8 @@ export default function WorkingDirectoryPicker({
           )}
           {ownerHost && (
             <Button
+              color="primary"
+              variant="outlined"
               icon={<FolderPlus size={14} />}
               disabled={!canCreate || busy || newName !== null}
               onClick={() => {
