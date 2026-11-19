@@ -40,6 +40,7 @@ import { useCurrentUser } from "../../hooks/useCurrentUser";
 import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
+import { discussionDock } from "../Messages/dockStore";
 import ConnectGuide from "./ConnectGuide";
 import MachineSwitcher from "./MachineSwitcher";
 import type { InitialThread } from "./NodeWorkspace";
@@ -209,6 +210,7 @@ export default function CodexHubPage({
   }, [nodes, nodeId, pendingOpen]);
 
   const selectNode = (next: string) => {
+    if (discussionDock.get()?.target.kind === "codex") discussionDock.close();
     setPendingOpen(null);
     setNodeId(next);
   };
