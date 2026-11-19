@@ -19,7 +19,7 @@ export interface ImContact {
 
 /** Experts, teams and Codex machines added to a group alongside people. */
 export interface ImBotPicks {
-  /** Your own experts and teams. */
+  /** Experts and teams available for the target conversation. */
   agent_ids?: string[];
   /** Codex machines you operate. */
   node_ids?: string[];
@@ -177,7 +177,10 @@ export const imApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  bots: () => request<ImBotCandidates>("/im/bots"),
+  bots: (collaboration = false) =>
+    request<ImBotCandidates>(
+      collaboration ? "/im/bots?collaboration=true" : "/im/bots",
+    ),
   /** Have an @-mentioned expert or Codex machine answer in the group. */
   ask: (groupId: string, body: ImAskBody) =>
     request<{ accepted: boolean }>(

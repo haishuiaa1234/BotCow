@@ -35,6 +35,7 @@ from octop.infra.bridge.peer_turn import (
     PeerTurnRejected,
     PeerTurnRunner,
     bridge_turn_ws_payload,
+    peer_turn_relay_finished,
 )
 from octop.infra.bridge.transport import (
     ADVERTISED_BRIDGE_FEATURES,
@@ -2272,6 +2273,7 @@ class BridgeManager:
         remote_agent_id: str,
         turn_payload: dict[str, Any],
         on_frame: Any,
+        stop_after_turn: bool = False,
     ) -> None:
         """Send turn.start to peer and forward turn.chunk frames to ``on_frame``."""
         import uuid
@@ -2311,6 +2313,14 @@ class BridgeManager:
                         if str(rewritten.get("type") or "") == "turn.ended":
                             saw_turn_ended = True
                         await on_frame(rewritten)
+                        if stop_after_turn and (
+                            peer_turn_relay_finished(str(rewritten.get("type") or ""))
+                            or rewritten.get("type") == "hitl_required"
+                        ):
+                            await sess.send_json(
+                                {"type": "turn.unlisten", "request_id": request_id}
+                            )
+                            return
                 elif msg_type == "turn.error":
                     await on_frame(
                         {

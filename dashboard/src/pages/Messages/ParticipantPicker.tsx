@@ -31,7 +31,7 @@ export function participantCount(p: Participants): number {
 }
 
 /** Loads colleagues and bot candidates while ``open``. */
-export function useParticipantOptions(open: boolean) {
+export function useParticipantOptions(open: boolean, collaboration = false) {
   const { t } = useTranslation();
   const me = useCurrentUser();
   const [contacts, setContacts] = useState<ImContact[]>([]);
@@ -47,13 +47,13 @@ export function useParticipantOptions(open: boolean) {
       .then((list) => alive && setContacts(list))
       .catch(fail);
     imApi
-      .bots()
+      .bots(collaboration)
       .then((b) => alive && setBots(b))
       .catch(fail);
     return () => {
       alive = false;
     };
-  }, [open, t]);
+  }, [open, collaboration, t]);
 
   return {
     contacts: contacts.filter((c) => c.user_id !== me?.id),

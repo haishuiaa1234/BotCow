@@ -208,6 +208,7 @@ export default function ChatComposer({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
+  const suggestionList = useRef<HTMLUListElement | null>(null);
   const previousCollaborationThread = useRef(collaborationThreadId);
 
   useLayoutEffect(() => {
@@ -255,6 +256,7 @@ export default function ChatComposer({
   const mentionQuery = mention && searchFiles ? mention.query : null;
   const { contacts, bots } = useParticipantOptions(
     !!onCollaborate && !!mention,
+    true,
   );
   const filteredRecipients: CollaborationRecipient[] =
     onCollaborate && mention
@@ -289,11 +291,12 @@ export default function ChatComposer({
       : [];
   const matchingRecipients = (
     ["person", "agent", "team", "machine"] as const
-  ).flatMap((kind) =>
-    filteredRecipients
-      .filter((recipient) => recipient.kind === kind)
-      .slice(0, 4),
-  );
+  ).flatMap((kind) => {
+    const matches = filteredRecipients.filter(
+      (recipient) => recipient.kind === kind,
+    );
+    return kind === "agent" ? matches : matches.slice(0, 4);
+  });
 
   useEffect(() => {
     if (mentionQuery === null || !searchFiles) {
@@ -496,7 +499,11 @@ export default function ChatComposer({
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const step = e.key === "ArrowDown" ? 1 : -1;
-        setActive((i) => (i + step + suggestions.length) % suggestions.length);
+        const next = (active + step + suggestions.length) % suggestions.length;
+        setActive(next);
+        suggestionList.current?.children[next]?.scrollIntoView?.({
+          block: "nearest",
+        });
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
@@ -535,7 +542,7 @@ export default function ChatComposer({
       onDrop={onDrop}
     >
       {showPopup && (
-        <ul className={styles.suggestions} role="listbox">
+        <ul className={styles.suggestions} role="listbox" ref={suggestionList}>
           {suggestions.map((s, idx) => (
             <li
               key={

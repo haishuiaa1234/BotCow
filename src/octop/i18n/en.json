@@ -1256,6 +1256,7 @@
     "bot_thread_title": "Group chat discussion",
     "bot_failed": "Failed: {reason}",
     "bot_unavailable": "This expert is no longer available (whoever added it no longer owns it).",
+    "bot_expert_no_access": "This expert is currently unavailable to your account.",
     "bot_needs_input": "This task needs a confirmation; continue it in the expert chat.",
     "bot_empty": "(No reply was produced)",
     "bot_no_access": "You cannot operate this Codex machine, so it will not run this.",

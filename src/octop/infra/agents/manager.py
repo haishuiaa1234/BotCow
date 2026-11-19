@@ -95,6 +95,7 @@ if TYPE_CHECKING:
     from octop.infra.db.repos.agents import AgentRow
     from octop.infra.db.services import RepoBundle
     from octop.infra.proactive.scheduler import ProactiveCareScheduler
+    from octop.infra.users.identity import User
     from octop.infra.utils.paths import PathLayout
 
 logger = logging.getLogger(__name__)
@@ -1515,6 +1516,16 @@ class AgentManager:
 
     def list_agents(self, user_id: int) -> list[AgentRow]:
         return self._repos.agent_repo.list_by_user(user_id, include_disabled=False)
+
+    def list_visible_agents(self, user: User) -> list[AgentRow]:
+        """Enabled experts and teams belonging to or shared with the viewer."""
+        shared = self._repos.agent_repo.list_shared(
+            exclude_user_id=user.id,
+            user_id=user.id,
+            role_id=user.role,
+            viewer_user_id=None if user.is_admin else user.id,
+        )
+        return [*shared, *self.list_agents(user.id)]
 
     def list_rows(self) -> list[AgentRow]:
         """Return all enabled agent rows (all users), sorted by creation time."""

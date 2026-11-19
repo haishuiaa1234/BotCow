@@ -20,32 +20,39 @@ import re
 from dataclasses import dataclass
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlencode
 from weakref import WeakValueDictionary
+
+from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
 
 from octop.i18n import tr
 from octop.infra.agents.teams.service import agent_kind
+from octop.infra.bridge.ids import BridgeAgentRef, parse_bridge_agent_id
 from octop.infra.codex_hub.mentions import mentioned, resolve_dots
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_draft import FILE_EXTENSIONS, thread_files
 from octop.infra.codex_hub.service import CodexHubService
-from octop.infra.codex_hub.workspace import normalize_path, readable, usable_root
+from octop.infra.codex_hub.workspace import is_sensitive, normalize_path, readable, usable_root
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.process import build_harness_request
 from octop.infra.gateway.threads import ThreadRegistry
+from octop.infra.gateway.ws import WS_CHANNEL_ID
 from octop.infra.history.projection import TurnHistoryTracker
 from octop.infra.openim.artifacts import MAX_ARTIFACT_BYTES, GroupArtifact, GroupArtifacts
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.llm_text import strip_thinking
 from octop.infra.utils.ulid import new_short_id
 
 if TYPE_CHECKING:
     from octop.infra.agents.manager import AgentManager
+    from octop.infra.bridge.manager import BridgeManager
+    from octop.infra.gateway.process.processor import GlobalProcessor
 
 logger = logging.getLogger(__name__)
 _turn_locks: WeakValueDictionary[tuple[OpenIMClient, str, str], asyncio.Lock] = (
@@ -113,6 +120,8 @@ class GroupBotService:
         threads: ThreadRegistry,
         relay: CodexRelay,
         artifacts: GroupArtifacts,
+        processor: GlobalProcessor,
+        bridge: BridgeManager | None,
     ) -> None:
         self._im = im
         self._services = services
@@ -120,11 +129,17 @@ class GroupBotService:
         self._threads = threads
         self._relay = relay
         self._artifacts = artifacts
+        self._processor = processor
+        self._bridge = bridge
 
     # ── what can be added ────────────────────────────────────────────────
 
-    def candidates(self, user: User) -> dict[str, list[dict[str, Any]]]:
-        """The caller's own experts and the Codex machines they may operate."""
+    def _local_candidates(self, user: User, collaboration: bool) -> dict[str, list[dict[str, Any]]]:
+        rows = (
+            self._agents.list_visible_agents(user)
+            if collaboration
+            else self._agents.list_agents(user.id)
+        )
         agents = [
             {
                 "agent_id": row.agent_id,
@@ -132,7 +147,8 @@ class GroupBotService:
                 "kind": agent_kind(row),
                 "im_user_id": bot_user_id("agent", row.agent_id),
             }
-            for row in self._agents.list_agents(user.id)
+            for row in rows
+            if agent_kind(row) == "expert" or row.user_id == user.id
         ]
         hub = CodexHubService(self._services)
         nodes: list[dict[str, Any]] = []
@@ -152,13 +168,64 @@ class GroupBotService:
                 )
         return {"agents": agents, "codex": nodes}
 
-    def resolve(self, user: User, agent_ids: list[str], node_ids: list[str]) -> list[Bot]:
+    async def candidates(
+        self, user: User, *, collaboration: bool = False
+    ) -> dict[str, list[dict[str, Any]]]:
+        result = await asyncio.to_thread(self._local_candidates, user, collaboration)
+        if collaboration:
+            result["agents"].extend(await self._cloud_experts(user))
+        return result
+
+    async def _cloud_experts(
+        self, user: User, connection_ids: set[str] | None = None
+    ) -> list[dict[str, Any]]:
+        bridge = self._bridge
+        if bridge is None or not user_has_permission(user, "bridge"):
+            return []
+        links = await asyncio.to_thread(bridge.list_visible_connections, user.id)
+
+        async def fetch(connection_id: str, owner_id: int) -> list[dict[str, Any]]:
+            try:
+                return await bridge.list_remote_agents(connection_id, owner_user_id=owner_id)
+            except (OctopError, ValueError):
+                # A disconnected link must not hide this workspace's experts.
+                return []
+
+        batches = await asyncio.gather(
+            *(
+                fetch(link.connection_id, link.owner_user_id)
+                for link in links
+                if (connection_ids is None or link.connection_id in connection_ids)
+                and bridge.connection_public(link)["status"] == "connected"
+            )
+        )
+        return [
+            {
+                "agent_id": agent["agent_id"],
+                "name": str(agent.get("name") or agent["remote_agent_id"]),
+                "kind": "expert",
+                "im_user_id": bot_user_id("agent", agent["agent_id"]),
+            }
+            for batch in batches
+            for agent in batch
+            if agent.get("kind") != "team"
+        ]
+
+    def _resolve_local(
+        self, user: User, agent_ids: list[str], node_ids: list[str], collaboration: bool
+    ) -> list[Bot]:
         """Check the caller may bring each expert / machine in."""
         bots: list[Bot] = []
+        if collaboration and agent_ids:
+            visible = {row.agent_id: row for row in self._agents.list_visible_agents(user)}
+        else:
+            visible = {}
         for agent_id in dict.fromkeys(agent_ids):
-            row = self._agents.get_row(agent_id)
-            if row is None or row.user_id != user.id:
-                raise OctopError(ErrorCode.FORBIDDEN, "only your own experts or teams can join")
+            row = visible.get(agent_id) if collaboration else self._agents.get_row(agent_id)
+            if row is None or (
+                row.user_id != user.id and (not collaboration or agent_kind(row) == "team")
+            ):
+                raise OctopError(ErrorCode.FORBIDDEN, "expert not available for this group")
             bots.append(Bot("agent", agent_id, row.name))
         hub = CodexHubService(self._services)
         for node_id in dict.fromkeys(node_ids):
@@ -166,6 +233,36 @@ class GroupBotService:
             if ctx.access < NodeAccess.OPERATE:
                 raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
             bots.append(Bot("codex", node_id, ctx.node.name))
+        return bots
+
+    async def resolve(
+        self, user: User, agent_ids: list[str], node_ids: list[str], *, collaboration: bool = False
+    ) -> list[Bot]:
+        cloud = {
+            agent_id: ref
+            for agent_id in agent_ids
+            if collaboration and (ref := parse_bridge_agent_id(agent_id)) is not None
+        }
+        bots = await asyncio.to_thread(
+            self._resolve_local,
+            user,
+            [agent_id for agent_id in agent_ids if agent_id not in cloud],
+            node_ids,
+            collaboration,
+        )
+        if cloud:
+            visible = {
+                agent["agent_id"]: agent["name"]
+                for agent in await self._cloud_experts(
+                    user, {ref.connection_id for ref in cloud.values()}
+                )
+            }
+            for agent_id in cloud:
+                if agent_id not in visible:
+                    raise OctopError(
+                        ErrorCode.FORBIDDEN, "cloud expert not available for this group"
+                    )
+                bots.append(Bot("agent", agent_id, visible[agent_id]))
         return bots
 
     async def register(self, bots: list[Bot]) -> list[str]:
@@ -278,12 +375,10 @@ class GroupBotService:
                 ex=ex,
             )
 
-        if acknowledge:
-            discussion = await asyncio.to_thread(
-                self._services.im_discussion_repo.by_group, group_id
-            )
-            if discussion is None or discussion.kind != "codex_collaboration":
-                await post(tr("im.bot_working", locale))
+        discussion = await asyncio.to_thread(self._services.im_discussion_repo.by_group, group_id)
+        collaboration = discussion is not None and discussion.kind == "codex_collaboration"
+        if acknowledge and not collaboration:
+            await post(tr("im.bot_working", locale))
 
         async def run() -> None:
             key = (self._im.client, group_id, bot_id)
@@ -296,14 +391,20 @@ class GroupBotService:
                     if me not in roster or bot_id not in roster:
                         return
                     meta = _load_ex(roster[bot_id].get("ex"))
-                    if kind == "agent":
+                    if kind == "agent" and (cloud := parse_bridge_agent_id(ref)) is not None:
+                        if collaboration and isinstance(meta.get("added_by"), int):
+                            answer = await self._answer_cloud(user, cloud, group_id, prompt, locale)
+                        else:
+                            answer = BotAnswer(tr("im.bot_unavailable", locale))
+                    elif kind == "agent":
                         answer = await self._answer_agent(
                             ref,
                             group_id,
                             meta,
                             prompt,
                             locale,
-                            asker_id=user.id,
+                            asker=user,
+                            collaboration=collaboration,
                             private=bool(source_context),
                         )
                     else:
@@ -337,19 +438,34 @@ class GroupBotService:
         prompt: str,
         locale: str,
         *,
-        asker_id: int,
+        asker: User,
+        collaboration: bool,
         private: bool,
     ) -> BotAnswer:
-        owner = meta.get("added_by")
+        inviter = meta.get("added_by")
         row = self._agents.get_row(agent_id)
-        if not isinstance(owner, int) or row is None or row.user_id != owner:
+        if not isinstance(inviter, int) or row is None or not row.enabled:
             return BotAnswer(tr("im.bot_unavailable", locale))
         channel = ThreadRegistry.CHANNEL_DASHBOARD
         team = agent_kind(row) == "team"
+        if row.user_id != inviter and (team or not collaboration):
+            return BotAnswer(tr("im.bot_unavailable", locale))
+        shared = collaboration and not team and asker.id != row.user_id
+        if shared and (
+            not any(
+                row.agent_id == agent_id
+                for row in await asyncio.to_thread(self._agents.list_visible_agents, asker)
+            )
+        ):
+            return BotAnswer(tr("im.bot_expert_no_access", locale))
+        actor_id = asker.id if collaboration and not team else inviter
         if team:
             # Inbox follow-ups can outlive this stream. The room identifies the
             # destination and stays separate from other requests to the same team.
             subject = f"{_TEAM_ROOM_SUBJECT}{quote(group_id, safe='')}/{new_short_id()}"
+        elif shared:
+            scope = f"/{new_short_id()}" if private else ""
+            subject = f"im-shared/{quote(group_id, safe='')}/{actor_id}{scope}"
         else:
             scope = f"{group_id}-{new_short_id()}" if private else group_id
             subject = f"im-{scope}"
@@ -362,34 +478,57 @@ class GroupBotService:
         thread_id = await self._threads.get_or_create_by_key(
             session_key=session_key,
             agent_id=agent_id,
-            user_id=owner,
+            user_id=actor_id,
             channel_type=channel,
             channel_chat_type="group",
         )
         await asyncio.to_thread(
             self._threads.set_title_if_null, thread_id, tr("im.bot_thread_title", locale)
         )
-        request = build_harness_request(
-            thread_id=thread_id,
-            user_id=owner,
-            agent_id=agent_id,
-            session_key=session_key,
-            source=channel,
-            text=prompt,
-        )
-        tracker = TurnHistoryTracker.from_request(request)
+        tracker = None
+        if shared:
+            chunks = self._processor.iter_turn_chunks(
+                InboundMessage(
+                    channel_id=WS_CHANNEL_ID,
+                    channel_type=channel,
+                    tenant_id=agent_id,
+                    channel_subject=ChannelSubject(subject_id=str(actor_id)),
+                    content=[TextContent(text=prompt)],
+                    metadata={
+                        "session_key": session_key,
+                        "thread_id": thread_id,
+                        "user_is_admin": asker.is_admin,
+                    },
+                )
+            )
+        else:
+            request = build_harness_request(
+                thread_id=thread_id,
+                user_id=actor_id,
+                agent_id=agent_id,
+                session_key=session_key,
+                source=channel,
+                text=prompt,
+            )
+            tracker = TurnHistoryTracker.from_request(request)
+            chunks = self._agents.stream(agent_id, request)
         parts: list[str] = []
         before = await asyncio.to_thread(self._threads.get_thread, thread_id)
         try:
-            async for chunk in self._agents.stream(agent_id, request):
-                tracker.observe(chunk)
+            async for chunk in chunks:
+                if tracker is not None:
+                    tracker.observe(chunk)
                 kind = chunk.get("type")
                 if kind in ("token", "delta"):
                     parts.append(str(chunk.get("content") or chunk.get("text") or ""))
                 elif kind == "hitl_required":
                     return BotAnswer(tr("im.bot_needs_input", locale))
+                elif kind == "error":
+                    return BotAnswer(
+                        tr("im.bot_failed", locale, reason=str(chunk.get("message") or ""))
+                    )
         finally:
-            if tracker.inputs:
+            if tracker is not None and tracker.inputs:
                 try:
                     await asyncio.to_thread(
                         self._services.thread_message_repo.append_if_ready,
@@ -408,7 +547,7 @@ class GroupBotService:
             and (file not in previous or mentioned(file.path, [answer]))
         ]
         # Only the owner may share a file based solely on a link in their expert's answer.
-        if asker_id == owner and _RESULT_LINK.search(answer):
+        if asker.id == row.user_id and _RESULT_LINK.search(answer):
             workspace = await asyncio.to_thread(self._agents.workspace_for_agent, agent_id)
             if workspace is not None:
                 files.extend(
@@ -460,6 +599,100 @@ class GroupBotService:
             return None
         data: bytes | None = await workspace.adownload_bytes(relative)
         return data
+
+    async def _answer_cloud(
+        self, user: User, ref: BridgeAgentRef, group_id: str, prompt: str, locale: str
+    ) -> BotAnswer:
+        bridge = self._bridge
+        if bridge is None or not any(
+            agent["agent_id"] == ref.agent_id
+            for agent in await self._cloud_experts(user, {ref.connection_id})
+        ):
+            return BotAnswer(tr("im.bot_expert_no_access", locale))
+        channel = ThreadRegistry.CHANNEL_DASHBOARD
+        session_key = ThreadRegistry.make_key(
+            agent_id=ref.remote_agent_id,
+            channel_type=channel,
+            channel_subject_id=f"im-cloud/{new_short_id()}",
+            channel_chat_type="group",
+        )
+        parts: list[str] = []
+        thread_id = ""
+        failure: str | None = None
+
+        async def receive(frame: dict[str, Any]) -> None:
+            nonlocal thread_id, failure
+            kind = frame.get("type")
+            if kind == "thread":
+                thread_id = str(frame.get("thread_id") or "")
+            elif kind in ("token", "delta"):
+                parts.append(str(frame.get("content") or frame.get("text") or ""))
+            elif kind == "hitl_required":
+                failure = tr("im.bot_needs_input", locale)
+            elif kind == "error":
+                failure = tr("im.bot_failed", locale, reason=str(frame.get("message") or ""))
+
+        await bridge.relay_user_turn(
+            connection_id=ref.connection_id,
+            owner_user_id=user.id,
+            remote_agent_id=ref.remote_agent_id,
+            turn_payload={"text": prompt, "session_key": session_key},
+            on_frame=receive,
+            stop_after_turn=True,
+        )
+        if failure is not None:
+            return BotAnswer(failure)
+        refs = await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
+        return BotAnswer(strip_thinking("".join(parts)).strip() or tr("im.bot_empty", locale), refs)
+
+    async def _cloud_artifacts(
+        self,
+        bridge: BridgeManager,
+        user_id: int,
+        ref: BridgeAgentRef,
+        group_id: str,
+        thread_id: str,
+    ) -> list[GroupArtifact]:
+        if not thread_id:
+            return []
+        base = f"/api/agents/{quote(ref.remote_agent_id, safe='')}"
+
+        async def fetch(path: str, *, query: str = "") -> Any:
+            return await bridge.tunnel_http(
+                connection_id=ref.connection_id,
+                owner_user_id=user_id,
+                method="GET",
+                path=path,
+                query=query,
+            )
+
+        try:
+            history = await fetch(
+                f"{base}/threads/{quote(thread_id, safe='')}/history", query="limit=1"
+            )
+            if not history.is_success:
+                return []
+            data = history.json()
+        except (OctopError, ValueError):
+            return []
+        refs = data.get("artifact_refs") if isinstance(data, dict) else None
+
+        async def download(_agent_id: str, path: str) -> bytes | None:
+            result = await fetch(f"{base}/workspace/download", query=urlencode({"path": path}))
+            content: bytes | None = result.content if result.is_success else None
+            return content
+
+        files = []
+        for item in refs if isinstance(refs, list) else []:
+            path = item.get("path") if isinstance(item, dict) else None
+            if (
+                isinstance(path, str)
+                and item.get("agent_id") == ref.remote_agent_id
+                and not is_sensitive(path)
+                and ".." not in normalize_path(path).split("/")
+            ):
+                files.append((ref.remote_agent_id, path))
+        return await self._artifacts.capture(group_id, files, download)
 
     async def _answer_codex(
         self,

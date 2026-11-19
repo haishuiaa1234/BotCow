@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -16,6 +17,7 @@ from pytest import MonkeyPatch
 
 from octop.config import OpenIMConfig
 from octop.infra.history.projection import message_inputs
+from octop.infra.openim.bots import bot_user_id
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.service import OpenIMService
 from octop.infra.server import OctopServer
@@ -909,3 +911,141 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
         f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}", headers=alice
     )
     assert artifact.status_code == 200 and artifact.content == b"# Reviewed"
+
+
+async def test_collaboration_can_tag_visible_shared_experts_and_rechecks_access(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    owner = await create_user(client, admin, username="owner")
+    viewer = await create_user(client, admin, username="viewer", permissions=["codex_hub"])
+    ids = await _ids(client, viewer)
+    agent_id, _ = await _chat_thread(client, srv, owner)
+    agent_url = f"/api/agents/{agent_id}"
+    assert (
+        await client.patch(agent_url, json={"shared_user_ids": [ids["viewer"]]}, headers=owner)
+    ).status_code == 200
+    agents = (await client.get("/api/agents", headers=viewer)).json()
+    candidates = (await client.get("/api/im/bots?collaboration=true", headers=viewer)).json()
+    assert (
+        {bot["agent_id"] for bot in candidates["agents"]}
+        == {agent["agent_id"] for agent in agents}
+        == {agent_id}
+    )
+    assert (await client.get("/api/im/bots", headers=viewer)).json()["agents"] == []
+    node_id = await _codex_node(client, viewer)
+    discussion = await client.post(
+        "/api/im/discussions",
+        headers=viewer,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node_id,
+            "thread_id": "shared-expert-source",
+            "agent_ids": [agent_id],
+        },
+    )
+    assert discussion.status_code == 200, discussion.text
+    actor_ids = []
+
+    async def stream(message: Any) -> Any:
+        assert message.tenant_id == agent_id
+        assert "Look at this" in message.text and "Earlier question" in message.text
+        actor_ids.append(message.channel_subject.subject_id)
+        yield {"type": "token", "content": "Shared expert reply"}
+
+    assert srv.app_runtime is not None
+    monkeypatch.setattr(srv.app_runtime.gateway.processor, "iter_turn_chunks", stream)
+    dispatch = f"/api/im/discussions/{discussion.json()['discussion_id']}/dispatch"
+    body = {
+        "text": "Look at this",
+        "context": ["viewer: Earlier question"],
+        "bot_user_ids": [bot_user_id("agent", agent_id)],
+    }
+    assert (await client.post(dispatch, json=body, headers=viewer)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 1)
+    assert actor_ids == [str(ids["viewer"])]
+    assert im.messages[0]["content"]["content"] == "@viewer Shared expert reply"
+
+    assert (
+        await client.patch(agent_url, json={"shared_user_ids": []}, headers=owner)
+    ).status_code == 200
+    assert (await client.post(dispatch, json=body, headers=viewer)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 2)
+    assert actor_ids == [str(ids["viewer"])]
+    assert im.messages[1]["content"]["content"] == "@viewer 当前账号无法使用这个专家。"
+
+
+async def test_collaboration_can_tag_connected_cloud_experts(
+    env: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env
+    im = _enable(srv)
+    viewer = await create_user(
+        client, admin, username="viewer", permissions=["codex_hub", "bridge"]
+    )
+    other = await create_user(client, admin, username="other", permissions=["codex_hub"])
+    actor_id = (await _ids(client, viewer))["viewer"]
+    assert srv.app_runtime is not None
+    bridge = srv.app_runtime.bridge_manager
+    assert bridge is not None
+    cloud_id = "bridge:link:remote"
+    link = SimpleNamespace(connection_id="link", owner_user_id=actor_id)
+    monkeypatch.setattr(
+        bridge, "list_visible_connections", lambda uid: [link] if uid == actor_id else []
+    )
+    monkeypatch.setattr(bridge, "connection_public", lambda _link: {"status": "connected"})
+
+    async def experts(connection_id: str, *, owner_user_id: int) -> list[dict[str, Any]]:
+        assert (connection_id, owner_user_id) == ("link", actor_id)
+        return [{"agent_id": cloud_id, "remote_agent_id": "remote", "name": "Cloud expert"}]
+
+    async def relay(**kwargs: Any) -> None:
+        assert (kwargs["connection_id"], kwargs["remote_agent_id"]) == ("link", "remote")
+        assert kwargs["owner_user_id"] == actor_id and kwargs["stop_after_turn"]
+        assert "Look at this" in kwargs["turn_payload"]["text"]
+        await kwargs["on_frame"]({"type": "thread", "thread_id": "cloud-thread"})
+        await kwargs["on_frame"]({"type": "token", "content": "Cloud expert reply"})
+
+    async def tunnel(**kwargs: Any) -> httpx.Response:
+        assert kwargs["owner_user_id"] == actor_id and kwargs["method"] == "GET"
+        if kwargs["path"].endswith("/cloud-thread/history"):
+            return httpx.Response(
+                200, json={"artifact_refs": [{"agent_id": "remote", "path": "report.csv"}]}
+            )
+        assert kwargs["path"] == "/api/agents/remote/workspace/download"
+        assert kwargs["query"] == "path=report.csv"
+        return httpx.Response(200, content=b"cloud,result")
+
+    monkeypatch.setattr(bridge, "list_remote_agents", experts)
+    monkeypatch.setattr(bridge, "relay_user_turn", relay)
+    monkeypatch.setattr(bridge, "tunnel_http", tunnel)
+    route = "/api/im/bots?collaboration=true"
+    [bot] = (await client.get(route, headers=viewer)).json()["agents"]
+    assert (bot["agent_id"], bot["name"]) == (cloud_id, "Cloud expert")
+    assert (await client.get(route, headers=other)).json()["agents"] == []
+    node_id = await _codex_node(client, viewer)
+    group = await client.post(
+        "/api/im/discussions",
+        headers=viewer,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node_id,
+            "thread_id": "cloud-source",
+            "agent_ids": [cloud_id],
+        },
+    )
+    assert group.status_code == 200, group.text
+    response = await client.post(
+        f"/api/im/discussions/{group.json()['discussion_id']}/dispatch",
+        headers=viewer,
+        json={"text": "Look at this", "bot_user_ids": [bot["im_user_id"]]},
+    )
+    assert response.status_code == 202, response.text
+    await _wait_for(lambda: bool(im.messages))
+    assert im.messages[0]["content"]["content"] == "@viewer Cloud expert reply"
+    [file] = json.loads(im.messages[0]["ex"])["group_artifacts"]
+    artifact = await client.get(
+        f"/api/im/groups/{group.json()['group_id']}/artifacts/{file['id']}", headers=viewer
+    )
+    assert artifact.content == b"cloud,result"

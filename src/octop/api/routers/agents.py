@@ -297,17 +297,7 @@ def list_agents(
 
     assert server.app_runtime is not None
     registry = server.app_runtime.agent_registry
-    if scope == "all":
-        rows = registry.list_rows()
-    else:
-        owned = registry.list_agents(user.id)
-        shared = server.services.agent_repo.list_shared(
-            exclude_user_id=user.id,
-            user_id=user.id,
-            role_id=user.role,
-            viewer_user_id=None if user.is_admin else user.id,
-        )
-        rows = list({row.agent_id: row for row in [*shared, *owned]}.values())
+    rows = registry.list_rows() if scope == "all" else registry.list_visible_agents(user)
     if not rows:
         return []
 

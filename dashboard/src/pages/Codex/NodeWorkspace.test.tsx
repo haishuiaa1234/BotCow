@@ -1419,6 +1419,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     im.bots.mockResolvedValue({
       agents: [
         { agent_id: "a2", name: "Review agent", im_user_id: "octop_agent_a2" },
+        ...Array.from({ length: 12 }, (_, i) => ({
+          agent_id: `expert${i}`,
+          im_user_id: `octop_agent_expert${i}`,
+          name: `Visible specialist ${i}`,
+        })),
         {
           agent_id: "t2",
           name: "QA squad",
@@ -1450,6 +1455,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(
         await screen.findByRole("option", { name: /Review agent/ }),
       ).toBeVisible();
+      expect(im.bots).toHaveBeenCalledWith(true);
+      expect(screen.getByText("Visible specialist 11")).toBeVisible();
       expect(
         await screen.findByRole("option", { name: /Build server/ }),
       ).toBeVisible();
@@ -1461,9 +1468,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       fireEvent.mouseDown(
         await screen.findByRole("option", { name: /Xiaolin/ }),
       );
-      typeInBox("check the tests @review");
+      typeInBox("check the tests @11");
       fireEvent.mouseDown(
-        await screen.findByRole("option", { name: /Review agent/ }),
+        await screen.findByRole("option", { name: /Visible specialist 11/ }),
       );
       typeInBox("check the tests @teams");
       fireEvent.mouseDown(
@@ -1486,7 +1493,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         node_id: "n1",
         member_user_ids: [7],
         node_ids: ["n2"],
-        agent_ids: ["a2", "t2"],
+        agent_ids: ["expert11", "t2"],
       });
       await waitFor(() =>
         expect(im.dispatchCollaboration).toHaveBeenCalledWith(
@@ -1494,7 +1501,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
           expect.objectContaining({
             user_ids: [7],
             bot_user_ids: [
-              "octop_agent_a2",
+              "octop_agent_expert11",
               "octop_agent_t2",
               "octop_codex_n2",
             ],

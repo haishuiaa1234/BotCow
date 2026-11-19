@@ -153,7 +153,7 @@ async def im_create_group(
 ) -> GroupOut:
     req = body.requirement
     bots_svc = _bots(server)
-    bots = await asyncio.to_thread(bots_svc.resolve, user, body.agent_ids, body.node_ids)
+    bots = await bots_svc.resolve(user, body.agent_ids, body.node_ids)
     bot_ids = await bots_svc.register(bots)
     out = await server.openim().create_group(
         user,
@@ -273,7 +273,9 @@ async def start_discussion(
     server: Any = Depends(get_server),
 ) -> DiscussionOut:
     bots_svc = _bots(server)
-    bots = await asyncio.to_thread(bots_svc.resolve, user, body.agent_ids, body.node_ids)
+    bots = await bots_svc.resolve(
+        user, body.agent_ids, body.node_ids, collaboration=body.kind == "codex_collaboration"
+    )
     out = await _discussions(server).start(
         user,
         bot_im_ids=await bots_svc.register(bots),
@@ -336,6 +338,8 @@ def _bots(server: Any) -> GroupBotService:
         threads=gateway.thread_registry,
         relay=server.codex_relay,
         artifacts=_artifacts(server),
+        processor=gateway.processor,
+        bridge=server.app_runtime.bridge_manager,
     )
     gateway.processor.teams.set_result_listener(bots.publish_team_result)
     return bots
@@ -457,8 +461,11 @@ async def dispatch_collaboration(
 async def bot_candidates(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
+    collaboration: bool = Query(
+        default=False, description="Include experts visible to the caller in Codex collaboration"
+    ),
 ) -> BotCandidatesOut:
-    out = await asyncio.to_thread(_bots(server).candidates, user)
+    out = await _bots(server).candidates(user, collaboration=collaboration)
     return BotCandidatesOut.model_validate(out)
 
 
@@ -476,7 +483,7 @@ async def add_group_bots(
     server: Any = Depends(get_server),
 ) -> AskOut:
     svc = _bots(server)
-    bots = await asyncio.to_thread(svc.resolve, user, body.agent_ids, body.node_ids)
+    bots = await svc.resolve(user, body.agent_ids, body.node_ids)
     await svc.add(user, group_id, bots)
     return AskOut()
 

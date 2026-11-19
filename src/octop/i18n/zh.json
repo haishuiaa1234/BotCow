@@ -1256,6 +1256,7 @@
     "bot_thread_title": "工作群讨论",
     "bot_failed": "处理失败：{reason}",
     "bot_unavailable": "这个专家已不可用（拉它进群的人已不再拥有它）。",
+    "bot_expert_no_access": "当前账号无法使用这个专家。",
     "bot_needs_input": "这个任务需要人工确认，请到专家对话里继续。",
     "bot_empty": "（没有生成回复）",
     "bot_no_access": "你没有这台 Codex 镜像的操作权限，无法让它执行。",

@@ -175,7 +175,10 @@ async def test_require_live_session_waits_for_outbound_supervisor() -> None:
 
 
 @pytest.mark.asyncio
-async def test_relay_user_turn_closes_generating_when_peer_stops_at_done() -> None:
+@pytest.mark.parametrize("stop_after_turn", [False, True])
+async def test_relay_user_turn_finishes_for_legacy_and_one_turn_callers(
+    stop_after_turn: bool,
+) -> None:
     from octop.infra.bridge.manager import BridgeManager
     from octop.infra.db.repos.bridge_connections import BridgeConnectionRow
 
@@ -208,7 +211,10 @@ async def test_relay_user_turn_closes_generating_when_peer_stops_at_done() -> No
     sess = BridgeSession(connection_id="cid1", send_text=AsyncMock())
     mgr._sessions["cid1"] = sess
 
+    sent: list[str] = []
+
     async def send_json(payload: dict[str, Any]) -> None:
+        sent.append(str(payload["type"]))
         if payload.get("type") != "turn.start":
             return
         request_id = str(payload["request_id"])
@@ -227,7 +233,10 @@ async def test_relay_user_turn_closes_generating_when_peer_stops_at_done() -> No
                 "frame": {"type": "done"},
             }
         )
-        await queue.put({"type": "turn.end", "request_id": request_id})
+        if stop_after_turn:
+            await queue.put({"type": "turn.chunk", "frame": {"type": "turn.ended"}})
+        else:
+            await queue.put({"type": "turn.end", "request_id": request_id})
 
     sess.send_json = send_json  # type: ignore[method-assign]
     frames: list[dict[str, Any]] = []
@@ -241,8 +250,10 @@ async def test_relay_user_turn_closes_generating_when_peer_stops_at_done() -> No
         remote_agent_id="agent",
         turn_payload={"text": "hi"},
         on_frame=on_frame,
+        stop_after_turn=stop_after_turn,
     )
     assert [frame["type"] for frame in frames] == ["turn.started", "done", "turn.ended"]
+    assert sent == (["turn.start", "turn.unlisten"] if stop_after_turn else ["turn.start"])
 
 
 @pytest.mark.asyncio
