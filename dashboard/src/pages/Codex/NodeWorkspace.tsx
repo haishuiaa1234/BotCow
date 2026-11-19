@@ -1527,6 +1527,19 @@ export default function NodeWorkspace({
             });
           })()}
         </Spin>
+        {canOperate && !threadId && items.length === 0 && !itemsLoading && (
+          <div className={styles.draftProject}>
+            <WorkingDirectoryPicker
+              session={session}
+              roots={directoryRoots}
+              ownerHost={isOwner ? node : null}
+              canDeleteDirectories={canDeleteDirectories}
+              value={cwd}
+              onChange={setCwd}
+              disabled={!socketOpen || sending}
+            />
+          </div>
+        )}
         {visibleRequests.map((req) => (
           <RequestCard
             key={req.request_id}
@@ -1547,13 +1560,12 @@ export default function NodeWorkspace({
       {canOperate && (
         <div className={styles.composer}>
           {!threadId && (
-            <WorkingDirectoryPicker
-              session={session}
-              roots={directoryRoots}
-              ownerHost={isOwner ? node : null}
-              canDeleteDirectories={canDeleteDirectories}
+            <Input
+              size="small"
               value={cwd}
-              onChange={setCwd}
+              onChange={(event) => setCwd(event.target.value)}
+              placeholder={t("codexHub.thread.cwdPlaceholder")}
+              aria-label={t("codexHub.directory.label")}
               disabled={!socketOpen || sending}
             />
           )}

@@ -8172,7 +8172,6 @@
       "up": "返回上一级",
       "create": "新建文件夹",
       "name": "文件夹名称",
-      "browseLocal": "打开系统选择器",
       "confirmDelete": "删除「{{name}}」？",
       "confirmDeleteDetail": "空文件夹将被永久删除。",
       "createFailed": "无法新建文件夹",

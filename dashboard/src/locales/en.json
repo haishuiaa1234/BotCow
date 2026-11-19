@@ -8172,7 +8172,6 @@
       "up": "Go up one level",
       "create": "New folder",
       "name": "Folder name",
-      "browseLocal": "Open system picker",
       "confirmDelete": "Delete ‘{{name}}’?",
       "confirmDeleteDetail": "The folder will be permanently deleted if it is empty.",
       "createFailed": "Could not create the folder",

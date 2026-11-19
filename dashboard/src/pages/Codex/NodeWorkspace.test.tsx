@@ -486,18 +486,16 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     await waitFor(() => expect(choose).toBeEnabled());
 
-    fireEvent.click(choose);
-    const picker = within(await screen.findByRole("dialog"));
-    const browseLocal = await picker.findByRole("button", {
-      name: "codexHub.directory.browseLocal",
-    });
-    await act(async () => fireEvent.click(browseLocal));
     const cwd = screen.getByRole("textbox", {
       name: "codexHub.directory.label",
     });
-    expect(cwd).toHaveValue("");
+    fireEvent.change(cwd, { target: { value: "D:\\previous" } });
+    await act(async () => fireEvent.click(choose));
+    expect(openDirectoryPicker).toHaveBeenCalledTimes(1);
+    expect(cwd).toHaveValue("D:\\previous");
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    await act(async () => fireEvent.click(browseLocal));
+    await act(async () => fireEvent.click(choose));
     expect(openDirectoryPicker).toHaveBeenCalledTimes(2);
     expect(cwd).toHaveValue("D:\\source\\my project");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -516,6 +514,35 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         cwd: "D:\\source\\my project",
       }),
     );
+  });
+
+  it("uses the machine folder browser for a different desktop host", async () => {
+    isOwner = true;
+    workspaceRoots = ["D:\\shared"];
+    const openDirectoryPicker = vi.fn();
+    vi.stubGlobal("octopDesktop", {
+      getPlatformInfo: async () => ({ platform: "win32", hostname: "LOCAL" }),
+      openDirectoryPicker,
+    });
+    render(
+      <NodeWorkspace
+        node={{ ...node, hostname: "remote", platform: "Windows AMD64" }}
+      />,
+    );
+    const choose = screen.getByRole("button", {
+      name: "codexHub.project.create",
+    });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    const picker = within(await screen.findByRole("dialog"));
+    fireEvent.click(picker.getByRole("button", { name: "D:\\shared" }));
+    fireEvent.click(
+      picker.getByRole("button", { name: "codexHub.directory.use" }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+    ).toHaveValue("D:\\shared");
+    expect(openDirectoryPicker).not.toHaveBeenCalled();
   });
 
   it("starts a new project conversation in the selected machine folder", async () => {

@@ -47,7 +47,6 @@ export default function WorkingDirectoryPicker({
 }) {
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
-  const [canPickNative, setCanPickNative] = useState(false);
   // Null is a closed dialog; an empty stack shows the available roots.
   const [stack, setStack] = useState<string[] | null>(null);
   const [listing, setListing] = useState<{
@@ -65,30 +64,6 @@ export default function WorkingDirectoryPicker({
   const [revision, setRevision] = useState(0);
   const path = stack?.at(-1);
   const open = stack !== null && !disabled;
-
-  useEffect(() => {
-    const desktop = getDesktopBridge();
-    if (!open || !desktop || !ownerHost?.hostname || !ownerHost.platform) {
-      return;
-    }
-    const hostname = ownerHost.hostname.toLowerCase();
-    const system = ownerHost.platform.split(" ", 1)[0].toLowerCase();
-    let cancelled = false;
-    void desktop.getPlatformInfo().then(
-      (local) => {
-        if (!cancelled) {
-          setCanPickNative(
-            local.hostname?.toLowerCase() === hostname &&
-              CONNECTOR_SYSTEM[local.platform] === system,
-          );
-        }
-      },
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [open, ownerHost?.hostname, ownerHost?.platform]);
 
   useEffect(() => {
     if (!session || !path || disabled) return;
@@ -138,21 +113,30 @@ export default function WorkingDirectoryPicker({
     setStack(next);
   };
 
-  const openNativePicker = async () => {
+  const openPicker = async () => {
+    const start = value.trim();
     const desktop = getDesktopBridge();
-    if (!desktop) return;
-    setPicking(true);
-    try {
-      const picked = await desktop.openDirectoryPicker();
-      if (picked) {
-        onChange(picked);
-        navigate(null);
+    if (desktop && ownerHost?.hostname && ownerHost.platform) {
+      setPicking(true);
+      try {
+        const local = await desktop.getPlatformInfo().catch(() => null);
+        const system = ownerHost.platform.split(" ", 1)[0].toLowerCase();
+        if (
+          local &&
+          local.hostname?.toLowerCase() === ownerHost.hostname.toLowerCase() &&
+          CONNECTOR_SYSTEM[local.platform] === system
+        ) {
+          const picked = await desktop.openDirectoryPicker();
+          if (picked) onChange(picked);
+          return;
+        }
+      } catch {
+        message.error(t("codexHub.directory.nativeFailed"));
+      } finally {
+        setPicking(false);
       }
-    } catch {
-      message.error(t("codexHub.directory.nativeFailed"));
-    } finally {
-      setPicking(false);
     }
+    navigate(start ? [start] : []);
   };
 
   const goUp = () => {
@@ -213,38 +197,26 @@ export default function WorkingDirectoryPicker({
 
   return (
     <>
-      <Space.Compact block size="small">
-        <Button
-          icon={<FolderPlus size={14} />}
-          disabled={disabled || !session}
-          onClick={() => {
-            const start = value.trim();
-            setCanPickNative(false);
-            navigate(start ? [start] : []);
-          }}
-        >
-          {t("codexHub.project.create")}
-        </Button>
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={t("codexHub.thread.cwdPlaceholder")}
-          aria-label={t("codexHub.directory.label")}
-          disabled={disabled}
-        />
-      </Space.Compact>
+      <Button
+        icon={<FolderOpen size={16} />}
+        disabled={disabled || !session}
+        loading={picking}
+        onClick={() => void openPicker()}
+      >
+        {t("codexHub.project.create")}
+      </Button>
       <Modal
         open={open}
         title={t("codexHub.directory.choose")}
         okText={t("codexHub.directory.use")}
         cancelText={t("common.cancel")}
         okButtonProps={{
-          disabled: !usablePath || busy || picking || newName !== null,
+          disabled: !usablePath || busy || newName !== null,
         }}
-        cancelButtonProps={{ disabled: busy || picking }}
-        maskClosable={!busy && !picking}
-        keyboard={!busy && !picking}
-        closable={!busy && !picking}
+        cancelButtonProps={{ disabled: busy }}
+        maskClosable={!busy}
+        keyboard={!busy}
+        closable={!busy}
         onOk={() => {
           if (!usablePath || busy) return;
           onChange(usablePath);
@@ -258,14 +230,14 @@ export default function WorkingDirectoryPicker({
               icon={<ArrowUp size={14} />}
               aria-label={t("codexHub.directory.up")}
               title={t("codexHub.directory.up")}
-              disabled={busy || picking}
+              disabled={busy}
               onClick={goUp}
             />
           )}
           {ownerHost && (
             <Button
               icon={<FolderPlus size={14} />}
-              disabled={!canCreate || busy || picking || newName !== null}
+              disabled={!canCreate || busy || newName !== null}
               onClick={() => {
                 setNewName("");
                 setActionError(null);
@@ -283,7 +255,7 @@ export default function WorkingDirectoryPicker({
               okText={t("common.delete")}
               cancelText={t("common.cancel")}
               okButtonProps={{ danger: true }}
-              disabled={!deleteTarget || busy || picking || newName !== null}
+              disabled={!deleteTarget || busy || newName !== null}
               onConfirm={() =>
                 deleteTarget &&
                 changeFolder("octop/removeDirectory", deleteTarget.path)
@@ -292,21 +264,11 @@ export default function WorkingDirectoryPicker({
               <Button
                 danger
                 icon={<Trash2 size={14} />}
-                disabled={!deleteTarget || busy || picking || newName !== null}
+                disabled={!deleteTarget || busy || newName !== null}
               >
                 {t("common.delete")}
               </Button>
             </Popconfirm>
-          )}
-          {canPickNative && (
-            <Button
-              icon={<FolderOpen size={14} />}
-              disabled={busy}
-              loading={picking}
-              onClick={() => void openNativePicker()}
-            >
-              {t("codexHub.directory.browseLocal")}
-            </Button>
           )}
         </Space>
         {path && (
@@ -364,7 +326,7 @@ export default function WorkingDirectoryPicker({
                 block
                 icon={<Folder size={14} />}
                 aria-pressed={selected?.path === folder.path}
-                disabled={busy || picking}
+                disabled={busy}
                 onClick={() => setSelectedPath(folder.path)}
                 onDoubleClick={() => navigate([...(stack ?? []), folder.path])}
                 onKeyDown={(event) => {
