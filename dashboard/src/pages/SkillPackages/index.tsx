@@ -224,12 +224,13 @@ export default function SkillPackagesPage() {
   const loadDetail = useCallback(
     async (packageId: string) => {
       const requestId = detailRequestGate.current.begin();
+      setSelectedId(packageId);
+      setSelected((current) => (current?.id === packageId ? current : null));
       setDetailLoading(true);
       try {
         const detail = await skillPackagesApi.get(packageId);
         if (detailRequestGate.current.isCurrent(requestId)) {
           setSelected(detail);
-          setSelectedId(detail.id);
         }
       } catch (error) {
         if (!detailRequestGate.current.isCurrent(requestId)) {
@@ -237,7 +238,6 @@ export default function SkillPackagesPage() {
         }
         if (isNotFoundApiError(error)) {
           setSelected(null);
-          setSelectedId(null);
           return;
         }
         message.error(apiErrorMessage(error, t("skillPackages.loadFailed"), t));
@@ -288,8 +288,10 @@ export default function SkillPackagesPage() {
   };
 
   const selectPackage = (item: SkillPackage) => {
-    if (item.id !== selectedId) {
-      setSelectedId(item.id);
+    if (
+      item.id !== selectedId ||
+      (!detailLoading && item.id !== selected?.id)
+    ) {
       void loadDetail(item.id);
     }
     if (isMobile) setMobilePane("detail");
@@ -403,18 +405,16 @@ export default function SkillPackagesPage() {
   const deletePackage = async (item: SkillPackage) => {
     const deletedId = item.id;
     const deletingSelected = deletedId === selectedId;
-    if (deletingSelected) {
-      detailRequestGate.current.begin();
-      setSelected(null);
-      setSelectedId(null);
-      setDetailLoading(false);
-    }
     try {
       await skillPackagesApi.delete(deletedId);
       const rows = await skillPackagesApi.list();
       setPackages(rows);
       initialLoadDone.current = true;
       if (deletingSelected) {
+        detailRequestGate.current.begin();
+        setSelected(null);
+        setSelectedId(null);
+        setDetailLoading(false);
         if (isMobile) {
           setMobilePane("list");
         } else if (rows.length > 0) {
@@ -923,6 +923,23 @@ export default function SkillPackagesPage() {
                     icon={<OctopEmptyMascot />}
                     title={t("skillPackages.selectPackageTitle")}
                     description={t("skillPackages.selectPackageDesc")}
+                    primaryAction={
+                      selectedId
+                        ? {
+                            label: t("common.retry"),
+                            onClick: () => void loadDetail(selectedId),
+                          }
+                        : undefined
+                    }
+                    secondaryAction={
+                      isMobile
+                        ? {
+                            label: t("skillPackages.backToList"),
+                            onClick: () => setMobilePane("list"),
+                            type: "default",
+                          }
+                        : undefined
+                    }
                     steps={[
                       {
                         label: t("skillPackages.selectPackageStepPick"),
