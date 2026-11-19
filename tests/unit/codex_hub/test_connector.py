@@ -218,6 +218,27 @@ async def test_connector_relays_and_enforces_roots(tmp_path: Path) -> None:
             await rpc({"id": "h2c", "method": "command/exec", "params": {"cwd": str(root.parent)}})
             assert (await next_rpc())["error"]["code"] == -32602
 
+            folder = root / "folder"
+            folder.mkdir()
+            file = folder / "keep.txt"
+            file.write_text("keep", encoding="utf-8")
+            for protected in (root.parent, root, folder, file):
+                await rpc(
+                    {
+                        "id": "remove",
+                        "method": "octop/removeDirectory",
+                        "params": {"path": str(protected)},
+                    }
+                )
+                assert (await next_rpc())["error"]["code"] == -32602
+            assert file.read_text(encoding="utf-8") == "keep"
+            file.unlink()
+            await rpc(
+                {"id": "remove", "method": "octop/removeDirectory", "params": {"path": str(folder)}}
+            )
+            assert await next_rpc() == {"id": "remove", "result": {}}
+            assert not folder.exists()
+
             # … and a missing cwd defaults to the first root.
             await rpc({"id": "h3", "method": "thread/start", "params": {}})
             assert (await next_rpc())["result"]["thread"]["cwd"] == str(root)

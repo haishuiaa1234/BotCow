@@ -67,6 +67,7 @@ OWNER_METHODS = frozenset(
     {
         "fs/writeFile",
         "fs/createDirectory",
+        "octop/removeDirectory",
         "process/spawn",
         "process/writeStdin",
         "process/resizePty",

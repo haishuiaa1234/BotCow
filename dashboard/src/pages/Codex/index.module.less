@@ -446,14 +446,33 @@
   gap: 6px;
 }
 
+.directoryToolbar,
+.directoryCreate {
+  margin-bottom: 8px;
+}
+
+.directoryPath {
+  display: block;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
 .directoryList {
   max-height: min(360px, 45vh);
   overflow: auto;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  padding: 4px;
 
   :global(.ant-btn) {
     justify-content: flex-start;
     width: max-content;
     min-width: 100%;
+
+    &[aria-pressed="true"] {
+      background: var(--fn-bg-hover);
+      border-color: var(--fn-border-focus);
+    }
   }
 }
 

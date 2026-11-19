@@ -366,6 +366,7 @@ export default function NodeWorkspace({
   const [online, setOnline] = useState(node.online);
   const [access, setAccess] = useState<CodexNodeAccess>(node.access);
   const [isOwner, setIsOwner] = useState(false);
+  const [canDeleteDirectories, setCanDeleteDirectories] = useState(false);
   const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
   const [session, setSession] = useState<CodexNodeSession | null>(null);
   const { pages: projectPages, load: loadProjects } =
@@ -450,6 +451,7 @@ export default function NodeWorkspace({
     if (frame.op === "hello" || frame.op === "node") {
       setOnline(frame.online);
       setRequests(frame.requests ?? []);
+      setCanDeleteDirectories(Number(frame.info?.connector) >= 7);
       const roots = frame.info?.workspace_roots;
       setWorkspaceRoots(
         Array.isArray(roots)
@@ -1578,7 +1580,8 @@ export default function NodeWorkspace({
             <WorkingDirectoryPicker
               session={session}
               roots={directoryRoots}
-              nativeHost={isOwner ? node : null}
+              ownerHost={isOwner ? node : null}
+              canDeleteDirectories={canDeleteDirectories}
               value={cwd}
               onChange={setCwd}
               disabled={!socketOpen || sending}

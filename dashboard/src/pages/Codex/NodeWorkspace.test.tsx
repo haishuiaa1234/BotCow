@@ -7,10 +7,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  CodexNode,
-  CodexSessionFrame,
-  CodexShareLookup,
+import {
+  CodexNodeSession,
+  type CodexNode,
+  type CodexSessionFrame,
+  type CodexShareLookup,
 } from "../../api/modules/codexHub";
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -99,7 +100,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           onFrame({
             op: "hello",
             online: true,
-            info: { workspace_roots: workspaceRoots },
+            info: { workspace_roots: workspaceRoots, connector: "7" },
             requests: [],
             access: "operate",
             is_node_owner: isOwner,
@@ -291,11 +292,30 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           };
         }
         if (method === "fs/readDirectory") {
+          const created = calls.filter(
+            (call) =>
+              call.method === "fs/createDirectory" &&
+              call.params.path === `${params.path}\\New project`,
+          ).length;
+          const removed = calls.filter(
+            (call) =>
+              call.method === "octop/removeDirectory" &&
+              call.params.path === `${params.path}\\New project`,
+          ).length;
           return {
             entries: [
               { fileName: ".git", isDirectory: true, isFile: false },
               { fileName: "src", isDirectory: true, isFile: false },
               { fileName: "README.md", isDirectory: false, isFile: true },
+              ...(created > removed
+                ? [
+                    {
+                      fileName: "New project",
+                      isDirectory: true,
+                      isFile: false,
+                    },
+                  ]
+                : []),
             ],
           };
         }
@@ -380,6 +400,7 @@ import NodeWorkspace, {
   AUTO_REFRESH_MS,
   workspaceLabel,
 } from "./NodeWorkspace";
+import WorkingDirectoryPicker from "./WorkingDirectoryPicker";
 
 const node: CodexNode = {
   node_id: "n1",
@@ -459,13 +480,18 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     await waitFor(() => expect(choose).toBeEnabled());
 
-    await act(async () => fireEvent.click(choose));
+    fireEvent.click(choose);
+    const picker = within(await screen.findByRole("dialog"));
+    const browseLocal = await picker.findByRole("button", {
+      name: "codexHub.directory.browseLocal",
+    });
+    await act(async () => fireEvent.click(browseLocal));
     const cwd = screen.getByRole("textbox", {
       name: "codexHub.directory.label",
     });
     expect(cwd).toHaveValue("");
 
-    await act(async () => fireEvent.click(choose));
+    await act(async () => fireEvent.click(browseLocal));
     expect(openDirectoryPicker).toHaveBeenCalledTimes(2);
     expect(cwd).toHaveValue("D:\\source\\my project");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -495,10 +521,19 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await waitFor(() => expect(choose).toBeEnabled());
     fireEvent.click(choose);
     const picker = within(await screen.findByRole("dialog"));
-    fireEvent.click(picker.getByRole("button", { name: "D:\\shared" }));
+    fireEvent.doubleClick(picker.getByRole("button", { name: "D:\\shared" }));
     const src = await picker.findByRole("button", { name: "src" });
     expect(picker.queryByText("README.md")).toBeNull();
+    expect(
+      picker.queryByRole("button", { name: "codexHub.directory.create" }),
+    ).toBeNull();
+    expect(picker.queryByRole("button", { name: "common.delete" })).toBeNull();
     fireEvent.click(src);
+    expect(src).toHaveAttribute("aria-pressed", "true");
+    expect(
+      calls.filter(({ method }) => method === "fs/readDirectory"),
+    ).toHaveLength(1);
+    fireEvent.doubleClick(src);
     const useFolder = picker.getByRole("button", {
       name: "codexHub.directory.use",
     });
@@ -540,6 +575,75 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toEqual({ cwd: "D:\\shared\\src" });
     expect(choose).not.toBeInTheDocument();
   });
+
+  it("lets the machine owner create, select and confirm removal of a project folder", async () => {
+    const session = new CodexNodeSession(node.node_id, vi.fn(), vi.fn());
+    render(
+      <WorkingDirectoryPicker
+        session={session}
+        roots={["D:\\shared"]}
+        ownerHost={node}
+        canDeleteDirectories
+        value={"D:\\shared"}
+        onChange={vi.fn()}
+        disabled={false}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "codexHub.project.create" }),
+    );
+    const picker = within(await screen.findByRole("dialog"));
+    await picker.findByRole("button", { name: "src" });
+    fireEvent.click(
+      picker.getByRole("button", { name: "codexHub.directory.create" }),
+    );
+    const name = picker.getByRole("textbox", {
+      name: "codexHub.directory.name",
+    });
+    fireEvent.change(name, { target: { value: "../elsewhere" } });
+    expect(
+      picker.getByRole("button", { name: "common.create" }),
+    ).toBeDisabled();
+    fireEvent.change(name, { target: { value: "New project" } });
+    fireEvent.click(picker.getByRole("button", { name: "common.create" }));
+    expect(
+      await picker.findByRole("button", { name: "New project" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      calls.find(({ method }) => method === "fs/createDirectory")?.params,
+    ).toEqual({
+      path: "D:\\shared\\New project",
+      recursive: false,
+    });
+
+    fireEvent.click(picker.getByRole("button", { name: "common.delete" }));
+    await screen.findByText("codexHub.directory.confirmDelete");
+    const cancel = screen
+      .getAllByRole("button", { name: "common.cancel" })
+      .at(-1)!;
+    fireEvent.click(cancel);
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "common.cancel" }),
+      ).toHaveLength(1),
+    );
+    expect(calls.some(({ method }) => method === "octop/removeDirectory")).toBe(
+      false,
+    );
+    fireEvent.click(picker.getByRole("button", { name: "common.delete" }));
+    await screen.findByText("codexHub.directory.confirmDelete");
+    const confirm = screen
+      .getAllByRole("button", { name: "common.delete" })
+      .at(-1)!;
+    fireEvent.click(confirm);
+    await waitFor(() => {
+      expect(picker.queryByRole("button", { name: "New project" })).toBeNull();
+      expect(picker.getByRole("button", { name: "src" })).toBeInTheDocument();
+    });
+    expect(
+      calls.find(({ method }) => method === "octop/removeDirectory")?.params,
+    ).toEqual({ path: "D:\\shared\\New project" });
+  }, 40_000);
 
   it("opens a thread just forked from a shared session without reading it", async () => {
     isOwner = true;

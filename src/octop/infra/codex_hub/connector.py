@@ -44,7 +44,8 @@ logger = logging.getLogger(__name__)
 # 4: with workspace roots, read-only file calls also reach known thread directories.
 # 5: verbatim (``\\?\D:\...``) Windows paths compare like plain ones.
 # 6: exact-file read grants for thread citations validated by the hub.
-CONNECTOR_VERSION = "6"
+# 7: remove empty directories from the project folder picker.
+CONNECTOR_VERSION = "7"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -57,8 +58,16 @@ _CWD_METHODS = frozenset(
 )
 # cwd defaults to the first workspace root when omitted.
 _CWD_DEFAULT_METHODS = frozenset({"thread/start", "command/exec", "process/spawn"})
+_REMOVE_DIRECTORY = "octop/removeDirectory"
 _PATH_METHODS = frozenset(
-    {"fs/readDirectory", "fs/readFile", "fs/getMetadata", "fs/writeFile", "fs/createDirectory"}
+    {
+        "fs/readDirectory",
+        "fs/readFile",
+        "fs/getMetadata",
+        "fs/writeFile",
+        "fs/createDirectory",
+        _REMOVE_DIRECTORY,
+    }
 )
 # File calls that only read: also allowed inside known thread directories.
 _READ_PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata"})
@@ -216,6 +225,22 @@ def _normalize_message_paths(msg: dict[str, Any]) -> None:
             ]
     elif method in _CWD_METHODS and isinstance(params.get("cwd"), str):
         params["cwd"] = _local_path(params["cwd"])
+
+
+def _remove_empty_directory(path: object, roots: Sequence[Path]) -> None:
+    if not isinstance(path, str):
+        raise ValueError("an absolute directory path is required")
+    target = Path(path)
+    if not target.is_absolute():
+        raise ValueError("an absolute directory path is required")
+    resolved = target.resolve(strict=True)
+    if resolved == resolved.parent or resolved in roots:
+        raise ValueError("a workspace or filesystem root cannot be removed")
+    if roots and not any(root in resolved.parents for root in roots):
+        raise ValueError("directory is outside allowed workspace roots")
+    if target.is_symlink() or target.is_junction():
+        raise ValueError("directory links cannot be removed")
+    resolved.rmdir()
 
 
 class AppServerProcess:
@@ -427,6 +452,18 @@ class CodexConnector:
         rejection = self._check_cwd(msg)
         if rejection is not None:
             await self._to_hub(rejection)
+            return
+        if msg.get("method") == _REMOVE_DIRECTORY:
+            reply: dict[str, Any] = {"id": msg.get("id")}
+            try:
+                await asyncio.to_thread(
+                    _remove_empty_directory, msg["params"].get("path"), self._roots
+                )
+            except (OSError, RuntimeError, ValueError) as exc:
+                reply["error"] = {"code": -32602, "message": str(exc)}
+            else:
+                reply["result"] = {}
+            await self._to_hub(reply)
             return
         await self._app.send(msg)
 
