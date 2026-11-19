@@ -28,6 +28,19 @@ const conv = (patch: Partial<ConversationItem>) =>
   }) as ConversationItem;
 
 describe("imMessages", () => {
+  it("matches full collaboration mentions without matching email or longer names", () => {
+    const picks = new Map([
+      ["Build", "machine1"],
+      ["Build (machine2)", "machine2"],
+    ]);
+    const text = "qa@Build.example @Build-other @Build (machine2), @Build";
+    const result = encodeMentions(text, picks, true);
+    expect(result.text).toBe(
+      "qa@Build.example @Build-other @machine2, @machine1",
+    );
+    expect(result.atUserIDList).toEqual(["machine2", "machine1"]);
+  });
+
   it("encodes picked names as OpenIM user ids", () => {
     const picked = new Map([
       ["张三", "octop_2"],

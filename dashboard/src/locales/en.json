@@ -8356,6 +8356,15 @@
       "empty": "No projects yet. Projects you create in the Codex app show up here; other sessions are under Recent sessions.",
       "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
+    "collaboration": {
+      "title": "Collaborate",
+      "confirm": "Confirm participants",
+      "open": "Open collaboration",
+      "back": "Back to Codex conversation",
+      "quote": "Quote reply",
+      "execution": "View execution",
+      "textOnly": "Remove attachments before moving this draft to collaboration."
+    },
     "composer": {
       "send": "Send",
       "steer": "Send now: Codex will take this into account in the current turn",

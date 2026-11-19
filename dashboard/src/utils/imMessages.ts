@@ -114,10 +114,32 @@ export interface EncodedMentions {
 export function encodeMentions(
   text: string,
   picked: ReadonlyMap<string, string>,
+  exact = false,
 ): EncodedMentions {
   const atUsersInfo: AtUserInfo[] = [];
   let out = text;
   const names = [...picked.keys()].sort((a, b) => b.length - a.length);
+  if (exact && names.length > 0) {
+    const alternation = names
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("|");
+    const tokens = new RegExp(
+      `(^|\\s)@(${alternation})(?=$|\\s|[,!?;:，。！？；：])`,
+      "g",
+    );
+    out = text.replace(tokens, (_token, prefix: string, name: string) => {
+      const id = picked.get(name) as string;
+      if (!atUsersInfo.some((u) => u.atUserID === id)) {
+        atUsersInfo.push({ atUserID: id, groupNickname: name });
+      }
+      return `${prefix}@${id}`;
+    });
+    return {
+      text: out,
+      atUserIDList: atUsersInfo.map((u) => u.atUserID),
+      atUsersInfo,
+    };
+  }
   for (const name of names) {
     const token = `@${name}`;
     if (!out.includes(token)) continue;

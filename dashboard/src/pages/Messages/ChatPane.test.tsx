@@ -102,6 +102,56 @@ describe("ChatPane transcript link", () => {
     expect(await screen.findByText(/查看原对话/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
   });
+
+  it("does not expose the private transcript from a Codex collaboration", async () => {
+    api.discussionByGroup.mockResolvedValue({
+      discussion_id: "d1",
+      kind: "codex_collaboration",
+    });
+    render(<ChatPane conversation={conversation} selfID="octop_2" />);
+    expect(await screen.findByText(/查看原对话/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
+  });
+
+  it("opens machine execution and quotes the reply without adding a mention", async () => {
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: {
+        messageList: [
+          {
+            ...kickoff,
+            sendID: "octop_codex_n1",
+            senderNickname: "Machine",
+            textElem: { content: "@Machine Results" },
+            ex: JSON.stringify({
+              codex_execution: { team: "team-1", node: "n1", thread: "job-1" },
+            }),
+          },
+        ],
+        isEnd: true,
+      },
+    });
+    render(
+      <ChatPane
+        conversation={conversation}
+        selfID="octop_2"
+        docked
+        collaboration
+      />,
+    );
+    expect(
+      (
+        await screen.findByRole("link", {
+          name: "codexHub.collaboration.execution",
+        })
+      ).getAttribute("href"),
+    ).toBe("/workbench/codex?team=team-1&node=n1&thread=job-1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "codexHub.collaboration.quote" }),
+    );
+    expect(
+      (screen.getByRole("textbox") as HTMLTextAreaElement).value,
+    ).toContain("> ＠Machine Results");
+  });
 });
 
 describe("ChatPane group members", () => {
@@ -236,6 +286,61 @@ describe("ChatPane group members", () => {
 });
 
 describe("ChatPane bots", () => {
+  beforeEach(() => {
+    api.ask.mockClear();
+    sdk.createTextAtMessage.mockClear();
+    sdk.getGroupMemberList.mockReset();
+  });
+
+  it("dispatches only the machine explicitly selected in the collaboration draft", async () => {
+    api.ask.mockClear().mockResolvedValue({ accepted: true });
+    sdk.createTextAtMessage
+      .mockClear()
+      .mockImplementation(async (m: object) => ({
+        data: { clientMsgID: "first-collaboration", contentType: 106, ...m },
+      }));
+    sdk.sendMessage.mockImplementation(async ({ message }) => ({
+      data: message,
+    }));
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: { messageList: [], isEnd: true },
+    });
+    sdk.getGroupMemberList.mockResolvedValue({
+      data: [
+        { userID: "octop_7", nickname: "Xiaolin", roleLevel: 20 },
+        { userID: "octop_codex_n2", nickname: "Builder", roleLevel: 20 },
+        { userID: "octop_codex_n3", nickname: "Other", roleLevel: 20 },
+      ],
+    });
+    const text = "@Xiaolin @Builder Check the tests; do not ask @Other.";
+    render(
+      <ChatPane
+        conversation={conversation}
+        selfID="octop_1"
+        docked
+        collaboration
+        initialDraft={{
+          text,
+          mentions: new Map([
+            ["Xiaolin", "octop_7"],
+            ["Builder", "octop_codex_n2"],
+          ]),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "messages.send" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    expect(sdk.createTextAtMessage.mock.calls[0][0].atUserIDList).toEqual([
+      "octop_7",
+      "octop_codex_n2",
+    ]);
+    expect(api.ask).toHaveBeenCalledWith("g1", {
+      bot_user_id: "octop_codex_n2",
+      text,
+      context: [],
+    });
+  });
+
   it("asks an expert typed as @Name, even one that joined after loading", async () => {
     sdk.getAdvancedHistoryMessageList.mockResolvedValue({
       data: {

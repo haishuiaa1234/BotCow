@@ -171,8 +171,8 @@ async def im_create_group(
 
 
 class DiscussionBody(BaseModel):
-    kind: Literal["chat", "codex"] = Field(
-        description="chat = an expert chat thread; codex = a Codex session"
+    kind: Literal["chat", "codex", "codex_collaboration"] = Field(
+        description="Expert chat discussion, Codex discussion, or Codex collaboration without transcript sharing"
     )
     thread_id: str = Field(..., min_length=1)
     agent_id: str | None = Field(default=None, description="Expert of a chat thread")
@@ -232,7 +232,7 @@ def _discussions(server: Any) -> DiscussionService:
     response_model=DiscussionOut | None,
 )
 async def find_discussion(
-    kind: Literal["chat", "codex"],
+    kind: Literal["chat", "codex", "codex_collaboration"],
     thread_id: str,
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
@@ -261,7 +261,7 @@ async def discussion_by_group(
     summary="Pull colleagues into a conversation",
     description="First call creates a group bound to the conversation (owner of a chat "
     "thread, or an operator of the Codex machine); later calls by the owner or any "
-    "member add people. Members can read the whole conversation, read-only.",
+    "member add people. Codex collaboration does not share the original conversation.",
     response_model=DiscussionOut,
 )
 async def start_discussion(

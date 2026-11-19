@@ -49,17 +49,30 @@ function DiscussionButtonInner({
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [picking, setPicking] = useState(false);
   const docked = useDiscussionDock();
+  const inline = kind === "codex_collaboration";
   const target: DiscussionTarget = { kind, threadId, agentId, nodeId, title };
-  const isOpen =
-    !!discussion &&
-    docked?.discussion.discussion_id === discussion.discussion_id;
+  const openHere =
+    docked?.target.kind === kind &&
+    docked.target.threadId === threadId &&
+    docked.target.nodeId === nodeId;
+  const current = openHere ? docked.discussion : discussion;
+  const isOpen = !!current && openHere;
+
+  useEffect(() => {
+    if (openHere) setDiscussion(docked.discussion);
+  }, [openHere, docked]);
 
   useEffect(() => {
     let alive = true;
     setDiscussion(null);
     // Another conversation's discussion does not stay docked here.
     const open = discussionDock.get();
-    if (open && open.target.threadId !== threadId) discussionDock.close();
+    if (
+      open &&
+      open.target.kind === kind &&
+      (open.target.threadId !== threadId || open.target.nodeId !== nodeId)
+    )
+      discussionDock.close();
     imApi
       .findDiscussion(kind, threadId)
       .then((d) => alive && setDiscussion(d))
@@ -67,19 +80,25 @@ function DiscussionButtonInner({
     return () => {
       alive = false;
     };
-  }, [kind, threadId]);
+  }, [kind, nodeId, threadId]);
 
-  if (!discussion && !canStart) return null;
-  const label = discussion ? t("messages.discussion") : t("messages.discuss");
+  if (!current && !canStart) return null;
+  const label = inline
+    ? t("codexHub.collaboration.title")
+    : current
+    ? t("messages.discussion")
+    : t("messages.discuss");
   const onClick = () => {
-    if (!discussion) setPicking(true);
+    if (!current) setPicking(true);
     else if (isOpen) discussionDock.close();
-    else discussionDock.open({ discussion, target });
+    else discussionDock.open({ discussion: current, target });
   };
 
   return (
     <>
-      <Tooltip title={discussion ? undefined : t("messages.discussHint")}>
+      <Tooltip
+        title={inline || current ? undefined : t("messages.discussHint")}
+      >
         <Button
           size="small"
           type={isOpen ? "link" : "text"}
@@ -92,8 +111,10 @@ function DiscussionButtonInner({
       </Tooltip>
       <PickMembersModal
         open={picking}
-        title={t("messages.discussTitle")}
-        hint={t("messages.discussShareHint")}
+        title={t(
+          inline ? "codexHub.collaboration.confirm" : "messages.discussTitle",
+        )}
+        hint={inline ? undefined : t("messages.discussShareHint")}
         onClose={() => setPicking(false)}
         onPick={async (picks) => {
           const d = await imApi.startDiscussion({

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -7,7 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Button, Image, Input, Select, Tooltip } from "antd";
+import { Button, Image, Input, Modal, Select, Tag, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import {
   File as FileIcon,
@@ -15,10 +16,13 @@ import {
   Paperclip,
   Send,
   Square,
+  TerminalSquare,
+  User,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { message } from "@/utils/antdMessage";
+import { useParticipantOptions } from "../Messages/ParticipantPicker";
 import {
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
@@ -92,9 +96,18 @@ interface PendingFile extends UploadFile {
   id: string;
 }
 
+export type CollaborationRecipient = {
+  imId: string;
+  name: string;
+} & (
+  | { kind: "person"; id: number }
+  | { kind: "machine"; id: string; online: boolean }
+);
+
 type Suggestion =
   | { kind: "slash"; name: SlashCommandName; takesArg?: boolean }
-  | { kind: "file"; match: FileMatch };
+  | { kind: "file"; match: FileMatch }
+  | { kind: "recipient"; recipient: CollaborationRecipient };
 
 /**
  * Message box like the Codex client: model / reasoning effort picker, pasted
@@ -117,6 +130,8 @@ export default function ChatComposer({
   searchFiles,
   canUploadFiles = false,
   onSubmit,
+  onCollaborate,
+  collaborationThreadId,
   onCommand,
   onInterrupt,
   tools,
@@ -141,6 +156,11 @@ export default function ChatComposer({
   /** Machine owner: non-image files may be uploaded to the machine. */
   canUploadFiles?: boolean;
   onSubmit: (input: ComposerSubmit) => Promise<boolean>;
+  onCollaborate?: (
+    text: string,
+    recipients: CollaborationRecipient[],
+  ) => Promise<boolean>;
+  collaborationThreadId: string | null;
   onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
   /** Extra controls shown right after the model / effort pickers. */
@@ -155,13 +175,27 @@ export default function ChatComposer({
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
+  const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [opening, setOpening] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
+  const previousCollaborationThread = useRef(collaborationThreadId);
+
+  useLayoutEffect(() => {
+    if (previousCollaborationThread.current === collaborationThreadId) return;
+    previousCollaborationThread.current = collaborationThreadId;
+    if (recipients.length === 0) return;
+    setRecipients([]);
+    setDraft("");
+    setConfirming(false);
+  }, [collaborationThreadId, recipients.length]);
 
   useEffect(() => {
     if (!prefill) return;
     setDraft(prefill.text);
+    setRecipients([]);
     setCaret(prefill.text.length);
     areaRef.current?.focus({ cursor: "end" });
   }, [prefill]);
@@ -176,6 +210,33 @@ export default function ChatComposer({
   const slash = parseSlash(draft);
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery = mention && searchFiles ? mention.query : null;
+  const { contacts, bots } = useParticipantOptions(
+    !!onCollaborate && !!mention,
+  );
+  const matchingRecipients: CollaborationRecipient[] =
+    onCollaborate && mention
+      ? [
+          ...contacts.map((c) => ({
+            kind: "person" as const,
+            id: c.user_id,
+            imId: c.im_user_id,
+            name: c.display_name || c.username,
+          })),
+          ...bots.codex.map((n) => ({
+            kind: "machine" as const,
+            id: n.node_id,
+            imId: n.im_user_id,
+            name: n.name,
+            online: n.online,
+          })),
+        ]
+          .filter(
+            (r) =>
+              r.name.toLowerCase().includes(mention.query.toLowerCase()) &&
+              !recipients.some((picked) => picked.imId === r.imId),
+          )
+          .slice(0, 12)
+      : [];
 
   useEffect(() => {
     if (mentionQuery === null || !searchFiles) {
@@ -203,8 +264,16 @@ export default function ChatComposer({
       ? SLASH_COMMANDS.filter((c) => c.name.startsWith(slash.name)).map(
           (c) => ({ kind: "slash", ...c }),
         )
-      : mentionQuery !== null
-      ? files.map((match) => ({ kind: "file", match }))
+      : mention
+      ? [
+          ...matchingRecipients.map((recipient) => ({
+            kind: "recipient" as const,
+            recipient,
+          })),
+          ...(mentionQuery !== null
+            ? files.map((match) => ({ kind: "file" as const, match }))
+            : []),
+        ]
       : [];
   const popupKey =
     slash && !slash.complete
@@ -275,7 +344,11 @@ export default function ChatComposer({
   };
 
   const canSend =
-    !disabled && (!!draft.trim() || images.length > 0 || uploads.length > 0);
+    !disabled &&
+    (!!draft.trim() ||
+      recipients.length > 0 ||
+      images.length > 0 ||
+      uploads.length > 0);
 
   const runCommand = async (name: SlashCommandName, arg: string) => {
     setDraft("");
@@ -289,6 +362,14 @@ export default function ChatComposer({
 
   const submit = async () => {
     if (!canSend || sending) return;
+    if (recipients.length) {
+      if (!onCollaborate || images.length || uploads.length) {
+        message.warning(t("codexHub.collaboration.textOnly"));
+        return;
+      }
+      setConfirming(true);
+      return;
+    }
     const cmd = parseSlash(draft.trim());
     const known = cmd && SLASH_COMMANDS.find((c) => c.name === cmd.name);
     if (cmd && known && images.length === 0 && uploads.length === 0) {
@@ -320,7 +401,10 @@ export default function ChatComposer({
     if (!mention) return;
     const before = draft.slice(0, mention.start);
     const after = draft.slice(caret);
-    const inserted = `${s.match.path} `;
+    if (s.kind === "recipient") {
+      setRecipients((prev) => [...prev, s.recipient]);
+    }
+    const inserted = s.kind === "file" ? `${s.match.path} ` : "";
     const next = `${before}${inserted}${after.replace(/^\S*/, "")}`;
     const pos = before.length + inserted.length;
     setDraft(next);
@@ -380,7 +464,13 @@ export default function ChatComposer({
         <ul className={styles.suggestions} role="listbox">
           {suggestions.map((s, idx) => (
             <li
-              key={s.kind === "slash" ? s.name : s.match.path}
+              key={
+                s.kind === "slash"
+                  ? s.name
+                  : s.kind === "file"
+                  ? s.match.path
+                  : s.recipient.imId
+              }
               role="option"
               aria-selected={idx === active}
               className={idx === active ? styles.suggestionActive : undefined}
@@ -397,6 +487,24 @@ export default function ChatComposer({
                     {t(`codexHub.slash.${s.name}`)}
                   </span>
                 </>
+              ) : s.kind === "recipient" ? (
+                <>
+                  {s.recipient.kind === "machine" ? (
+                    <TerminalSquare size={14} />
+                  ) : (
+                    <User size={14} />
+                  )}
+                  <span>{s.recipient.name}</span>
+                  <span className={styles.suggestionHint}>
+                    {s.recipient.kind === "person"
+                      ? t("messages.pickColleagues")
+                      : t(
+                          s.recipient.online
+                            ? "messages.pickCodex"
+                            : "messages.offline",
+                        )}
+                  </span>
+                </>
               ) : (
                 <>
                   <FileIcon size={13} />
@@ -408,6 +516,48 @@ export default function ChatComposer({
           ))}
         </ul>
       )}
+      {recipients.length > 0 && (
+        <div className={styles.attachRow}>
+          {recipients.map((r) => (
+            <Tag
+              key={r.imId}
+              closable
+              onClose={() =>
+                setRecipients((prev) => prev.filter((x) => x.imId !== r.imId))
+              }
+            >
+              @{r.name}
+            </Tag>
+          ))}
+        </div>
+      )}
+      <Modal
+        open={confirming}
+        title={t("codexHub.collaboration.confirm")}
+        okText={t("codexHub.collaboration.open")}
+        confirmLoading={opening}
+        cancelButtonProps={{ disabled: opening }}
+        onCancel={() => {
+          if (!opening) setConfirming(false);
+        }}
+        onOk={async () => {
+          if (!onCollaborate || opening) return;
+          setOpening(true);
+          try {
+            if (await onCollaborate(draft.trim(), recipients)) {
+              setDraft("");
+              setRecipients([]);
+              setConfirming(false);
+            }
+          } finally {
+            setOpening(false);
+          }
+        }}
+      >
+        {recipients.map((r) => (
+          <Tag key={r.imId}>{r.name}</Tag>
+        ))}
+      </Modal>
       {images.length > 0 && (
         <Image.PreviewGroup>
           <div className={styles.attachRow}>

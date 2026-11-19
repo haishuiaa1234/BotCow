@@ -65,7 +65,7 @@ export interface ImGroup {
   member_count: number;
 }
 
-export type ImDiscussionKind = "chat" | "codex";
+export type ImDiscussionKind = "chat" | "codex" | "codex_collaboration";
 
 /** A group chat bound to one conversation (expert chat thread or Codex session). */
 export interface ImDiscussion {

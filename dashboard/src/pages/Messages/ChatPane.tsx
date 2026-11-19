@@ -24,6 +24,7 @@ import {
   FileText,
   ImagePlus,
   Paperclip,
+  Quote,
   SendHorizontal,
   TerminalSquare,
   Users,
@@ -39,6 +40,7 @@ import { imStore } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatMessageTime } from "../../utils/formatMessageTime";
+import { publicUrl } from "../../utils/publicUrl";
 import {
   AT_ALL,
   SESSION_GROUP,
@@ -46,6 +48,7 @@ import {
   belongsTo,
   botKind,
   contextLines,
+  displayText,
   encodeMentions,
   formatBytes,
   mentionSegments,
@@ -113,6 +116,8 @@ interface Props {
   selfID: string;
   /** Docked beside the conversation itself: no link back to it. */
   docked?: boolean;
+  initialDraft?: { text: string; mentions: ReadonlyMap<string, string> };
+  collaboration?: boolean;
 }
 
 interface Participant {
@@ -122,7 +127,13 @@ interface Participant {
   showID: boolean;
 }
 
-export default function ChatPane({ conversation, selfID, docked }: Props) {
+export default function ChatPane({
+  conversation,
+  selfID,
+  docked,
+  initialDraft,
+  collaboration,
+}: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const isGroup = conversation.conversationType === SESSION_GROUP;
@@ -142,6 +153,8 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const everyone = t("messages.everyone");
+  const explicitMentions =
+    collaboration || discussion?.kind === "codex_collaboration";
   const convId = conversation.conversationID;
 
   const markRead = useCallback(() => imStore.markRead(convId), [convId]);
@@ -174,6 +187,12 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
       alive = false;
     };
   }, [convId, markRead, t]);
+
+  useEffect(() => {
+    if (!initialDraft) return;
+    setDraft(initialDraft.text);
+    picked.current = new Map(initialDraft.mentions);
+  }, [convId, initialDraft]);
 
   // Group members feed the @ picker and the member list.
   const groupID = conversation.groupID;
@@ -312,11 +331,15 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
           : members;
       for (const m of current) {
         const name = m.nickname || m.userID;
-        if (m.userID !== selfID && text.includes(`@${name}`)) {
+        if (
+          !explicitMentions &&
+          m.userID !== selfID &&
+          text.includes(`@${name}`)
+        ) {
           if (!picked.current.has(name)) picked.current.set(name, m.userID);
         }
       }
-      const at = encodeMentions(text, picked.current);
+      const at = encodeMentions(text, picked.current, explicitMentions);
       const { data: msg } = at.atUserIDList.length
         ? await sdk.createTextAtMessage({
             text: at.text,
@@ -324,9 +347,9 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
             atUsersInfo: at.atUsersInfo,
           })
         : await sdk.createTextMessage(text);
+      await deliver(msg);
       setDraft("");
       picked.current.clear();
-      await deliver(msg);
       askBots(text, at.atUserIDList, current);
     } catch (err) {
       failed(err);
@@ -380,21 +403,10 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
     }
   };
 
-  const mentionOptions = isGroup
-    ? [
-        { value: everyone, key: AT_ALL, label: `@${everyone}` },
-        ...members
-          .filter((m) => m.userID !== selfID)
-          .map((m) => ({
-            value: m.nickname || m.userID,
-            key: m.userID,
-            label: m.nickname || m.userID,
-          })),
-      ]
-    : [];
-
   const viewConversation =
-    discussion && !docked ? () => setTranscriptOpen(true) : undefined;
+    discussion && !docked && discussion.kind !== "codex_collaboration"
+      ? () => setTranscriptOpen(true)
+      : undefined;
   const showTranscript = !!discussion && transcriptOpen;
   const sortedMembers = useMemo(
     () =>
@@ -417,6 +429,22 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
     }
     return { membersById, duplicateNames };
   }, [members]);
+  const mentionOptions = isGroup
+    ? [
+        { value: everyone, key: AT_ALL, label: `@${everyone}` },
+        ...members
+          .filter((m) => m.userID !== selfID)
+          .map((m) => {
+            const name = m.nickname || m.userID;
+            const value =
+              explicitMentions &&
+              (duplicateNames.has(name) || name === everyone)
+                ? `${name} (${m.userID})`
+                : name;
+            return { value, key: m.userID, label: value };
+          }),
+      ]
+    : [];
   const memberPreview = sortedMembers.slice(0, MEMBER_PREVIEW);
   const previewNames = memberPreview.map((m) => {
     const name = m.nickname || m.userID;
@@ -524,6 +552,22 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
                     )}
                     sender={sender}
                     onViewConversation={viewConversation}
+                    onQuote={
+                      explicitMentions && !sending && messageKind(m) === "text"
+                        ? () => {
+                            const quote = displayText(m, everyone)
+                              .slice(0, 1000)
+                              .replaceAll("@", "＠");
+                            setDraft(
+                              (prev) =>
+                                `${prev ? `${prev.trimEnd()}\n\n` : ""}${quote
+                                  .split("\n")
+                                  .map((line) => `> ${line}`)
+                                  .join("\n")}\n\n`,
+                            );
+                          }
+                        : undefined
+                    }
                   />
                 );
               })}
@@ -583,6 +627,7 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
           </div>
           <Mentions
             value={draft}
+            readOnly={sending}
             autoSize={{ minRows: 2, maxRows: 8 }}
             placeholder={
               isGroup
@@ -650,6 +695,25 @@ export default function ChatPane({ conversation, selfID, docked }: Props) {
   );
 }
 
+function executionHref(msg: MessageItem): string | undefined {
+  if (!msg.ex || !msg.sendID || botKind(msg.sendID) !== "codex") return;
+  try {
+    const execution = JSON.parse(msg.ex)?.codex_execution;
+    const { team, node, thread } = execution ?? {};
+    if (
+      [team, node, thread].every(
+        (value) => typeof value === "string" && value.length > 0,
+      )
+    ) {
+      return publicUrl(
+        `/workbench/codex?${new URLSearchParams({ team, node, thread })}`,
+      );
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 function MessageRow({
   msg,
   mine,
@@ -657,6 +721,7 @@ function MessageRow({
   time,
   sender,
   onViewConversation,
+  onQuote,
 }: {
   msg: MessageItem;
   mine: boolean;
@@ -665,6 +730,7 @@ function MessageRow({
   sender?: Participant;
   /** Turns "View conversation" in the text into a link to the transcript. */
   onViewConversation?: () => void;
+  onQuote?: () => void;
 }) {
   const { t } = useTranslation();
   const kind = messageKind(msg);
@@ -672,6 +738,7 @@ function MessageRow({
     return <div className={styles.notice}>{t("messages.groupNotice")}</div>;
   }
   const atMe = msg.atTextElem?.isAtSelf;
+  const execution = executionHref(msg);
   return (
     <div className={mine ? styles.rowMine : styles.row}>
       <div className={styles.meta}>
@@ -684,6 +751,22 @@ function MessageRow({
           !mine && <span>{msg.senderNickname || msg.sendID}</span>
         )}
         <span>{time}</span>
+        {onQuote && (
+          <Tooltip title={t("codexHub.collaboration.quote")}>
+            <Button
+              type="text"
+              size="small"
+              icon={<Quote size={13} />}
+              aria-label={t("codexHub.collaboration.quote")}
+              onClick={onQuote}
+            />
+          </Tooltip>
+        )}
+        {execution && (
+          <a href={execution} target="_blank" rel="noreferrer">
+            {t("codexHub.collaboration.execution")}
+          </a>
+        )}
       </div>
       <div
         className={`${styles.bubble} ${mine ? styles.bubbleMine : ""} ${

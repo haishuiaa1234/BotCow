@@ -2,8 +2,8 @@
 
 The first time someone pulls colleagues into a conversation, a group is
 created and recorded in ``im_discussions``; later invites add people to it.
-Group members (checked live in OpenIM) may read the conversation itself, even
-without access to the expert or the Codex machine.
+Legacy discussion groups share the original transcript. Codex collaboration
+groups only share messages posted to the group.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from octop.infra.openim.service import (
 from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_short_id
 
-Kind = Literal["chat", "codex"]
+Kind = Literal["chat", "codex", "codex_collaboration"]
 
 
 class DiscussionService:
@@ -130,7 +130,10 @@ class DiscussionService:
             name if req else title or name or tr("im.untitled_conversation", locale),
             GROUP_NAME_LIMIT,
         )
-        if req is None:
+        if kind == "codex_collaboration":
+            name = tr("im.codex_collaboration", locale)
+            kickoff = ""
+        elif req is None:
             kickoff = tr("im.discussion_kickoff", locale, title=name)
         owner_im, *member_ims = await self._im.ensure_users([user.id, *others])
         member_ims += bot_ids
@@ -147,19 +150,20 @@ class DiscussionService:
                 discussion_id=discussion_id,
                 kind=kind,
                 agent_id=agent_id if kind == "chat" else None,
-                node_id=node_id if kind == "codex" else None,
+                node_id=node_id if kind != "chat" else None,
                 thread_id=thread_id,
                 group_id=group_id,
                 owner_user_id=user.id,
                 title=name,
             )
         )
-        await self._im.client.send_group_text(
-            sender_user_id=owner_im,
-            sender_nickname=user.display_name or user.username,
-            group_id=group_id,
-            text=kickoff.strip(),
-        )
+        if kickoff:
+            await self._im.client.send_group_text(
+                sender_user_id=owner_im,
+                sender_nickname=user.display_name or user.username,
+                group_id=group_id,
+                text=kickoff.strip(),
+            )
         return await self._dict(user, row)
 
     # ── read-only transcript ─────────────────────────────────────────────
@@ -167,7 +171,7 @@ class DiscussionService:
     async def require_reader(self, user: User, discussion_id: str) -> ImDiscussionRow:
         """The discussion, if the caller may read its conversation."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
-        if row is None or not await self._may_open(user, row):
+        if row is None or row.kind == "codex_collaboration" or not await self._may_open(user, row):
             raise OctopError(ErrorCode.NOT_FOUND, "discussion not found")
         return row
 

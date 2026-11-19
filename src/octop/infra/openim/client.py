@@ -120,7 +120,7 @@ class OpenIMClient:
         )
 
     async def send_group_text(
-        self, *, sender_user_id: str, sender_nickname: str, group_id: str, text: str
+        self, *, sender_user_id: str, sender_nickname: str, group_id: str, text: str, ex: str = ""
     ) -> None:
         await self._call(
             "/msg/send_msg",
@@ -135,6 +135,7 @@ class OpenIMClient:
                 "sessionType": GROUP_SESSION_TYPE,
                 "isOnlineOnly": False,
                 "notOfflinePush": False,
+                **({"ex": ex} if ex else {}),
             },
         )
 

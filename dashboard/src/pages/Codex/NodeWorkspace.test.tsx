@@ -13,6 +13,21 @@ import {
   type CodexSessionFrame,
   type CodexShareLookup,
 } from "../../api/modules/codexHub";
+import { discussionDock } from "../Messages/dockStore";
+
+const im = vi.hoisted(() => ({
+  enabled: false,
+  contacts: vi.fn(),
+  bots: vi.fn(),
+  findDiscussion: vi.fn(),
+  startDiscussion: vi.fn(),
+}));
+vi.mock("../../api/modules/im", () => ({ imApi: im }));
+vi.mock("../../context/imStore", () => ({
+  useImEnabled: () => im.enabled,
+  useImSnapshot: () => ({ phase: "loading" }),
+  imStore: { start: vi.fn() },
+}));
 
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 const saveDownload = vi.hoisted(() =>
@@ -1377,6 +1392,67 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     key(box, "Enter");
     await waitFor(() => expect(box.value).toBe("look at src/app.ts "));
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+  });
+
+  it("hands a confirmed person and machine draft to the collaboration in place", async () => {
+    im.enabled = true;
+    im.contacts.mockResolvedValue([
+      { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
+    ]);
+    im.bots.mockResolvedValue({
+      agents: [],
+      codex: [
+        {
+          node_id: "n2",
+          name: "Build server",
+          online: true,
+          im_user_id: "octop_codex_n2",
+        },
+      ],
+    });
+    im.findDiscussion.mockResolvedValue(null);
+    im.startDiscussion.mockResolvedValue({
+      discussion_id: "d1",
+      group_id: "g1",
+      kind: "codex_collaboration",
+    });
+    try {
+      await openImporter();
+      typeInBox("check the tests @xia");
+      fireEvent.mouseDown(
+        await screen.findByRole("option", { name: /Xiaolin/ }),
+      );
+      const box = typeInBox("check the tests @build");
+      fireEvent.mouseDown(
+        await screen.findByRole("option", { name: /Build server/ }),
+      );
+      key(box, "Enter");
+      expect(im.startDiscussion).not.toHaveBeenCalled();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "codexHub.collaboration.open",
+        }),
+      );
+      expect(
+        await screen.findByRole("complementary", {
+          name: "codexHub.collaboration.title",
+        }),
+      ).toBeTruthy();
+      expect(im.startDiscussion).toHaveBeenCalledWith({
+        kind: "codex_collaboration",
+        thread_id: "t3",
+        node_id: "n1",
+        member_user_ids: [7],
+        node_ids: ["n2"],
+      });
+      expect(discussionDock.get()?.draft?.text).toBe(
+        "@Xiaolin @Build server check the tests",
+      );
+      expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+    } finally {
+      im.enabled = false;
+      act(() => discussionDock.close());
+    }
   });
 
   it("answers Codex questions and shows tool results and context left", async () => {

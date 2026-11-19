@@ -14,6 +14,7 @@ export interface DiscussionTarget {
 export interface DockEntry {
   discussion: ImDiscussion;
   target: DiscussionTarget;
+  draft?: { text: string; mentions: Map<string, string> };
 }
 
 /**

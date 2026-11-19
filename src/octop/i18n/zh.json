@@ -1247,6 +1247,7 @@
     "topic_kickoff": "需求：{title}\n\n{content}",
     "discussion_kickoff": "讨论：{title}\n\n在本群点「查看原对话」可只读查看完整对话。",
     "untitled_conversation": "未命名对话",
+    "codex_collaboration": "Codex 协作",
     "view_conversation_hint": "在本群点「查看原对话」可只读查看完整对话。",
     "bot_prompt": "你在一个工作群里被 @ 了。群里最近的消息：\n{context}\n\n{asker} 对你说：{text}\n\n请根据内容完成任务并直接给出结果，你的回复会发到群里。",
     "bot_thread_title": "工作群讨论",

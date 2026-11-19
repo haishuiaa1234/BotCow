@@ -57,8 +57,13 @@ import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { userCan } from "../../utils/permissions";
 import { message } from "@/utils/antdMessage";
+import { imApi } from "../../api/modules/im";
+import { useImEnabled } from "../../context/imStore";
+import { apiErrorMessage } from "../../utils/apiError";
+import { discussionDock, useDiscussionDock } from "../Messages/dockStore";
 import { modal } from "@/utils/antdModal";
 import ChatComposer, {
+  type CollaborationRecipient,
   type CodexModel,
   type ComposerSubmit,
   type FileMatch,
@@ -423,6 +428,13 @@ export default function NodeWorkspace({
   threadsRef.current = threads;
   itemsRef.current = items;
   const canOperate = access === "operate";
+  const imEnabled = useImEnabled();
+  const dock = useDiscussionDock();
+  const collaborationOpen =
+    imEnabled &&
+    dock?.target.kind === "codex_collaboration" &&
+    dock.target.threadId === threadId &&
+    dock.target.nodeId === node.node_id;
 
   const onFrame = useCallback((frame: CodexSessionFrame) => {
     if (frame.op === "hello" || frame.op === "node") {
@@ -1530,6 +1542,54 @@ export default function NodeWorkspace({
     });
     return groups;
   }, [items]);
+  const openCollaboration = async (
+    text: string,
+    recipients: CollaborationRecipient[],
+  ) => {
+    if (!threadId || !canOperate || !imEnabled) return false;
+    const target = {
+      kind: "codex_collaboration" as const,
+      threadId,
+      nodeId: node.node_id,
+      title: "",
+    };
+    try {
+      const discussion = await imApi.startDiscussion({
+        kind: target.kind,
+        thread_id: threadId,
+        node_id: node.node_id,
+        member_user_ids: recipients.flatMap((r) =>
+          r.kind === "person" ? [r.id] : [],
+        ),
+        node_ids: recipients.flatMap((r) =>
+          r.kind === "machine" ? [r.id] : [],
+        ),
+      });
+      if (threadId !== threadRef.current) return false;
+      const mentions = new Map<string, string>();
+      for (const { name, imId } of recipients) {
+        let label = name;
+        for (let suffix = 2; mentions.has(label); suffix++)
+          label = `${name} (${suffix})`;
+        mentions.set(label, imId);
+      }
+      discussionDock.open({
+        discussion,
+        target,
+        draft: {
+          text: [...Array.from(mentions.keys(), (name) => `@${name}`), text]
+            .join(" ")
+            .trim(),
+          mentions,
+        },
+      });
+      return true;
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("messages.createFailed"), t));
+      return false;
+    }
+  };
+
   const chatPane = (
     <>
       <div
@@ -1724,6 +1784,10 @@ export default function NodeWorkspace({
             searchFiles={searchFiles}
             canUploadFiles={isOwner}
             onSubmit={send}
+            collaborationThreadId={threadId}
+            onCollaborate={
+              imEnabled && threadId ? openCollaboration : undefined
+            }
             onCommand={runCommand}
             onInterrupt={() => void interrupt()}
             tools={
@@ -2151,6 +2215,15 @@ export default function NodeWorkspace({
                 />
               </>
             )}
+            {tab === "chat" && threadId && (
+              <DiscussionButton
+                kind="codex_collaboration"
+                nodeId={node.node_id}
+                threadId={threadId}
+                title=""
+                canStart={canOperate}
+              />
+            )}
             {tab === "chat" && shareInfo?.share && (
               <Tooltip title={t("codexHub.share.sharedTip")}>
                 <Tag color="green" icon={<Share2 size={10} />}>
@@ -2191,7 +2264,7 @@ export default function NodeWorkspace({
             }))}
           />
         </div>
-        {!online ? (
+        {!online && !collaborationOpen ? (
           <div className={styles.workspaceEmpty}>
             <Empty
               description={
@@ -2207,8 +2280,17 @@ export default function NodeWorkspace({
             {pane(
               "chat",
               <div className={styles.chatWithDock}>
-                <div className={styles.chatPane}>{chatPane}</div>
-                <DiscussionDock kind="codex" />
+                <div
+                  className={styles.chatPane}
+                  style={collaborationOpen ? { display: "none" } : undefined}
+                >
+                  {chatPane}
+                </div>
+                {collaborationOpen ? (
+                  <DiscussionDock kind="codex_collaboration" />
+                ) : (
+                  <DiscussionDock kind="codex" />
+                )}
               </div>,
             )}
             {pane(

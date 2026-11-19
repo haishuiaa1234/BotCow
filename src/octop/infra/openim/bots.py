@@ -199,30 +199,36 @@ class GroupBotService:
         asker = user.display_name or user.username
         prompt = _prompt(text, context, asker=asker, locale=locale)
 
-        async def post(text: str) -> None:
+        async def post(text: str, ex: str = "") -> None:
             await self._im.client.send_group_text(
                 sender_user_id=bot_id,
                 sender_nickname=bot_name,
                 group_id=group_id,
                 text=f"@{asker} {clip(text, ANSWER_LIMIT)}",
+                ex=ex,
             )
 
         # Acknowledge right away (and surface OpenIM errors to the caller).
         await post(tr("im.bot_working", locale))
 
         async def run() -> None:
+            ex = ""
             try:
                 if kind == "agent":
                     answer = await self._answer_agent(ref, group_id, meta, prompt, locale)
                 else:
-                    answer = await self._answer_codex(user, ref, group_id, meta, prompt, locale)
+                    answer, execution = await self._answer_codex(
+                        user, ref, group_id, meta, prompt, locale
+                    )
+                    if execution is not None:
+                        ex = json.dumps({"codex_execution": execution})
             except OctopError as exc:
                 answer = tr("im.bot_failed", locale, reason=exc.message)
             except Exception as exc:
                 logger.exception("group bot %s failed", bot_id)
                 answer = tr("im.bot_failed", locale, reason=str(exc) or type(exc).__name__)
             try:
-                await post(answer)
+                await post(answer, ex)
             except Exception:
                 logger.exception("failed to post group bot answer group=%s", group_id)
 
@@ -290,16 +296,16 @@ class GroupBotService:
         meta: dict[str, Any],
         prompt: str,
         locale: str,
-    ) -> str:
+    ) -> tuple[str, dict[str, str] | None]:
         hub = CodexHubService(self._services)
         try:
             ctx = await asyncio.to_thread(hub.node_context, user, node_id)
         except OctopError:
-            return tr("im.bot_no_access", locale)
+            return tr("im.bot_no_access", locale), None
         if ctx.access < NodeAccess.OPERATE:
-            return tr("im.bot_no_access", locale)
+            return tr("im.bot_no_access", locale), None
         if not self._relay.is_online(node_id):
-            return tr("im.bot_offline", locale)
+            return tr("im.bot_offline", locale), None
 
         thread_id = meta.get("thread_id")
         if isinstance(thread_id, str) and thread_id:
@@ -325,6 +331,7 @@ class GroupBotService:
                 group_id, bot_user_id("codex", node_id), {**meta, "thread_id": thread_id}
             )
 
+        execution = {"team": ctx.node.team_id, "node": node_id, "thread": thread_id}
         answers: list[str] = []
         done: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
 
@@ -355,15 +362,15 @@ class GroupBotService:
             try:
                 turn = await asyncio.wait_for(done, timeout=CODEX_TURN_TIMEOUT)
             except TimeoutError:
-                return tr("im.bot_timeout", locale)
+                return tr("im.bot_timeout", locale), execution
         finally:
             stop()
         if turn.get("status") == "failed":
             err = turn.get("error")
             reason = err.get("message") if isinstance(err, dict) else None
-            return tr("im.bot_failed", locale, reason=reason or "turn failed")
+            return tr("im.bot_failed", locale, reason=reason or "turn failed"), execution
         answer = next((a.strip() for a in reversed(answers) if a.strip()), "")
-        return answer or tr("im.bot_empty", locale)
+        return answer or tr("im.bot_empty", locale), execution
 
     async def _write_ex(self, group_id: str, bot_id: str, meta: dict[str, Any]) -> None:
         await self._im.client.set_member_ex(group_id, bot_id, json.dumps(meta))

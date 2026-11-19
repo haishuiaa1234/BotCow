@@ -3,18 +3,14 @@ import { Alert, Button, Modal, Spin, Tooltip, Typography } from "antd";
 import { MessagesSquare, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
-import {
-  imApi,
-  type ImDiscussion,
-  type ImDiscussionKind,
-} from "../../api/modules/im";
+import { imApi, type ImDiscussionKind } from "../../api/modules/im";
 import { imStore, useImSnapshot } from "../../context/imStore";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { apiErrorMessage } from "../../utils/apiError";
 import { SESSION_GROUP } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
-import { discussionDock, useDiscussionDock } from "./dockStore";
+import { discussionDock, useDiscussionDock, type DockEntry } from "./dockStore";
 import ParticipantPicker, {
   NO_PARTICIPANTS,
   participantCount,
@@ -34,13 +30,23 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
   const entry = useDiscussionDock();
   const [adding, setAdding] = useState(false);
   if (!entry || entry.target.kind !== kind) return null;
-  const { discussion, target } = entry;
+  const { discussion, target, draft } = entry;
+  const inline = kind === "codex_collaboration";
+  const label = t(
+    inline ? "codexHub.collaboration.title" : "messages.discussion",
+  );
+  const close = t(
+    inline ? "codexHub.collaboration.back" : "messages.closeDiscussion",
+  );
 
   return (
-    <aside className={styles.dock} aria-label={t("messages.discussion")}>
+    <aside
+      className={inline ? styles.inlineDiscussion : styles.dock}
+      aria-label={label}
+    >
       <div className={styles.dockHead}>
         <MessagesSquare size={15} />
-        <Text strong>{t("messages.discussion")}</Text>
+        <Text strong>{label}</Text>
         <span className={styles.dockActions}>
           <Button
             size="small"
@@ -49,18 +55,22 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
           >
             {t("messages.addPeople")}
           </Button>
-          <Tooltip title={t("messages.closeDiscussion")}>
+          <Tooltip title={close}>
             <Button
               size="small"
               type="text"
               icon={<X size={15} />}
               onClick={() => discussionDock.close()}
-              aria-label={t("messages.closeDiscussion")}
+              aria-label={close}
             />
           </Tooltip>
         </span>
       </div>
-      <DiscussionChat discussion={discussion} />
+      <DiscussionChat
+        key={discussion.group_id}
+        discussion={discussion}
+        draft={draft}
+      />
       <PickMembersModal
         open={adding}
         title={t("messages.addPeople")}
@@ -76,7 +86,9 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
             agent_ids: picks.agentIds,
             node_ids: picks.nodeIds,
           });
-          discussionDock.open({ discussion: d, target });
+          if (discussionDock.get()?.discussion.group_id === d.group_id) {
+            discussionDock.open({ ...entry, discussion: d });
+          }
           setAdding(false);
         }}
       />
@@ -85,7 +97,10 @@ export default function DiscussionDock({ kind }: { kind: ImDiscussionKind }) {
 }
 
 /** The discussion's group chat, once the IM session is up. */
-function DiscussionChat({ discussion }: { discussion: ImDiscussion }) {
+function DiscussionChat({
+  discussion,
+  draft,
+}: Pick<DockEntry, "discussion" | "draft">) {
   const { t } = useTranslation();
   const me = useCurrentUser();
   const im = useImSnapshot();
@@ -132,7 +147,15 @@ function DiscussionChat({ discussion }: { discussion: ImDiscussion }) {
     );
   }
   if (!conv) return <Spin className={styles.centered} />;
-  return <ChatPane conversation={conv} selfID={im.selfID} docked />;
+  return (
+    <ChatPane
+      conversation={conv}
+      selfID={im.selfID}
+      docked
+      initialDraft={draft}
+      collaboration={discussion.kind === "codex_collaboration"}
+    />
+  );
 }
 
 export function PickMembersModal({

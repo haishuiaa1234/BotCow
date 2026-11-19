@@ -426,6 +426,42 @@ async def test_codex_discussion_needs_operate_access(env: Env) -> None:
     )
 
 
+async def test_codex_collaboration_does_not_share_private_history(env: Env) -> None:
+    client, srv, admin = env
+    im = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    bob = await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    team = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
+    node = await client.post(
+        f"/api/codex/teams/{team.json()['team_id']}/nodes",
+        json={"name": "laptop"},
+        headers=alice,
+    )
+    created = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node.json()["node"]["node_id"],
+            "thread_id": "private-thread",
+            "title": "private title",
+            "member_user_ids": [ids["bob"]],
+        },
+        headers=alice,
+    )
+    assert created.status_code == 200, created.text
+    group = created.json()
+    assert group["kind"] == "codex_collaboration"
+    assert "private title" not in group["title"]
+    assert "private title" not in str(im.messages)
+    lookup = await client.get(f"/api/im/discussions/by-group/{group['group_id']}", headers=bob)
+    assert lookup.json()["discussion_id"] == group["discussion_id"]
+    transcript = await client.get(
+        f"/api/im/discussions/{group['discussion_id']}/transcript", headers=bob
+    )
+    assert transcript.status_code == 404
+
+
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
@@ -583,6 +619,7 @@ async def test_codex_machine_answers_in_the_group(env: Env) -> None:
     assert "@Codex fix it" in turn["input"][0]["text"]
     # The session is remembered for the next question.
     assert json.loads(fake.ex[(gid, bot_id)])["thread_id"] == "ct1"
+    assert json.loads(fake.messages[3]["ex"])["codex_execution"]["thread"] == "ct1"
 
 
 async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) -> None:
