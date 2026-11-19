@@ -1406,7 +1406,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it("sends people, experts, teams, and Codex mentions from one composer", async () => {
+  it("docks @ collaboration", { timeout: 40_000 }, async () => {
     im.enabled = true;
     im.contacts.mockResolvedValue([
       { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
@@ -1451,6 +1451,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     try {
       await openImporter();
+      expect(
+        screen.queryByRole("button", { name: "messages.discuss" }),
+      ).not.toBeInTheDocument();
+      const collaboration = screen.getByRole("button", {
+        name: "codexHub.collaboration.title",
+      });
+      expect(collaboration).toHaveAttribute("aria-pressed", "false");
       typeInBox("check the tests @");
       expect(
         await screen.findByRole("option", { name: /Review agent/ }),
@@ -1487,11 +1494,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(summary).not.toBeChecked();
       fireEvent.click(summary);
       key(box, "Enter");
-      expect(
-        await screen.findByRole("complementary", {
-          name: "codexHub.collaboration.title",
-        }),
-      ).toBeTruthy();
+      const dock = await screen.findByRole("complementary", {
+        name: "codexHub.collaboration.title",
+      });
+      expect(dock).toBeVisible();
+      expect(screen.getByText("please fix")).toBeVisible();
+      expect(collaboration).toHaveAttribute("aria-pressed", "true");
       expect(im.startDiscussion).toHaveBeenCalledWith({
         kind: "codex_collaboration",
         thread_id: "t3",
@@ -1522,6 +1530,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(
         screen.getAllByPlaceholderText("codexHub.thread.inputPlaceholder"),
       ).toHaveLength(1);
+      fireEvent.click(collaboration);
+      expect(dock).not.toBeInTheDocument();
+      expect(collaboration).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(collaboration);
+      expect(collaboration).toHaveAttribute("aria-pressed", "true");
+      expect(im.startDiscussion).toHaveBeenCalledTimes(1);
       expect(calls.some((c) => c.method === "turn/start")).toBe(false);
     } finally {
       im.enabled = false;

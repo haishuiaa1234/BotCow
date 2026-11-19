@@ -1870,10 +1870,10 @@ export default function NodeWorkspace({
                 readFile={readMachineFile}
               />
               <DiscussionButton
-                kind="codex"
+                kind="codex_collaboration"
                 nodeId={node.node_id}
                 threadId={threadId}
-                title={title}
+                title=""
                 canStart
               />
               <RequirementPoolButton
@@ -2279,13 +2279,13 @@ export default function NodeWorkspace({
                 />
               </>
             )}
-            {tab === "chat" && threadId && (
+            {tab === "chat" && threadId && !canOperate && (
               <DiscussionButton
                 kind="codex_collaboration"
                 nodeId={node.node_id}
                 threadId={threadId}
                 title=""
-                canStart={canOperate}
+                canStart={false}
               />
             )}
             {tab === "chat" && shareInfo?.share && (
