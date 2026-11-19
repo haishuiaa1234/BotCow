@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   discussionByGroup: vi.fn(),
   transcript: vi.fn(),
   ask: vi.fn(),
+  groupArtifact: vi.fn(),
 }));
 const sdk = vi.hoisted(() => ({
   getAdvancedHistoryMessageList: vi.fn(),
@@ -47,6 +48,19 @@ vi.mock("./TranscriptPanel", () => ({
     <aside aria-label="transcript">
       <button onClick={onClose}>close</button>
     </aside>
+  ),
+}));
+vi.mock("../Codex/FilePreview", () => ({
+  default: ({
+    target,
+    loadFile,
+  }: {
+    target: { path: string };
+    loadFile: (signal: AbortSignal) => Promise<Uint8Array>;
+  }) => (
+    <button onClick={() => void loadFile(new AbortController().signal)}>
+      Preview {target.path}
+    </button>
   ),
 }));
 
@@ -111,6 +125,35 @@ describe("ChatPane transcript link", () => {
     render(<ChatPane conversation={conversation} selfID="octop_2" />);
     expect(await screen.findByText(/查看原对话/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
+  });
+
+  it("opens a bot result with the group-scoped preview reader", async () => {
+    const id = "a".repeat(32);
+    api.groupArtifact.mockResolvedValue({
+      arrayBuffer: async () => new Uint8Array([1]).buffer,
+    });
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: {
+        messageList: [
+          {
+            ...kickoff,
+            sendID: "octop_agent_t1",
+            senderNickname: "Review team",
+            textElem: { content: "Review complete" },
+            ex: JSON.stringify({
+              group_artifacts: [{ id, name: "Review.pdf" }],
+            }),
+          },
+        ],
+        isEnd: true,
+      },
+    });
+    render(<ChatPane conversation={conversation} selfID="octop_2" docked />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review.pdf" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview Review.pdf" }),
+    );
+    expect(api.groupArtifact).toHaveBeenCalledWith("g1", id, expect.anything());
   });
 
   it("opens machine execution and quotes the reply without adding a mention", async () => {

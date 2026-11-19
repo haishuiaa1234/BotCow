@@ -60,6 +60,12 @@ import styles from "./index.module.less";
 
 // Pulls in the Codex thread renderer; load it only when opened.
 const TranscriptPanel = lazy(() => import("./TranscriptPanel"));
+const FilePreview = lazy(() => import("../Codex/FilePreview"));
+
+interface ResultFile {
+  id: string;
+  name: string;
+}
 
 const { Text } = Typography;
 const PAGE = 30;
@@ -154,6 +160,21 @@ export default function ChatPane({
   const fileInput = useRef<HTMLInputElement>(null);
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [preview, setPreview] = useState<
+    (ResultFile & { groupId: string }) | null
+  >(null);
+  const loadPreview = useCallback(
+    async (signal: AbortSignal) => {
+      if (!preview) throw new Error("No file selected");
+      const blob = await imApi.groupArtifact(
+        preview.groupId,
+        preview.id,
+        signal,
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    },
+    [preview],
+  );
   const everyone = t("messages.everyone");
   const explicitMentions =
     collaboration || discussion?.kind === "codex_collaboration";
@@ -302,7 +323,7 @@ export default function ChatPane({
       (m) => mentioned.includes(m.userID) && botKind(m.userID),
     );
     if (!isGroup || !bots.length) return;
-    const context = contextLines(messages, CONTEXT_MESSAGES);
+    const context = contextLines(messages, CONTEXT_MESSAGES, everyone);
     for (const bot of bots) {
       const name = bot.nickname || bot.userID;
       imApi
@@ -556,6 +577,11 @@ export default function ChatPane({
                     )}
                     sender={sender}
                     onViewConversation={viewConversation}
+                    onOpenArtifact={
+                      isGroup
+                        ? (file) => setPreview({ ...file, groupId: groupID })
+                        : undefined
+                    }
                     onQuote={
                       explicitMentions && !sending && messageKind(m) === "text"
                         ? () => {
@@ -702,26 +728,53 @@ export default function ChatPane({
           />
         </Suspense>
       )}
+      {preview?.groupId === groupID && (
+        <Suspense fallback={<Spin className={styles.centered} />}>
+          <FilePreview
+            key={preview.id}
+            target={{ path: preview.name }}
+            loadFile={loadPreview}
+            onClose={() => setPreview(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-function executionHref(msg: MessageItem): string | undefined {
-  if (!msg.ex || !msg.sendID || botKind(msg.sendID) !== "codex") return;
+function botMetadata(msg: MessageItem): {
+  execution?: string;
+  files?: ResultFile[];
+} {
+  const kind = botKind(msg.sendID || "");
+  if (!msg.ex || !kind) return {};
   try {
-    const execution = JSON.parse(msg.ex)?.codex_execution;
-    const { team, node, thread } = execution ?? {};
-    if (
-      [team, node, thread].every(
-        (value) => typeof value === "string" && value.length > 0,
-      )
-    ) {
-      return publicUrl(
-        `/workbench/codex?${new URLSearchParams({ team, node, thread })}`,
+    const data = JSON.parse(msg.ex);
+    const { team, node, thread } = data?.codex_execution ?? {};
+    const execution =
+      kind === "codex" &&
+      [team, node, thread].every((value) => typeof value === "string" && value)
+        ? publicUrl(
+            `/workbench/codex?${new URLSearchParams({ team, node, thread })}`,
+          )
+        : undefined;
+    const rawFiles: unknown[] = Array.isArray(data?.group_artifacts)
+      ? data.group_artifacts
+      : [];
+    const files = rawFiles.slice(0, 5).filter((file): file is ResultFile => {
+      const ref = file as Partial<ResultFile> | null;
+      return (
+        !!ref &&
+        typeof ref.id === "string" &&
+        /^[a-f0-9]{32}$/.test(ref.id) &&
+        typeof ref.name === "string" &&
+        !!ref.name &&
+        !/[/\\]/.test(ref.name)
       );
-    }
+    });
+    return { execution, files };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -733,6 +786,7 @@ function MessageRow({
   sender,
   onViewConversation,
   onQuote,
+  onOpenArtifact,
 }: {
   msg: MessageItem;
   mine: boolean;
@@ -742,6 +796,7 @@ function MessageRow({
   /** Turns "View conversation" in the text into a link to the transcript. */
   onViewConversation?: () => void;
   onQuote?: () => void;
+  onOpenArtifact?: (file: ResultFile) => void;
 }) {
   const { t } = useTranslation();
   const kind = messageKind(msg);
@@ -749,7 +804,7 @@ function MessageRow({
     return <div className={styles.notice}>{t("messages.groupNotice")}</div>;
   }
   const atMe = msg.atTextElem?.isAtSelf;
-  const execution = executionHref(msg);
+  const { execution, files } = botMetadata(msg);
   return (
     <div className={mine ? styles.rowMine : styles.row}>
       <div className={styles.meta}>
@@ -834,6 +889,19 @@ function MessageRow({
         ) : (
           <Text type="secondary">{t("messages.unsupported")}</Text>
         )}
+        {onOpenArtifact &&
+          files?.map((file) => (
+            <Button
+              key={file.id}
+              type="text"
+              className={styles.fileCard}
+              icon={<FileText size={16} />}
+              title={t("common.preview")}
+              onClick={() => onOpenArtifact(file)}
+            >
+              <span className={styles.fileName}>{file.name}</span>
+            </Button>
+          ))}
       </div>
     </div>
   );

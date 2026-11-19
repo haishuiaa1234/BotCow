@@ -1406,7 +1406,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it("sends people, agents, and Codex mentions from one composer without a confirmation", async () => {
+  it("sends people, experts, teams, and Codex mentions from one composer", async () => {
     im.enabled = true;
     im.contacts.mockResolvedValue([
       { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
@@ -1419,6 +1419,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     im.bots.mockResolvedValue({
       agents: [
         { agent_id: "a2", name: "Review agent", im_user_id: "octop_agent_a2" },
+        {
+          agent_id: "t2",
+          name: "QA squad",
+          kind: "team",
+          im_user_id: "octop_agent_t2",
+        },
       ],
       codex: [
         {
@@ -1447,12 +1453,21 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(
         await screen.findByRole("option", { name: /Build server/ }),
       ).toBeVisible();
+      expect(
+        await screen.findByRole("option", {
+          name: /QA squad.*messages.pickTeams/,
+        }),
+      ).toBeVisible();
       fireEvent.mouseDown(
         await screen.findByRole("option", { name: /Xiaolin/ }),
       );
       typeInBox("check the tests @review");
       fireEvent.mouseDown(
         await screen.findByRole("option", { name: /Review agent/ }),
+      );
+      typeInBox("check the tests @teams");
+      fireEvent.mouseDown(
+        await screen.findByRole("option", { name: /QA squad/ }),
       );
       const box = typeInBox("check the tests @build");
       fireEvent.mouseDown(
@@ -1471,14 +1486,18 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         node_id: "n1",
         member_user_ids: [7],
         node_ids: ["n2"],
-        agent_ids: ["a2"],
+        agent_ids: ["a2", "t2"],
       });
       await waitFor(() =>
         expect(im.dispatchCollaboration).toHaveBeenCalledWith(
           "d1",
           expect.objectContaining({
             user_ids: [7],
-            bot_user_ids: ["octop_agent_a2", "octop_codex_n2"],
+            bot_user_ids: [
+              "octop_agent_a2",
+              "octop_agent_t2",
+              "octop_codex_n2",
+            ],
             include_source_context: true,
           }),
         ),

@@ -1571,7 +1571,7 @@ export default function NodeWorkspace({
               r.kind === "machine" ? [r.id] : [],
             ),
             agent_ids: recipients.flatMap((r) =>
-              r.kind === "agent" ? [r.id] : [],
+              r.kind === "agent" || r.kind === "team" ? [r.id] : [],
             ),
           })
         : collaborationOpen
@@ -1609,7 +1609,9 @@ export default function NodeWorkspace({
               startClientMsgID: "",
               viewType: 0,
             })
-            .then(({ data }) => contextLines(data.messageList, 30))
+            .then(({ data }) =>
+              contextLines(data.messageList, 30, t("messages.everyone")),
+            )
             .catch(() => [])
         : [];
       const { data: outgoing } = at.atUserIDList.length

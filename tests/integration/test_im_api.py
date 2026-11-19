@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from dataclasses import replace
 from typing import Any
 
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage
+from octop_harness.teams.processor import ReplyEvent
+from octop_harness.teams.util import PeerCall
+from pytest import MonkeyPatch
 
 from octop.config import OpenIMConfig
 from octop.infra.history.projection import message_inputs
@@ -463,7 +467,7 @@ async def test_codex_collaboration_does_not_share_private_history(env: Env) -> N
 
 
 async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients(
-    env: Env, monkeypatch: Any
+    env: Env, monkeypatch: MonkeyPatch
 ) -> None:
     client, srv, admin = env
     im = _enable(srv)
@@ -485,13 +489,15 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     )
     assert created.status_code == 200, created.text
     group = created.json()
-    calls = await _attach_fake_codex(srv, node_id)
+    report = b"item,total\nexport,42\n"
+    calls = await _attach_fake_codex(srv, node_id, report=report)
     relay = srv.codex_relay
     original = relay.call
 
-    async def call(target: str, method: str, params: Any) -> Any:
+    async def call(target: str, method: str, params: Any, **kwargs: Any) -> Any:
         if method == "thread/turns/list":
             assert target == node_id and params["threadId"] == "private-thread"
+            assert params["itemsView"] == "full"
             return {
                 "data": [
                     {
@@ -499,7 +505,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
                         "items": [
                             {
                                 "type": "userMessage",
-                                "content": [{"type": "text", "text": "private question"}],
+                                "content": "private question",
                             },
                             {"type": "agentMessage", "text": "private answer"},
                             {"type": "commandExecution", "aggregatedOutput": "tool secret"},
@@ -511,7 +517,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
                     },
                 ]
             }
-        return await original(target, method, params)
+        return await original(target, method, params, **kwargs)
 
     monkeypatch.setattr(relay, "call", call)
     path = f"/api/im/discussions/{group['discussion_id']}/dispatch"
@@ -537,7 +543,16 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert "tool secret" not in prompt and "unfinished" not in prompt
     assert next(c for c in calls if c["method"] == "thread/start")["params"] == {"ephemeral": True}
     assert "thread_id" not in json.loads(im.ex[(group["group_id"], f"octop_codex_{node_id}")])
-    assert "ex" not in im.messages[-1]
+    meta = json.loads(im.messages[-1]["ex"])
+    assert "codex_execution" not in meta
+    [file] = meta["group_artifacts"]
+    assert file["name"] == "Export report.csv"
+    artifact_url = f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}"
+    preview = await client.get(artifact_url, headers=bob)
+    assert preview.status_code == 200 and preview.content == report
+    assert (await client.get(artifact_url, headers=admin)).status_code == 404
+    im.members[group["group_id"]].remove(f"octop_{ids['bob']}")
+    assert (await client.get(artifact_url, headers=bob)).status_code == 404
     assert [m["content"]["content"] for m in im.messages if m["groupID"]] == [
         "@alice Fixed the export."
     ]
@@ -602,7 +617,9 @@ async def _codex_node(client: httpx.AsyncClient, owner: dict[str, str]) -> str:
     return node_id
 
 
-async def _attach_fake_codex(srv: OctopServer, node_id: str) -> list[dict[str, Any]]:
+async def _attach_fake_codex(
+    srv: OctopServer, node_id: str, *, report: bytes | None = None
+) -> list[dict[str, Any]]:
     """A connected machine whose every turn answers the same."""
     calls: list[dict[str, Any]] = []
     relay = srv.codex_relay
@@ -616,6 +633,8 @@ async def _attach_fake_codex(srv: OctopServer, node_id: str) -> list[dict[str, A
         notes: list[dict[str, Any]] = []
         if method == "thread/start":
             result = {"thread": {"id": "ct1", "ephemeral": bool(m["params"].get("ephemeral"))}}
+            if report is not None:
+                result["thread"]["cwd"] = "D:/work/project"
         elif method == "turn/start":
             result = {"turn": {"id": "turn1"}}
             item = {"type": "agentMessage", "id": "i1", "text": "Fixed the export."}
@@ -626,6 +645,29 @@ async def _attach_fake_codex(srv: OctopServer, node_id: str) -> list[dict[str, A
                     "params": {"threadId": "ct1", "turn": {"id": "turn1", "status": "completed"}},
                 },
             ]
+            if report is not None:
+                notes.insert(
+                    0,
+                    {
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": "ct1",
+                            "item": {
+                                "type": "fileChange",
+                                "changes": [
+                                    {"path": "Export report.csv"},
+                                    {"path": "../secret.csv"},
+                                ],
+                            },
+                        },
+                    },
+                )
+        elif method == "fs/getMetadata" and report is not None:
+            assert m["params"]["path"] == "d:/work/project/Export report.csv"
+            result = {"isFile": True, "isSymlink": False}
+        elif method == "fs/readFile" and report is not None:
+            assert m["params"]["path"] == "d:/work/project/Export report.csv"
+            result = {"dataBase64": base64.b64encode(report).decode()}
 
         async def reply() -> None:
             await relay.on_node_message(link, {"id": m["id"], "result": result})
@@ -734,9 +776,11 @@ async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) 
 
     async def stream(aid: str, request: dict[str, Any]) -> Any:
         seen.append({"agent_id": aid, **request})
-        yield {"type": "token", "content": "Use the export button."}
+        yield {"type": "token", "content": "Use the export button. [Notes](notes.txt)"}
 
     assert srv.app_runtime is not None
+    workspace = srv.app_runtime.agent_registry.workspace_for_agent(agent_id)
+    await workspace.aupload_bytes("notes.txt", b"Private workspace notes")
     srv.app_runtime.agent_registry.stream = stream
     r = await client.post(
         f"/api/im/groups/{gid}/ask",
@@ -746,7 +790,8 @@ async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) 
     assert r.status_code == 202, r.text
     await _wait_for(lambda: sum(m["sendID"] == bot_id for m in fake.messages) == 2)
     answer = [m for m in fake.messages if m["sendID"] == bot_id][-1]
-    assert answer["content"]["content"] == "@bob Use the export button."
+    assert answer["content"]["content"] == "@bob Use the export button. [Notes](notes.txt)"
+    assert "ex" not in answer  # A colleague cannot publish an owner's file by linking it.
     # It runs as the owner.
     assert seen[0]["agent_id"] == agent_id and seen[0]["user"] == str(ids["alice"])
 
@@ -756,3 +801,111 @@ async def test_expert_answers_in_the_group_as_its_owner(env_with_provider: Env) 
         f"/api/im/groups/{gid}/ask", json={"bot_user_id": bot_id, "text": "hi"}, headers=carol
     )
     assert r.status_code == 404
+
+
+async def test_tagged_team_dispatches_and_shares_workspace_artifact(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    fake = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    member_id, _ = await _chat_thread(client, srv, alice)
+    second = await client.post(
+        "/api/agents/from-expert/default", json={"name": "QA expert"}, headers=alice
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["agent_id"]
+    team = await client.post(
+        "/api/teams",
+        json={"name": "Review team", "member_ids": [member_id, second_id]},
+        headers=alice,
+    )
+    assert team.status_code == 200, team.text
+    team_id = team.json()["agent_id"]
+    candidates = (await client.get("/api/im/bots", headers=alice)).json()["agents"]
+    assert {c["agent_id"]: c["kind"] for c in candidates} == {
+        member_id: "expert",
+        second_id: "expert",
+        team_id: "team",
+    }
+    node_id = await _codex_node(client, alice)
+    discussion = await client.post(
+        "/api/im/discussions",
+        headers=alice,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node_id,
+            "thread_id": "source",
+            "agent_ids": [team_id],
+        },
+    )
+    assert discussion.status_code == 200, discussion.text
+    group = discussion.json()
+    assert srv.app_runtime is not None and srv.services is not None
+    agents = srv.app_runtime.agent_registry
+    repo = srv.services.thread_repo
+    received = []
+
+    async def stream(agent_id: str, request: dict[str, Any]) -> Any:
+        received.append((agent_id, request["thread_id"], request["messages"][0].content))
+        yield {"type": "token", "content": "Review assigned."}
+
+    monkeypatch.setattr(agents, "stream", stream)
+    tagged = next(c["im_user_id"] for c in candidates if c["agent_id"] == team_id)
+    response = await client.post(
+        f"/api/im/discussions/{group['discussion_id']}/dispatch",
+        headers=alice,
+        json={
+            "text": "@Review team Please review",
+            "bot_user_ids": [tagged],
+            "context": ["alice: export broke"],
+        },
+    )
+    assert response.status_code == 202, response.text
+    await _wait_for(lambda: bool(fake.messages))
+    [(actual_id, thread_id, prompt)] = received
+    assert actual_id == team_id
+    assert "Please review" in prompt and "alice: export broke" in prompt
+    room = repo.get(thread_id)
+    assert room is not None
+    workspace = agents.workspace_for_agent(member_id)
+    await workspace.aupload_bytes("review.md", b"# Reviewed")
+    repo.append_artifacts(
+        thread_id, [str(workspace.workspace_dir / "review.md")], agent_id=member_id
+    )
+    teams = srv.app_runtime.gateway.processor.teams
+    await teams.fan_in_peer_turn(
+        PeerCall(
+            from_agent_id=team_id,
+            to_agent_id=member_id,
+            user_id=room.user_id,
+            message="Review",
+            source_thread_id=thread_id,
+            source_session_key=room.session_key,
+            job_id="job1",
+        ),
+        [AIMessage(content="Review finished.", id="review-result")],
+    )
+    await teams.on_reply(
+        ReplyEvent(
+            inbox_id="job1",
+            status="done",
+            source_agent_id=team_id,
+            source_thread_id=thread_id,
+            target_agent_id=member_id,
+            user_id=room.user_id,
+            reply_text="Team summary.",
+        )
+    )
+    assert [msg["sendID"] for msg in fake.messages] == [tagged] * 3
+    assert [msg["content"]["content"] for msg in fake.messages] == [
+        "@alice Review assigned.",
+        "private-bot: Review finished.",
+        "Team summary.",
+    ]
+    [file] = json.loads(fake.messages[1]["ex"])["group_artifacts"]
+    assert file["name"] == "review.md"
+    artifact = await client.get(
+        f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}", headers=alice
+    )
+    assert artifact.status_code == 200 and artifact.content == b"# Reviewed"

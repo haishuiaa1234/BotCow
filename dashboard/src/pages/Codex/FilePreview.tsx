@@ -43,12 +43,15 @@ function isBinary(bytes: Uint8Array): boolean {
 /** Read-only preview of a file on the Codex machine (via `fs/readFile`). */
 export default function FilePreview({
   session,
+  loadFile,
   target,
   nodeId = "",
   threadId,
   onClose,
 }: {
-  session: CodexNodeSession | null;
+  session?: CodexNodeSession | null;
+  /** Optional reader for a shared file that has already been copied off the machine. */
+  loadFile?: (signal: AbortSignal) => Promise<Uint8Array>;
   target: FileRef | null;
   /** Machine of the thread; with `threadId` enables the requirement pool. */
   nodeId?: string;
@@ -63,34 +66,36 @@ export default function FilePreview({
   const pooled = pool.paths.includes(path);
 
   useEffect(() => {
-    if (!session || !path) return;
-    let cancelled = false;
+    if ((!session && !loadFile) || !path) return;
+    const controller = new AbortController();
     setLoaded(null);
-    session
-      .call<{ dataBase64?: string }>(
-        "fs/readFile",
-        threadId ? { path, octopThreadId: threadId } : { path },
-      )
-      .then((res) => {
-        if (!cancelled) {
+    const read = loadFile
+      ? loadFile(controller.signal)
+      : session!
+          .call<{ dataBase64?: string }>(
+            "fs/readFile",
+            threadId ? { path, octopThreadId: threadId } : { path },
+          )
+          .then((res) => base64ToBytes(res?.dataBase64 ?? ""));
+    read
+      .then((bytes) => {
+        if (!controller.signal.aborted) {
           setLoaded({
             kind: "data",
-            bytes: base64ToBytes(res?.dataBase64 ?? ""),
+            bytes,
           });
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoaded({
             kind: "error",
             message: err instanceof Error ? err.message : String(err),
           });
         }
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [session, path, threadId]);
+    return () => controller.abort();
+  }, [session, loadFile, path, threadId]);
 
   const blob = useMemo(() => {
     if (loaded?.kind !== "data") return null;

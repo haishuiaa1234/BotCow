@@ -163,13 +163,19 @@ describe("group bots", () => {
           textElem: { content: "b" },
         }),
         msg({
-          contentType: 101,
+          contentType: 106,
           senderNickname: "Cy",
-          textElem: { content: " c " },
+          atTextElem: {
+            text: " @octop_agent_review c ",
+            atUsersInfo: [
+              { atUserID: "octop_agent_review", groupNickname: "Review team" },
+            ],
+          } as MessageItem["atTextElem"],
         }),
       ],
       2,
+      "Everyone",
     );
-    expect(lines).toEqual(["octop_2: b", "Cy: c"]);
+    expect(lines).toEqual(["octop_2: b", "Cy: @Review team c"]);
   });
 });

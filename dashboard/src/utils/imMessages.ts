@@ -222,10 +222,14 @@ export function appendMessages(
 }
 
 /** The last ``count`` readable messages as "name: text", oldest first. */
-export function contextLines(messages: MessageItem[], count: number): string[] {
+export function contextLines(
+  messages: MessageItem[],
+  count: number,
+  everyoneLabel: string,
+): string[] {
   return messages
     .map((m) => {
-      const body = messageText(m).trim();
+      const body = displayText(m, everyoneLabel).trim();
       return body ? `${m.senderNickname || m.sendID}: ${body}` : "";
     })
     .filter(Boolean)

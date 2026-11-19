@@ -10,10 +10,12 @@ import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
+from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.users.identity import User
@@ -326,19 +328,53 @@ async def discussion_transcript(
 
 
 def _bots(server: Any) -> GroupBotService:
-    return GroupBotService(
+    gateway = server.app_runtime.gateway
+    bots = GroupBotService(
         server.openim(),
         server.services,
         agents=server.app_runtime.agent_registry,
-        threads=server.app_runtime.gateway.thread_registry,
+        threads=gateway.thread_registry,
         relay=server.codex_relay,
+        artifacts=_artifacts(server),
+    )
+    gateway.processor.teams.set_result_listener(bots.publish_team_result)
+    return bots
+
+
+def _artifacts(server: Any) -> GroupArtifacts:
+    return GroupArtifacts(server.openim(), server.paths.root / "im-artifacts")
+
+
+@router.get(
+    "/im/groups/{group_id}/artifacts/{file_id}",
+    summary="Read a group bot's result file",
+    description="Returns a copy of the result file to current group members.",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
+async def group_artifact(
+    group_id: str,
+    file_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> FileResponse:
+    path = await _artifacts(server).read(user, group_id, file_id)
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
 class BotAgentOut(BaseModel):
     agent_id: str
     name: str
-    im_user_id: str = Field(description="OpenIM user id the expert chats as")
+    kind: Literal["expert", "team"]
+    im_user_id: str = Field(description="OpenIM user id the expert or team chats as")
 
 
 class BotNodeOut(BaseModel):
@@ -414,8 +450,8 @@ async def dispatch_collaboration(
 
 @router.get(
     "/im/bots",
-    summary="Experts and Codex machines you can add to a group",
-    description="Your own experts, and the Codex machines you may operate.",
+    summary="Experts, teams and Codex machines you can add to a group",
+    description="Your own experts and teams, and the Codex machines you may operate.",
     response_model=BotCandidatesOut,
 )
 async def bot_candidates(

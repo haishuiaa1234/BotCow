@@ -161,6 +161,18 @@ class TeamManager:
         self._live_member_text: dict[str, dict[str, str]] = {}
         self._live_member_turn: dict[str, str] = {}
         self._member_wall_lock = asyncio.Lock()
+        self._result_listener: Callable[[str, str, str], Awaitable[None]] | None = None
+
+    def set_result_listener(self, listener: Callable[[str, str, str], Awaitable[None]]) -> None:
+        """Deliver completed member and host replies to a host-side integration."""
+        self._result_listener = listener
+
+    async def _notify_result(self, thread_id: str, speaker_id: str, text: str) -> None:
+        if self._result_listener is not None:
+            try:
+                await self._result_listener(thread_id, speaker_id, text)
+            except Exception:
+                logger.warning("failed to deliver team result thread=%s", thread_id, exc_info=True)
 
     def replace_thread_message_repo(self, repo: Any) -> None:
         self._thread_message_repo = repo
@@ -347,6 +359,7 @@ class TeamManager:
             text = format_stream_error(text, self._locale_for(_octop_user_id(event.user_id)))
         if room:
             await self._push_room_to_channels(room, speaker, text, wrapup=True)
+            await self._notify_result(room, speaker, text)
         live_ws = self._take_live_host_reply(room) and event.status == "done"
         if live_ws:
             if room:
@@ -760,6 +773,7 @@ class TeamManager:
         if not room or not text:
             return
         await self._push_room_to_channels(room, speaker, text)
+        await self._notify_result(room, speaker, text)
         message_id = (
             str(final.get("id") or "")
             if isinstance(final, dict)

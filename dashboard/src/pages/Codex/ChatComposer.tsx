@@ -28,6 +28,7 @@ import {
   Square,
   TerminalSquare,
   User,
+  Users,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -111,9 +112,16 @@ export type CollaborationRecipient = {
   name: string;
 } & (
   | { kind: "person"; id: number }
-  | { kind: "agent"; id: string }
+  | { kind: "agent" | "team"; id: string }
   | { kind: "machine"; id: string; online: boolean }
 );
+
+const recipientLabels: Record<CollaborationRecipient["kind"], string> = {
+  person: "messages.pickColleagues",
+  agent: "messages.pickExperts",
+  team: "messages.pickTeams",
+  machine: "messages.pickCodex",
+};
 
 type Suggestion =
   | { kind: "slash"; name: SlashCommandName; takesArg?: boolean }
@@ -258,7 +266,7 @@ export default function ChatComposer({
             name: c.display_name || c.username,
           })),
           ...bots.agents.map((a) => ({
-            kind: "agent" as const,
+            kind: a.kind === "team" ? ("team" as const) : ("agent" as const),
             id: a.agent_id,
             imId: a.im_user_id,
             name: a.name,
@@ -270,17 +278,21 @@ export default function ChatComposer({
             name: n.name,
             online: n.online,
           })),
-        ].filter(
-          (r) =>
-            r.name.toLowerCase().includes(mention.query.toLowerCase()) &&
-            !recipients.some((picked) => picked.imId === r.imId),
-        )
+        ].filter((r) => {
+          const query = mention.query.toLowerCase();
+          return (
+            (r.name.toLowerCase().includes(query) ||
+              t(recipientLabels[r.kind]).toLowerCase().includes(query)) &&
+            !recipients.some((picked) => picked.imId === r.imId)
+          );
+        })
       : [];
-  const matchingRecipients = (["person", "agent", "machine"] as const).flatMap(
-    (kind) =>
-      filteredRecipients
-        .filter((recipient) => recipient.kind === kind)
-        .slice(0, 4),
+  const matchingRecipients = (
+    ["person", "agent", "team", "machine"] as const
+  ).flatMap((kind) =>
+    filteredRecipients
+      .filter((recipient) => recipient.kind === kind)
+      .slice(0, 4),
   );
 
   useEffect(() => {
@@ -555,16 +567,14 @@ export default function ChatComposer({
                     <TerminalSquare size={14} />
                   ) : s.recipient.kind === "agent" ? (
                     <Bot size={14} />
+                  ) : s.recipient.kind === "team" ? (
+                    <Users size={14} />
                   ) : (
                     <User size={14} />
                   )}
                   <span>{s.recipient.name}</span>
                   <span className={styles.suggestionHint}>
-                    {s.recipient.kind === "person"
-                      ? t("messages.pickColleagues")
-                      : s.recipient.kind === "agent"
-                      ? t("messages.pickAgents")
-                      : t("messages.pickCodex")}
+                    {t(recipientLabels[s.recipient.kind])}
                     {s.recipient.kind === "machine" && !s.recipient.online
                       ? ` · ${t("messages.offline")}`
                       : ""}

@@ -1,4 +1,4 @@
-import { request } from "../request";
+import { request, requestBlob } from "../request";
 
 /** OpenIM web SDK login issued by Octop. */
 export interface ImSession {
@@ -17,9 +17,9 @@ export interface ImContact {
   display_name: string;
 }
 
-/** Experts and Codex machines added to a group alongside people. */
+/** Experts, teams and Codex machines added to a group alongside people. */
 export interface ImBotPicks {
-  /** Your own experts. */
+  /** Your own experts and teams. */
   agent_ids?: string[];
   /** Codex machines you operate. */
   node_ids?: string[];
@@ -28,6 +28,7 @@ export interface ImBotPicks {
 export interface ImBotAgent {
   agent_id: string;
   name: string;
+  kind?: "expert" | "team";
   im_user_id: string;
 }
 
@@ -126,6 +127,13 @@ export interface ImTranscript {
 }
 
 export const imApi = {
+  groupArtifact: (groupId: string, id: string, signal?: AbortSignal) =>
+    requestBlob(
+      `/im/groups/${encodeURIComponent(groupId)}/artifacts/${encodeURIComponent(
+        id,
+      )}`,
+      { signal },
+    ),
   dispatchCollaboration: (id: string, body: ImCollaborationDispatch) =>
     request<{ accepted: boolean }>(
       `/im/discussions/${encodeURIComponent(id)}/dispatch`,

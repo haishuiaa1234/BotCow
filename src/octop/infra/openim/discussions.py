@@ -16,6 +16,7 @@ from octop.i18n import tr
 from octop.infra.codex_hub.mentions import read_thread
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
+from octop.infra.codex_hub.requirement_draft import thread_messages
 from octop.infra.codex_hub.requirements import RequirementService
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.codex_hub.share import snapshot_thread
@@ -204,7 +205,7 @@ class DiscussionService:
                     "threadId": row.thread_id,
                     "limit": SOURCE_TURNS + 1,
                     "sortDirection": "desc",
-                    "itemsView": "summary",
+                    "itemsView": "full",
                 },
             )
             turns = list(reversed(page.get("data") or []))
@@ -297,19 +298,7 @@ def _recent_source_text(turns: list[Any]) -> str:
     completed = [
         turn for turn in turns if isinstance(turn, dict) and turn.get("status") == "completed"
     ]
-    lines: list[str] = []
-    for turn in completed[-SOURCE_TURNS:]:
-        for item in turn.get("items") or []:
-            if not isinstance(item, dict):
-                continue
-            if item.get("type") == "userMessage":
-                for part in item.get("content") or []:
-                    if (
-                        isinstance(part, dict)
-                        and part.get("type") == "text"
-                        and isinstance(part.get("text"), str)
-                    ):
-                        lines.append(f"[User] {part['text']}")
-            elif item.get("type") == "agentMessage" and isinstance(item.get("text"), str):
-                lines.append(f"[Assistant] {item['text']}")
+    lines = [
+        f"[{role.title()}] {text}" for role, text in thread_messages(completed[-SOURCE_TURNS:])
+    ]
     return "\n\n".join(lines)[-SOURCE_CHARS:]
