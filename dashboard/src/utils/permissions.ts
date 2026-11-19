@@ -37,6 +37,8 @@ export const PERM = {
   browser: ["browser"],
   terminal: ["terminal"],
   codexHub: ["codex_hub"],
+  toolCenter: ["tool_center", "tool_publish"],
+  toolExecutors: ["tool_executors"],
   desktop: ["desktop"],
   mobile: ["mobile"],
   usersPage: [
@@ -108,6 +110,8 @@ export const NAV_PERMISSIONS = {
   "knowledge-bases": PERM.knowledgeBasesPage,
   bridge: PERM.bridge,
   workbench: PERM.workbench,
+  "tool-center": PERM.toolCenter,
+  "tool-executors": PERM.toolExecutors,
   "remote-desktop": ["desktop", "mobile"],
   "remote-phone": PERM.mobile,
   acp: "admin",
@@ -317,6 +321,10 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   if (pathname === "/workbench" || pathname.startsWith("/workbench/")) {
     return PERM.workbench;
   }
+  if (pathname === "/tool-center" || pathname.startsWith("/tool-center/")) {
+    return PERM.toolCenter;
+  }
+  if (pathname === "/tool-executors") return PERM.toolExecutors;
   // ACP: no module key this round — admin role only.
   if (pathname === "/acp" || pathname.startsWith("/acp/")) {
     return "admin";

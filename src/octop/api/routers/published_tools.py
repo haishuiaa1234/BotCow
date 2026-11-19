@@ -1,0 +1,254 @@
+"""Dashboard tool management and token-authenticated tool invocation."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from functools import partial
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, StringConstraints
+
+from octop.api.common.upload_limit import read_upload_capped
+from octop.api.deps import current_user, get_server, require_permission
+from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.published_tools import (
+    MAX_INPUT_BYTES,
+    MAX_PACKAGE_BYTES,
+    PublishedTools,
+    run_script,
+    verify_package,
+)
+from octop.infra.server import OctopServer
+from octop.infra.tool_executors import ExecutorBinding, ExecutorKind, ExecutorTarget, ToolExecutors
+from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
+
+router = APIRouter()
+_bearer = HTTPBearer(scheme_name="PublishedToolToken", auto_error=False)
+_publisher = require_permission("tool_publish")
+_executor_manager = require_permission("tool_executors")
+ToolName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ToolSettings(BaseModel):
+    name: ToolName
+    description: str = Field(max_length=1000)
+    enabled: bool
+    shared_user_ids: set[int] = Field(max_length=200)
+
+
+class ToolSummary(BaseModel):
+    tool_id: str
+    owner_user_id: int
+    name: str
+    description: str
+    version: int
+    enabled: bool
+    can_manage: bool
+    api_enabled: bool
+    shared_user_ids: list[int]
+
+
+class ToolToken(BaseModel):
+    token: str = Field(description="Single-tool bearer token. Shown only when issued.")
+
+
+class ToolResult(BaseModel):
+    version: int = Field(description="Version of the tool used for this run.")
+    result: dict[str, Any] = Field(description="JSON object emitted by the tool.")
+
+
+class ExecutorAttach(BaseModel):
+    kind: ExecutorKind
+    target_id: str = Field(min_length=1, max_length=120)
+
+
+def _tools(server: OctopServer = Depends(get_server)) -> PublishedTools:
+    assert server.services is not None
+    return PublishedTools(server.services)
+
+
+def _executors(server: OctopServer = Depends(get_server)) -> ToolExecutors:
+    assert server.services is not None
+    return ToolExecutors(server.services)
+
+
+async def _tool_user(user: User = Depends(current_user)) -> User:
+    if not any(user_has_permission(user, key) for key in ("tool_center", "tool_publish")):
+        raise OctopError(ErrorCode.FORBIDDEN, "tool center permission required")
+    return user
+
+
+async def _read_package(package: UploadFile) -> bytes:
+    return await read_upload_capped(package, max_bytes=MAX_PACKAGE_BYTES)
+
+
+async def _run(row: Mapping[str, Any], file: UploadFile) -> ToolResult:
+    data = await read_upload_capped(file, max_bytes=MAX_INPUT_BYTES)
+    result = await asyncio.get_running_loop().run_in_executor(
+        None, run_script, bytes(row["script"]), data
+    )
+    return ToolResult(version=row["version"], result=result)
+
+
+@router.get("/published-tools", summary="List published tools visible to the current user")
+def list_tools(
+    user: User = Depends(_tool_user), tools: PublishedTools = Depends(_tools)
+) -> list[ToolSummary]:
+    return [ToolSummary(**item) for item in tools.list(user)]
+
+
+@router.post("/published-tools/verify", summary="Test a tool ZIP against its sample")
+async def verify_tool(
+    package: UploadFile = File(), _user: User = Depends(_publisher)
+) -> dict[str, Any]:
+    data = await _read_package(package)
+    verified = await asyncio.get_running_loop().run_in_executor(None, verify_package, data)
+    return verified.result
+
+
+@router.post("/published-tools", status_code=201, summary="Publish a verified tool ZIP")
+async def publish_tool(
+    name: Annotated[ToolName, Form()],
+    package: UploadFile = File(),
+    description: str = Form(default="", max_length=1000),
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+) -> ToolSummary:
+    data = await _read_package(package)
+    item = await asyncio.get_running_loop().run_in_executor(
+        None, tools.publish, user, name, description, data
+    )
+    return ToolSummary(**item)
+
+
+@router.get("/published-tools/{tool_id}", summary="View a published tool")
+def get_tool(
+    tool_id: str, user: User = Depends(_tool_user), tools: PublishedTools = Depends(_tools)
+) -> ToolSummary:
+    return ToolSummary(**tools.detail(tool_id, user))
+
+
+@router.put("/published-tools/{tool_id}", summary="Edit a tool and its authorized users")
+def update_tool(
+    tool_id: str,
+    body: ToolSettings,
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+) -> ToolSummary:
+    return ToolSummary(
+        **tools.update(
+            tool_id,
+            user,
+            name=body.name,
+            description=body.description,
+            enabled=body.enabled,
+            user_ids=body.shared_user_ids,
+        )
+    )
+
+
+@router.put("/published-tools/{tool_id}/package", summary="Publish a new version of a tool")
+async def replace_tool_package(
+    tool_id: str,
+    package: UploadFile = File(),
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+) -> ToolSummary:
+    data = await _read_package(package)
+    item = await asyncio.get_running_loop().run_in_executor(
+        None, tools.replace, tool_id, user, data
+    )
+    return ToolSummary(**item)
+
+
+@router.post("/published-tools/{tool_id}/run", summary="Run a tool with an Excel workbook")
+async def run_tool(
+    tool_id: str,
+    file: Annotated[UploadFile, File(description="Excel workbook to validate.")],
+    user: User = Depends(_tool_user),
+    tools: PublishedTools = Depends(_tools),
+) -> ToolResult:
+    item = await asyncio.get_running_loop().run_in_executor(
+        None, partial(tools.require, tool_id, user, run=True)
+    )
+    return await _run(item, file)
+
+
+@router.post("/published-tools/{tool_id}/token", summary="Issue or rotate the tool API token")
+def issue_token(
+    tool_id: str,
+    response: Response,
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+) -> ToolToken:
+    token = tools.set_api(tool_id, user, enabled=True)
+    assert token is not None
+    response.headers["Cache-Control"] = "no-store"
+    return ToolToken(token=token)
+
+
+@router.delete(
+    "/published-tools/{tool_id}/token", status_code=204, summary="Revoke a tool API token"
+)
+def revoke_token(
+    tool_id: str, user: User = Depends(_publisher), tools: PublishedTools = Depends(_tools)
+) -> None:
+    tools.set_api(tool_id, user, enabled=False)
+
+
+@router.post(
+    "/v1/tool-api/{tool_id}/run",
+    summary="Run a published tool from a business workflow",
+    description="Send an Excel workbook in multipart field `file` and use the tool's own bearer token.",
+)
+async def run_tool_external(
+    tool_id: str,
+    file: Annotated[UploadFile, File(description="Excel workbook to validate.")],
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    tools: PublishedTools = Depends(_tools),
+    server: OctopServer = Depends(get_server),
+) -> ToolResult:
+    assert server.user_manager is not None
+    token = credentials.credentials if credentials is not None else ""
+    item = await asyncio.get_running_loop().run_in_executor(
+        None, tools.authenticate_run, tool_id, token, server.user_manager.get_by_id
+    )
+    return await _run(item, file)
+
+
+@router.get("/tool-executors", summary="List attached executor targets")
+def list_executors(
+    user: User = Depends(_executor_manager), executors: ToolExecutors = Depends(_executors)
+) -> list[ExecutorBinding]:
+    return executors.list(user)
+
+
+@router.get("/tool-executors/targets", summary="List resources that can be attached as executors")
+def list_executor_targets(
+    user: User = Depends(_executor_manager), executors: ToolExecutors = Depends(_executors)
+) -> list[ExecutorTarget]:
+    return executors.targets(user)
+
+
+@router.post("/tool-executors", status_code=204, summary="Attach an executor target")
+def attach_executor(
+    body: ExecutorAttach,
+    user: User = Depends(_executor_manager),
+    executors: ToolExecutors = Depends(_executors),
+) -> None:
+    executors.attach(user, body.kind, body.target_id)
+
+
+@router.delete(
+    "/tool-executors/{executor_id}", status_code=204, summary="Detach an executor target"
+)
+def detach_executor(
+    executor_id: str,
+    user: User = Depends(_executor_manager),
+    executors: ToolExecutors = Depends(_executors),
+) -> None:
+    executors.detach(user, executor_id)

@@ -88,6 +88,9 @@ def test_categories_match_nav_groups() -> None:
         "terminal",
         "browser",
         "codex_hub",
+        "tool_center",
+        "tool_publish",
+        "tool_executors",
         "desktop",
         "mobile",
     }

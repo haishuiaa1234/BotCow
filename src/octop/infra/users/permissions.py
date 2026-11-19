@@ -146,6 +146,9 @@ PERMISSIONS: dict[str, PermissionDef] = {
     "terminal": _p("terminal", "control", "工作台/终端", "Workbench / Terminal"),
     "browser": _p("browser", "control", "工作台/浏览器", "Workbench / Browser"),
     "codex_hub": _p("codex_hub", "control", "工作台/Codex 镜像", "Workbench / Codex Mirror"),
+    "tool_center": _p("tool_center", "control", "使用已发布工具", "Use published tools"),
+    "tool_publish": _p("tool_publish", "control", "发布和管理工具", "Publish and manage tools"),
+    "tool_executors": _p("tool_executors", "control", "管理执行器", "Manage tool executors"),
     "desktop": _p("desktop", "control", "远程桌面", "Remote Desktop"),
     "mobile": _p("mobile", "control", "远程手机", "Remote Phone"),
     # --- admin: grouped by page, chip = tab title ---

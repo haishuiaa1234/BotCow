@@ -64,6 +64,16 @@ const NAV_PERMISSION_CHIPS: readonly {
     permissions: ["terminal", "browser", "codex_hub"],
   },
   {
+    key: "tool-center",
+    labelKey: "nav.toolCenter",
+    permissions: ["tool_center", "tool_publish"],
+  },
+  {
+    key: "tool-executors",
+    labelKey: "nav.toolExecutors",
+    permissions: ["tool_executors"],
+  },
+  {
     key: "remote-desktop",
     labelKey: "nav.remoteDesktop",
     permissions: ["desktop", "mobile"],
@@ -145,7 +155,10 @@ const DEFAULT_GROUPS: readonly { id: string; items: readonly string[] }[] = [
       "bridge",
     ],
   },
-  { id: "control", items: ["workbench", "remote-desktop"] },
+  {
+    id: "control",
+    items: ["workbench", "tool-center", "tool-executors", "remote-desktop"],
+  },
   {
     id: "admin",
     items: [

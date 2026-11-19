@@ -35,8 +35,10 @@ import {
   Search,
   Share2,
   SquareTerminal,
+  Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import {
   codexHubApi,
   CodexNodeSession,
@@ -51,7 +53,9 @@ import {
   type CodexShareLookup,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
+import { userCan } from "../../utils/permissions";
 import { message } from "@/utils/antdMessage";
 import { modal } from "@/utils/antdModal";
 import ChatComposer, {
@@ -104,6 +108,9 @@ const FilePreview = lazy(() => import("./FilePreview"));
 const WorkspaceFiles = lazy(() => import("./WorkspaceFiles"));
 const WorkspaceGit = lazy(() => import("./WorkspaceGit"));
 const WorkspaceTerminal = lazy(() => import("./WorkspaceTerminal"));
+const PublishToolModal = lazy(
+  () => import("../PublishedTools/PublishToolModal"),
+);
 
 interface ThreadSummary {
   id: string;
@@ -316,6 +323,9 @@ export default function NodeWorkspace({
   isVisible?: boolean;
 }) {
   const { t } = useTranslation();
+  const user = useCurrentUser();
+  const [publishingTool, setPublishingTool] = useState(false);
+  const [publishedToolId, setPublishedToolId] = useState<string>();
   const timeZone = useServerTimezone();
   const sessionRef = useRef<CodexNodeSession | null>(null);
   const [socketOpen, setSocketOpen] = useState(false);
@@ -1325,6 +1335,29 @@ export default function NodeWorkspace({
     cwd.trim() ||
     (workspace !== ALL_WORKSPACES ? workspace : "");
 
+  async function readWorkspacePackage(path: string): Promise<File> {
+    const ref = parseFileRef(path, searchRoot);
+    if (
+      !searchRoot ||
+      !ref ||
+      !remotePathWithin(ref.path, searchRoot) ||
+      ref.path.split(/[\\/]/).includes("..") ||
+      !/\.zip$/i.test(ref.path)
+    ) {
+      throw new Error(t("toolCenter.workspacePathInvalid"));
+    }
+    const data = await readMachineFile(ref.path);
+    if (data.length > Math.ceil((2 * 1024 * 1024) / 3) * 4) {
+      throw new Error(t("apiErrors.ATTACHMENT_TOO_LARGE", { max_mb: 2 }));
+    }
+    const bytes = Uint8Array.from(atob(data), (character) =>
+      character.charCodeAt(0),
+    );
+    return new File([bytes], ref.path.split(/[\\/]/).pop() ?? "tool.zip", {
+      type: "application/zip",
+    });
+  }
+
   const searchFiles = useMemo(() => {
     if (!searchRoot) return null;
     return async (query: string): Promise<FileMatch[]> => {
@@ -1652,6 +1685,19 @@ export default function NodeWorkspace({
       {plan && plan.steps.length > 0 && <PlanCard plan={plan} />}
       {canOperate && (
         <div className={styles.composer}>
+          {publishedToolId && (
+            <Alert
+              type="success"
+              showIcon
+              closable
+              onClose={() => setPublishedToolId(undefined)}
+              message={
+                <Link to={`/tool-center/${publishedToolId}`}>
+                  {t("toolCenter.publishedLink")}
+                </Link>
+              }
+            />
+          )}
           {!threadId && (
             <Input
               size="small"
@@ -1705,10 +1751,34 @@ export default function NodeWorkspace({
                     threadId={threadId}
                     onOpen={(path) => setPreview({ path })}
                   />
+                  {userCan(user, "tool_publish") && (
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<Wrench size={15} />}
+                      onClick={() => setPublishingTool(true)}
+                    >
+                      {t("toolCenter.publish")}
+                    </Button>
+                  )}
                 </>
               ) : null
             }
           />
+          {publishingTool && (
+            <Suspense fallback={<Spin size="small" />}>
+              <PublishToolModal
+                readWorkspacePackage={
+                  socketOpen && searchRoot ? readWorkspacePackage : undefined
+                }
+                onClose={() => setPublishingTool(false)}
+                onSaved={(tool) => {
+                  setPublishingTool(false);
+                  setPublishedToolId(tool.tool_id);
+                }}
+              />
+            </Suspense>
+          )}
         </div>
       )}
     </>

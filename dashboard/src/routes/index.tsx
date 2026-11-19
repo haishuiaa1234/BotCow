@@ -13,6 +13,10 @@ const PersonalizationPage = lazy(
 );
 const ACPPage = lazy(() => import("../pages/Agent/ACP"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
+const PublishedToolsPage = lazy(() => import("../pages/PublishedTools"));
+const ToolExecutorsPage = lazy(
+  () => import("../pages/PublishedTools/ExecutorsPage"),
+);
 
 // Lazy-loaded pages — Control
 const RemoteDesktopPage = lazy(() => import("../pages/Control/RemoteDesktop"));
@@ -92,6 +96,8 @@ export const pathToKey: Record<string, string> = {
   "/workbench/browser": "workbench",
   "/workbench/cloud": "workbench",
   "/workbench/codex": "workbench",
+  "/tool-center": "tool-center",
+  "/tool-executors": "tool-executors",
   "/terminal": "workbench",
   "/remote-browser": "workbench",
   "/remote-desktop": "remote-desktop",
@@ -166,6 +172,7 @@ export function resolveSelectedKey(pathname: string): string {
     return `website-${pathname.split("/")[2]}`;
   if (pathname.startsWith("/chat/")) return "chat";
   if (pathname.startsWith("/workbench/")) return "workbench";
+  if (pathname.startsWith("/tool-center/")) return "tool-center";
   if (pathname.startsWith("/remote-desktop/")) return "remote-desktop";
   if (pathname.startsWith("/personalization/")) return "personalization";
   return "";
@@ -214,6 +221,9 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/browser", element: null },
   { path: "/workbench/cloud", element: null },
   { path: "/workbench/codex", element: null },
+  { path: "/tool-center", element: <PublishedToolsPage /> },
+  { path: "/tool-center/:toolId", element: <PublishedToolsPage /> },
+  { path: "/tool-executors", element: <ToolExecutorsPage /> },
   {
     path: "/terminal",
     element: <RedirectPreserveSearch to="/workbench/terminal" />,

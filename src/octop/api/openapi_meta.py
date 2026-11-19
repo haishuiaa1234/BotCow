@@ -59,6 +59,10 @@ HITL resume still uses `POST /api/agents/{agent_id}/chat/hitl/resume` (SSE).
 
 OPENAPI_TAGS: list[dict[str, str]] = [
     {
+        "name": "published-tools",
+        "description": "Publish verified tools, manage tool access and executor bindings, and run tools from business workflows.",
+    },
+    {
         "name": "benchmarks",
         "description": "Expert-owned cases, reviewed answer feedback, isolated text evaluation and revision-aware run comparison.",
     },

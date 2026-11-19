@@ -20,6 +20,8 @@ import {
   Shield,
   PanelsTopLeft,
   FlaskConical,
+  Wrench,
+  Server,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
@@ -79,6 +81,8 @@ export const SIDEBAR_NAV_KEYS = [
   "knowledge-bases",
   "bridge",
   "workbench",
+  "tool-center",
+  "tool-executors",
   "remote-desktop",
   "acp",
   "admin-users",
@@ -134,6 +138,8 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "knowledge-bases",
   "bridge",
   "workbench",
+  "tool-center",
+  "tool-executors",
   "remote-desktop",
   "acp",
   "admin-users",
@@ -265,6 +271,22 @@ export function buildNavSections(
       path: "/workbench",
       icon: <PanelsTopLeft size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.workbench",
+    });
+  }
+  if (navAllowed(user, "tool-center")) {
+    controlItems.push({
+      key: "tool-center",
+      path: "/tool-center",
+      icon: <Wrench size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.toolCenter",
+    });
+  }
+  if (navAllowed(user, "tool-executors")) {
+    controlItems.push({
+      key: "tool-executors",
+      path: "/tool-executors",
+      icon: <Server size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.toolExecutors",
     });
   }
   // Server desktop + phone share one nav entry; phone tab also needs host capability.

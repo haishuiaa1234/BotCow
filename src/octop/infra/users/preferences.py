@@ -33,6 +33,8 @@ SIDEBAR_NAV_KEYS = frozenset(
         "knowledge-bases",
         "bridge",
         "workbench",
+        "tool-center",
+        "tool-executors",
         "remote-desktop",
         "acp",
         "codex-hub",

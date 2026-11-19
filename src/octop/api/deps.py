@@ -44,6 +44,7 @@ _JWT_EXEMPT_PREFIXES = (
     "/api/connectors/oauth/callback",
     "/api/internal/mcp/",
     "/api/v1/expert-api/",
+    "/api/v1/tool-api/",
     # Short-lived download links: the unguessable token is the credential.
     "/api/downloads/link/",
 )
