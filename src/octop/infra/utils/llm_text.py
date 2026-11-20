@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from typing import Any
+
+from octop_harness.context_usage import estimate_tokens
 
 _THINKING_RE = re.compile(
     r"<(?:think|thinking)>[\s\S]*?</(?:think|thinking)>\s*",
@@ -22,6 +25,21 @@ _THINKING_OPEN_RE = re.compile(r"<(?:think|thinking)>", re.IGNORECASE)
 _THINKING_CLOSE_RE = re.compile(r"</(?:think|thinking)>", re.IGNORECASE)
 
 DEFAULT_THINKING_TEMPLATE = "💭 Thinking: {content}"
+
+
+def excerpt_to_budget(text: str, budget: int, cost: Callable[[str], int] = estimate_tokens) -> str:
+    """Keep both ends and an omission marker within the given text budget."""
+    if cost(text) <= budget:
+        return text
+    gap = " […] "
+    low, high = 0, len(text) // 2
+    while low < high:
+        mid = (low + high + 1) // 2
+        if cost(text[:mid] + gap + text[-mid:]) <= budget:
+            low = mid
+        else:
+            high = mid - 1
+    return text[:low] + gap + text[-low:] if low else ""
 
 
 def strip_thinking(text: str) -> str:

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
+from octop_harness.context_usage import estimate_tokens
 
 from octop.config import RequirementPlatformConfig
 from octop.infra.codex_hub.requirement_ai import (
@@ -377,7 +379,9 @@ class _Models:
     def get(self, _spec: str | None) -> _Models:
         return self
 
-    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+    async def ainvoke_text(
+        self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
+    ) -> str:
         self.prompts.append(prompt)
         self.running += 1
         self.peak = max(self.peak, self.running)
@@ -426,7 +430,9 @@ class _BatchModels:
     def get(self, _spec: str | None) -> _BatchModels:
         return self
 
-    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+    async def ainvoke_text(
+        self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
+    ) -> str:
         self.calls += 1
         assert "<<<TITLE>>>" in prompt
         return """<<<TITLE>>>
@@ -444,7 +450,9 @@ J147 检测小结自动填充
 
 
 class _FailingBatchModels(_BatchModels):
-    async def ainvoke_text(self, prompt: str, *, system: str, timeout_s: float) -> str:
+    async def ainvoke_text(
+        self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
+    ) -> str:
         self.calls += 1
         raise RuntimeError("upstream 500")
 
@@ -469,6 +477,61 @@ async def test_suggest_all_does_not_retry_when_batch_model_fails() -> None:
     assert models.calls == 1
     assert out.missing == ()
     assert out.title.errors == ["RuntimeError: upstream 500"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [True, False])
+@pytest.mark.parametrize("window", [None, 4096, 64_000])
+async def test_long_requirement_summary_fits_host_window(batch: bool, window: int | None) -> None:
+    requests: list[str] = []
+    overstated_window = window == 64_000
+
+    class Model(_BatchModels):
+        chat_model = SimpleNamespace(
+            profile={
+                "context_window": window,
+                "max_input_tokens": 32_000 if overstated_window else 2500,
+                "max_output_tokens": 1024,
+            }
+            if window
+            else None
+        )
+
+        async def ainvoke_text(
+            self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
+        ) -> str:
+            requests.append(prompt)
+            assert "J147" in prompt and "最新验收条件" in prompt
+            assert max_tokens == (1024 if window else 4096 // 3)
+            if overstated_window and len(requests) == 1:
+                raise RuntimeError(
+                    """Error code: 502 - {'error': '{"error":{"code":400,"message":"request (4103 tokens) exceeds the available context size (4096 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":4103,"n_ctx":4096}}'}"""
+                )
+            cost = (
+                len((system + prompt).encode())
+                if overstated_window
+                else estimate_tokens(system + prompt)
+            )
+            assert cost + max_tokens + 64 <= 4096
+            if window == 4096:
+                assert cost + 64 <= 2500
+            if batch:
+                return await super().ainvoke_text(
+                    prompt, system=system, timeout_s=timeout_s, max_tokens=max_tokens
+                )
+            return "J147 小结填充"
+
+    turns = _turns(("user", "J147 " + "报告含有不同项目🧪" * 10_000), ("user", "最新验收条件"))
+    model = Model()
+    result = (
+        (await suggest_all(model, turns)).title
+        if batch
+        else await suggest_field(model, turns, "title")
+    )
+    assert result.values and not result.errors
+    assert len(requests) == (2 if overstated_window else 1)
+    if overstated_window:
+        assert len(requests[1]) < len(requests[0])
 
 
 def test_payload_carries_attachments_in_platform_shape() -> None:

@@ -13,6 +13,7 @@ from typing import Any
 
 from octop.infra.codex_hub.mentions import resolve_dots
 from octop.infra.codex_hub.workspace import is_sensitive
+from octop.infra.utils.llm_text import excerpt_to_budget
 
 TITLE_MAX = 200
 DESCRIPTION_MAX = 10000
@@ -302,20 +303,7 @@ def allowed_file(path: str, files: list[dict[str, str]]) -> str | None:
 
 def conversation_text(turns: list[Any], budget: int) -> str:
     """User / assistant messages for a model prompt; keeps the first and newest ones."""
-    blocks = [
+    blocks = (
         f"[{'用户' if role == 'user' else '助手'}]\n{text}" for role, text in thread_messages(turns)
-    ]
-    if not blocks:
-        return ""
-    first, rest = blocks[0][:budget], blocks[1:]
-    kept: list[str] = []
-    used = len(first)
-    for block in reversed(rest):
-        if used + len(block) > budget:
-            break
-        kept.append(block)
-        used += len(block)
-    kept.reverse()
-    skipped = len(rest) - len(kept)
-    gap = [f"（中间省略 {skipped} 条消息）"] if skipped else []
-    return "\n\n".join([first, *gap, *kept])
+    )
+    return excerpt_to_budget("\n\n".join(blocks), budget, len)

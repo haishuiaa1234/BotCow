@@ -13,23 +13,31 @@ rules and criteria).
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
+from octop_harness.context_usage import estimate_tokens
+
+from octop.i18n.domains.stream import CONTEXT_LENGTH, classify_stream_error_message
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
     DESCRIPTION_MAX,
     TITLE_MAX,
     conversation_text,
 )
-from octop.infra.utils.llm_text import strip_thinking
+from octop.infra.utils.llm_text import excerpt_to_budget, strip_thinking
 
 AiField = Literal["title", "description", "acceptance_criteria"]
+logger = logging.getLogger(__name__)
 AI_FIELDS: tuple[AiField, ...] = ("title", "description", "acceptance_criteria")
 SUGGESTIONS = 3
-# Transcript budget handed to the model (characters).
+# Bound transcript processing even for models with a large context window.
 _CONTEXT_CHARS = 60_000
+_DEFAULT_WINDOW = 4096
+_REPORTED_WINDOW = re.compile(r'(?:"n_ctx"\s*:\s*|available context size\s*\()(\d+)', re.I)
 # Per call; a field's calls run in parallel.
 TIMEOUT = 90.0
 # The model answers this when the conversation has nothing for a field.
@@ -45,14 +53,14 @@ _TITLES = (
     "阅读下面的对话，给出 {n} 个候选需求标题，供用户挑选。\n\n"
     "要求：一句话概括要做的修改，每个不超过 60 字；对话中有医院项目号（如 J147）时写在开头；"
     "{n} 个标题的角度或详略各不相同。\n"
-    "只输出 {n} 行，每行一个标题，不要编号、引号或其他文字。" + _CONVERSATION
+    "只输出 {n} 行，每行一个标题，不要编号、引号或其他文字。"
 )
 _DESCRIPTION = (
     "阅读下面的对话，写一段需求原文说明（{style}）。\n\n"
     "需求原文说明要写清：要修改哪份报告、哪个位置、取哪个数据字段、按什么规则填充，"
     "以及空值等特殊情况如何处理；只写对话中出现过的内容。\n"
     "篇幅：{length}。\n"
-    "只输出说明正文，不要标题、前言或解释。" + _CONVERSATION
+    "只输出说明正文，不要标题、前言或解释。"
 )
 _CRITERIA = (
     "阅读下面的对话，写一份验收条件（{style}）。\n\n"
@@ -61,7 +69,6 @@ _CRITERIA = (
     "不要自行补充对话没有提到的分支或数值。\n"
     "篇幅：{length}。\n"
     f"只输出验收条件正文，不要标题或解释；对话里没有任何可验证的预期结果时只输出“{_NOTHING}”。"
-    + _CONVERSATION
 )
 _BATCH = (
     "阅读下面的对话，一次整理出提交需求所需的三个字段。只使用对话里明确出现的信息，"
@@ -77,7 +84,7 @@ _BATCH = (
     "<<<ACCEPTANCE_CRITERIA>>>\n"
     "输出 1 到 3 个候选验收条件，每个候选前单独输出 <<<CANDIDATE>>>；"
     "按“当……时，报告……”写明可验证结果，覆盖对话提到的分支，每个候选不超过 1000 字；"
-    f"没有可验证预期时，在第一个候选中只输出“{_NOTHING}”。\n" + _CONVERSATION
+    f"没有可验证预期时，在第一个候选中只输出“{_NOTHING}”。\n"
 )
 _STYLES = {
     "description": (
@@ -165,14 +172,61 @@ def parse_batch(raw: str) -> tuple[BatchSuggestions, tuple[AiField, ...]]:
     return out, missing
 
 
-def prompts_for(name: AiField, conversation: str) -> list[str]:
+def _instructions_for(name: AiField) -> list[str]:
     if name == "title":
-        return [_TITLES.format(n=SUGGESTIONS, conversation=conversation)]
+        return [_TITLES.format(n=SUGGESTIONS)]
     template = _DESCRIPTION if name == "description" else _CRITERIA
-    return [
-        template.format(style=style, length=length, conversation=conversation)
-        for style, length in _STYLES[name]
-    ]
+    return [template.format(style=style, length=length) for style, length in _STYLES[name]]
+
+
+def _positive_limit(profile: dict[str, Any], key: str, default: int) -> int:
+    limit = profile.get(key)
+    return limit if isinstance(limit, int) and limit > 0 else default
+
+
+async def _ask(access: Any, instruction: str, conversation: str) -> str:
+    profile = getattr(getattr(access, "chat_model", None), "profile", None) or {}
+    input_cap = _positive_limit(profile, "max_input_tokens", 0)
+    window = _positive_limit(profile, "context_window", input_cap or _DEFAULT_WINDOW)
+    output_cap = _positive_limit(profile, "max_output_tokens", 8192)
+
+    def request(window: int, cost: Callable[[str], int]) -> tuple[str, int]:
+        output = max(1, min(window // 3, output_cap))
+        # Leave room for role markers and the provider's chat template.
+        budget = min(input_cap or window, window - output) - 64
+        excerpt = excerpt_to_budget(
+            conversation,
+            budget,
+            lambda text: cost(_SYSTEM + instruction + _CONVERSATION.format(conversation=text)),
+        )
+        if not excerpt:
+            raise ValueError("model context window is too small for the requirement summary prompt")
+        return instruction + _CONVERSATION.format(conversation=excerpt), output
+
+    async def invoke(prompt: str, output: int) -> str:
+        answer = await access.ainvoke_text(
+            prompt, system=_SYSTEM, max_tokens=output, timeout_s=TIMEOUT
+        )
+        return str(answer or "")
+
+    async with asyncio.timeout(TIMEOUT):
+        prompt, output = request(window, estimate_tokens)
+        try:
+            return await invoke(prompt, output)
+        except Exception as exc:
+            reason = str(exc)
+            if classify_stream_error_message(reason) != CONTEXT_LENGTH:
+                raise
+            # A gateway can expose a smaller window or use a denser tokenizer than its profile.
+            match = _REPORTED_WINDOW.search(reason)
+            retry_window = min(window, int(match[1]) if match else _DEFAULT_WINDOW)
+            smaller, retry_output = request(retry_window, lambda text: len(text.encode("utf-8")))
+            if smaller == prompt and retry_output == output:
+                raise
+            logger.info(
+                "Retrying requirement summary with a shorter prompt (window=%d)", retry_window
+            )
+            return await invoke(smaller, retry_output)
 
 
 async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSuggestions:
@@ -182,14 +236,10 @@ async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSu
         return FieldSuggestions()
     access = models.get(None)
 
-    async def ask(prompt: str) -> str:
-        text = await asyncio.wait_for(
-            access.ainvoke_text(prompt, system=_SYSTEM, timeout_s=TIMEOUT), timeout=TIMEOUT
-        )
-        return str(text or "")
-
-    prompts = prompts_for(name, conversation)
-    answers = await asyncio.gather(*(ask(p) for p in prompts), return_exceptions=True)
+    answers = await asyncio.gather(
+        *(_ask(access, instruction, conversation) for instruction in _instructions_for(name)),
+        return_exceptions=True,
+    )
     out = FieldSuggestions(calls=len(answers))
     for answer in answers:
         if isinstance(answer, BaseException):
@@ -210,14 +260,7 @@ async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
         return BatchSuggestions()
     try:
         access = models.get(None)
-        answer = await asyncio.wait_for(
-            access.ainvoke_text(
-                _BATCH.format(conversation=conversation),
-                system=_SYSTEM,
-                timeout_s=TIMEOUT,
-            ),
-            timeout=TIMEOUT,
-        )
+        answer = await _ask(access, _BATCH, conversation)
     except Exception as exc:
         reason = _reason(exc)
         failed = FieldSuggestions(errors=[reason], calls=1)

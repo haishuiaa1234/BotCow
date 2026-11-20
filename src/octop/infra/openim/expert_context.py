@@ -7,10 +7,10 @@ import re
 from octop_harness.context_usage import estimate_tokens
 
 from octop.i18n import tr
+from octop.infra.utils.llm_text import excerpt_to_budget
 
 # Conservative fallback for a model whose capacity is unknown.
 DEFAULT_WINDOW = 4096
-_GAP = " […] "
 _WORDS = re.compile(r"[a-z0-9_]+|[\u3400-\u9fff]+", re.IGNORECASE)
 
 
@@ -22,20 +22,6 @@ def _terms(text: str) -> set[str]:
         else:
             terms.add(word)
     return terms
-
-
-def _excerpt(text: str, budget: int) -> str:
-    if estimate_tokens(text) <= budget:
-        return text
-    # Keep both ends of an oversized message, including its speaker label.
-    low, high = 0, len(text) // 2
-    while low < high:
-        mid = (low + high + 1) // 2
-        if estimate_tokens(text[:mid] + _GAP + text[-mid:]) <= budget:
-            low = mid
-        else:
-            high = mid - 1
-    return text[:low] + _GAP + text[-low:] if low else ""
 
 
 def _digest(entries: list[str], budget: int, terms: set[str]) -> str:
@@ -58,7 +44,7 @@ def _digest(entries: list[str], budget: int, terms: set[str]) -> str:
     for position, index in enumerate(indices):
         # Reserve a share for up to three distinct messages.
         share = remaining // max(1, min(3, len(indices)) - position)
-        piece = _excerpt(entries[index], share - 2)
+        piece = excerpt_to_budget(entries[index], share - 2)
         if piece:
             selected[index] = piece
             remaining -= estimate_tokens(piece) + 2
