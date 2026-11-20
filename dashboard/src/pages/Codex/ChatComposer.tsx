@@ -1,4 +1,8 @@
 import {
+  MarkdownReferenceBar,
+  useMarkdownProject,
+} from "../Messages/MarkdownReferenceBar";
+import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -33,6 +37,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { message } from "@/utils/antdMessage";
+import {
+  type MarkdownReference,
+  type MarkdownSelection,
+} from "../../api/modules/im";
 import { useParticipantOptions } from "../Messages/ParticipantPicker";
 import {
   MAX_FILE_BYTES,
@@ -153,6 +161,8 @@ export default function ChatComposer({
   collaborationThreadId,
   collaborationOpen,
   collaborationQuote,
+  markdownRef,
+  clearMarkdown,
   onCommand,
   onInterrupt,
   tools,
@@ -182,9 +192,12 @@ export default function ChatComposer({
     recipients: CollaborationRecipient[],
     includeSource: boolean,
     summarizeSource: boolean,
+    selection?: MarkdownSelection,
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
+  markdownRef?: MarkdownReference | null;
+  clearMarkdown?: () => void;
   collaborationQuote?: { text: string } | null;
   onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
@@ -211,18 +224,38 @@ export default function ChatComposer({
   const uploadRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<TextAreaRef | null>(null);
   const suggestionList = useRef<HTMLUListElement | null>(null);
+  const machine = markdownRef
+    ? recipients.find((r) => r.kind === "machine")?.id
+    : undefined;
+  const project = useMarkdownProject(markdownRef, machine);
+  useEffect(() => {
+    if (!markdownRef) return;
+    setRecipients([]);
+    setDismissed(null);
+    setDestination("collaboration");
+    setDraft((prev) => (prev.trimEnd() ? prev.trimEnd() + " @" : "@"));
+    requestAnimationFrame(() => {
+      const el = areaRef.current?.resizableTextArea?.textArea;
+      if (el) {
+        el.focus();
+        setCaret(el.value.length);
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }, [markdownRef]);
   const previousCollaborationThread = useRef(collaborationThreadId);
 
   useLayoutEffect(() => {
     if (previousCollaborationThread.current === collaborationThreadId) return;
     previousCollaborationThread.current = collaborationThreadId;
+    clearMarkdown?.();
     setDestination("codex");
     setIncludeSource(true);
     setSummarizeSource(false);
     if (recipients.length === 0) return;
     setRecipients([]);
     setDraft("");
-  }, [collaborationThreadId, recipients.length]);
+  }, [collaborationThreadId, recipients.length, clearMarkdown]);
 
   useEffect(() => {
     if (!collaborationOpen) setDestination("codex");
@@ -256,7 +289,8 @@ export default function ChatComposer({
 
   const slash = parseSlash(draft);
   const mention = slash ? null : mentionAt(draft, caret);
-  const mentionQuery = mention && searchFiles ? mention.query : null;
+  const mentionQuery =
+    mention && searchFiles && !markdownRef ? mention.query : null;
   const { contacts, bots } = useParticipantOptions(
     !!onCollaborate && !!mention,
     true,
@@ -284,6 +318,11 @@ export default function ChatComposer({
             online: n.online,
           })),
         ].filter((r) => {
+          if (
+            markdownRef &&
+            (r.kind === "team" || r.kind === "person" || recipients.length)
+          )
+            return false;
           const query = mention.query.toLowerCase();
           return (
             (r.name.toLowerCase().includes(query) ||
@@ -411,6 +450,8 @@ export default function ChatComposer({
     (collaborationOpen && destination === "collaboration");
   const canSend =
     (!disabled || sendsToGroup) &&
+    (!markdownRef ||
+      (recipients.length === 1 && !!draft.trim() && project.ready)) &&
     (!!draft.trim() ||
       recipients.length > 0 ||
       images.length > 0 ||
@@ -441,8 +482,17 @@ export default function ChatComposer({
             recipients,
             recipients.length > 0 && includeSource,
             recipients.length > 0 && includeSource && summarizeSource,
+            ...(markdownRef
+              ? [
+                  {
+                    ...markdownRef.range,
+                    ...(project.cwd ? { cwd: project.cwd } : {}),
+                  },
+                ]
+              : []),
           )
         ) {
+          if (markdownRef) clearMarkdown?.();
           setDraft("");
           setRecipients([]);
           setSummarizeSource(false);
@@ -602,6 +652,15 @@ export default function ChatComposer({
             </li>
           ))}
         </ul>
+      )}
+      {markdownRef && (
+        <div className={styles.attachRow}>
+          <MarkdownReferenceBar
+            reference={markdownRef}
+            project={project}
+            onClear={clearMarkdown}
+          />
+        </div>
       )}
       {recipients.length > 0 && (
         <div className={styles.attachRow}>

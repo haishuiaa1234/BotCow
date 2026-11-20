@@ -22,6 +22,10 @@ async def test_api_docs_endpoint(tmp_octop_home: Path) -> None:
             assert "/api/openapi.json" in r.text
             spec = c.get("/api/openapi.json")
             assert spec.status_code == 200
+            route = spec.json()["paths"]["/api/im/groups/{group_id}/documents"]["post"]
+            assert route["summary"] and route["responses"]["200"]["content"]["application/json"][
+                "schema"
+            ]["$ref"].endswith("/Document")
             assert spec.json()["info"]["title"] == "workspace API"
             assert "Octop API" not in r.text
 

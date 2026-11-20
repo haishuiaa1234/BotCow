@@ -3,7 +3,11 @@ import { Alert, Button, Modal, Spin, Tooltip, Typography } from "antd";
 import { MessagesSquare, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
-import { imApi, type ImDiscussionKind } from "../../api/modules/im";
+import {
+  imApi,
+  type ImDiscussionKind,
+  type MarkdownReference,
+} from "../../api/modules/im";
 import { imStore, useImSnapshot } from "../../context/imStore";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -29,9 +33,11 @@ const { Text } = Typography;
 export default function DiscussionDock({
   kind,
   onQuote,
+  onDocument,
 }: {
   kind: ImDiscussionKind;
   onQuote?: (text: string) => void;
+  onDocument?: (ref: MarkdownReference) => void;
 }) {
   const { t } = useTranslation();
   const entry = useDiscussionDock();
@@ -84,6 +90,7 @@ export default function DiscussionDock({
         discussion={discussion}
         draft={draft}
         onQuote={onQuote}
+        onDocument={onDocument}
       />
       <PickMembersModal
         open={adding}
@@ -115,8 +122,10 @@ function DiscussionChat({
   discussion,
   draft,
   onQuote,
+  onDocument,
 }: Pick<DockEntry, "discussion" | "draft"> & {
   onQuote?: (text: string) => void;
+  onDocument?: (ref: MarkdownReference) => void;
 }) {
   const { t } = useTranslation();
   const me = useCurrentUser();
@@ -172,6 +181,7 @@ function DiscussionChat({
       initialDraft={draft}
       collaboration={discussion.kind === "codex_collaboration"}
       externalComposer={onQuote}
+      onDocument={onDocument}
     />
   );
 }

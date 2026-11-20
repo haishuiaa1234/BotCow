@@ -489,6 +489,8 @@
     "CODEX_SHARE_TOO_LARGE": "This Codex session is too large to share (limit 20 MB).",
     "IM_NOT_CONFIGURED": "Instant messaging (OpenIM) is not configured. Contact your administrator.",
     "IM_UPSTREAM_ERROR": "The instant messaging service (OpenIM) request failed: {reason}",
+    "IM_DOCUMENT_INVALID": "Invalid document, selection, or target project.",
+    "IM_DOCUMENT_STALE": "The document has a newer version.",
     "IM_GROUP_INVALID": "A group needs a name and at least one other member.",
     "IM_CONTEXT_SUMMARY_FAILED": "The message was sent, but the context summary failed and the task was not dispatched. Mention the recipients again to retry.",
     "BRIDGE_SELF_CONNECT": "Cannot add this workspace instance as a peer of itself.",
@@ -1244,6 +1246,8 @@
     "restart_hint": "If `octop run` is running, restart it to load the migrated providers and channels."
   },
   "im": {
+    "markdown_proposed": "Review the proposed Markdown changes.",
+    "markdown_proposal_failed": "The suggestion could not be saved. Try again with a smaller selection.",
     "requirement_kickoff": "Requirement {number}: {title}\n\n{content}",
     "topic_kickoff": "Requirement: {title}\n\n{content}",
     "discussion_kickoff": "Discussion: {title}\n\nOpen \"View conversation\" in this group to read the original conversation (read-only).",

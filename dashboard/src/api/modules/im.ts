@@ -75,8 +75,38 @@ export interface CollaborationTask {
   created_at: number;
 }
 
+export interface GroupMarkdown {
+  id: string;
+  title: string;
+  version: number;
+  text: string;
+}
+export interface MarkdownSelection {
+  id: string;
+  version: number;
+  start: number;
+  end: number;
+  cwd?: string;
+}
+export interface MarkdownReference {
+  group: string;
+  doc: GroupMarkdown;
+  range: MarkdownSelection;
+}
+export interface MarkdownProposal {
+  accepted: boolean;
+  id: string;
+  selection: MarkdownSelection;
+  original: string;
+  replacement: string;
+}
+function documents(group: string) {
+  return `/im/groups/${encodeURIComponent(group)}/documents`;
+}
+
 export interface ImCollaborationDispatch {
   message_id?: string;
+  selection?: MarkdownSelection;
   text: string;
   user_ids: number[];
   bot_user_ids: string[];
@@ -154,6 +184,33 @@ export interface ImTranscript {
 }
 
 export const imApi = {
+  openDocument: (group: string, source: string, title: string, text: string) =>
+    request<GroupMarkdown>(documents(group), {
+      method: "POST",
+      body: JSON.stringify({ source, title, text }),
+    }),
+  document: (group: string, id: string) =>
+    request<GroupMarkdown>(`${documents(group)}/${encodeURIComponent(id)}`),
+  saveDocument: (group: string, doc: GroupMarkdown, text: string) =>
+    request<GroupMarkdown>(
+      `${documents(group)}/${encodeURIComponent(doc.id)}`,
+      { method: "PUT", body: JSON.stringify({ version: doc.version, text }) },
+    ),
+  proposal: (group: string, doc: string, id: string) =>
+    request<MarkdownProposal>(
+      `${documents(group)}/${encodeURIComponent(
+        doc,
+      )}/proposals/${encodeURIComponent(id)}`,
+    ),
+  acceptProposal: (group: string, doc: string, id: string) =>
+    request<GroupMarkdown>(
+      `${documents(group)}/${encodeURIComponent(
+        doc,
+      )}/proposals/${encodeURIComponent(id)}/accept`,
+      { method: "POST" },
+    ),
+  directories: (node: string) =>
+    request<string[]>(`/im/codex/${encodeURIComponent(node)}/directories`),
   groupArtifact: (groupId: string, id: string, signal?: AbortSignal) =>
     requestBlob(
       `/im/groups/${encodeURIComponent(groupId)}/artifacts/${encodeURIComponent(

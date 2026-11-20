@@ -1,4 +1,8 @@
 import {
+  MarkdownReferenceBar,
+  useMarkdownProject,
+} from "./MarkdownReferenceBar";
+import {
   Fragment,
   Suspense,
   lazy,
@@ -14,6 +18,7 @@ import {
   Image,
   Mentions,
   Popover,
+  Select,
   Spin,
   Tag,
   Tooltip,
@@ -35,7 +40,12 @@ import type {
   GroupMemberItem,
   MessageItem,
 } from "@openim/wasm-client-sdk";
-import { imApi, type ImDiscussion } from "../../api/modules/im";
+import MarkdownActions from "./MarkdownActions";
+import {
+  imApi,
+  type ImDiscussion,
+  type MarkdownReference,
+} from "../../api/modules/im";
 import { imStore } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -125,6 +135,7 @@ interface Props {
   initialDraft?: { text: string; mentions: ReadonlyMap<string, string> };
   collaboration?: boolean;
   externalComposer?: (quote: string) => void;
+  onDocument?: (ref: MarkdownReference) => void;
 }
 
 interface Participant {
@@ -141,6 +152,7 @@ export default function ChatPane({
   initialDraft,
   collaboration,
   externalComposer,
+  onDocument,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -150,6 +162,41 @@ export default function ChatPane({
   const [hasMore, setHasMore] = useState(false);
   const [members, setMembers] = useState<GroupMemberItem[]>([]);
   const memberRequest = useRef<symbol | null>(null);
+  const [documentRef, setDocumentRef] = useState<MarkdownReference | null>(
+    null,
+  );
+  const [documentBot, setDocumentBot] = useState<string>();
+  const attached =
+    documentRef?.group === conversation.groupID ? documentRef : null;
+  const [eligibleBots, setEligibleBots] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (attached)
+      imApi
+        .bots(true)
+        .then(({ agents, codex }) => {
+          if (active)
+            setEligibleBots(
+              [
+                ...agents.filter((a) => a.kind !== "team"),
+                ...codex.filter((n) => n.online),
+              ].map((b) => b.im_user_id),
+            );
+        })
+        .catch((err) => {
+          if (active)
+            toast.error(apiErrorMessage(err, t("messages.loadFailed"), t));
+        });
+    return () => {
+      active = false;
+    };
+  }, [attached, t]);
+  const project = useMarkdownProject(
+    attached,
+    attached && documentBot?.startsWith("octop_codex_")
+      ? documentBot.slice("octop_codex_".length)
+      : undefined,
+  );
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const picked = useRef(new Map<string, string>());
@@ -189,6 +236,8 @@ export default function ChatPane({
     setLoading(true);
     setDraft("");
     picked.current.clear();
+    setDocumentRef(null);
+    setDocumentBot(undefined);
     stickToBottom.current = true;
     imStore
       .sdk()
@@ -311,6 +360,7 @@ export default function ChatPane({
       message: msg,
     });
     setMessages((prev) => appendMessages(prev, [sent]));
+    return sent;
   };
 
   /** @-mentioned experts / Codex machines answer in the group (server-side). */
@@ -344,10 +394,50 @@ export default function ChatPane({
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if (
+      !text ||
+      sending ||
+      (attached && (!discussion || !documentBot || !project.ready))
+    )
+      return;
     setSending(true);
     try {
       const sdk = imStore.sdk();
+      if (attached && documentBot && discussion) {
+        const member = members.find((m) => m.userID === documentBot);
+        if (!member) return;
+        const name = member.nickname || member.userID;
+        const groupText = `@${name} [${attached.doc.title} · v${attached.doc.version}] ${text}`;
+        const at = encodeMentions(
+          groupText,
+          new Map([[name, documentBot]]),
+          true,
+        );
+        const { data: msg } = await sdk.createTextAtMessage({
+          text: at.text,
+          atUserIDList: at.atUserIDList,
+          atUsersInfo: at.atUsersInfo,
+        });
+        const sent = await deliver(msg);
+        await imApi.dispatchCollaboration(discussion.discussion_id, {
+          message_id: sent.clientMsgID,
+          text: groupText,
+          user_ids: [],
+          bot_user_ids: [documentBot],
+          context: contextLines(messages, CONTEXT_MESSAGES, everyone),
+          include_source_context: false,
+          summarize_source_context: false,
+          selection: {
+            ...attached.range,
+            ...(project.cwd ? { cwd: project.cwd } : {}),
+          },
+        });
+        setDocumentRef(null);
+        setDocumentBot(undefined);
+        setDraft("");
+        picked.current.clear();
+        return;
+      }
       // Members may have joined since the list was loaded (an expert pulled in
       // a moment ago), and "@Name" typed without picking from the list counts.
       const current =
@@ -377,7 +467,9 @@ export default function ChatPane({
       picked.current.clear();
       askBots(text, at.atUserIDList, current);
     } catch (err) {
-      failed(err);
+      if (attached)
+        toast.error(apiErrorMessage(err, t("messages.sendFailed"), t));
+      else failed(err);
     } finally {
       setSending(false);
     }
@@ -577,6 +669,17 @@ export default function ChatPane({
                     )}
                     sender={sender}
                     onViewConversation={viewConversation}
+                    markdownGroup={explicitMentions ? groupID : undefined}
+                    onDocument={
+                      onDocument ??
+                      (!externalComposer &&
+                      discussion?.kind === "codex_collaboration"
+                        ? (ref) => {
+                            setDocumentBot(undefined);
+                            setDocumentRef(ref);
+                          }
+                        : undefined)
+                    }
                     onOpenArtifact={
                       isGroup
                         ? (file) => setPreview({ ...file, groupId: groupID })
@@ -620,6 +723,28 @@ export default function ChatPane({
               }
             }}
           >
+            {attached && (
+              <div>
+                <MarkdownReferenceBar
+                  reference={attached}
+                  project={project}
+                  onClear={() => setDocumentRef(null)}
+                />
+                <Select
+                  aria-label={t("markdown.recipient")}
+                  placeholder={t("markdown.recipient")}
+                  value={documentBot}
+                  style={{ minWidth: 170 }}
+                  onChange={setDocumentBot}
+                  options={members
+                    .filter((m) => eligibleBots.includes(m.userID))
+                    .map((m) => ({
+                      value: m.userID,
+                      label: `@${m.nickname || m.userID}`,
+                    }))}
+                />
+              </div>
+            )}
             <div className={styles.attach}>
               <Tooltip title={t("messages.sendImage")}>
                 <Button
@@ -670,7 +795,7 @@ export default function ChatPane({
                   ? t("messages.inputPlaceholderGroup")
                   : t("messages.inputPlaceholder")
               }
-              options={mentionOptions}
+              options={attached ? [] : mentionOptions}
               filterOption={(input, option) =>
                 String(option?.value ?? "")
                   .toLowerCase()
@@ -711,7 +836,10 @@ export default function ChatPane({
               type="primary"
               icon={<SendHorizontal size={16} />}
               loading={sending}
-              disabled={!draft.trim()}
+              disabled={
+                !draft.trim() ||
+                (!!attached && (!documentBot || !project.ready))
+              }
               onClick={() => void send()}
               aria-label={t("messages.send")}
             >
@@ -744,6 +872,8 @@ export default function ChatPane({
 
 function botMetadata(msg: MessageItem): {
   execution?: string;
+  document?: string;
+  proposal?: string;
   files?: ResultFile[];
 } {
   const kind = botKind(msg.sendID || "");
@@ -772,7 +902,18 @@ function botMetadata(msg: MessageItem): {
         !/[/\\]/.test(ref.name)
       );
     });
-    return { execution, files };
+    const validId = (id: unknown): id is string =>
+      typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+    return {
+      execution,
+      files,
+      document: validId(data.markdown_document)
+        ? data.markdown_document
+        : undefined,
+      proposal: validId(data.markdown_proposal)
+        ? data.markdown_proposal
+        : undefined,
+    };
   } catch {
     return {};
   }
@@ -787,7 +928,11 @@ function MessageRow({
   onViewConversation,
   onQuote,
   onOpenArtifact,
+  markdownGroup,
+  onDocument,
 }: {
+  markdownGroup?: string;
+  onDocument?: (ref: MarkdownReference) => void;
   msg: MessageItem;
   mine: boolean;
   everyone: string;
@@ -804,7 +949,7 @@ function MessageRow({
     return <div className={styles.notice}>{t("messages.groupNotice")}</div>;
   }
   const atMe = msg.atTextElem?.isAtSelf;
-  const { execution, files } = botMetadata(msg);
+  const { execution, files, document, proposal } = botMetadata(msg);
   return (
     <div className={mine ? styles.rowMine : styles.row}>
       <div className={styles.meta}>
@@ -889,18 +1034,69 @@ function MessageRow({
         ) : (
           <Text type="secondary">{t("messages.unsupported")}</Text>
         )}
+        {markdownGroup &&
+          kind === "file" &&
+          msg.fileElem?.sourceUrl &&
+          /\.(md|markdown)$/i.test(msg.fileElem.fileName || "") && (
+            <MarkdownActions
+              group={markdownGroup}
+              onSelect={onDocument}
+              source={{
+                kind: "upload",
+                id: msg.clientMsgID,
+                title: msg.fileElem.fileName,
+                url: msg.fileElem.sourceUrl,
+                bytes: msg.fileElem.fileSize,
+              }}
+            />
+          )}
+        {markdownGroup &&
+          botKind(msg.sendID || "") &&
+          kind === "text" &&
+          (document ? (
+            <MarkdownActions
+              group={markdownGroup}
+              source={{ kind: "document", id: document, proposal }}
+              onSelect={onDocument}
+            />
+          ) : (
+            <MarkdownActions
+              group={markdownGroup}
+              source={{
+                kind: "message",
+                id: msg.clientMsgID,
+                title: (
+                  messageText(msg).split("\n")[0].trim() ||
+                  t("markdown.current")
+                ).slice(0, 100),
+                text: messageText(msg),
+              }}
+              onSelect={onDocument}
+            />
+          ))}
         {onOpenArtifact &&
           files?.map((file) => (
-            <Button
-              key={file.id}
-              type="text"
-              className={styles.fileCard}
-              icon={<FileText size={16} />}
-              title={t("common.preview")}
-              onClick={() => onOpenArtifact(file)}
-            >
-              <span className={styles.fileName}>{file.name}</span>
-            </Button>
+            <Fragment key={file.id}>
+              {!(markdownGroup && /\.(md|markdown)$/i.test(file.name)) && (
+                <Button
+                  key={file.id}
+                  type="text"
+                  className={styles.fileCard}
+                  icon={<FileText size={16} />}
+                  title={t("common.preview")}
+                  onClick={() => onOpenArtifact(file)}
+                >
+                  <span className={styles.fileName}>{file.name}</span>
+                </Button>
+              )}
+              {markdownGroup && /\.(md|markdown)$/i.test(file.name) && (
+                <MarkdownActions
+                  group={markdownGroup}
+                  source={{ kind: "file", id: file.id, title: file.name }}
+                  onSelect={onDocument}
+                />
+              )}
+            </Fragment>
           ))}
       </div>
     </div>

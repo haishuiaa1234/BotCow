@@ -18,6 +18,7 @@ from octop.api.routers.chat.serialize import _load_projected_thread_messages
 from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService
 from octop.infra.openim.discussions import DiscussionService
+from octop.infra.openim.documents import MAX_TEXT, Document, Proposal, Selection
 from octop.infra.users.identity import User
 from octop.infra.utils.locale import resolve_request_locale
 
@@ -382,6 +383,117 @@ async def group_artifact(
     )
 
 
+class EditDocumentBody(BaseModel):
+    version: int = Field(ge=1)
+    text: str = Field(max_length=MAX_TEXT)
+
+
+@router.put(
+    "/im/groups/{group_id}/documents/{doc_id}",
+    summary="Save a human edit to a version of the group document",
+    response_model=Document,
+)
+async def edit_markdown(
+    group_id: str,
+    doc_id: str,
+    body: EditDocumentBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Document:
+    docs = _artifacts(server).documents
+    await docs.require_member(user, group_id)
+    base = await asyncio.to_thread(docs.snapshot, group_id, doc_id, body.version)
+    return await asyncio.to_thread(docs.revise, group_id, base, body.text)
+
+
+class OpenDocumentBody(BaseModel):
+    source: str = Field(
+        min_length=1,
+        max_length=256,
+        description="Stable group message or Markdown attachment identifier",
+    )
+    title: str = Field(min_length=1, max_length=160)
+    text: str = Field(max_length=MAX_TEXT)
+
+
+@router.post(
+    "/im/groups/{group_id}/documents",
+    summary="Open a shared Markdown document",
+    response_model=Document,
+)
+async def open_markdown(
+    group_id: str,
+    body: OpenDocumentBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Document:
+    return await _artifacts(server).open_document(
+        user, group_id, body.source, body.title, body.text
+    )
+
+
+@router.get(
+    "/im/groups/{group_id}/documents/{doc_id}",
+    summary="Read the latest shared Markdown version",
+    response_model=Document,
+)
+async def read_markdown(
+    group_id: str,
+    doc_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Document:
+    docs = _artifacts(server).documents
+    await docs.require_member(user, group_id)
+    return await asyncio.to_thread(docs.snapshot, group_id, doc_id)
+
+
+@router.get(
+    "/im/groups/{group_id}/documents/{doc_id}/proposals/{proposal_id}",
+    summary="Review a proposed Markdown replacement",
+    response_model=Proposal,
+)
+async def read_proposal(
+    group_id: str,
+    doc_id: str,
+    proposal_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Proposal:
+    docs = _artifacts(server).documents
+    await docs.require_member(user, group_id)
+    return await asyncio.to_thread(docs.proposal, group_id, doc_id, proposal_id)
+
+
+@router.post(
+    "/im/groups/{group_id}/documents/{doc_id}/proposals/{proposal_id}/accept",
+    summary="Apply a reviewed Markdown replacement",
+    description="Requires current group membership. A conflicting version returns HTTP 409.",
+    response_model=Document,
+)
+async def accept_proposal(
+    group_id: str,
+    doc_id: str,
+    proposal_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Document:
+    docs = _artifacts(server).documents
+    await docs.require_member(user, group_id)
+    return await asyncio.to_thread(docs.accept, group_id, doc_id, proposal_id)
+
+
+@router.get(
+    "/im/codex/{node_id}/directories",
+    summary="List project directories for Markdown collaboration",
+    response_model=list[str],
+)
+async def codex_directories(
+    node_id: str, user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> list[str]:
+    return await _bots(server).project_directories(user, node_id)
+
+
 class BotAgentOut(BaseModel):
     agent_id: str
     name: str
@@ -487,6 +599,7 @@ class CollaborationDispatchBody(BaseModel):
         max_length=256,
         description="Group message identifier. Retries reuse its existing executor assignments.",
     )
+    selection: Selection | None = None
     text: str = Field(..., min_length=1, max_length=10000)
     user_ids: list[int] = Field(default_factory=list, max_length=50)
     bot_user_ids: list[str] = Field(default_factory=list, max_length=50)
@@ -525,6 +638,7 @@ async def dispatch_collaboration(
         include_source=body.include_source_context,
         summarize_source=body.summarize_source_context,
         message_id=body.message_id,
+        selection=body.selection,
         locale=resolve_request_locale(request),
     ):
         _RUNNING.add(task)

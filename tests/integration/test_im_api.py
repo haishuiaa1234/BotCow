@@ -792,6 +792,8 @@ async def _attach_fake_codex(
     *,
     report: bytes | None = None,
     release: asyncio.Event | None = None,
+    answer: str = "Fixed the export.",
+    roots: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """A connected machine whose every turn answers the same."""
     calls: list[dict[str, Any]] = []
@@ -810,7 +812,7 @@ async def _attach_fake_codex(
                 result["thread"]["cwd"] = "D:/work/project"
         elif method == "turn/start":
             result = {"turn": {"id": "turn1"}}
-            item = {"type": "agentMessage", "id": "i1", "text": "Fixed the export."}
+            item = {"type": "agentMessage", "id": "i1", "text": answer}
             notes = [
                 {"method": "item/completed", "params": {"threadId": "ct1", "item": item}},
                 {
@@ -873,7 +875,7 @@ async def _attach_fake_codex(
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
-    link = await relay.attach_node(node_id, send, {})
+    link = await relay.attach_node(node_id, send, {"workspace_roots": roots or []})
     return calls
 
 
@@ -883,6 +885,103 @@ async def _wait_for(pred: Any) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError("timed out")
+
+
+@pytest.mark.parametrize("edit_requested", [True, False])
+async def test_markdown_collaboration_from_document_to_group_reply(
+    env: Env, edit_requested: bool
+) -> None:
+    client, srv, admin = env
+    im = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    node = await _codex_node(client, alice)
+    bot = f"octop_codex_{node}"
+    created = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node,
+            "thread_id": "original",
+            "member_user_ids": [],
+            "node_ids": [node],
+        },
+        headers=alice,
+    )
+    assert created.status_code == 200, created.text
+    room = created.json()
+    url = f"/api/im/groups/{room['group_id']}/documents"
+    body = {"source": "message:answer", "title": "Plan.md", "text": "计划😀\r\n原文\r\n结尾"}
+    assert (await client.post(url, json=body, headers=admin)).status_code == 404
+    doc = (await client.post(url, json=body, headers=alice)).json()
+    assert doc["text"] == "计划😀\n原文\n结尾"
+    doc_url = f"{url}/{doc['id']}"
+    calls = await _attach_fake_codex(
+        srv,
+        node,
+        answer=json.dumps({"answer": "Reviewed", "replacement": "新文"})
+        if edit_requested
+        else "Just a question.",
+        roots=["D:/project"],
+    )
+    endpoint = f"/api/im/discussions/{room['discussion_id']}/dispatch"
+    selection = {
+        "id": doc["id"],
+        "version": 1,
+        "start": 4 if edit_requested else 0,
+        "end": 6 if edit_requested else len(doc["text"]),
+        "cwd": "D:/project",
+    }
+    dispatch = {
+        "text": "Please revise." if edit_requested else "Explain.",
+        "bot_user_ids": [bot],
+        "selection": selection,
+    }
+    wrong = await client.post(
+        endpoint, json={**dispatch, "selection": {**selection, "cwd": "D:/wrong"}}, headers=alice
+    )
+    assert wrong.status_code == 400
+    result = await client.post(endpoint, json=dispatch, headers=alice)
+    assert result.status_code == 202, result.text
+    await _wait_for(lambda: any(m["sendID"] == bot for m in im.messages))
+    answer = next(m for m in im.messages if m["sendID"] == bot)
+    tasks_url = f"/api/im/discussions/{room['discussion_id']}/tasks"
+    for _ in range(100):
+        page = (await client.get(tasks_url, headers=alice)).json()
+        if page["completed"]:
+            break
+        await asyncio.sleep(0.01)
+    assert page["completed"] == 1 and page["tasks"][0]["instruction"] == dispatch["text"]
+    metadata = json.loads(answer["ex"])
+    assert metadata["markdown_document"] == doc["id"]
+    started = next(c for c in calls if c["method"] == "thread/start")["params"]
+    assert started["cwd"] == "D:/project" and started["sandbox"] == "read-only"
+    prompt = next(c for c in calls if c["method"] == "turn/start")["params"]["input"][0]["text"]
+    assert '"selected_text": "原文"' in prompt if edit_requested else "Explain." in prompt
+    assert (await client.get(doc_url, headers=alice)).json()["version"] == 1
+    if not edit_requested:
+        assert "markdown_proposal" not in metadata
+        return
+    proposal_url = f"{doc_url}/proposals/{metadata['markdown_proposal']}"
+    # A parallel suggestion for v1 must not overwrite the accepted one.
+    other = await client.post(
+        endpoint, json={**dispatch, "selection": {**selection, "start": 0}}, headers=alice
+    )
+    assert other.status_code == 202
+    await _wait_for(lambda: len([m for m in im.messages if m["sendID"] == bot]) == 2)
+    other_id = json.loads(im.messages[-1]["ex"])["markdown_proposal"]
+    assert (await client.get(proposal_url, headers=alice)).json()["original"] == "原文"
+    assert (await client.post(proposal_url + "/accept", headers=admin)).status_code == 404
+    revised = (await client.post(proposal_url + "/accept", headers=alice)).json()
+    assert revised["text"] == "计划😀\n新文\n结尾" and revised["version"] == 2
+    assert (await client.post(proposal_url + "/accept", headers=alice)).json() == revised
+    assert (
+        await client.post(f"{doc_url}/proposals/{other_id}/accept", headers=alice)
+    ).status_code == 409
+    assert (await client.get(proposal_url, headers=alice)).json()["accepted"]
+    assert (await client.post(url, json=body, headers=alice)).json() == revised
+    conflict = await client.put(doc_url, json={"version": 1, "text": "outdated"}, headers=alice)
+    assert conflict.status_code == 409
+    assert (await client.get(doc_url, headers=alice)).json() == revised
 
 
 async def test_codex_machine_answers_in_the_group(env: Env) -> None:
@@ -1104,6 +1203,64 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
         f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}", headers=alice
     )
     assert artifact.status_code == 200 and artifact.content == b"# Reviewed"
+    opened = await client.post(
+        f"/api/im/groups/{group['group_id']}/documents",
+        json={"source": f"file:{file['id']}", "title": file["name"], "text": "client copy"},
+        headers=alice,
+    )
+    assert opened.status_code == 200 and opened.json()["text"] == "# Reviewed"
+
+
+async def test_expert_proposes_an_edit_to_the_selected_document(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    owner = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    agent, _ = await _chat_thread(client, srv, owner)
+    node = await _codex_node(client, owner)
+    response = await client.post(
+        "/api/im/discussions",
+        headers=owner,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node,
+            "thread_id": "source",
+            "agent_ids": [agent],
+        },
+    )
+    assert response.status_code == 200
+    room = response.json()
+    url = f"/api/im/groups/{room['group_id']}/documents"
+    document = (
+        await client.post(
+            url, headers=owner, json={"source": "message:m", "title": "Plan", "text": "ABCD"}
+        )
+    ).json()
+
+    async def stream(aid: str, request: dict[str, Any]) -> Any:
+        assert aid == agent
+        assert '"selected_text": "BC"' in request["messages"][-1].content
+        yield {"type": "token", "content": json.dumps({"answer": "ready", "replacement": "X"})}
+
+    monkeypatch.setattr(srv.app_runtime.agent_registry, "stream", stream)
+    response = await client.post(
+        f"/api/im/discussions/{room['discussion_id']}/dispatch",
+        headers=owner,
+        json={
+            "bot_user_ids": [bot_user_id("agent", agent)],
+            "text": "Revise the selected text",
+            "include_source_context": False,
+            "selection": {"id": document["id"], "version": 1, "start": 1, "end": 3},
+        },
+    )
+    assert response.status_code == 202
+    await _wait_for(lambda: bool(im.messages))
+    proposal = json.loads(im.messages[-1]["ex"])["markdown_proposal"]
+    approved = await client.post(
+        f"{url}/{document['id']}/proposals/{proposal}/accept", headers=owner
+    )
+    assert approved.status_code == 200 and approved.json()["text"] == "AXD"
 
 
 async def test_owner_expert_reuses_first_turn_and_its_compressed_context(

@@ -489,6 +489,8 @@
     "CODEX_SHARE_TOO_LARGE": "这个 Codex 会话太大，无法共享（上限 20 MB）。",
     "IM_NOT_CONFIGURED": "即时通讯（OpenIM）尚未配置，请联系管理员。",
     "IM_UPSTREAM_ERROR": "即时通讯服务（OpenIM）请求失败：{reason}",
+    "IM_DOCUMENT_INVALID": "文档、选区或目标项目无效。",
+    "IM_DOCUMENT_STALE": "文档已有更新版本，请对照最新版本。",
     "IM_GROUP_INVALID": "群聊需要一个名称，并至少选择一位其他成员。",
     "IM_CONTEXT_SUMMARY_FAILED": "消息已发送，但上下文摘要生成失败，任务未派发。请重新点名后重试。",
     "BRIDGE_SELF_CONNECT": "不能把本机workspace添加为自己的对端。",
@@ -1244,6 +1246,8 @@
     "restart_hint": "如果 `octop run` 正在运行，请重启以加载迁移的模型供应商和通道。"
   },
   "im": {
+    "markdown_proposed": "已提出文档修改，请查看差异。",
+    "markdown_proposal_failed": "修改建议未保存，请缩小选区后重试。",
     "requirement_kickoff": "需求 {number}：{title}\n\n{content}",
     "topic_kickoff": "需求：{title}\n\n{content}",
     "discussion_kickoff": "讨论：{title}\n\n在本群点「查看原对话」可只读查看完整对话。",

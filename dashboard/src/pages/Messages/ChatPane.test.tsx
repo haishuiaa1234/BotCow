@@ -15,6 +15,10 @@ const api = vi.hoisted(() => ({
   transcript: vi.fn(),
   ask: vi.fn(),
   groupArtifact: vi.fn(),
+  document: vi.fn(),
+  dispatchCollaboration: vi.fn(),
+  bots: vi.fn(),
+  directories: vi.fn(),
 }));
 const sdk = vi.hoisted(() => ({
   getAdvancedHistoryMessageList: vi.fn(),
@@ -126,6 +130,78 @@ describe("ChatPane transcript link", () => {
     expect(await screen.findByText(/查看原对话/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "查看原对话" })).toBeNull();
   });
+
+  it(
+    "sends a group Markdown reference to the chosen machine and directory from Messages",
+    { timeout: 30000 },
+    async () => {
+      const id = "f".repeat(32);
+      const bot = "octop_codex_n2";
+      api.discussionByGroup.mockResolvedValue({
+        discussion_id: "d1",
+        kind: "codex_collaboration",
+      });
+      api.document.mockResolvedValue({
+        id,
+        title: "Plan.md",
+        version: 3,
+        text: "计划😀",
+      });
+      api.bots.mockResolvedValue({
+        agents: [],
+        codex: [{ im_user_id: bot, online: true }],
+      });
+      api.directories.mockResolvedValue(["D:/one", "D:/two"]);
+      api.dispatchCollaboration.mockResolvedValue({});
+      sdk.getGroupMemberList.mockResolvedValue({
+        data: [{ userID: bot, nickname: "Builder", roleLevel: 20 }],
+      });
+      sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+        data: {
+          messageList: [
+            {
+              ...kickoff,
+              sendID: bot,
+              ex: JSON.stringify({ markdown_document: id }),
+            },
+          ],
+          isEnd: true,
+        },
+      });
+      sdk.createTextAtMessage.mockResolvedValue({
+        data: { ...kickoff, clientMsgID: "out" },
+      });
+      sdk.sendMessage.mockImplementation(async ({ message }) => ({
+        data: message,
+      }));
+      render(<ChatPane conversation={conversation} selfID="octop_2" />);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "markdown.collaborate" }),
+      );
+      fireEvent.mouseDown(
+        await screen.findByRole("combobox", { name: "markdown.recipient" }),
+      );
+      fireEvent.click(await screen.findByText("@Builder"));
+      const input = screen.getByRole("textbox");
+      fireEvent.change(input, { target: { value: "请改写" } });
+      const send = screen.getByRole("button", { name: "messages.send" });
+      expect(send).toBeDisabled();
+      fireEvent.mouseDown(
+        await screen.findByRole("combobox", { name: "markdown.project" }),
+      );
+      fireEvent.click(await screen.findByTitle("D:/two"));
+      fireEvent.click(send);
+      await waitFor(() =>
+        expect(api.dispatchCollaboration).toHaveBeenCalledWith(
+          "d1",
+          expect.objectContaining({
+            bot_user_ids: [bot],
+            selection: { id, version: 3, start: 0, end: 3, cwd: "D:/two" },
+          }),
+        ),
+      );
+    },
+  );
 
   it("opens a bot result with the group-scoped preview reader", async () => {
     const id = "a".repeat(32);

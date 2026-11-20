@@ -57,7 +57,11 @@ import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { userCan } from "../../utils/permissions";
 import { message } from "@/utils/antdMessage";
-import { imApi } from "../../api/modules/im";
+import {
+  imApi,
+  type MarkdownReference,
+  type MarkdownSelection,
+} from "../../api/modules/im";
 import { imStore, useImEnabled } from "../../context/imStore";
 import { contextLines, encodeMentions } from "../../utils/imMessages";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -330,6 +334,9 @@ export default function NodeWorkspace({
 }) {
   const { t } = useTranslation();
   const user = useCurrentUser();
+  const [markdownRef, setMarkdownRef] = useState<MarkdownReference | null>(
+    null,
+  );
   const [collaborationQuote, setCollaborationQuote] = useState<{
     text: string;
   } | null>(null);
@@ -1551,6 +1558,7 @@ export default function NodeWorkspace({
     recipients: CollaborationRecipient[],
     includeSource: boolean,
     summarizeSource: boolean,
+    selection?: MarkdownSelection,
   ) => {
     if (!threadId || !canOperate || !imEnabled || !user) return false;
     const target = {
@@ -1578,7 +1586,11 @@ export default function NodeWorkspace({
         : collaborationOpen
         ? dock?.discussion
         : null;
-      if (!discussion) return false;
+      if (
+        !discussion ||
+        (selection && markdownRef?.group !== discussion.group_id)
+      )
+        return false;
       if (threadId !== threadRef.current) return false;
       const mentions = new Map<string, string>();
       for (const { name, imId } of recipients) {
@@ -1594,6 +1606,9 @@ export default function NodeWorkspace({
       const sdk = imStore.sdk();
       const groupText = [
         ...Array.from(mentions.keys(), (name) => `@${name}`),
+        ...(selection && markdownRef
+          ? [`[${markdownRef.doc.title} · v${selection.version}]`]
+          : []),
         text,
       ]
         .join(" ")
@@ -1647,11 +1662,13 @@ export default function NodeWorkspace({
             context,
             include_source_context: includeSource,
             summarize_source_context: summarizeSource,
+            ...(selection ? { selection } : {}),
           });
         } catch (err) {
           message.warning(
             apiErrorMessage(err, t("codexHub.collaboration.dispatchFailed"), t),
           );
+          if (selection) return false;
         }
       }
       return true;
@@ -1860,6 +1877,12 @@ export default function NodeWorkspace({
         collaborationThreadId={threadId}
         collaborationOpen={collaborationOpen}
         collaborationQuote={collaborationQuote}
+        markdownRef={
+          collaborationOpen && markdownRef?.group === dock?.discussion.group_id
+            ? markdownRef
+            : null
+        }
+        clearMarkdown={() => setMarkdownRef(null)}
         onCollaborate={imEnabled && threadId ? openCollaboration : undefined}
         onCommand={runCommand}
         onInterrupt={() => void interrupt()}
@@ -2356,6 +2379,7 @@ export default function NodeWorkspace({
                   {collaborationOpen ? (
                     <DiscussionDock
                       kind="codex_collaboration"
+                      onDocument={canOperate ? setMarkdownRef : undefined}
                       onQuote={
                         canOperate
                           ? (text) => setCollaborationQuote({ text })

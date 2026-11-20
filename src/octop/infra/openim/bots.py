@@ -53,6 +53,13 @@ from octop.infra.history.projection import TurnHistoryTracker
 from octop.infra.openim.artifacts import MAX_ARTIFACT_BYTES, GroupArtifact, GroupArtifacts
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.discussions import DiscussionService
+from octop.infra.openim.documents import (
+    Document,
+    Selection,
+    document_prompt,
+    invalid,
+    parse_suggestion,
+)
 from octop.infra.openim.expert_context import DEFAULT_WINDOW, expert_history
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.openim.task_progress import MentionProgress, current_progress, live_tasks
@@ -449,6 +456,16 @@ class GroupBotService:
             if b.kind == "agent" and self._expert_session(discussion_id, user_id, b.ref)
         ]
 
+    async def project_directories(self, user: User, node_id: str) -> list[str]:
+        if not user_has_permission(user, "codex_hub"):
+            raise OctopError(ErrorCode.FORBIDDEN, "Codex access required")
+        ctx = await asyncio.to_thread(CodexHubService(self._services).node_context, user, node_id)
+        if ctx.access < NodeAccess.OPERATE:
+            raise OctopError(ErrorCode.FORBIDDEN, "Machine access required")
+        if not self._relay.is_online(node_id):
+            raise OctopError(ErrorCode.NOT_FOUND, "Machine offline")
+        return await self._relay.workspaces.roots(self._relay, node_id)
+
     async def dispatch_collaboration(
         self,
         user: User,
@@ -462,6 +479,7 @@ class GroupBotService:
         summarize_source: bool,
         message_id: str | None = None,
         locale: str,
+        selection: Selection | None = None,
     ) -> list[asyncio.Task[None]]:
         people = [im_user_id(uid) for uid in dict.fromkeys(user_ids) if uid != user.id]
         bots = list(dict.fromkeys(bot_user_ids))
@@ -469,6 +487,26 @@ class GroupBotService:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "invalid collaboration recipients")
         discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
         room = await discussions.collaboration_dispatch(user, discussion_id, people + bots)
+        document = None
+        if selection is not None:
+            if len(bots) != 1 or people:
+                raise invalid()
+            target = parse_bot(bots[0])
+            if target is None:
+                raise invalid()
+            if target[0] == "codex":
+                roots = await self.project_directories(user, target[1])
+                if (roots or selection.cwd) and selection.cwd not in roots:
+                    raise invalid()
+            elif selection.cwd:
+                raise invalid()
+            elif not parse_bridge_agent_id(target[1]):
+                row = await asyncio.to_thread(self._agents.get_row, target[1])
+                if row is None or agent_kind(row) == "team":
+                    raise invalid()
+            document = await asyncio.to_thread(
+                self._artifacts.documents.selected, room.group_id, selection
+            )
         source_task: asyncio.Task[str] | None = None
 
         async def load() -> str:
@@ -503,6 +541,8 @@ class GroupBotService:
                 load_source=source_once if include_source else None,
                 acknowledge=False,
                 message_id=message_id,
+                selection=selection,
+                document=document,
             )
             for bot in bots
         ]
@@ -540,6 +580,8 @@ class GroupBotService:
         load_source: Callable[[], Awaitable[str]] | None = None,
         acknowledge: bool = True,
         message_id: str | None = None,
+        selection: Selection | None = None,
+        document: Document | None = None,
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
         parsed = parse_bot(bot_id)
@@ -613,7 +655,13 @@ class GroupBotService:
                         ).require_source_access(user, discussion)
                     source = await load_source() if load_source is not None and not binding else ""
                     question = GroupQuestion(
-                        text, [] if binding else context, source, asker, locale
+                        document_prompt(text, document, selection)
+                        if document and selection
+                        else text,
+                        [] if binding else context,
+                        source,
+                        asker,
+                        locale,
                     )
                     resume_key = binding[0] if binding else None
                     if cloud is not None:
@@ -647,7 +695,9 @@ class GroupBotService:
                             meta,
                             question.prompt(expert_window=DEFAULT_WINDOW),
                             locale,
-                            private=bool(source),
+                            private=bool(source) or selection is not None,
+                            cwd=selection.cwd if selection else None,
+                            review_document=selection is not None,
                         )
                     if expert and discussion and not binding and answer.session_key:
                         await asyncio.to_thread(
@@ -666,6 +716,24 @@ class GroupBotService:
                     _failure(str(exc) or type(exc).__name__, locale), status="failed"
                 )
             metadata: dict[str, Any] = {}
+            if document and selection:
+                metadata["markdown_document"] = document.id
+                suggestion = parse_suggestion(answer.text)
+                if suggestion is not None:
+                    summary, replacement = suggestion
+                    try:
+                        proposal = await asyncio.to_thread(
+                            self._artifacts.documents.suggest,
+                            group_id,
+                            selection,
+                            document,
+                            replacement,
+                        )
+                        metadata["markdown_proposal"] = proposal.id
+                        answer.text = summary or tr("im.markdown_proposed", locale)
+                    except (OSError, OctopError, ValueError):
+                        answer.text = tr("im.markdown_proposal_failed", locale)
+                        answer.status = "failed"
             if answer.execution:
                 metadata["codex_execution"] = answer.execution
             if answer.files:
@@ -1042,6 +1110,8 @@ class GroupBotService:
         locale: str,
         *,
         private: bool = False,
+        cwd: str | None = None,
+        review_document: bool = False,
     ) -> BotAnswer:
         hub = CodexHubService(self._services)
         try:
@@ -1065,7 +1135,13 @@ class GroupBotService:
                 thread_id = None
         if not thread_id:
             res = await self._relay.call(
-                node_id, "thread/start", {"ephemeral": True} if private else {}
+                node_id,
+                "thread/start",
+                {
+                    **({"ephemeral": True} if private else {}),
+                    **({"cwd": cwd} if cwd else {}),
+                    **({"sandbox": "read-only"} if review_document else {}),
+                },
             )
             thread = _result_thread(res)
             thread_id = thread.get("id")

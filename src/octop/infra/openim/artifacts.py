@@ -12,6 +12,7 @@ from typing import TypedDict
 from uuid import uuid4
 
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.openim.documents import MAX_TEXT, Document, GroupDocuments, invalid
 from octop.infra.openim.service import OpenIMService, im_user_id
 from octop.infra.users.identity import User
 
@@ -29,6 +30,7 @@ class GroupArtifacts:
     def __init__(self, im: OpenIMService, root: Path) -> None:
         self._im = im
         self._root = root
+        self.documents = GroupDocuments(im, root / "markdown")
 
     def _directory(self, group_id: str) -> Path:
         return self._root / hashlib.sha256(group_id.encode()).hexdigest()
@@ -67,6 +69,30 @@ class GroupArtifacts:
         await asyncio.to_thread(write)
         # The file id is posted only after its bytes have been written.
         return {"id": file_id, "name": name}
+
+    async def open_document(
+        self, user: User, group: str, source: str, title: str, text: str
+    ) -> Document:
+        if source.startswith("file:"):
+            path = await self.read(user, group, source.removeprefix("file:"))
+
+            def load() -> str:
+                with path.open("rb") as stream:
+                    data = stream.read(MAX_TEXT * 4 + 1)
+                if len(data) > MAX_TEXT * 4:
+                    raise invalid()
+                try:
+                    value = data.decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise invalid() from exc
+                if len(value) > MAX_TEXT:
+                    raise invalid()
+                return value
+
+            text = await asyncio.to_thread(load)
+        else:
+            await self.documents.require_member(user, group)
+        return await asyncio.to_thread(self.documents.open, group, source, title, text)
 
     async def read(self, user: User, group_id: str, file_id: str) -> Path:
         missing = OctopError(ErrorCode.NOT_FOUND, "group file not found")
