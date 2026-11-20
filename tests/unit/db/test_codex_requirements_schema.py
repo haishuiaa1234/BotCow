@@ -22,5 +22,5 @@ def test_v29_database_without_requirements_table_is_repaired(tmp_path: Path) -> 
     run_migrations(pool)
     assert "number" in _columns(pool)
     with pool.connect() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 33
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 34
     pool.close()

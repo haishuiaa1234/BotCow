@@ -17,6 +17,7 @@ import json
 import logging
 import posixpath
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Literal
@@ -103,6 +104,7 @@ class BotAnswer:
     text: str
     files: list[GroupArtifact] | None = None
     execution: dict[str, str] | None = None
+    session_key: str | None = None
 
 
 @dataclass
@@ -427,6 +429,23 @@ class GroupBotService:
 
     # ── answering an @-mention ───────────────────────────────────────────
 
+    def _expert_session(
+        self, discussion_id: str, user_id: int, ref: str
+    ) -> tuple[str, bool] | None:
+        binding = self._services.im_discussion_repo.expert_session(discussion_id, user_id, ref)
+        if binding and (
+            parse_bridge_agent_id(ref) or self._threads.get_bound_thread_id(binding[0])
+        ):
+            return binding
+        return None
+
+    def continuing_agents(self, discussion_id: str, user_id: int, bots: list[Bot]) -> list[str]:
+        return [
+            b.ref
+            for b in bots
+            if b.kind == "agent" and self._expert_session(discussion_id, user_id, b.ref)
+        ]
+
     async def dispatch_collaboration(
         self,
         user: User,
@@ -445,21 +464,39 @@ class GroupBotService:
         if not (people or bots) or any(parse_bot(bot) is None for bot in bots):
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "invalid collaboration recipients")
         discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
-        group_id, source = await discussions.collaboration_dispatch(
-            user, discussion_id, people + bots, include_source=include_source
-        )
-        if source and summarize_source:
-            source = await self._summarize_context(source, locale)
-        await discussions.share_source_text(user, people, text=text, context=source, locale=locale)
+        room = await discussions.collaboration_dispatch(user, discussion_id, people + bots)
+        source_task: asyncio.Task[str] | None = None
+
+        async def load() -> str:
+            source = await discussions.collaboration_source(user, room)
+            return (
+                await self._summarize_context(source, locale)
+                if source and summarize_source
+                else source
+            )
+
+        async def source_once() -> str:
+            nonlocal source_task
+            if source_task is None:
+                source_task = asyncio.create_task(load())
+            return await source_task
+
+        # People and Codex machines receive the source for this dispatch.
+        # Experts decide inside their turn lock whether they need it for a first turn.
+        if include_source and (people or any(bot.startswith(_PREFIX["codex"]) for bot in bots)):
+            source = await source_once()
+            await discussions.share_source_text(
+                user, people, text=text, context=source, locale=locale
+            )
         return [
             await self.ask(
                 user,
-                group_id,
+                room.group_id,
                 bot,
                 text=text,
                 context=context,
                 locale=locale,
-                source_context=source,
+                load_source=source_once if include_source else None,
                 acknowledge=False,
             )
             for bot in bots
@@ -495,7 +532,7 @@ class GroupBotService:
         text: str,
         context: list[str],
         locale: str,
-        source_context: str = "",
+        load_source: Callable[[], Awaitable[str]] | None = None,
         acknowledge: bool = True,
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
@@ -508,7 +545,6 @@ class GroupBotService:
         kind, ref = parsed
         bot_name = str(by_id[bot_id].get("nickname") or bot_id)
         asker = user.display_name or user.username
-        question = GroupQuestion(text, context, source_context, asker, locale)
 
         async def post(text: str, ex: str = "") -> None:
             await self._im.client.send_group_text(
@@ -535,7 +571,31 @@ class GroupBotService:
                     if me not in roster or bot_id not in roster:
                         return
                     meta = _load_ex(roster[bot_id].get("ex"))
-                    if kind == "agent" and (cloud := parse_bridge_agent_id(ref)) is not None:
+                    cloud = parse_bridge_agent_id(ref) if kind == "agent" else None
+                    expert = False
+                    binding = None
+                    if collaboration and discussion and kind == "agent":
+                        row = None if cloud else await asyncio.to_thread(self._agents.get_row, ref)
+                        expert = cloud is not None or (
+                            row is not None and agent_kind(row) != "team"
+                        )
+                        if expert:
+                            binding = await asyncio.to_thread(
+                                self._expert_session,
+                                discussion.discussion_id,
+                                user.id,
+                                ref,
+                            )
+                    if binding and binding[1] and discussion:
+                        await DiscussionService(
+                            self._im, self._services, self._threads, self._relay
+                        ).require_source_access(user, discussion)
+                    source = await load_source() if load_source is not None and not binding else ""
+                    question = GroupQuestion(
+                        text, [] if binding else context, source, asker, locale
+                    )
+                    resume_key = binding[0] if binding else None
+                    if cloud is not None:
                         if collaboration and isinstance(meta.get("added_by"), int):
                             answer = await self._answer_cloud(
                                 user,
@@ -543,6 +603,7 @@ class GroupBotService:
                                 group_id,
                                 question,
                                 locale,
+                                session_key=resume_key,
                             )
                         else:
                             answer = BotAnswer(tr("im.bot_unavailable", locale))
@@ -555,7 +616,7 @@ class GroupBotService:
                             locale,
                             asker=user,
                             collaboration=collaboration,
-                            private=bool(source_context),
+                            session_key=resume_key,
                         )
                     else:
                         answer = await self._answer_codex(
@@ -565,7 +626,16 @@ class GroupBotService:
                             meta,
                             question.prompt(expert_window=DEFAULT_WINDOW),
                             locale,
-                            private=bool(source_context),
+                            private=bool(source),
+                        )
+                    if expert and discussion and not binding and answer.session_key:
+                        await asyncio.to_thread(
+                            self._services.im_discussion_repo.bind_expert_session,
+                            discussion.discussion_id,
+                            user.id,
+                            ref,
+                            answer.session_key,
+                            bool(source),
                         )
             except OctopError as exc:
                 answer = BotAnswer(_failure(exc.message, locale))
@@ -594,7 +664,7 @@ class GroupBotService:
         *,
         asker: User,
         collaboration: bool,
-        private: bool,
+        session_key: str | None = None,
     ) -> BotAnswer:
         inviter = meta.get("added_by")
         row = self._agents.get_row(agent_id)
@@ -613,25 +683,22 @@ class GroupBotService:
         ):
             return BotAnswer(tr("im.bot_expert_no_access", locale))
         actor_id = asker.id if collaboration and not team else inviter
-        # The workbench already supplied the group transcript. Replaying the
-        # checkpoint as well would accumulate a second copy on every mention.
-        isolated = private or (collaboration and not team and bool(question.context))
-        if team:
-            # Inbox follow-ups can outlive this stream. The room identifies the
-            # destination and stays separate from other requests to the same team.
-            subject = f"{_TEAM_ROOM_SUBJECT}{quote(group_id, safe='')}/{new_short_id()}"
-        elif shared:
-            scope = f"/{new_short_id()}" if isolated else ""
-            subject = f"im-shared/{quote(group_id, safe='')}/{actor_id}{scope}"
-        else:
-            scope = f"{group_id}-{new_short_id()}" if isolated else group_id
-            subject = f"im-{scope}"
-        session_key = ThreadRegistry.make_key(
-            agent_id=agent_id,
-            channel_type=channel,
-            channel_subject_id=subject,
-            channel_chat_type="group",
-        )
+        first_turn = session_key is None
+        if session_key is None:
+            if team:
+                # Inbox follow-ups can outlive this stream. The room identifies the
+                # destination and stays separate from other requests to the same team.
+                subject = f"{_TEAM_ROOM_SUBJECT}{quote(group_id, safe='')}/{new_short_id()}"
+            elif collaboration:
+                subject = f"im-expert/{quote(group_id, safe='')}/{actor_id}/{new_short_id()}"
+            else:
+                subject = f"im-{group_id}"
+            session_key = ThreadRegistry.make_key(
+                agent_id=agent_id,
+                channel_type=channel,
+                channel_subject_id=subject,
+                channel_chat_type="group",
+            )
         thread_id = await self._threads.get_or_create_by_key(
             session_key=session_key,
             agent_id=agent_id,
@@ -691,7 +758,7 @@ class GroupBotService:
                 if kind in ("token", "delta"):
                     parts.append(str(chunk.get("content") or chunk.get("text") or ""))
                 elif kind == "hitl_required":
-                    return BotAnswer(tr("im.bot_needs_input", locale))
+                    return BotAnswer(tr("im.bot_needs_input", locale), session_key=session_key)
                 elif kind == "error":
                     failure = str(chunk.get("message") or "")
         except Exception as exc:
@@ -709,7 +776,7 @@ class GroupBotService:
                 except Exception:
                     logger.warning("failed to project group bot turn", exc_info=True)
         if failure is not None:
-            if collaboration and not team and not started:
+            if collaboration and not team and first_turn and not started:
                 retry = question.compact_retry(prompt, window or DEFAULT_WINDOW, failure)
                 if retry is not None:
                     return await self._answer_agent(
@@ -720,9 +787,10 @@ class GroupBotService:
                         locale,
                         asker=asker,
                         collaboration=True,
-                        private=True,
                     )
-            return BotAnswer(_failure(failure, locale))
+            return BotAnswer(
+                _failure(failure, locale), session_key=session_key if started else None
+            )
         answer = strip_thinking("".join(parts)).strip()
         after = await asyncio.to_thread(self._threads.get_thread, thread_id)
         previous = set(before.artifacts) if before else set()
@@ -741,7 +809,7 @@ class GroupBotService:
                     for path in _result_paths(workspace.workspace_dir.as_posix(), answer)
                 )
         refs = await self._artifacts.capture(group_id, files, self._read_agent_file)
-        return BotAnswer(answer or tr("im.bot_empty", locale), refs)
+        return BotAnswer(answer or tr("im.bot_empty", locale), refs, session_key=session_key)
 
     async def publish_team_result(self, thread_id: str, speaker_id: str, text: str) -> None:
         """Mirror the team room's asynchronous replies into its OpenIM group."""
@@ -787,7 +855,14 @@ class GroupBotService:
         return data
 
     async def _answer_cloud(
-        self, user: User, ref: BridgeAgentRef, group_id: str, question: GroupQuestion, locale: str
+        self,
+        user: User,
+        ref: BridgeAgentRef,
+        group_id: str,
+        question: GroupQuestion,
+        locale: str,
+        *,
+        session_key: str | None = None,
     ) -> BotAnswer:
         bridge = self._bridge
         experts = await self._cloud_experts(user, {ref.connection_id})
@@ -797,7 +872,8 @@ class GroupBotService:
         window = expert["max_input_length"] or DEFAULT_WINDOW
         prompt = question.prompt(expert_window=window)
         channel = ThreadRegistry.CHANNEL_DASHBOARD
-        session_key = ThreadRegistry.make_key(
+        first_turn = session_key is None
+        session_key = session_key or ThreadRegistry.make_key(
             agent_id=ref.remote_agent_id,
             channel_type=channel,
             channel_subject_id=f"im-cloud/{new_short_id()}",
@@ -832,15 +908,22 @@ class GroupBotService:
         )
         if failure is not None:
             if (
-                not started
+                first_turn
+                and not started
                 and (retry := question.compact_retry(prompt, window, failure)) is not None
             ):
                 return await self._answer_cloud(user, ref, group_id, retry, locale)
             if failure == tr("im.bot_needs_input", locale):
-                return BotAnswer(failure)
-            return BotAnswer(_failure(failure, locale))
+                return BotAnswer(failure, session_key=session_key)
+            return BotAnswer(
+                _failure(failure, locale), session_key=session_key if started else None
+            )
         refs = await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
-        return BotAnswer(strip_thinking("".join(parts)).strip() or tr("im.bot_empty", locale), refs)
+        return BotAnswer(
+            strip_thinking("".join(parts)).strip() or tr("im.bot_empty", locale),
+            refs,
+            session_key=session_key,
+        )
 
     async def _cloud_artifacts(
         self,

@@ -1537,6 +1537,30 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(collaboration).toHaveAttribute("aria-pressed", "true");
       expect(im.startDiscussion).toHaveBeenCalledTimes(1);
       expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+      im.startDiscussion.mockResolvedValue({
+        discussion_id: "d1",
+        group_id: "g1",
+        kind: "codex_collaboration",
+        continuing_agent_ids: ["expert11"],
+      });
+      const historyReads = im.getAdvancedHistoryMessageList.mock.calls.length;
+      const followup = typeInBox("follow up @11");
+      fireEvent.mouseDown(
+        await screen.findByRole("option", { name: /Visible specialist 11/ }),
+      );
+      key(followup, "Enter");
+      await waitFor(() =>
+        expect(im.dispatchCollaboration).toHaveBeenLastCalledWith(
+          "d1",
+          expect.objectContaining({
+            bot_user_ids: ["octop_agent_expert11"],
+            context: [],
+          }),
+        ),
+      );
+      expect(im.getAdvancedHistoryMessageList).toHaveBeenCalledTimes(
+        historyReads,
+      );
     } finally {
       im.enabled = false;
       act(() => discussionDock.close());

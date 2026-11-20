@@ -176,10 +176,8 @@ class DiscussionService:
         user: User,
         discussion_id: str,
         recipients: list[str],
-        *,
-        include_source: bool,
-    ) -> tuple[str, str]:
-        """Authorize the selected members and optionally read bounded source text."""
+    ) -> ImDiscussionRow:
+        """Authorize the sender and all selected recipients before dispatch."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
         if row is None or row.kind != "codex_collaboration" or not row.node_id:
             raise OctopError(ErrorCode.NOT_FOUND, "collaboration not found")
@@ -188,8 +186,10 @@ class DiscussionService:
         present = await self._im.client.group_member_ids(row.group_id, sorted(required))
         if not required.issubset(present):
             raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
-        if not include_source:
-            return row.group_id, ""
+        return row
+
+    async def require_source_access(self, user: User, row: ImDiscussionRow) -> None:
+        assert row.node_id is not None
         if not user_has_permission(user, "codex_hub"):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         ctx = await asyncio.to_thread(
@@ -197,6 +197,10 @@ class DiscussionService:
         )
         if ctx.access < NodeAccess.VIEW:
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+
+    async def collaboration_source(self, user: User, row: ImDiscussionRow) -> str:
+        await self.require_source_access(user, row)
+        assert row.node_id is not None
         try:
             page = await self._relay.call(
                 row.node_id,
@@ -213,7 +217,7 @@ class DiscussionService:
             if exc.status != 502:
                 raise
             _, turns = await read_thread(self._relay, row.node_id, row.thread_id)
-        return row.group_id, _recent_source_text(turns)
+        return _recent_source_text(turns)
 
     async def share_source_text(
         self, user: User, recipients: list[str], *, text: str, context: str, locale: str

@@ -81,6 +81,33 @@ class ImDiscussionRepo:
     def by_group(self, group_id: str) -> ImDiscussionRow | None:
         return self._one("group_id = ?", (group_id,))
 
+    def expert_session(
+        self, discussion_id: str, user_id: int, agent_id: str
+    ) -> tuple[str, bool] | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT session_key, has_private_source FROM im_expert_sessions "
+                "WHERE discussion_id = ? AND user_id = ? AND agent_id = ?",
+                (discussion_id, user_id, agent_id),
+            ).fetchone()
+        return (str(row["session_key"]), bool(row["has_private_source"])) if row else None
+
+    def bind_expert_session(
+        self,
+        discussion_id: str,
+        user_id: int,
+        agent_id: str,
+        session_key: str,
+        has_private_source: bool,
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO im_expert_sessions (discussion_id, user_id, agent_id, session_key, has_private_source) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT (discussion_id, user_id, agent_id) DO UPDATE "
+                "SET session_key = excluded.session_key, has_private_source = excluded.has_private_source",
+                (discussion_id, user_id, agent_id, session_key, int(has_private_source)),
+            )
+
     def _one(self, where: str, args: tuple[str, ...]) -> ImDiscussionRow | None:
         with self._db.connect() as conn:
             r = conn.execute(f"SELECT * FROM im_discussions WHERE {where}", args).fetchone()

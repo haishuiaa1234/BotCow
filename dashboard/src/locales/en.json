@@ -8373,7 +8373,7 @@
       "execution": "View execution",
       "textOnly": "Remove attachments before moving this draft to collaboration.",
       "destination": "Send to",
-      "includeContext": "Share recent Codex context with mentioned recipients",
+      "includeContext": "Share recent Codex context (experts receive it on the first mention only)",
       "summarizeContext": "Summarize context",
       "dispatchFailed": "Message sent, but dispatch or context sharing failed."
     },

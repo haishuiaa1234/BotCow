@@ -1602,7 +1602,13 @@ export default function NodeWorkspace({
       const botIds = recipients.flatMap((r) =>
         r.kind === "person" ? [] : [r.imId],
       );
-      const context = botIds.length
+      const needsGroupHistory = recipients.some(
+        (r) =>
+          r.kind !== "person" &&
+          (r.kind !== "agent" ||
+            !discussion.continuing_agent_ids?.includes(r.id)),
+      );
+      const context = needsGroupHistory
         ? await sdk
             .getAdvancedHistoryMessageList({
               conversationID: discussion.conversation_id,

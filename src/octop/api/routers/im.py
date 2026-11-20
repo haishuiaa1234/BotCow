@@ -200,6 +200,10 @@ class DiscussionOut(BaseModel):
     title: str
     owner_user_id: int
     is_owner: bool
+    continuing_agent_ids: list[str] = Field(
+        default_factory=list,
+        description="Selected experts already in a conversation with this sender; follow-ups need no history snapshot.",
+    )
 
 
 class TranscriptOut(BaseModel):
@@ -288,6 +292,10 @@ async def start_discussion(
         locale=resolve_request_locale(request),
     )
     await bots_svc.bind(user, out["group_id"], bots)
+    if body.kind == "codex_collaboration":
+        out["continuing_agent_ids"] = await asyncio.to_thread(
+            bots_svc.continuing_agents, out["discussion_id"], user.id, bots
+        )
     return DiscussionOut(**out)
 
 

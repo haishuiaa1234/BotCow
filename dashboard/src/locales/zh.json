@@ -8373,7 +8373,7 @@
       "execution": "查看执行",
       "textOnly": "请移除附件后再将草稿转入协作。",
       "destination": "发送目标",
-      "includeContext": "向被点名者提供近期 Codex 对话上下文",
+      "includeContext": "附带近期 Codex 对话上下文（专家仅首次被点名时接收）",
       "summarizeContext": "总结上下文",
       "dispatchFailed": "消息已发送，但任务派发或上下文分享失败。"
     },

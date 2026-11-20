@@ -89,6 +89,7 @@ export interface ImDiscussion {
   title: string;
   owner_user_id: number;
   is_owner: boolean;
+  continuing_agent_ids?: string[];
 }
 
 export interface ImDiscussionBody extends ImBotPicks {

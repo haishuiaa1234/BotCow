@@ -263,12 +263,10 @@ async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
 
 
 async def _chat_thread(
-    client: httpx.AsyncClient, srv: OctopServer, owner: dict[str, str]
+    client: httpx.AsyncClient, srv: OctopServer, owner: dict[str, str], *, name: str = "private-bot"
 ) -> tuple[str, str]:
     """An expert chat thread with two messages of published history."""
-    r = await client.post(
-        "/api/agents/from-expert/default", headers=owner, json={"name": "private-bot"}
-    )
+    r = await client.post("/api/agents/from-expert/default", headers=owner, json={"name": name})
     assert r.status_code == 201, r.text
     agent_id = r.json()["agent_id"]
     r = await client.post(f"/api/agents/{agent_id}/threads", headers=owner)
@@ -1012,56 +1010,92 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
     assert artifact.status_code == 200 and artifact.content == b"# Reviewed"
 
 
-async def test_owner_expert_receives_compressed_history_on_followup_mentions(
+async def test_owner_expert_reuses_first_turn_and_its_compressed_context(
     env_with_provider: Env, monkeypatch: MonkeyPatch
 ) -> None:
     client, srv, admin = env_with_provider
     im = _enable(srv)
     owner = await create_user(client, admin, username="owner", permissions=["codex_hub"])
     agent_id, _ = await _chat_thread(client, srv, owner)
-    group = await client.post(
-        "/api/im/discussions",
-        headers=owner,
-        json={
-            "kind": "codex_collaboration",
-            "node_id": await _codex_node(client, owner),
-            "thread_id": "source",
-            "agent_ids": [agent_id],
-        },
-    )
-    assert group.status_code == 200, group.text
+    node_id = await _codex_node(client, owner)
+    second_agent, _ = await _chat_thread(client, srv, owner, name="second-expert")
+
+    async def room(source: str, *, agents: list[str] | None = None) -> dict[str, Any]:
+        group = await client.post(
+            "/api/im/discussions",
+            headers=owner,
+            json={
+                "kind": "codex_collaboration",
+                "node_id": node_id,
+                "thread_id": source,
+                "agent_ids": agents or [agent_id],
+            },
+        )
+        assert group.status_code == 200, group.text
+        return group.json()
+
+    reads = 0
+
+    async def source_call(node: str, method: str, params: Any) -> Any:
+        nonlocal reads
+        assert node == node_id and method == "thread/turns/list"
+        reads += 1
+        return {
+            "data": [
+                {
+                    "status": "completed",
+                    "items": [{"type": "agentMessage", "text": "private background"}],
+                }
+            ]
+        }
+
+    monkeypatch.setattr(srv.codex_relay, "call", source_call)
+    group = await room("source")
     thread_ids = []
+    prompts = []
     prompt_sizes = []
+    speakers = []
     served_window = 4096
     started = False
 
     async def stream(aid: str, request: dict[str, Any]) -> Any:
-        assert aid == agent_id
+        assert aid in (agent_id, second_agent)
         assert request["configurable"]["octop_auto_route"]
         thread_ids.append(request["thread_id"])
         prompt = request["messages"][-1].content
+        prompts.append(prompt)
+        speakers.append(aid)
         prompt_sizes.append(estimate_tokens(prompt))
         if started:
             yield {"type": "token", "content": "正在处理"}
         # Model stub with room reserved for the expert instructions and tools.
         if prompt_sizes[-1] + 2800 > served_window:
             raise RuntimeError("Error code: 502 - exceed_context_size_error")
-        assert "当前问题" in prompt and "最新进度" in prompt
         yield {"type": "token", "content": "已核对"}
 
     assert srv.app_runtime is not None
     monkeypatch.setattr(srv.app_runtime.agent_registry, "stream", stream)
-    path = f"/api/im/discussions/{group.json()['discussion_id']}/dispatch"
+    path = f"/api/im/discussions/{group['discussion_id']}/dispatch"
     body = {
         "text": "当前问题",
         "bot_user_ids": [bot_user_id("agent", agent_id)],
+        "include_source_context": True,
         "context": [f"{i}: " + "历史内容" * 120 for i in range(29)] + ["最新进度"],
     }
-    for n in (1, 2):
-        assert (await client.post(path, json=body, headers=owner)).status_code == 202
-        await _wait_for(lambda expected=n: len(im.messages) == expected)
-        assert im.messages[-1]["content"]["content"] == "@owner 已核对"
-    assert len(set(thread_ids)) == 2
+    for question in ("当前问题", "继续说明"):
+        assert (
+            await client.post(path, json={**body, "text": question}, headers=owner)
+        ).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 2)
+    assert all(m["content"]["content"] == "@owner 已核对" for m in im.messages)
+    assert len(set(thread_ids)) == 1 and reads == 1
+    assert "最新进度" in prompts[0] and "private background" in prompts[0]
+    assert (
+        "继续说明" in prompts[1]
+        and "最新进度" not in prompts[1]
+        and "private background" not in prompts[1]
+    )
+    assert (await room("source"))["continuing_agent_ids"] == [agent_id]
     response = await client.post(path, json={**body, "text": "大" * 6000}, headers=owner)
     assert response.status_code == 202
     await _wait_for(lambda: len(im.messages) == 3)
@@ -1078,6 +1112,7 @@ async def test_owner_expert_receives_compressed_history_on_followup_mentions(
     )
     assert configured.status_code == 200, configured.text
     served_window = 65536
+    path = f"/api/im/discussions/{(await room('large-window'))['discussion_id']}/dispatch"
     assert (await client.post(path, json=body, headers=owner)).status_code == 202
     await _wait_for(lambda: len(im.messages) == 4)
     assert im.messages[-1]["content"]["content"] == "@owner 已核对"
@@ -1086,19 +1121,47 @@ async def test_owner_expert_receives_compressed_history_on_followup_mentions(
     # An optimistic catalog entry and a real 4K server: retry once in a
     # fresh session and publish only the recovered answer.
     served_window = 4096
+    path = f"/api/im/discussions/{(await room('retry-window'))['discussion_id']}/dispatch"
     calls = len(thread_ids)
     assert (await client.post(path, json=body, headers=owner)).status_code == 202
     await _wait_for(lambda: len(im.messages) == 5)
     assert im.messages[-1]["content"]["content"] == "@owner 已核对"
     assert len(thread_ids) == calls + 2 and thread_ids[-1] != thread_ids[-2]
     assert prompt_sizes[-2] > 4096 and prompt_sizes[-1] + 2800 < 4096
-
-    started = True
-    calls = len(thread_ids)
+    recovered = thread_ids[-1]
     assert (await client.post(path, json=body, headers=owner)).status_code == 202
     await _wait_for(lambda: len(im.messages) == 6)
+    assert thread_ids[-1] == recovered and "private background" not in prompts[-1]
+
+    started = True
+    path = f"/api/im/discussions/{(await room('partially-started'))['discussion_id']}/dispatch"
+    calls = len(thread_ids)
+    assert (await client.post(path, json=body, headers=owner)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 7)
     assert "调大模型服务的上下文窗口" in im.messages[-1]["content"]["content"]
     assert len(thread_ids) == calls + 1
+
+    started = False
+    mixed = await room("source", agents=[agent_id, second_agent])
+    assert mixed["continuing_agent_ids"] == [agent_id]
+    before = reads
+    calls = len(prompts)
+    await client.post(
+        f"/api/im/discussions/{mixed['discussion_id']}/dispatch",
+        headers=owner,
+        json={**body, "bot_user_ids": [bot_user_id("agent", a) for a in (agent_id, second_agent)]},
+    )
+    await _wait_for(lambda: len(im.messages) == 9)
+    assert reads == before + 1
+    assert set(speakers[calls:]) == {agent_id, second_agent}
+    assert all(
+        ("private background" in p) == (speaker == second_agent)
+        for speaker, p in zip(speakers[calls:], prompts[calls:], strict=True)
+    )
+    assert set((await room("source", agents=[agent_id, second_agent]))["continuing_agent_ids"]) == {
+        agent_id,
+        second_agent,
+    }
 
 
 async def test_collaboration_can_tag_visible_shared_experts_and_rechecks_access(
@@ -1188,10 +1251,14 @@ async def test_collaboration_can_tag_connected_cloud_experts(
         assert (connection_id, owner_user_id) == ("link", actor_id)
         return [{"agent_id": cloud_id, "remote_agent_id": "remote", "name": "Cloud expert"}]
 
+    keys = []
+
     async def relay(**kwargs: Any) -> None:
         assert (kwargs["connection_id"], kwargs["remote_agent_id"]) == ("link", "remote")
         assert kwargs["owner_user_id"] == actor_id and kwargs["stop_after_turn"]
         assert "Look at this" in kwargs["turn_payload"]["text"]
+        keys.append(kwargs["turn_payload"]["session_key"])
+        assert ("initial group history" in kwargs["turn_payload"]["text"]) == (len(keys) == 1)
         await kwargs["on_frame"]({"type": "thread", "thread_id": "cloud-thread"})
         await kwargs["on_frame"]({"type": "token", "content": "Cloud expert reply"})
 
@@ -1227,7 +1294,11 @@ async def test_collaboration_can_tag_connected_cloud_experts(
     response = await client.post(
         f"/api/im/discussions/{group.json()['discussion_id']}/dispatch",
         headers=viewer,
-        json={"text": "Look at this", "bot_user_ids": [bot["im_user_id"]]},
+        json={
+            "text": "Look at this",
+            "bot_user_ids": [bot["im_user_id"]],
+            "context": ["initial group history"],
+        },
     )
     assert response.status_code == 202, response.text
     await _wait_for(lambda: bool(im.messages))
@@ -1237,3 +1308,17 @@ async def test_collaboration_can_tag_connected_cloud_experts(
         f"/api/im/groups/{group.json()['group_id']}/artifacts/{file['id']}", headers=viewer
     )
     assert artifact.content == b"cloud,result"
+    followup = await client.post(
+        f"/api/im/discussions/{group.json()['discussion_id']}/dispatch",
+        headers=viewer,
+        json={
+            "text": "Look at this again",
+            "bot_user_ids": [bot["im_user_id"]],
+            "context": ["initial group history"],
+            "include_source_context": True,
+        },
+    )
+    assert followup.status_code == 202
+    await _wait_for(lambda: len(im.messages) == 2)
+    assert len(keys) == 2 and keys[0] == keys[1]
+    assert im.messages[1]["content"]["content"] == "@viewer Cloud expert reply"
