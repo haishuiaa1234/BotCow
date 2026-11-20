@@ -8075,6 +8075,12 @@
         "acceptance_criteria": "验收条件"
       },
       "projectIdPlaceholder": "如 J147，须已存在于需求平台",
+      "searchHospital": "输入医院名称或完整项目号，选择医院",
+      "missingProject": "缺少项目号，请先在需求平台维护",
+      "noHospitals": "未查到匹配的医院",
+      "invalidHospitalToken": "需求平台 Token 无效（HTTP 401）。",
+      "hospitalsUnavailable": "医院数据暂不可用（HTTP 503）。",
+      "hospitalLookupFailed": "读取医院字典失败。{{reason}}",
       "descriptionPlaceholder": "写清要修改哪份报告、哪个位置、取哪个数据字段、按什么规则填充，以及空值等特殊情况如何处理",
       "criteriaPlaceholder": "写明输入数据及对应的预期报告结果（正常、空值等分支），缺失会影响评分",
       "extracting": "正在读取会话中的项目号和文件，可先手动填写…",

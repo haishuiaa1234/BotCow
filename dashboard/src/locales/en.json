@@ -8075,6 +8075,12 @@
         "acceptance_criteria": "Acceptance criteria"
       },
       "projectIdPlaceholder": "e.g. J147; must already exist on the platform",
+      "searchHospital": "Search by hospital name or exact project number",
+      "missingProject": "Project number missing",
+      "noHospitals": "No matching hospitals",
+      "invalidHospitalToken": "The requirement platform token is invalid (HTTP 401).",
+      "hospitalsUnavailable": "Hospital data is temporarily unavailable (HTTP 503).",
+      "hospitalLookupFailed": "Could not load hospitals. {{reason}}",
       "descriptionPlaceholder": "Which report and position to change, which data field to use, the fill rule, and how empty values are handled",
       "criteriaPlaceholder": "Input data and the expected report for each case (normal, empty, …); missing criteria lower the score",
       "extracting": "Reading project IDs and files from the conversation — you can start typing…",

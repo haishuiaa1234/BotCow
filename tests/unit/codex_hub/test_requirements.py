@@ -115,6 +115,42 @@ def test_platform_from_config_needs_a_token() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("q", ["", "医院 & 门诊", "J147"])
+async def test_hospitals_uses_readonly_get(q: str) -> None:
+    items = [{"id": 7, "name": "示例医院", "projectId": None}] if not q else []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET" and request.content == b""
+        assert request.url.path == "/api/v1/external/hospitals"
+        assert dict(request.url.params) == ({"q": q} if q else {})
+        assert request.headers["Authorization"] == "Bearer token"
+        assert "Idempotency-Key" not in request.headers
+        return httpx.Response(200, json={"items": items})
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "token", transport=httpx.MockTransport(handler)
+    )
+    assert (await platform.hospitals(q)).model_dump() == {"items": items}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,code", [(401, "INVALID_TOKEN"), (503, "HOSPITAL_UNAVAILABLE")])
+async def test_hospital_lookup_preserves_platform_errors(status: int, code: str) -> None:
+    platform = HttpRequirementPlatform(
+        "https://req.example",
+        "token",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(status, json={"code": code, "message": "lookup failed"})
+        ),
+    )
+    with pytest.raises(OctopError) as err:
+        await platform.hospitals("")
+    assert err.value.details["platform_status"] == status
+    assert err.value.details["platform_code"] == code
+    assert "lookup failed" in err.value.details["reason"]
+
+
+@pytest.mark.asyncio
 async def test_http_platform_posts_the_documented_request() -> None:
     seen: list[httpx.Request] = []
 

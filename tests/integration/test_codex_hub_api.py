@@ -500,6 +500,10 @@ async def test_thread_requirement_submit_update_and_view(
     fail_update = False
 
     class Platform:
+        async def hospitals(self, q: str) -> Any:
+            assert q == "医院"
+            return {"items": [{"id": 7, "name": "示例医院", "projectId": None}]}
+
         async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
             return PlatformReceipt(number="REQ-20261118-001")
 
@@ -529,6 +533,15 @@ async def test_thread_requirement_submit_update_and_view(
     client, _srv, admin = env
     ctx = await _team_with_node(client, admin)
     path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement"
+
+    hospitals = f"/api/codex/nodes/{ctx['node_id']}/requirements/hospitals"
+    assert (await client.get(hospitals, headers=ctx["carol"])).status_code == 403
+    assert (await client.get(hospitals, headers=ctx["dave"])).status_code == 404
+    r = await client.get(hospitals, params={"q": "医院"}, headers=ctx["bob"])
+    assert r.status_code == 200 and r.json()["items"][0]["projectId"] is None
+    assert (
+        await client.get(hospitals, params={"q": "a" * 201}, headers=ctx["bob"])
+    ).status_code == 422
 
     r = await client.get(path, headers=ctx["bob"])
     assert r.status_code == 200 and r.json() is None

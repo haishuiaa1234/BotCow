@@ -90,6 +90,12 @@ export interface CodexRequirement {
   updated_at: number;
 }
 
+export interface CodexHospital {
+  id: number;
+  name: string;
+  projectId: string | null;
+}
+
 /** Text fields sent to the requirement platform when submitting. */
 export interface CodexRequirementText {
   hospital_project_id: string;
@@ -275,6 +281,10 @@ export const codexHubApi = {
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  getRequirementHospitals: (nodeId: string) =>
+    request<{ items: CodexHospital[] } | null>(
+      `/codex/nodes/${nodeId}/requirements/hospitals`,
+    ),
   getRequirementDraft: (nodeId: string, threadId: string) =>
     request<CodexRequirementDraft>(
       `${requirementPath(nodeId, threadId)}/draft`,

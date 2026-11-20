@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CodexAiField,
+  CodexHospital,
   CodexRequirement,
   CodexRequirementEdit,
   CodexRequirementDraft,
@@ -124,6 +125,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
     getRequirement: async () => stored,
+    getRequirementHospitals: () => getHospitals(),
     getRequirementEdit: async () => {
       if (editError) throw editError;
       return currentEdit;
@@ -164,6 +166,8 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
 
 import ThreadRequirement from "./ThreadRequirement";
 
+const getHospitals = vi.fn<() => Promise<{ items: CodexHospital[] } | null>>();
+
 const button = (key: string) =>
   screen.getByText(key).closest("button") as HTMLButtonElement;
 
@@ -172,6 +176,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     calls.length = 0;
     stored = null;
     currentDraft = draft;
+    getHospitals.mockReset().mockResolvedValue(null);
     holdAi = false;
     releaseAi = [];
     aiBatchCalls = 0;
@@ -248,6 +253,12 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
   });
 
   it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {
+    getHospitals.mockResolvedValue({
+      items: [
+        { id: 8, name: "市医院", projectId: "J200" },
+        { id: 9, name: "市医院分院", projectId: null },
+      ],
+    });
     // react-i18next is auto-mocked in src/test/setup.ts: t(key) -> key.
     render(
       <ThreadRequirement
@@ -261,14 +272,26 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
     fireEvent.click(button("codexHub.requirement.submit"));
 
-    // One match prefills; two project IDs wait for a choice.
+    // Draft text prefills, but the platform hospital must be selected.
     expect(await screen.findByDisplayValue("J147 小结填充")).toBeTruthy();
     expect(screen.getByDisplayValue("把小结填进报告")).toBeTruthy();
     fireEvent.click(button("codexHub.requirement.next"));
     expect(
       await screen.findByText("codexHub.requirement.required"),
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("J200"));
+    const hospitalInput = screen.getByRole("combobox");
+    fireEvent.mouseDown(hospitalInput);
+    fireEvent.change(hospitalInput, { target: { value: "医院" } });
+    const missing = await screen.findByText(
+      /市医院分院 · codexHub.requirement.missingProject/,
+    );
+    expect(missing.closest(".ant-select-item-option-disabled")).toBeTruthy();
+    fireEvent.change(hospitalInput, { target: { value: "J20" } });
+    expect(
+      await screen.findByText("codexHub.requirement.noHospitals"),
+    ).toBeTruthy();
+    fireEvent.change(hospitalInput, { target: { value: "J200" } });
+    fireEvent.click(await screen.findByText("市医院 · J200"));
     // Acceptance criteria are required too; the conversation had none.
     fireEvent.change(
       screen.getByPlaceholderText("codexHub.requirement.criteriaPlaceholder"),
@@ -281,6 +304,11 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       await screen.findByText("codexHub.requirement.confirmHint"),
     ).toBeTruthy();
     expect(calls).toEqual([]);
+    expect(
+      screen
+        .getAllByText("市医院 · J200")
+        .some((el) => el.closest(".ant-descriptions")),
+    ).toBe(true);
     fireEvent.click(button("codexHub.requirement.confirmSubmit"));
     await waitFor(() =>
       expect(calls).toEqual([
@@ -313,6 +341,44 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(screen.getByText(/submitted · bob/)).toBeTruthy();
     expect(button("codexHub.requirement.update").disabled).toBe(false);
     expect(button("codexHub.requirement.withdraw").disabled).toBe(false);
+  });
+
+  it("retries a failed hospital lookup and distinguishes an empty directory", async () => {
+    getHospitals
+      .mockRejectedValueOnce(
+        new Error(
+          JSON.stringify({
+            error: {
+              details: {
+                platform_status: 503,
+                platform_code: "HOSPITAL_UNAVAILABLE",
+              },
+            },
+          }),
+        ),
+      )
+      .mockResolvedValue({ items: [] });
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(button("codexHub.requirement.submit"));
+    expect(
+      await screen.findByText("codexHub.requirement.hospitalsUnavailable"),
+    ).toBeTruthy();
+    expect(button("codexHub.requirement.next").disabled).toBe(true);
+    fireEvent.click(button("common.retry"));
+    await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    expect(
+      await screen.findByText("codexHub.requirement.noHospitals"),
+    ).toBeTruthy();
+    expect(getHospitals).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual([]);
   });
 
   it("offers AI summaries, accepts typed text, and attaches uploads", async () => {

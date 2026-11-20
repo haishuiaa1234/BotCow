@@ -9,6 +9,7 @@ import {
   Input,
   Modal,
   Radio,
+  Select,
   Space,
   Spin,
   Tag,
@@ -25,6 +26,7 @@ import {
   type CodexAttachmentSlot,
   type CodexDraftCandidate,
   type CodexDraftFile,
+  type CodexHospital,
   type CodexRequirement,
   type CodexRequirementEdit,
   type CodexRequirementDraft,
@@ -33,7 +35,7 @@ import {
   type CodexRequirementImage,
   type CodexRequirementText,
 } from "../../api/modules/codexHub";
-import { apiErrorMessage } from "../../utils/apiError";
+import { apiErrorMessage, parseApiError } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
 import { useRequirementPool } from "./requirementPool";
@@ -115,6 +117,7 @@ const emptySlots = <T,>(make: () => T): SlotMap<T> => ({
 });
 
 interface Review extends CodexRequirementText {
+  hospitalName?: string;
   files: SlotMap<string[]>;
   images: Screenshot[];
 }
@@ -184,7 +187,13 @@ export default function RequirementSubmitModal({
 }: Props) {
   const { t } = useTranslation();
   const pool = useRequirementPool(nodeId, threadId);
-  const [form] = Form.useForm<CodexRequirementText>();
+  const [form] = Form.useForm<
+    CodexRequirementText & { hospital_id?: string }
+  >();
+  // null means local submissions; undefined means the lookup has not succeeded.
+  const [hospitals, setHospitals] = useState<CodexHospital[] | null>();
+  const [hospitalError, setHospitalError] = useState<unknown>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<CodexRequirementDraft>(EMPTY_DRAFT);
   const [draftError, setDraftError] = useState<unknown>(null);
@@ -211,6 +220,38 @@ export default function RequirementSubmitModal({
   const [review, setReview] = useState<Review | null>(null);
   const [saving, setSaving] = useState(false);
   const sourceUrl = conversationUrl(teamId, nodeId, threadId);
+
+  useEffect(() => {
+    if (!open || requirement) return;
+    let active = true;
+    setHospitals(undefined);
+    setHospitalError(null);
+    codexHubApi
+      .getRequirementHospitals(nodeId)
+      .then((result) => {
+        if (active) setHospitals(result === null ? null : result.items);
+      })
+      .catch((err: unknown) => {
+        if (active) setHospitalError(err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, requirement, nodeId, lookupAttempt]);
+
+  const hospitalOptions = useMemo(
+    () =>
+      hospitals?.map(({ id, name, projectId }) => ({
+        value: String(id),
+        label: `${name} · ${
+          projectId || t("codexHub.requirement.missingProject")
+        }`,
+        name,
+        projectId,
+        disabled: !projectId,
+      })),
+    [hospitals, t],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -446,6 +487,10 @@ export default function RequirementSubmitModal({
     // Invalid fields show their own errors.
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
+    const hospital = requirement
+      ? undefined
+      : hospitals?.find((item) => String(item.id) === values.hospital_id);
+    if (!requirement && hospitals !== null && !hospital?.projectId) return;
     const files = emptySlots<string[]>(() => []);
     for (const { slot } of SLOTS) {
       files[slot] = [
@@ -456,7 +501,9 @@ export default function RequirementSubmitModal({
     const description = values.description.trim();
     const criteria = (values.acceptance_criteria ?? "").trim();
     setReview({
-      hospital_project_id: values.hospital_project_id.trim(),
+      hospital_project_id:
+        hospital?.projectId ?? values.hospital_project_id.trim(),
+      hospitalName: hospital?.name,
       title: values.title.trim(),
       description,
       acceptance_criteria: criteria,
@@ -498,7 +545,12 @@ export default function RequirementSubmitModal({
     if (requirement && (!editing || !editing.editable)) return;
     setSaving(true);
     try {
-      const { files: _files, images, ...text } = review;
+      const {
+        files: _files,
+        hospitalName: _hospitalName,
+        images,
+        ...text
+      } = review;
       const [document, reportTemplates, positiveExamples] = await Promise.all(
         SLOTS.map(({ slot }) => attachments(slot)),
       );
@@ -773,6 +825,19 @@ export default function RequirementSubmitModal({
     },
   ];
 
+  const lookupDetails = parseApiError(hospitalError)?.details;
+  const lookupMessage =
+    lookupDetails?.platform_status === 401
+      ? t("codexHub.requirement.invalidHospitalToken")
+      : lookupDetails?.platform_status === 503 &&
+        lookupDetails.platform_code === "HOSPITAL_UNAVAILABLE"
+      ? t("codexHub.requirement.hospitalsUnavailable")
+      : t("codexHub.requirement.hospitalLookupFailed", {
+          reason:
+            lookupDetails?.reason ??
+            apiErrorMessage(hospitalError, t("codexHub.failed")),
+        });
+
   const sourceLink = (
     <Link href={sourceUrl} target="_blank" rel="noreferrer">
       {t("codexHub.requirement.sourceLink")}
@@ -836,7 +901,9 @@ export default function RequirementSubmitModal({
             <Button onClick={onClose}>{t("common.cancel")}</Button>
             <Button
               type="primary"
-              disabled={!!requirement && (!editing || !editing.editable)}
+              disabled={
+                requirement ? !editing?.editable : hospitals === undefined
+              }
               onClick={() => void toReview()}
             >
               {t("codexHub.requirement.next")}
@@ -910,24 +977,63 @@ export default function RequirementSubmitModal({
           className={styles.requirementForm}
           style={review ? { display: "none" } : undefined}
         >
-          <Form.Item label={label("hospital_project_id")} required>
-            {choices("hospital_project_id")}
-            <Form.Item noStyle name="hospital_project_id" rules={required}>
-              <Input
-                maxLength={64}
-                disabled={!!requirement}
-                placeholder={t("codexHub.requirement.projectIdPlaceholder")}
+          {!requirement && hospitals !== null ? (
+            <Form.Item
+              name="hospital_id"
+              label={label("hospital_project_id")}
+              rules={required}
+              extra={
+                hospitalError != null && (
+                  <Text type="danger">
+                    {lookupMessage}
+                    <Button
+                      type="link"
+                      onClick={() => setLookupAttempt((n) => n + 1)}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </Text>
+                )
+              }
+            >
+              <Select
+                showSearch
+                allowClear
+                disabled={hospitals === undefined}
+                loading={hospitals === undefined && !hospitalError}
+                placeholder={t("codexHub.requirement.searchHospital")}
+                options={hospitalOptions}
+                filterOption={(input, option) => {
+                  const q = input.trim().toLowerCase();
+                  return (
+                    !!option &&
+                    (option.name.toLowerCase().includes(q) ||
+                      option.projectId?.toLowerCase() === q)
+                  );
+                }}
+                notFoundContent={t("codexHub.requirement.noHospitals")}
               />
             </Form.Item>
-            {extra("hospital_project_id") && (
-              <Text type="secondary">{extra("hospital_project_id")}</Text>
-            )}
-            {requirement && (
-              <Text type="secondary">
-                {t("codexHub.requirement.projectLocked")}
-              </Text>
-            )}
-          </Form.Item>
+          ) : (
+            <Form.Item label={label("hospital_project_id")} required>
+              {choices("hospital_project_id")}
+              <Form.Item noStyle name="hospital_project_id" rules={required}>
+                <Input
+                  maxLength={64}
+                  disabled={!!requirement}
+                  placeholder={t("codexHub.requirement.projectIdPlaceholder")}
+                />
+              </Form.Item>
+              {extra("hospital_project_id") && (
+                <Text type="secondary">{extra("hospital_project_id")}</Text>
+              )}
+              {requirement && (
+                <Text type="secondary">
+                  {t("codexHub.requirement.projectLocked")}
+                </Text>
+              )}
+            </Form.Item>
+          )}
           <Form.Item label={label("title")} required>
             {choices("title")}
             <Form.Item noStyle name="title" rules={required}>
@@ -982,7 +1088,9 @@ export default function RequirementSubmitModal({
                 <Descriptions.Item key={field} label={label(field)}>
                   {review[field] ? (
                     <Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-                      {review[field]}
+                      {field === "hospital_project_id" && review.hospitalName
+                        ? `${review.hospitalName} · ${review[field]}`
+                        : review[field]}
                     </Paragraph>
                   ) : (
                     <Text type="secondary">

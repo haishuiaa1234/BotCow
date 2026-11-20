@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 import httpx
+from pydantic import BaseModel, Field, ValidationError
 
 from octop.config import RequirementPlatformConfig
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
@@ -138,7 +139,20 @@ class PlatformReceipt:
     score: float | None = None
 
 
+class Hospital(BaseModel):
+    id: int
+    name: str
+    projectId: str | None = Field(description="Project number used to submit a requirement")
+
+
+class HospitalDirectory(BaseModel):
+    items: list[Hospital]
+
+
 class RequirementPlatform(Protocol):
+    async def hospitals(self, q: str) -> HospitalDirectory | None:
+        """Return matching hospitals, or None in local-only mode."""
+
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         """Create the ticket on the platform."""
 
@@ -153,6 +167,9 @@ class RequirementPlatform(Protocol):
 
 class LocalRequirementPlatform:
     """Placeholder used when no platform token is configured."""
+
+    async def hospitals(self, q: str) -> None:
+        return None
 
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         day = datetime.now(UTC).strftime("%Y%m%d")
@@ -171,20 +188,26 @@ class HttpRequirementPlatform:
     def __init__(
         self, url: str, token: str, *, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
+        self._external_url = url.rstrip("/") + "/api/v1/external"
         self._url = url.rstrip("/") + "/api/v1/requirements"
         self._token = token
         self._transport = transport
+
+    async def hospitals(self, q: str) -> HospitalDirectory:
+        data = await self._request(
+            "GET", self._external_url + "/hospitals", params={"q": q} if q else None
+        )
+        try:
+            return HospitalDirectory.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid hospital directory response") from exc
 
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         data = await self._request("POST", self._url, draft.payload(), idempotency_key)
         return self._receipt(data)
 
     async def get(self, number: str) -> dict[str, Any]:
-        url = (
-            self._url.removesuffix("/requirements")
-            + "/external/requirements/"
-            + quote(number, safe="")
-        )
+        url = self._external_url + "/requirements/" + quote(number, safe="")
         data = await self._request("GET", url)
         revision = data.get("revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
@@ -208,7 +231,13 @@ class HttpRequirementPlatform:
         return receipt
 
     async def _request(
-        self, method: str, url: str, body: dict[str, Any] | None = None, key: str = ""
+        self,
+        method: str,
+        url: str,
+        body: dict[str, Any] | None = None,
+        key: str = "",
+        *,
+        params: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._token}",
@@ -217,11 +246,11 @@ class HttpRequirementPlatform:
             headers["Idempotency-Key"] = key
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
-                resp = await client.request(method, url, json=body, headers=headers)
+                resp = await client.request(method, url, json=body, headers=headers, params=params)
         except httpx.HTTPError as exc:
             raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
-        if resp.status_code not in (200, 201):
-            raise _platform_error(f"HTTP {resp.status_code}: {_error_text(resp)}")
+        if resp.status_code not in ((200,) if method == "GET" else (200, 201)):
+            raise _response_error(resp)
         try:
             data = resp.json()
         except ValueError as exc:
@@ -279,6 +308,10 @@ class RequirementService:
     def require_operate(self, user: User, node_id: str) -> None:
         if self._hub.node_context(user, node_id).access < NodeAccess.OPERATE:
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
+
+    async def hospitals(self, user: User, node_id: str, q: str) -> HospitalDirectory | None:
+        self.require_operate(user, node_id)
+        return await self._platform.hospitals(q.strip())
 
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller
@@ -659,19 +692,28 @@ def _events(row: CodexRequirementRow) -> list[dict[str, Any]]:
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
 
 
-def _error_text(resp: httpx.Response) -> str:
+def _response_error(resp: httpx.Response) -> OctopError:
+    message = resp.text[:300]
+    code = None
     try:
         data = resp.json()
     except ValueError:
-        return resp.text[:300]
+        data = None
     if isinstance(data, dict):
+        code = data.get("code")
         for key in ("message", "detail", "error", "title"):
             value = data.get(key)
             if isinstance(value, str) and value:
-                return value[:300]
+                message = value[:300]
+                break
             if isinstance(value, dict) and isinstance(value.get("message"), str):
-                return str(value["message"])[:300]
-    return json.dumps(data, ensure_ascii=False)[:300]
+                code = value.get("code") or code
+                message = value["message"][:300]
+                break
+    reason = f"HTTP {resp.status_code}: " + (f"{code}: " if code else "") + message
+    error = _platform_error(reason)
+    error.details.update(platform_status=resp.status_code, platform_code=code)
+    return error
 
 
 def _platform_error(reason: str) -> OctopError:

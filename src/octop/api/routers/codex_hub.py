@@ -36,6 +36,7 @@ from octop.infra.codex_hub.policy import (
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
+    HospitalDirectory,
     RequirementService,
     platform_from_config,
 )
@@ -572,6 +573,22 @@ _REQ_PATH = "/codex/nodes/{node_id}/threads/{thread_id}/requirement"
 def _requirements(server: Any) -> RequirementService:
     cfg = server.config.requirement_platform if server.config else None
     return RequirementService(server.services, platform_from_config(cfg))
+
+
+@router.get(
+    "/codex/nodes/{node_id}/requirements/hospitals",
+    summary="Look up hospitals for requirement submission",
+    description="Operate access required. Omit q for all active hospitals. An empty items list "
+    "means no matches. Returns null when using local-only submissions.",
+    response_model=HospitalDirectory | None,
+)
+async def requirement_hospitals(
+    node_id: str,
+    q: str = Query("", max_length=200, description="Partial hospital name or exact project number"),
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> HospitalDirectory | None:
+    return await _requirements(server).hospitals(user, node_id, q)
 
 
 @router.get(
