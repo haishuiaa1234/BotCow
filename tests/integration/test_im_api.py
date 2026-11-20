@@ -589,6 +589,76 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     ]
 
 
+@pytest.mark.parametrize("mode", ["small", "large"])
+async def test_collaboration_dispatch_compacts_oversized_group_context(
+    env: Env, monkeypatch: MonkeyPatch, mode: str
+) -> None:
+    client, srv, admin = env
+    _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    await create_user(client, admin, username="bob")
+    ids = await _ids(client, alice)
+    node_id = await _codex_node(client, alice)
+    created = await client.post(
+        "/api/im/discussions",
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node_id,
+            "thread_id": "context-thread",
+            "member_user_ids": [ids["bob"]],
+            "node_ids": [node_id],
+        },
+        headers=alice,
+    )
+    assert created.status_code == 200, created.text
+    group = created.json()
+    calls = await _attach_fake_codex(srv, node_id)
+
+    class UnexpectedSummaryModel:
+        async def ainvoke_text(self, *_args: Any, **_kwargs: Any) -> str:
+            raise AssertionError("automatic context digest must not call a model")
+
+    assert srv.app_runtime is not None
+    monkeypatch.setattr(
+        srv.app_runtime.agent_registry.host_models,
+        "get",
+        lambda _: UnexpectedSummaryModel(),
+    )
+
+    old = "old private detail " + ("x" * 480)
+    tail = [f"tail-{i}: preserve this latest decision" for i in range(8)]
+    context = (
+        ["recent: keep this raw"]
+        if mode == "small"
+        else [
+            *(f"history-{i}: {old}" for i in range(20)),
+            *tail,
+        ]
+    )
+    response = await client.post(
+        f"/api/im/discussions/{group['discussion_id']}/dispatch",
+        json={
+            "text": "Review the current decision",
+            "user_ids": [ids["bob"]],
+            "bot_user_ids": [f"octop_codex_{node_id}"],
+            "context": context,
+            "include_source_context": False,
+        },
+        headers=alice,
+    )
+    assert response.status_code == 202, response.text
+    if mode == "small":
+        await _wait_for(lambda: any(c["method"] == "turn/start" for c in calls))
+        prompt = next(c for c in calls if c["method"] == "turn/start")["params"]["input"][0]["text"]
+        assert "recent: keep this raw" in prompt
+        return
+    await _wait_for(lambda: any(c["method"] == "turn/start" for c in calls))
+    prompt = next(c for c in calls if c["method"] == "turn/start")["params"]["input"][0]["text"]
+    assert "[Context digest v1]" in prompt
+    assert "tail-7: preserve this latest decision" in prompt
+    assert prompt.count("history-") < 20
+
+
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)

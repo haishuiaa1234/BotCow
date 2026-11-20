@@ -429,7 +429,8 @@ class CollaborationDispatchBody(BaseModel):
     "/im/discussions/{discussion_id}/dispatch",
     summary="Dispatch to named collaboration members",
     description="After the group message is sent, dispatch to named bots and optionally send "
-    "recent source conversation text privately to the named people and bots.",
+    "recent source conversation text privately to the named people and bots. Oversized group "
+    "history is compacted server-side while the recent message tail is retained.",
     response_model=AskOut,
     status_code=202,
 )

@@ -24,6 +24,7 @@ from urllib.parse import quote, unquote, urlencode
 from weakref import WeakValueDictionary
 
 from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
+from octop_harness.context_usage import estimate_tokens
 
 from octop.i18n import tr
 from octop.i18n.domains.stream import (
@@ -75,6 +76,10 @@ ANSWER_LIMIT = 8000
 CODEX_TURN_TIMEOUT = 1800.0
 SUMMARY_TIMEOUT = 20.0
 SUMMARY_LIMIT = 2400
+GROUP_CONTEXT_TRIGGER_RATIO = 0.6
+GROUP_CONTEXT_RECENT_LINES = 8
+GROUP_CONTEXT_RECENT_LINE_LIMIT = 120
+GROUP_CONTEXT_SUMMARY_VERSION = 1
 RESULT_FILE_EXTENSIONS = FILE_EXTENSIONS | {"svg"}
 _RESULT_LINK = re.compile(r"\]\((?:<([^>]+)>|([^()\s]+))\)")
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:/")
@@ -123,9 +128,30 @@ class GroupQuestion:
                 line if len(line) <= CONTEXT_LINE_LIMIT else line[:half] + "…" + line[-half:]
                 for line in lines
             ]
-            history, source = expert_history(
-                self.text, lines, source, locale=self.locale, asker=self.asker, window=expert_window
+            raw_history = "\n".join(lines)
+            should_digest = estimate_tokens(raw_history + "\n" + self.text) > int(
+                expert_window * GROUP_CONTEXT_TRIGGER_RATIO
             )
+            digest_window = max(1, int(expert_window * 0.8)) if should_digest else expert_window
+            history, source = expert_history(
+                self.text,
+                lines,
+                source,
+                locale=self.locale,
+                asker=self.asker,
+                window=digest_window,
+            )
+            if should_digest:
+                context_budget = max(0, int(expert_window * 0.25) - estimate_tokens(self.text))
+                recent_budget = max(
+                    0,
+                    context_budget - estimate_tokens(history) - estimate_tokens(source),
+                )
+                recent = _fit_recent_context(lines, recent_budget)
+                history = (
+                    f"[Context digest v{GROUP_CONTEXT_SUMMARY_VERSION}] {history or '[…]'}"
+                    + (f"\n[Recent messages]\n{recent}" if recent else "")
+                )
         prompt = tr(
             "im.bot_prompt",
             self.locale,
@@ -153,6 +179,30 @@ def _context_failure(reason: str) -> bool:
         stream_error_message(CONTEXT_LENGTH, "en"),
         stream_error_message(CONTEXT_LENGTH, "zh"),
     }
+
+
+def _fit_recent_context(lines: list[str], budget: int) -> str:
+    selected = lines[-GROUP_CONTEXT_RECENT_LINES:]
+    if not selected or budget <= 0:
+        return ""
+    half = GROUP_CONTEXT_RECENT_LINE_LIMIT // 2 - 1
+    selected = [
+        line if len(line) <= GROUP_CONTEXT_RECENT_LINE_LIMIT else line[:half] + "…" + line[-half:]
+        for line in selected
+    ]
+    while selected and estimate_tokens("\n".join(selected)) > budget:
+        if len(selected) > 1:
+            selected.pop(0)
+            continue
+        line = selected[0]
+        target = max(16, int(len(line) * budget / max(1, estimate_tokens(line))))
+        if target >= len(line):
+            break
+        half = max(1, target // 2 - 1)
+        selected[0] = line[:half] + "…" + line[-half:]
+        if len(selected[0]) >= len(line):
+            break
+    return "\n".join(selected) if estimate_tokens("\n".join(selected)) <= budget else ""
 
 
 def _failure(reason: str, locale: str) -> str:
@@ -415,13 +465,15 @@ class GroupBotService:
             for bot in bots
         ]
 
-    async def _summarize_context(self, source: str, locale: str) -> str:
+    async def _summarize_context(
+        self, source: str, locale: str, *, system_key: str = "im.collaboration_summary_system"
+    ) -> str:
         try:
             model = self._agents.host_models.get(None)
             raw = await asyncio.wait_for(
                 model.ainvoke_text(
                     source,
-                    system=tr("im.collaboration_summary_system", locale),
+                    system=tr(system_key, locale),
                     timeout_s=SUMMARY_TIMEOUT,
                 ),
                 timeout=SUMMARY_TIMEOUT,
@@ -511,7 +563,7 @@ class GroupBotService:
                             ref,
                             group_id,
                             meta,
-                            question.prompt(),
+                            question.prompt(expert_window=DEFAULT_WINDOW),
                             locale,
                             private=bool(source_context),
                         )
