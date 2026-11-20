@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from octop.infra.db.pool import DatabasePool
@@ -107,6 +108,60 @@ class ImDiscussionRepo:
                 "SET session_key = excluded.session_key, has_private_source = excluded.has_private_source",
                 (discussion_id, user_id, agent_id, session_key, int(has_private_source)),
             )
+
+    def add_task(self, task_id: str, discussion_id: str, recipient: str, instruction: str) -> bool:
+        with self._db.transaction() as conn:
+            inserted = conn.execute(
+                "INSERT INTO im_collaboration_tasks "
+                "(task_id, discussion_id, recipient, instruction, status, created_at) "
+                "VALUES (?, ?, ?, ?, 'queued', ?) ON CONFLICT (task_id) DO NOTHING",
+                (task_id, discussion_id, recipient, instruction, now_ts()),
+            )
+            return int(inserted.rowcount or 0) == 1
+
+    def finish_task(
+        self,
+        task_id: str,
+        status: str,
+        result: str,
+        steps_done: int,
+        steps_total: int,
+        execution: dict[str, str] | None,
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE im_collaboration_tasks SET status = ?, result = ?, steps_done = ?, steps_total = ?, execution = ? WHERE task_id = ?",
+                (
+                    status,
+                    result,
+                    steps_done,
+                    steps_total,
+                    json.dumps(execution) if execution else None,
+                    task_id,
+                ),
+            )
+
+    def list_tasks(
+        self, discussion_id: str, limit: int, offset: int
+    ) -> tuple[int, int, list[dict[str, object]]]:
+        with self._db.read() as conn:
+            counts = conn.execute(
+                "SELECT COUNT(*) AS total, COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed "
+                "FROM im_collaboration_tasks WHERE discussion_id = ?",
+                (discussion_id,),
+            ).fetchone()
+            if not limit:
+                return int(counts["total"]), int(counts["completed"]), []
+            rows = conn.execute(
+                "SELECT task_id, recipient, instruction, status, result, created_at, steps_done, steps_total, execution "
+                "FROM im_collaboration_tasks WHERE discussion_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (discussion_id, limit, offset),
+            ).fetchall()
+        tasks = [
+            dict(row, execution=json.loads(row["execution"]) if row["execution"] else None)
+            for row in rows
+        ]
+        return int(counts["total"]), int(counts["completed"]), tasks
 
     def _one(self, where: str, args: tuple[str, ...]) -> ImDiscussionRow | None:
         with self._db.connect() as conn:

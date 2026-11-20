@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import logging
 import posixpath
@@ -54,6 +55,7 @@ from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.expert_context import DEFAULT_WINDOW, expert_history
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
+from octop.infra.openim.task_progress import MentionProgress, current_progress, live_tasks
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.llm_text import strip_thinking
@@ -105,6 +107,7 @@ class BotAnswer:
     files: list[GroupArtifact] | None = None
     execution: dict[str, str] | None = None
     session_key: str | None = None
+    status: str = "completed"
 
 
 @dataclass
@@ -457,6 +460,7 @@ class GroupBotService:
         context: list[str],
         include_source: bool,
         summarize_source: bool,
+        message_id: str | None = None,
         locale: str,
     ) -> list[asyncio.Task[None]]:
         people = [im_user_id(uid) for uid in dict.fromkeys(user_ids) if uid != user.id]
@@ -483,7 +487,7 @@ class GroupBotService:
 
         # People and Codex machines receive the source for this dispatch.
         # Experts decide inside their turn lock whether they need it for a first turn.
-        if include_source and (people or any(bot.startswith(_PREFIX["codex"]) for bot in bots)):
+        if include_source and people:
             source = await source_once()
             await discussions.share_source_text(
                 user, people, text=text, context=source, locale=locale
@@ -498,6 +502,7 @@ class GroupBotService:
                 locale=locale,
                 load_source=source_once if include_source else None,
                 acknowledge=False,
+                message_id=message_id,
             )
             for bot in bots
         ]
@@ -534,6 +539,7 @@ class GroupBotService:
         locale: str,
         load_source: Callable[[], Awaitable[str]] | None = None,
         acknowledge: bool = True,
+        message_id: str | None = None,
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
         parsed = parse_bot(bot_id)
@@ -560,16 +566,31 @@ class GroupBotService:
         if acknowledge and not collaboration:
             await post(tr("im.bot_working", locale))
 
-        async def run() -> None:
+        progress = MentionProgress()
+        task_id = new_short_id() if collaboration else None
+        repo = self._services.im_discussion_repo
+        if task_id and discussion:
+            if message_id:
+                identity = json.dumps([discussion.discussion_id, user.id, bot_id, message_id])
+                task_id = hashlib.sha256(identity.encode()).hexdigest()
+            created = await asyncio.to_thread(
+                repo.add_task, task_id, discussion.discussion_id, bot_name, text
+            )
+            if not created:
+                return asyncio.create_task(asyncio.sleep(0))
+            live_tasks[task_id] = progress
+
+        async def answer_and_post() -> BotAnswer:
             key = (self._im.client, group_id, bot_id)
             lock = _turn_locks.setdefault(key, asyncio.Lock())
             try:
                 async with lock:
+                    progress.stage = "running"
                     # A preceding turn may have created the Codex thread while we waited.
                     current = await self._im.client.group_members(group_id, [me, bot_id])
                     roster = {str(member.get("userID")): member for member in current}
                     if me not in roster or bot_id not in roster:
-                        return
+                        return BotAnswer(tr("im.bot_no_access", locale), status="failed")
                     meta = _load_ex(roster[bot_id].get("ex"))
                     cloud = parse_bridge_agent_id(ref) if kind == "agent" else None
                     expert = False
@@ -606,7 +627,7 @@ class GroupBotService:
                                 session_key=resume_key,
                             )
                         else:
-                            answer = BotAnswer(tr("im.bot_unavailable", locale))
+                            answer = BotAnswer(tr("im.bot_unavailable", locale), status="failed")
                     elif kind == "agent":
                         answer = await self._answer_agent(
                             ref,
@@ -638,10 +659,12 @@ class GroupBotService:
                             bool(source),
                         )
             except OctopError as exc:
-                answer = BotAnswer(_failure(exc.message, locale))
+                answer = BotAnswer(_failure(exc.message, locale), status="failed")
             except Exception as exc:
                 logger.exception("group bot %s failed", bot_id)
-                answer = BotAnswer(_failure(str(exc) or type(exc).__name__, locale))
+                answer = BotAnswer(
+                    _failure(str(exc) or type(exc).__name__, locale), status="failed"
+                )
             metadata: dict[str, Any] = {}
             if answer.execution:
                 metadata["codex_execution"] = answer.execution
@@ -651,6 +674,29 @@ class GroupBotService:
                 await post(answer.text, json.dumps(metadata) if metadata else "")
             except Exception:
                 logger.exception("failed to post group bot answer group=%s", group_id)
+                return BotAnswer("", status="failed")
+            return answer
+
+        async def run() -> None:
+            token = current_progress.set(progress if task_id else None)
+            answer = BotAnswer("", status="interrupted")
+            try:
+                answer = await answer_and_post()
+            finally:
+                current_progress.reset(token)
+                if task_id:
+                    try:
+                        await asyncio.to_thread(
+                            repo.finish_task,
+                            task_id,
+                            answer.status,
+                            answer.text[:2000],
+                            progress.steps_done,
+                            progress.steps_total,
+                            progress.execution,
+                        )
+                    finally:
+                        live_tasks.pop(task_id, None)
 
         return asyncio.create_task(run())
 
@@ -669,11 +715,11 @@ class GroupBotService:
         inviter = meta.get("added_by")
         row = self._agents.get_row(agent_id)
         if not isinstance(inviter, int) or row is None or not row.enabled:
-            return BotAnswer(tr("im.bot_unavailable", locale))
+            return BotAnswer(tr("im.bot_unavailable", locale), status="failed")
         channel = ThreadRegistry.CHANNEL_DASHBOARD
         team = agent_kind(row) == "team"
         if row.user_id != inviter and (team or not collaboration):
-            return BotAnswer(tr("im.bot_unavailable", locale))
+            return BotAnswer(tr("im.bot_unavailable", locale), status="failed")
         shared = collaboration and not team and asker.id != row.user_id
         if shared and (
             not any(
@@ -681,7 +727,7 @@ class GroupBotService:
                 for row in await asyncio.to_thread(self._agents.list_visible_agents, asker)
             )
         ):
-            return BotAnswer(tr("im.bot_expert_no_access", locale))
+            return BotAnswer(tr("im.bot_expert_no_access", locale), status="failed")
         actor_id = asker.id if collaboration and not team else inviter
         first_turn = session_key is None
         if session_key is None:
@@ -753,12 +799,18 @@ class GroupBotService:
                 if tracker is not None:
                     tracker.observe(chunk)
                 kind = chunk.get("type")
+                if progress := current_progress.get():
+                    progress.agent_event(kind)
                 if kind not in ("thread", "turn.started", "error", "done", "turn.ended"):
                     started = True
                 if kind in ("token", "delta"):
                     parts.append(str(chunk.get("content") or chunk.get("text") or ""))
                 elif kind == "hitl_required":
-                    return BotAnswer(tr("im.bot_needs_input", locale), session_key=session_key)
+                    return BotAnswer(
+                        tr("im.bot_needs_input", locale),
+                        session_key=session_key,
+                        status="needs_input",
+                    )
                 elif kind == "error":
                     failure = str(chunk.get("message") or "")
         except Exception as exc:
@@ -789,7 +841,9 @@ class GroupBotService:
                         collaboration=True,
                     )
             return BotAnswer(
-                _failure(failure, locale), session_key=session_key if started else None
+                _failure(failure, locale),
+                status="failed",
+                session_key=session_key if started else None,
             )
         answer = strip_thinking("".join(parts)).strip()
         after = await asyncio.to_thread(self._threads.get_thread, thread_id)
@@ -868,7 +922,7 @@ class GroupBotService:
         experts = await self._cloud_experts(user, {ref.connection_id})
         expert = next((agent for agent in experts if agent["agent_id"] == ref.agent_id), None)
         if bridge is None or expert is None:
-            return BotAnswer(tr("im.bot_expert_no_access", locale))
+            return BotAnswer(tr("im.bot_expert_no_access", locale), status="failed")
         window = expert["max_input_length"] or DEFAULT_WINDOW
         prompt = question.prompt(expert_window=window)
         channel = ThreadRegistry.CHANNEL_DASHBOARD
@@ -887,6 +941,8 @@ class GroupBotService:
         async def receive(frame: dict[str, Any]) -> None:
             nonlocal thread_id, failure, started
             kind = frame.get("type")
+            if progress := current_progress.get():
+                progress.agent_event(kind)
             if kind not in ("thread", "turn.started", "error", "done", "turn.ended"):
                 started = True
             if kind == "thread":
@@ -914,9 +970,11 @@ class GroupBotService:
             ):
                 return await self._answer_cloud(user, ref, group_id, retry, locale)
             if failure == tr("im.bot_needs_input", locale):
-                return BotAnswer(failure, session_key=session_key)
+                return BotAnswer(failure, session_key=session_key, status="needs_input")
             return BotAnswer(
-                _failure(failure, locale), session_key=session_key if started else None
+                _failure(failure, locale),
+                status="failed",
+                session_key=session_key if started else None,
             )
         refs = await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
         return BotAnswer(
@@ -989,11 +1047,11 @@ class GroupBotService:
         try:
             ctx = await asyncio.to_thread(hub.node_context, user, node_id)
         except OctopError:
-            return BotAnswer(tr("im.bot_no_access", locale))
+            return BotAnswer(tr("im.bot_no_access", locale), status="failed")
         if ctx.access < NodeAccess.OPERATE:
-            return BotAnswer(tr("im.bot_no_access", locale))
+            return BotAnswer(tr("im.bot_no_access", locale), status="failed")
         if not self._relay.is_online(node_id):
-            return BotAnswer(tr("im.bot_offline", locale))
+            return BotAnswer(tr("im.bot_offline", locale), status="failed")
 
         thread: dict[str, Any] = {}
         thread_id = None if private else meta.get("thread_id")
@@ -1015,7 +1073,9 @@ class GroupBotService:
                 raise OctopError(ErrorCode.INTERNAL_ERROR, "thread/start returned no id")
             if private:
                 if thread.get("ephemeral") is not True:
-                    return BotAnswer(tr("im.collaboration_private_unavailable", locale))
+                    return BotAnswer(
+                        tr("im.collaboration_private_unavailable", locale), status="failed"
+                    )
             else:
                 with contextlib.suppress(OctopError):
                     await self._relay.call(
@@ -1034,9 +1094,15 @@ class GroupBotService:
         changes: list[dict[str, Any]] = []
         done: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
 
+        progress = current_progress.get()
+        if progress:
+            progress.execution = execution
+
         def on_event(method: str, params: Any) -> None:
             if not isinstance(params, dict):
                 return
+            if progress:
+                progress.codex_event(method, params)
             if method == "item/completed":
                 item = params.get("item")
                 if isinstance(item, dict) and item.get("type") == "agentMessage":
@@ -1063,18 +1129,22 @@ class GroupBotService:
             try:
                 turn = await asyncio.wait_for(done, timeout=CODEX_TURN_TIMEOUT)
             except TimeoutError:
-                return BotAnswer(tr("im.bot_timeout", locale), execution=execution)
+                return BotAnswer(tr("im.bot_timeout", locale), execution=execution, status="failed")
         finally:
             stop()
         if turn.get("status") == "failed":
             err = turn.get("error")
             reason = err.get("message") if isinstance(err, dict) else None
             return BotAnswer(
-                tr("im.bot_failed", locale, reason=reason or "turn failed"), execution=execution
+                tr("im.bot_failed", locale, reason=reason or "turn failed"),
+                execution=execution,
+                status="failed",
             )
         answer = next((a.strip() for a in reversed(answers) if a.strip()), "")
         if turn.get("status") != "completed":
-            return BotAnswer(answer or tr("im.bot_empty", locale), execution=execution)
+            return BotAnswer(
+                answer or tr("im.bot_empty", locale), execution=execution, status="interrupted"
+            )
         paths = _result_paths(thread.get("cwd"), answer, changes)
         refs = await self._artifacts.capture(
             group_id, ((node_id, path) for path in paths), self._read_codex_file

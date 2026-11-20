@@ -32,6 +32,7 @@ from octop.infra.openim.service import (
     clip,
     im_user_id,
 )
+from octop.infra.openim.task_progress import live_tasks
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
@@ -187,6 +188,29 @@ class DiscussionService:
         if not required.issubset(present):
             raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
         return row
+
+    async def collaboration_tasks(
+        self, user: User, discussion_id: str, limit: int, offset: int
+    ) -> tuple[int, int, list[dict[str, object]]]:
+        await self.collaboration_dispatch(user, discussion_id, [])
+        total, completed, rows = await asyncio.to_thread(
+            self._repo.list_tasks, discussion_id, limit, offset
+        )
+        for row in rows:
+            if row["status"] != "queued":
+                continue
+            progress = live_tasks.get(str(row["task_id"]))
+            if progress is None:
+                # Active runs belong to the single server process that dispatched them.
+                row["status"] = "interrupted"
+            else:
+                row.update(
+                    status=progress.stage,
+                    steps_done=progress.steps_done,
+                    steps_total=progress.steps_total,
+                    execution=progress.execution,
+                )
+        return total, completed, rows
 
     async def require_source_access(self, user: User, row: ImDiscussionRow) -> None:
         assert row.node_id is not None

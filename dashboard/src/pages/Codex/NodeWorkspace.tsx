@@ -1638,6 +1638,7 @@ export default function NodeWorkspace({
       if (recipients.length && (includeSource || botIds.length)) {
         try {
           await imApi.dispatchCollaboration(discussion.discussion_id, {
+            message_id: sent.clientMsgID,
             text: groupText,
             user_ids: recipients.flatMap((r) =>
               r.kind === "person" ? [r.id] : [],

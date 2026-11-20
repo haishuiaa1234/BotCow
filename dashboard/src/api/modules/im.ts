@@ -51,7 +51,32 @@ export interface ImAskBody {
   context: string[];
 }
 
+export type CollaborationTaskStatus =
+  | "queued"
+  | "running"
+  | "tool"
+  | "command"
+  | "editing"
+  | "writing"
+  | "needs_input"
+  | "completed"
+  | "failed"
+  | "interrupted";
+
+export interface CollaborationTask {
+  task_id: string;
+  recipient: string;
+  instruction: string;
+  status: CollaborationTaskStatus;
+  result: string;
+  steps_done: number;
+  steps_total: number;
+  execution?: { team: string; node: string; thread: string } | null;
+  created_at: number;
+}
+
 export interface ImCollaborationDispatch {
+  message_id?: string;
   text: string;
   user_ids: number[];
   bot_user_ids: string[];
@@ -134,6 +159,18 @@ export const imApi = {
       `/im/groups/${encodeURIComponent(groupId)}/artifacts/${encodeURIComponent(
         id,
       )}`,
+      { signal },
+    ),
+  collaborationTasks: (
+    id: string,
+    limit: number,
+    offset: number,
+    signal?: AbortSignal,
+  ) =>
+    request<{ total: number; completed: number; tasks: CollaborationTask[] }>(
+      `/im/discussions/${encodeURIComponent(
+        id,
+      )}/tasks?limit=${limit}&offset=${offset}`,
       { signal },
     ),
   dispatchCollaboration: (id: string, body: ImCollaborationDispatch) =>

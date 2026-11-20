@@ -8366,6 +8366,23 @@
       "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
     "collaboration": {
+      "progress": {
+        "title": "Task progress",
+        "loadFailed": "Could not load task progress",
+        "empty": "No assignments to agents or Codex yet",
+        "queued": "Queued",
+        "running": "Running",
+        "tool": "Using a tool",
+        "command": "Running a command",
+        "editing": "Editing files",
+        "writing": "Writing a reply",
+        "needs_input": "Needs input",
+        "completed": "Completed",
+        "failed": "Failed",
+        "interrupted": "Interrupted",
+        "openExecution": "Open execution session",
+        "expand": "Show result"
+      },
       "title": "Collaborate",
       "confirm": "Confirm participants",
       "back": "Close collaboration",

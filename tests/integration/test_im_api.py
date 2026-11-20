@@ -493,7 +493,8 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert created.status_code == 200, created.text
     group = created.json()
     report = b"item,total\nexport,42\n"
-    calls = await _attach_fake_codex(srv, node_id, report=report)
+    release = asyncio.Event()
+    calls = await _attach_fake_codex(srv, node_id, report=report, release=release)
     relay = srv.codex_relay
     original = relay.call
 
@@ -537,6 +538,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     path = f"/api/im/discussions/{group['discussion_id']}/dispatch"
     body = {
         "text": "Review this",
+        "message_id": "group-message-123",
         "user_ids": [ids["bob"]],
         "bot_user_ids": [f"octop_codex_{node_id}"],
         "include_source_context": True,
@@ -557,6 +559,25 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
         assert not im.messages and not calls
         return
     assert response.status_code == 202, response.text
+    tasks_url = f"/api/im/discussions/{group['discussion_id']}/tasks"
+    try:
+        for _ in range(150):
+            rows = (await client.get(tasks_url, headers=bob)).json()["tasks"]
+            if rows and rows[0]["status"] == "command":
+                break
+            await asyncio.sleep(0.02)
+        [active] = rows
+        assert active["status"] == "command"
+        assert (active["steps_done"], active["steps_total"]) == (1, 2)
+        assert active["execution"] is None
+        assert "private step" not in str(active)
+        duplicate = await client.post(
+            path, json={**body, "user_ids": [], "include_source_context": False}, headers=alice
+        )
+        assert duplicate.status_code == 202
+        assert (await client.get(tasks_url, headers=bob)).json()["total"] == 1
+    finally:
+        release.set()
     await _wait_for(lambda: len(im.messages) == 2)
     direct = [m for m in im.messages if m["recvID"]]
     assert len(direct) == 1 and direct[0]["recvID"] == f"octop_{ids['bob']}"
@@ -577,6 +598,21 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     [file] = meta["group_artifacts"]
     assert file["name"] == "Export report.csv"
     artifact_url = f"/api/im/groups/{group['group_id']}/artifacts/{file['id']}"
+    tasks_url = f"/api/im/discussions/{group['discussion_id']}/tasks"
+    for _ in range(100):
+        page = await client.get(tasks_url, headers=bob)
+        assert page.status_code == 200, page.text
+        if page.json()["tasks"] and page.json()["tasks"][0]["status"] == "completed":
+            break
+        await asyncio.sleep(0.02)
+    [task] = page.json()["tasks"]
+    assert page.json()["completed"] == 1
+    assert task["status"] == "completed"
+    assert task["instruction"] == body["text"]
+    assert task["result"] == "Fixed the export."
+    assert (task["steps_done"], task["steps_total"]) == (1, 2)
+    assert "private answer" not in page.text
+    assert (await client.get(tasks_url, headers=admin)).status_code == 403
     preview = await client.get(artifact_url, headers=bob)
     assert preview.status_code == 200 and preview.content == report
     assert (await client.get(artifact_url, headers=admin)).status_code == 404
@@ -657,6 +693,40 @@ async def test_collaboration_dispatch_compacts_oversized_group_context(
     assert prompt.count("history-") < 20
 
 
+async def test_collaboration_progress_keeps_offline_failure_and_durable_execution(env: Env) -> None:
+    client, srv, admin = env
+    fake = _enable(srv)
+    user = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    node = await _codex_node(client, user)
+    room = await client.post(
+        "/api/im/discussions",
+        headers=user,
+        json={
+            "kind": "codex_collaboration",
+            "node_id": node,
+            "thread_id": "source",
+            "node_ids": [node],
+        },
+    )
+    assert room.status_code == 200, room.text
+    base = "/api/im/discussions/" + room.json()["discussion_id"]
+    body = {"text": "Check export", "bot_user_ids": [f"octop_codex_{node}"]}
+    assert (await client.post(base + "/dispatch", headers=user, json=body)).status_code == 202
+    await _wait_for(lambda: len(fake.messages) == 1)
+    await _attach_fake_codex(srv, node)
+    assert (await client.post(base + "/dispatch", headers=user, json=body)).status_code == 202
+    for _ in range(150):
+        counts = (await client.get(base + "/tasks?limit=0", headers=user)).json()
+        if counts["completed"] == 1:
+            break
+        await asyncio.sleep(0.02)
+    assert counts == {"total": 2, "completed": 1, "tasks": []}
+    rows = (await client.get(base + "/tasks", headers=user)).json()["tasks"]
+    assert [row["status"] for row in rows] == ["completed", "failed"]
+    assert rows[0]["execution"]["node"] == node and rows[0]["execution"]["thread"] == "ct1"
+    assert rows[1]["execution"] is None and rows[1]["result"]
+
+
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
@@ -717,7 +787,11 @@ async def _codex_node(client: httpx.AsyncClient, owner: dict[str, str]) -> str:
 
 
 async def _attach_fake_codex(
-    srv: OctopServer, node_id: str, *, report: bytes | None = None
+    srv: OctopServer,
+    node_id: str,
+    *,
+    report: bytes | None = None,
+    release: asyncio.Event | None = None,
 ) -> list[dict[str, Any]]:
     """A connected machine whose every turn answers the same."""
     calls: list[dict[str, Any]] = []
@@ -770,6 +844,28 @@ async def _attach_fake_codex(
 
         async def reply() -> None:
             await relay.on_node_message(link, {"id": m["id"], "result": result})
+            if method == "turn/start" and release:
+                await relay.on_node_message(
+                    link,
+                    {
+                        "method": "turn/plan/updated",
+                        "params": {
+                            "threadId": "ct1",
+                            "plan": [
+                                {"step": "private step", "status": "completed"},
+                                {"step": "verify", "status": "inProgress"},
+                            ],
+                        },
+                    },
+                )
+                await relay.on_node_message(
+                    link,
+                    {
+                        "method": "item/started",
+                        "params": {"threadId": "ct1", "item": {"type": "commandExecution"}},
+                    },
+                )
+                await release.wait()
             for n in notes:
                 await relay.on_node_message(link, n)
 

@@ -8366,6 +8366,23 @@
       "unavailable": "这台机器的接入程序版本较旧，读不到 Codex 项目。请机器主人在这台机器上重新运行一次“接入本机”的命令（会自动更新），之后项目就会显示；会话可先在“最近会话”中查看。"
     },
     "collaboration": {
+      "progress": {
+        "title": "任务进度",
+        "loadFailed": "暂时无法读取任务进度",
+        "empty": "还没有派给 Agent 或 Codex 的任务",
+        "queued": "排队中",
+        "running": "执行中",
+        "tool": "正在调用工具",
+        "command": "正在执行命令",
+        "editing": "正在修改文件",
+        "writing": "正在生成回复",
+        "needs_input": "等待补充输入",
+        "completed": "已完成",
+        "failed": "失败",
+        "interrupted": "已中断",
+        "openExecution": "打开执行会话",
+        "expand": "展开结果"
+      },
       "title": "协作",
       "confirm": "确认协作参与者",
       "back": "关闭协作",

@@ -10,6 +10,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { SESSION_GROUP } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
+import CollaborationProgress from "./CollaborationProgress";
 import { discussionDock, useDiscussionDock, type DockEntry } from "./dockStore";
 import ParticipantPicker, {
   NO_PARTICIPANTS,
@@ -54,6 +55,12 @@ export default function DiscussionDock({
         <MessagesSquare size={15} />
         <Text strong>{label}</Text>
         <span className={styles.dockActions}>
+          {inline && (
+            <CollaborationProgress
+              key={discussion.discussion_id}
+              id={discussion.discussion_id}
+            />
+          )}
           <Button
             size="small"
             icon={<UserPlus size={14} />}

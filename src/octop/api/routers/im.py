@@ -420,7 +420,73 @@ class AskOut(BaseModel):
     accepted: bool = True
 
 
+class CollaborationExecutionOut(BaseModel):
+    team: str
+    node: str
+    thread: str
+
+
+class CollaborationTaskOut(BaseModel):
+    task_id: str
+    recipient: str
+    instruction: str
+    status: Literal[
+        "queued",
+        "running",
+        "tool",
+        "command",
+        "editing",
+        "writing",
+        "needs_input",
+        "completed",
+        "failed",
+        "interrupted",
+    ]
+    result: str
+    created_at: int
+    steps_done: int = 0
+    steps_total: int = 0
+    execution: CollaborationExecutionOut | None = Field(
+        default=None,
+        description="Link target for a persistent Codex session. Opening it requires access to the machine.",
+    )
+
+
+class CollaborationTaskPage(BaseModel):
+    total: int
+    completed: int
+    tasks: list[CollaborationTaskOut]
+
+
+@router.get(
+    "/im/discussions/{discussion_id}/tasks",
+    summary="Get collaboration task progress",
+    description="Current group members can inspect each mentioned executor's progress and delivered result.",
+    response_model=CollaborationTaskPage,
+)
+async def collaboration_tasks(
+    discussion_id: str,
+    limit: int = Query(10, ge=0, le=50, description="Use zero for counts only."),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> CollaborationTaskPage:
+    total, completed, rows = await _discussions(server).collaboration_tasks(
+        user, discussion_id, limit, offset
+    )
+    return CollaborationTaskPage(
+        total=total,
+        completed=completed,
+        tasks=[CollaborationTaskOut.model_validate(row) for row in rows],
+    )
+
+
 class CollaborationDispatchBody(BaseModel):
+    message_id: str | None = Field(
+        default=None,
+        max_length=256,
+        description="Group message identifier. Retries reuse its existing executor assignments.",
+    )
     text: str = Field(..., min_length=1, max_length=10000)
     user_ids: list[int] = Field(default_factory=list, max_length=50)
     bot_user_ids: list[str] = Field(default_factory=list, max_length=50)
@@ -458,6 +524,7 @@ async def dispatch_collaboration(
         context=body.context,
         include_source=body.include_source_context,
         summarize_source=body.summarize_source_context,
+        message_id=body.message_id,
         locale=resolve_request_locale(request),
     ):
         _RUNNING.add(task)
