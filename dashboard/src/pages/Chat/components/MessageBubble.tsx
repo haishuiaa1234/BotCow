@@ -2,6 +2,7 @@ import { memo, useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { Image, Tooltip } from "antd";
 import { message as antMessage } from "@/utils/antdMessage";
 
+import AnswerText from "../../Messages/AnswerText";
 import Markdown from "../../../components/Markdown/LazyMarkdown";
 import {
   Copy,
@@ -1074,15 +1075,21 @@ function MessageBubble({
                   />
                 )}
                 {textContent && (
-                  <Markdown
-                    content={textContent}
-                    isStreaming={isStreaming}
-                    workspaceAgentId={speakerId}
-                    onOpenWorkspaceFile={filePreview?.openFilePreview}
-                    onRunShellCommand={onRunShellCommand}
-                    shellCommandDisabled={shellCommandDisabled}
-                    shellCommandDisabledTitle={shellCommandDisabledTitle}
-                  />
+                  <AnswerText
+                    id={
+                      isStreaming ? "" : message.feedbackMessageId || message.id
+                    }
+                  >
+                    <Markdown
+                      content={textContent}
+                      isStreaming={isStreaming}
+                      workspaceAgentId={speakerId}
+                      onOpenWorkspaceFile={filePreview?.openFilePreview}
+                      onRunShellCommand={onRunShellCommand}
+                      shellCommandDisabled={shellCommandDisabled}
+                      shellCommandDisabledTitle={shellCommandDisabledTitle}
+                    />
+                  </AnswerText>
                 )}
               </div>
             )}

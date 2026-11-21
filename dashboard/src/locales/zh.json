@@ -359,6 +359,18 @@
     "IM_GROUP_INVALID": "群聊需要一个名称，并至少选择一位其他成员。",
     "IM_CONTEXT_SUMMARY_FAILED": "消息已发送，但上下文摘要生成失败，任务未派发。请重新点名后重试。"
   },
+  "answerAsk": {
+    "title": "就选中内容提问",
+    "ask": "问{name}",
+    "question": "针对这段话，你想问什么？",
+    "shared": "问题和回复在协作群可见",
+    "experts": "专家",
+    "offline": "离线",
+    "empty": "当前没有可用的专家或在线 Codex",
+    "tooLong": "选中的内容最多支持 8,000 个字符",
+    "copyHint": "请使用系统复制快捷键",
+    "replies": "选段追问"
+  },
   "markdown": {
     "recipient": "@ 群内专家或 Codex",
     "edit": "编辑正文",

@@ -1211,6 +1211,88 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
     assert opened.status_code == 200 and opened.json()["text"] == "# Reviewed"
 
 
+@pytest.mark.parametrize("expert", [True, False])
+async def test_selected_answer_question_routes_and_restores_only_its_reply(
+    env_with_provider: Env,
+    monkeypatch: MonkeyPatch,
+    expert: bool,
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    node = await _codex_node(client, alice)
+    if expert:
+        agent, thread = await _chat_thread(client, srv, alice)
+        room_body = {
+            "kind": "chat_collaboration",
+            "thread_id": thread,
+            "agent_id": agent,
+            "agent_ids": [agent],
+        }
+        target = bot_user_id("agent", agent)
+
+        async def stream(aid: str, request: dict[str, Any]) -> Any:
+            assert aid == agent and "selected clause" in request["messages"][-1].content
+            yield {"type": "token", "content": "A" * 2300}
+
+        monkeypatch.setattr(srv.app_runtime.agent_registry, "stream", stream)
+    else:
+        room_body = {
+            "kind": "codex_collaboration",
+            "thread_id": "source",
+            "node_id": node,
+            "node_ids": [node],
+        }
+        target = bot_user_id("codex", node)
+        calls = await _attach_fake_codex(srv, node, answer="A" * 2300)
+    room = await client.post("/api/im/discussions", json=room_body, headers=alice)
+    assert room.status_code == 200, room.text
+    path = "/api/im/discussions/" + room.json()["discussion_id"]
+    assert (await client.get(path + "/transcript", headers=alice)).status_code == 404
+    origin = "thread" if expert else "group"
+    dispatch = {
+        "text": "Can this happen?",
+        "message_id": "unique-request",
+        "bot_user_ids": [target],
+        "answer_quote": {"origin": origin, "answer_id": "answer-1", "quote": "selected clause"},
+    }
+    query = {"origin": origin, "answer_ids": ["answer-1", "answer-2"]}
+    assert (await client.post(path + "/answer-replies", json=query, headers=admin)).status_code in (
+        403,
+        404,
+    )
+    for _ in range(2):
+        r = await client.post(path + "/dispatch", json=dispatch, headers=alice)
+        assert r.status_code == 202, r.text
+    for _ in range(150):
+        r = await client.post(path + "/answer-replies", json=query, headers=alice)
+        assert r.status_code == 200, r.text
+        [row] = r.json()
+        if row["status"] == "completed":
+            break
+        await asyncio.sleep(0.02)
+    assert (row["answer_id"], row["quote"], row["instruction"], row["result"]) == (
+        "answer-1",
+        "selected clause",
+        "Can this happen?",
+        "A" * 2300,
+    )
+    assert len(im.messages) == 2
+    assert json.loads(im.messages[-1]["ex"])["answer_question"] == row["task_id"]
+    if not expert:
+        assert (
+            "selected clause"
+            in next(c for c in calls if c["method"] == "turn/start")["params"]["input"][0]["text"]
+        )
+    for unrelated in [
+        {**query, "answer_ids": ["answer-2"]},
+        {**query, "origin": "group" if expert else "thread"},
+    ]:
+        assert (
+            await client.post(path + "/answer-replies", json=unrelated, headers=alice)
+        ).json() == []
+
+
 async def test_expert_proposes_an_edit_to_the_selected_document(
     env_with_provider: Env, monkeypatch: MonkeyPatch
 ) -> None:

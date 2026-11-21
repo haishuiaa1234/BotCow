@@ -1,0 +1,70 @@
+.popup {
+  position: fixed;
+  z-index: 1100;
+  width: min(310px, calc(100vw - 12px));
+  max-height: min(360px, calc(100vh - 12px));
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid var(--ant-color-border-secondary, #d9d9d9);
+  border-radius: 10px;
+  background: var(--ant-color-bg-elevated, Canvas);
+  color: var(--ant-color-text, CanvasText);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
+  > button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    padding: 6px;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  > button:hover,
+  > button:focus-visible {
+    background: var(--ant-control-item-bg-hover, rgb(127 127 127 / 12%));
+  }
+  > button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  small {
+    color: var(--ant-color-text-secondary, GrayText);
+  }
+}
+.heading,
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.replies {
+  margin: 8px 0;
+  border-inline-start: 2px solid var(--ant-color-primary, #4376ba);
+  padding-inline-start: 12px;
+}
+.reply + .reply {
+  margin-top: 12px;
+}
+.reply p {
+  margin: 4px 0;
+}
+.popup blockquote,
+.reply blockquote {
+  border-inline-start: 2px solid var(--ant-color-border, #aaa);
+  margin: 4px 0;
+  padding-inline-start: 8px;
+  max-height: 5em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 0.8;
+}
+
+::highlight(octop-answer-quote) {
+  background-color: Highlight;
+  color: HighlightText;
+}

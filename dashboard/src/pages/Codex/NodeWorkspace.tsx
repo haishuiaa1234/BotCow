@@ -62,6 +62,7 @@ import {
   type MarkdownReference,
   type MarkdownSelection,
 } from "../../api/modules/im";
+import { AnswerQuestions } from "../Messages/AnswerQuestions";
 import { imStore, useImEnabled } from "../../context/imStore";
 import { contextLines, encodeMentions } from "../../utils/imMessages";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -2375,7 +2376,25 @@ export default function NodeWorkspace({
               "chat",
               <div className={styles.sharedChat}>
                 <div className={styles.chatWithDock}>
-                  <div className={styles.chatPane}>{chatPane}</div>
+                  <div className={styles.chatPane}>
+                    <AnswerQuestions
+                      surface={
+                        canOperate && imEnabled && threadId
+                          ? {
+                              kind: "codex_collaboration",
+                              threadId,
+                              nodeId: node.node_id,
+                              origin: "thread",
+                            }
+                          : null
+                      }
+                      ids={items
+                        .filter((i) => i.type === "agentMessage")
+                        .map((i) => i.id)}
+                    >
+                      {chatPane}
+                    </AnswerQuestions>
+                  </div>
                   {collaborationOpen ? (
                     <DiscussionDock
                       kind="codex_collaboration"

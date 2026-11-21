@@ -14,6 +14,7 @@ import {
   base64ToBytes,
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
+import AnswerText from "../Messages/AnswerText";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { DiffLines, DiffStat } from "./DiffView";
 import { fileName, mimeType, splitDiff, splitFileCitations } from "./chatUtils";
@@ -222,25 +223,27 @@ export default function ThreadItemView({
     case "agentMessage":
       return (
         <div className={styles.agentBlock}>
-          {splitFileCitations(str(item.text)).map((part, idx) =>
-            part.kind === "file" ? (
-              <FileCitation
-                key={idx}
-                path={part.path}
-                session={session}
-                threadId={threadId}
-                onOpenFile={onOpenFile}
-              />
-            ) : (
-              <Markdown
-                key={idx}
-                className={styles.agentMarkdown}
-                content={part.text}
-                onLocalLinkClick={onOpenFile}
-                onLocalLinkDownload={onDownloadFile}
-              />
-            ),
-          )}
+          <AnswerText id={item.id}>
+            {splitFileCitations(str(item.text)).map((part, idx) =>
+              part.kind === "file" ? (
+                <FileCitation
+                  key={idx}
+                  path={part.path}
+                  session={session}
+                  threadId={threadId}
+                  onOpenFile={onOpenFile}
+                />
+              ) : (
+                <Markdown
+                  key={idx}
+                  className={styles.agentMarkdown}
+                  content={part.text}
+                  onLocalLinkClick={onOpenFile}
+                  onLocalLinkDownload={onDownloadFile}
+                />
+              ),
+            )}
+          </AnswerText>
         </div>
       );
     case "plan":

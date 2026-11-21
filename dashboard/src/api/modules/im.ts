@@ -104,7 +104,23 @@ function documents(group: string) {
   return `/im/groups/${encodeURIComponent(group)}/documents`;
 }
 
+export type AnswerOrigin = "thread" | "group";
+export interface AnswerQuote {
+  origin: AnswerOrigin;
+  answer_id: string;
+  quote: string;
+}
+export interface AnswerReply {
+  task_id: string;
+  answer_id: string;
+  recipient: string;
+  instruction: string;
+  quote: string;
+  status: CollaborationTaskStatus;
+  result: string;
+}
 export interface ImCollaborationDispatch {
+  answer_quote?: AnswerQuote;
   message_id?: string;
   selection?: MarkdownSelection;
   text: string;
@@ -130,7 +146,11 @@ export interface ImGroup {
   member_count: number;
 }
 
-export type ImDiscussionKind = "chat" | "codex" | "codex_collaboration";
+export type ImDiscussionKind =
+  | "chat"
+  | "chat_collaboration"
+  | "codex"
+  | "codex_collaboration";
 
 /** A group chat bound to one conversation (expert chat thread or Codex session). */
 export interface ImDiscussion {
@@ -230,8 +250,22 @@ export const imApi = {
       )}/tasks?limit=${limit}&offset=${offset}`,
       { signal },
     ),
+  answerReplies: (
+    id: string,
+    origin: AnswerOrigin,
+    answerIds: string[],
+    signal?: AbortSignal,
+  ) =>
+    request<AnswerReply[]>(
+      `/im/discussions/${encodeURIComponent(id)}/answer-replies`,
+      {
+        method: "POST",
+        body: JSON.stringify({ origin, answer_ids: answerIds }),
+        signal,
+      },
+    ),
   dispatchCollaboration: (id: string, body: ImCollaborationDispatch) =>
-    request<{ accepted: boolean }>(
+    request<{ accepted: boolean; task_id?: string }>(
       `/im/discussions/${encodeURIComponent(id)}/dispatch`,
       {
         method: "POST",

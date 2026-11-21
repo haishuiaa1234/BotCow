@@ -62,7 +62,12 @@ from octop.infra.openim.documents import (
 )
 from octop.infra.openim.expert_context import DEFAULT_WINDOW, expert_history
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
-from octop.infra.openim.task_progress import MentionProgress, current_progress, live_tasks
+from octop.infra.openim.task_progress import (
+    AnswerQuote,
+    MentionProgress,
+    current_progress,
+    live_tasks,
+)
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.llm_text import strip_thinking
@@ -241,6 +246,11 @@ def parse_bot(user_id: str) -> tuple[BotKind, str] | None:
                     return None
             return kind, ref
     return None
+
+
+def collaboration_task_id(discussion_id: str, sender_id: int, bot_id: str, message_id: str) -> str:
+    identity = json.dumps([discussion_id, sender_id, bot_id, message_id])
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 class GroupBotService:
@@ -480,6 +490,7 @@ class GroupBotService:
         message_id: str | None = None,
         locale: str,
         selection: Selection | None = None,
+        answer_quote: AnswerQuote | None = None,
     ) -> list[asyncio.Task[None]]:
         people = [im_user_id(uid) for uid in dict.fromkeys(user_ids) if uid != user.id]
         bots = list(dict.fromkeys(bot_user_ids))
@@ -487,6 +498,26 @@ class GroupBotService:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "invalid collaboration recipients")
         discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
         room = await discussions.collaboration_dispatch(user, discussion_id, people + bots)
+        if room.kind == "chat_collaboration" and (not answer_quote or include_source):
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "Expected an answer question")
+        if answer_quote:
+            if (
+                len(bots) != 1
+                or user_ids
+                or include_source
+                or context
+                or selection
+                or not message_id
+                or not text.strip()
+                or not answer_quote.quote.strip()
+            ):
+                raise OctopError(ErrorCode.IM_GROUP_INVALID, "Invalid answer question")
+            target = parse_bot(bots[0])
+            assert target is not None
+            if target[0] == "agent" and not parse_bridge_agent_id(target[1]):
+                agent = await asyncio.to_thread(self._agents.get_row, target[1])
+                if agent is None or agent_kind(agent) == "team":
+                    raise OctopError(ErrorCode.IM_GROUP_INVALID, "Expected an expert")
         document = None
         if selection is not None:
             if len(bots) != 1 or people:
@@ -541,6 +572,7 @@ class GroupBotService:
                 load_source=source_once if include_source else None,
                 acknowledge=False,
                 message_id=message_id,
+                answer_quote=answer_quote,
                 selection=selection,
                 document=document,
             )
@@ -581,6 +613,7 @@ class GroupBotService:
         acknowledge: bool = True,
         message_id: str | None = None,
         selection: Selection | None = None,
+        answer_quote: AnswerQuote | None = None,
         document: Document | None = None,
     ) -> asyncio.Task[None]:
         """Start answering in the background; the answer is posted to the group."""
@@ -604,7 +637,10 @@ class GroupBotService:
             )
 
         discussion = await asyncio.to_thread(self._services.im_discussion_repo.by_group, group_id)
-        collaboration = discussion is not None and discussion.kind == "codex_collaboration"
+        collaboration = discussion is not None and discussion.kind in (
+            "codex_collaboration",
+            "chat_collaboration",
+        )
         if acknowledge and not collaboration:
             await post(tr("im.bot_working", locale))
 
@@ -613,10 +649,18 @@ class GroupBotService:
         repo = self._services.im_discussion_repo
         if task_id and discussion:
             if message_id:
-                identity = json.dumps([discussion.discussion_id, user.id, bot_id, message_id])
-                task_id = hashlib.sha256(identity.encode()).hexdigest()
+                task_id = collaboration_task_id(
+                    discussion.discussion_id, user.id, bot_id, message_id
+                )
             created = await asyncio.to_thread(
-                repo.add_task, task_id, discussion.discussion_id, bot_name, text
+                repo.add_task,
+                task_id,
+                discussion.discussion_id,
+                bot_name,
+                text,
+                answer_origin=answer_quote.origin if answer_quote else None,
+                answer_id=answer_quote.answer_id if answer_quote else "",
+                quote=answer_quote.quote if answer_quote else "",
             )
             if not created:
                 return asyncio.create_task(asyncio.sleep(0))
@@ -637,7 +681,7 @@ class GroupBotService:
                     cloud = parse_bridge_agent_id(ref) if kind == "agent" else None
                     expert = False
                     binding = None
-                    if collaboration and discussion and kind == "agent":
+                    if collaboration and discussion and kind == "agent" and not answer_quote:
                         row = None if cloud else await asyncio.to_thread(self._agents.get_row, ref)
                         expert = cloud is not None or (
                             row is not None and agent_kind(row) != "team"
@@ -653,11 +697,21 @@ class GroupBotService:
                         await DiscussionService(
                             self._im, self._services, self._threads, self._relay
                         ).require_source_access(user, discussion)
+                    question_text = text
+                    if answer_quote:
+                        quoted = "\n".join("> " + line for line in answer_quote.quote.splitlines())
+                        question_text = f"{quoted}\n\n{text}"
+                        await self._im.client.send_group_text(
+                            sender_user_id=me,
+                            sender_nickname=asker,
+                            group_id=group_id,
+                            text=f"@{bot_name}\n{quoted}\n\n{text}",
+                        )
+                    elif document and selection:
+                        question_text = document_prompt(text, document, selection)
                     source = await load_source() if load_source is not None and not binding else ""
                     question = GroupQuestion(
-                        document_prompt(text, document, selection)
-                        if document and selection
-                        else text,
+                        question_text,
                         [] if binding else context,
                         source,
                         asker,
@@ -695,9 +749,11 @@ class GroupBotService:
                             meta,
                             question.prompt(expert_window=DEFAULT_WINDOW),
                             locale,
-                            private=bool(source) or selection is not None,
+                            private=bool(source)
+                            or selection is not None
+                            or answer_quote is not None,
                             cwd=selection.cwd if selection else None,
-                            review_document=selection is not None,
+                            review_document=selection is not None or answer_quote is not None,
                         )
                     if expert and discussion and not binding and answer.session_key:
                         await asyncio.to_thread(
@@ -716,6 +772,8 @@ class GroupBotService:
                     _failure(str(exc) or type(exc).__name__, locale), status="failed"
                 )
             metadata: dict[str, Any] = {}
+            if answer_quote and task_id:
+                metadata["answer_question"] = task_id
             if document and selection:
                 metadata["markdown_document"] = document.id
                 suggestion = parse_suggestion(answer.text)
@@ -758,7 +816,7 @@ class GroupBotService:
                             repo.finish_task,
                             task_id,
                             answer.status,
-                            answer.text[:2000],
+                            answer.text if answer_quote else answer.text[:2000],
                             progress.steps_done,
                             progress.steps_total,
                             progress.execution,

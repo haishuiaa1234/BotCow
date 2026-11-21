@@ -1,3 +1,5 @@
+import { AnswerQuestions } from "./AnswerQuestions";
+import AnswerText from "./AnswerText";
 import {
   MarkdownReferenceBar,
   useMarkdownProject,
@@ -521,7 +523,10 @@ export default function ChatPane({
   };
 
   const viewConversation =
-    discussion && !docked && discussion.kind !== "codex_collaboration"
+    discussion &&
+    !docked &&
+    discussion.kind !== "codex_collaboration" &&
+    discussion.kind !== "chat_collaboration"
       ? () => setTranscriptOpen(true)
       : undefined;
   const showTranscript = !!discussion && transcriptOpen;
@@ -570,7 +575,7 @@ export default function ChatPane({
   const remainingMembers = sortedMembers.length - MEMBER_PREVIEW;
   const memberListTitle = t("messages.groupMembers", { count: members.length });
 
-  return (
+  const pane = (
     <div className={styles.chatSplit}>
       <div
         className={`${styles.chat} ${
@@ -868,6 +873,30 @@ export default function ChatPane({
       )}
     </div>
   );
+  return (
+    <AnswerQuestions
+      surface={
+        discussion &&
+        discussion.group_id === conversation.groupID &&
+        (discussion.kind === "codex_collaboration" ||
+          discussion.kind === "chat_collaboration")
+          ? {
+              kind: discussion.kind,
+              threadId: discussion.thread_id,
+              nodeId: discussion.node_id ?? undefined,
+              agentId: discussion.agent_id ?? undefined,
+              origin: "group",
+              discussionId: discussion.discussion_id,
+            }
+          : null
+      }
+      ids={messages
+        .filter((m) => botKind(m.sendID || ""))
+        .map((m) => m.clientMsgID)}
+    >
+      {pane}
+    </AnswerQuestions>
+  );
 }
 
 function botMetadata(msg: MessageItem): {
@@ -1008,29 +1037,31 @@ function MessageRow({
             </Text>
           </a>
         ) : kind === "text" ? (
-          mentionSegments(
-            messageText(msg),
-            msg.atTextElem?.atUsersInfo,
-            everyone,
-          ).map((s, i) =>
-            s.mention ? (
-              <span key={i} className={styles.mention}>
-                {s.text}
-              </span>
-            ) : (
-              <span key={i}>
-                {onViewConversation ? (
-                  <TranscriptLinks
-                    text={s.text}
-                    label={t("messages.viewConversation")}
-                    onClick={onViewConversation}
-                  />
-                ) : (
-                  s.text
-                )}
-              </span>
-            ),
-          )
+          <AnswerText id={botKind(msg.sendID || "") ? msg.clientMsgID : ""}>
+            {mentionSegments(
+              messageText(msg),
+              msg.atTextElem?.atUsersInfo,
+              everyone,
+            ).map((s, i) =>
+              s.mention ? (
+                <span key={i} className={styles.mention}>
+                  {s.text}
+                </span>
+              ) : (
+                <span key={i}>
+                  {onViewConversation ? (
+                    <TranscriptLinks
+                      text={s.text}
+                      label={t("messages.viewConversation")}
+                      onClick={onViewConversation}
+                    />
+                  ) : (
+                    s.text
+                  )}
+                </span>
+              ),
+            )}
+          </AnswerText>
         ) : (
           <Text type="secondary">{t("messages.unsupported")}</Text>
         )}

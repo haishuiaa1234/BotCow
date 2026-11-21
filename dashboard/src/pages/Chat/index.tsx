@@ -101,6 +101,7 @@ import DiscussionButton from "../Messages/DiscussionButton";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ChatPane from "../Messages/ChatPane";
 import { imView, useImView } from "../Messages/dockStore";
+import { AnswerQuestions } from "../Messages/AnswerQuestions";
 import { imStore, useImEnabled, useImSnapshot } from "../../context/imStore";
 import SessionShareMark from "./components/SessionShareMark";
 import TeamChatBadge from "./components/TeamChatBadge";
@@ -1703,39 +1704,59 @@ function ChatPageInner() {
                     }
                     onRefresh={() => void refreshHistory()}
                   >
-                    <MessageList
-                      messages={messages}
-                      agentId={resolvedAgentId}
-                      composerLookups={composerLookups}
-                      loading={awaitingThreadHistory}
-                      historyHasMore={historyHasMore}
-                      historyLoadingMore={historyLoadingMore}
-                      historyRefreshing={historyRefreshing}
-                      onLoadMoreHistory={loadMoreHistory}
-                      onRefreshHistory={refreshHistory}
-                      isStreaming={isStreaming}
-                      liveSpeakers={liveSpeakers}
-                      thinkingStartedAt={thinkingStartedAt}
-                      sessionKey={activeThreadId ?? undefined}
-                      onRegenerate={handleRegenerate}
-                      onDisableStreamUsage={handleDisableStreamUsage}
-                      onEditUserMessage={handleEditUserMessage}
-                      onWithdrawSteer={handleWithdrawSteer}
-                      onForkAssistantMessage={handleForkAssistantMessage}
-                      forkDisabled={forkDisabled}
-                      forkDisabledHint={forkDisabledHint}
-                      onAcpPermissionSelect={handleAcpPermissionSelect}
-                      onHitlDecision={handleHitlDecision}
-                      onTurnRailVisibilityChange={setTurnRailVisible}
-                      onOpenBrowser={
-                        hasBrowserTool ? openBrowserTab : undefined
+                    <AnswerQuestions
+                      surface={
+                        imEnabled &&
+                        composerSession !== null &&
+                        composerSession.owned !== false &&
+                        activeThreadId &&
+                        resolvedAgentId
+                          ? {
+                              kind: "chat_collaboration",
+                              threadId: activeThreadId,
+                              agentId: resolvedAgentId,
+                              origin: "thread",
+                            }
+                          : null
                       }
-                      onEditFile={
-                        !sharedExpertViewer && panelFilePaths.length > 0
-                          ? openFileList
-                          : undefined
-                      }
-                    />
+                      ids={messages
+                        .filter((m) => m.role === "assistant")
+                        .map((m) => m.feedbackMessageId || m.id)}
+                    >
+                      <MessageList
+                        messages={messages}
+                        agentId={resolvedAgentId}
+                        composerLookups={composerLookups}
+                        loading={awaitingThreadHistory}
+                        historyHasMore={historyHasMore}
+                        historyLoadingMore={historyLoadingMore}
+                        historyRefreshing={historyRefreshing}
+                        onLoadMoreHistory={loadMoreHistory}
+                        onRefreshHistory={refreshHistory}
+                        isStreaming={isStreaming}
+                        liveSpeakers={liveSpeakers}
+                        thinkingStartedAt={thinkingStartedAt}
+                        sessionKey={activeThreadId ?? undefined}
+                        onRegenerate={handleRegenerate}
+                        onDisableStreamUsage={handleDisableStreamUsage}
+                        onEditUserMessage={handleEditUserMessage}
+                        onWithdrawSteer={handleWithdrawSteer}
+                        onForkAssistantMessage={handleForkAssistantMessage}
+                        forkDisabled={forkDisabled}
+                        forkDisabledHint={forkDisabledHint}
+                        onAcpPermissionSelect={handleAcpPermissionSelect}
+                        onHitlDecision={handleHitlDecision}
+                        onTurnRailVisibilityChange={setTurnRailVisible}
+                        onOpenBrowser={
+                          hasBrowserTool ? openBrowserTab : undefined
+                        }
+                        onEditFile={
+                          !sharedExpertViewer && panelFilePaths.length > 0
+                            ? openFileList
+                            : undefined
+                        }
+                      />
+                    </AnswerQuestions>
                   </FeedbackProvider>
                 </ChatAgentProfileProvider>
               )}

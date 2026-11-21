@@ -12,6 +12,8 @@ import ChatPane from "./ChatPane";
 
 const api = vi.hoisted(() => ({
   discussionByGroup: vi.fn(),
+  startDiscussion: vi.fn(),
+  answerReplies: vi.fn(),
   transcript: vi.fn(),
   ask: vi.fn(),
   groupArtifact: vi.fn(),
@@ -203,6 +205,65 @@ describe("ChatPane transcript link", () => {
     },
   );
 
+  it("asks about part of the displayed bot reply without opening a document or the group composer", async () => {
+    const group = {
+      discussion_id: "d1",
+      group_id: "g1",
+      thread_id: "original",
+      node_id: "n1",
+      kind: "codex_collaboration",
+    };
+    api.discussionByGroup.mockResolvedValue(group);
+    api.startDiscussion.mockResolvedValue(group);
+    api.answerReplies.mockResolvedValue([]);
+    api.dispatchCollaboration
+      .mockClear()
+      .mockResolvedValue({ accepted: true, task_id: "ask-1" });
+    api.bots.mockResolvedValue({
+      agents: [{ agent_id: "qa", name: "QA", im_user_id: "octop_agent_qa" }],
+      codex: [],
+    });
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: {
+        messageList: [
+          {
+            ...kickoff,
+            sendID: "octop_agent_x",
+            textElem: { content: "Check the retry count." },
+          },
+        ],
+        isEnd: true,
+      },
+    });
+    render(<ChatPane conversation={conversation} selfID="octop_2" />);
+    const text = await screen.findByText("Check the retry count.");
+    await screen.findByRole("button", { name: "markdown.useAnswer" });
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    range.setStart(text.firstChild!, 10);
+    range.setEnd(text.firstChild!, 15);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.contextMenu(text);
+    fireEvent.click(await screen.findByRole("button", { name: "QA" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "Why?" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "messages.send" }),
+    );
+    await waitFor(() =>
+      expect(api.dispatchCollaboration).toHaveBeenCalledWith(
+        "d1",
+        expect.objectContaining({
+          answer_quote: { origin: "group", answer_id: "m1", quote: "retry" },
+          text: "Why?",
+        }),
+      ),
+    );
+    expect(text).toBeVisible();
+  });
   it("opens a bot result with the group-scoped preview reader", async () => {
     const id = "a".repeat(32);
     api.groupArtifact.mockResolvedValue({

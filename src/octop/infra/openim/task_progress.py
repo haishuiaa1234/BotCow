@@ -8,7 +8,15 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class AnswerQuote(BaseModel):
+    origin: Literal["thread", "group"]
+    answer_id: str = Field(min_length=1, max_length=256)
+    quote: str = Field(min_length=1, max_length=8000)
 
 
 @dataclass

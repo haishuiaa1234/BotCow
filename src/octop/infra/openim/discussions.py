@@ -37,7 +37,7 @@ from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
-Kind = Literal["chat", "codex", "codex_collaboration"]
+Kind = Literal["chat", "chat_collaboration", "codex", "codex_collaboration"]
 SOURCE_TURNS = 6
 SOURCE_CHARS = 8000
 
@@ -136,8 +136,13 @@ class DiscussionService:
             name if req else title or name or tr("im.untitled_conversation", locale),
             GROUP_NAME_LIMIT,
         )
-        if kind == "codex_collaboration":
-            name = tr("im.codex_collaboration", locale)
+        if kind in ("codex_collaboration", "chat_collaboration"):
+            name = tr(
+                "im.codex_collaboration"
+                if kind == "codex_collaboration"
+                else "im.answer_collaboration",
+                locale,
+            )
             kickoff = ""
         elif req is None:
             kickoff = tr("im.discussion_kickoff", locale, title=name)
@@ -155,8 +160,8 @@ class DiscussionService:
             lambda: self._repo.create(
                 discussion_id=discussion_id,
                 kind=kind,
-                agent_id=agent_id if kind == "chat" else None,
-                node_id=node_id if kind != "chat" else None,
+                agent_id=agent_id if kind in ("chat", "chat_collaboration") else None,
+                node_id=node_id if kind in ("codex", "codex_collaboration") else None,
                 thread_id=thread_id,
                 group_id=group_id,
                 owner_user_id=user.id,
@@ -180,7 +185,7 @@ class DiscussionService:
     ) -> ImDiscussionRow:
         """Authorize the sender and all selected recipients before dispatch."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
-        if row is None or row.kind != "codex_collaboration" or not row.node_id:
+        if row is None or row.kind not in ("codex_collaboration", "chat_collaboration"):
             raise OctopError(ErrorCode.NOT_FOUND, "collaboration not found")
         sender = im_user_id(user.id)
         required = set(recipients) | {sender}
@@ -196,6 +201,21 @@ class DiscussionService:
         total, completed, rows = await asyncio.to_thread(
             self._repo.list_tasks, discussion_id, limit, offset
         )
+        self._apply_task_progress(rows)
+        return total, completed, rows
+
+    async def answer_questions(
+        self, user: User, discussion_id: str, origin: str, answer_ids: list[str]
+    ) -> list[dict[str, object]]:
+        await self.collaboration_dispatch(user, discussion_id, [])
+        rows = await asyncio.to_thread(
+            self._repo.answer_questions, discussion_id, origin, answer_ids
+        )
+        self._apply_task_progress(rows)
+        return rows
+
+    @staticmethod
+    def _apply_task_progress(rows: list[dict[str, object]]) -> None:
         for row in rows:
             if row["status"] != "queued":
                 continue
@@ -210,7 +230,6 @@ class DiscussionService:
                     steps_total=progress.steps_total,
                     execution=progress.execution,
                 )
-        return total, completed, rows
 
     async def require_source_access(self, user: User, row: ImDiscussionRow) -> None:
         assert row.node_id is not None
@@ -261,7 +280,11 @@ class DiscussionService:
     async def require_reader(self, user: User, discussion_id: str) -> ImDiscussionRow:
         """The discussion, if the caller may read its conversation."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
-        if row is None or row.kind == "codex_collaboration" or not await self._may_open(user, row):
+        if (
+            row is None
+            or row.kind in ("codex_collaboration", "chat_collaboration")
+            or not await self._may_open(user, row)
+        ):
             raise OctopError(ErrorCode.NOT_FOUND, "discussion not found")
         return row
 
@@ -285,7 +308,7 @@ class DiscussionService:
 
         Returns the conversation's own title, if it has one.
         """
-        if kind == "chat":
+        if kind in ("chat", "chat_collaboration"):
             thread = await asyncio.to_thread(self._threads.get_thread, thread_id)
             if thread is None or thread.agent_id != agent_id or thread.user_id != user.id:
                 raise OctopError(ErrorCode.FORBIDDEN, "only the conversation owner can do this")

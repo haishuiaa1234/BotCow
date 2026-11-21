@@ -109,7 +109,17 @@ class ImDiscussionRepo:
                 (discussion_id, user_id, agent_id, session_key, int(has_private_source)),
             )
 
-    def add_task(self, task_id: str, discussion_id: str, recipient: str, instruction: str) -> bool:
+    def add_task(
+        self,
+        task_id: str,
+        discussion_id: str,
+        recipient: str,
+        instruction: str,
+        *,
+        answer_origin: str | None = None,
+        answer_id: str = "",
+        quote: str = "",
+    ) -> bool:
         with self._db.transaction() as conn:
             inserted = conn.execute(
                 "INSERT INTO im_collaboration_tasks "
@@ -117,7 +127,29 @@ class ImDiscussionRepo:
                 "VALUES (?, ?, ?, ?, 'queued', ?) ON CONFLICT (task_id) DO NOTHING",
                 (task_id, discussion_id, recipient, instruction, now_ts()),
             )
-            return int(inserted.rowcount or 0) == 1
+            if not inserted.rowcount:
+                return False
+            if answer_origin:
+                conn.execute(
+                    "INSERT INTO im_answer_questions (task_id, origin, answer_id, quote) VALUES (?, ?, ?, ?)",
+                    (task_id, answer_origin, answer_id, quote),
+                )
+            return True
+
+    def answer_questions(
+        self, discussion_id: str, origin: str, answer_ids: list[str]
+    ) -> list[dict[str, object]]:
+        if not answer_ids:
+            return []
+        marks = ", ".join("?" for _ in answer_ids)
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT t.task_id, t.recipient, t.instruction, t.result, t.status, q.answer_id, q.quote "
+                "FROM im_answer_questions q JOIN im_collaboration_tasks t ON t.task_id = q.task_id "
+                f"WHERE t.discussion_id = ? AND q.origin = ? AND q.answer_id IN ({marks}) ORDER BY t.id",
+                (discussion_id, origin, *answer_ids),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def finish_task(
         self,
@@ -153,7 +185,7 @@ class ImDiscussionRepo:
             if not limit:
                 return int(counts["total"]), int(counts["completed"]), []
             rows = conn.execute(
-                "SELECT task_id, recipient, instruction, status, result, created_at, steps_done, steps_total, execution "
+                "SELECT task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, steps_done, steps_total, execution "
                 "FROM im_collaboration_tasks WHERE discussion_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
                 (discussion_id, limit, offset),
             ).fetchall()

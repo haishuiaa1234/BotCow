@@ -359,6 +359,18 @@
     "IM_GROUP_INVALID": "A group needs a name and at least one other member.",
     "IM_CONTEXT_SUMMARY_FAILED": "The message was sent, but the context summary failed and the task was not dispatched. Mention the recipients again to retry."
   },
+  "answerAsk": {
+    "title": "Ask about selection",
+    "ask": "Ask {name}",
+    "question": "Ask about this passage…",
+    "shared": "Question and reply are visible in the collaboration group",
+    "experts": "Experts",
+    "offline": "Offline",
+    "empty": "No experts or online Codex machines are available",
+    "tooLong": "Select up to 8,000 characters",
+    "copyHint": "Use your system copy shortcut",
+    "replies": "Questions about this answer"
+  },
   "markdown": {
     "recipient": "@ Group expert or Codex",
     "edit": "Edit Markdown",

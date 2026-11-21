@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field
 from octop.api.deps import current_user, get_server
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
 from octop.infra.openim.artifacts import GroupArtifacts
-from octop.infra.openim.bots import GroupBotService
+from octop.infra.openim.bots import GroupBotService, collaboration_task_id
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.documents import MAX_TEXT, Document, Proposal, Selection
+from octop.infra.openim.task_progress import AnswerQuote
 from octop.infra.users.identity import User
 from octop.infra.utils.locale import resolve_request_locale
 
@@ -174,7 +175,7 @@ async def im_create_group(
 
 
 class DiscussionBody(BaseModel):
-    kind: Literal["chat", "codex", "codex_collaboration"] = Field(
+    kind: Literal["chat", "chat_collaboration", "codex", "codex_collaboration"] = Field(
         description="Expert chat discussion, Codex discussion, or Codex collaboration without transcript sharing"
     )
     thread_id: str = Field(..., min_length=1)
@@ -239,7 +240,7 @@ def _discussions(server: Any) -> DiscussionService:
     response_model=DiscussionOut | None,
 )
 async def find_discussion(
-    kind: Literal["chat", "codex", "codex_collaboration"],
+    kind: Literal["chat", "chat_collaboration", "codex", "codex_collaboration"],
     thread_id: str,
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
@@ -279,7 +280,10 @@ async def start_discussion(
 ) -> DiscussionOut:
     bots_svc = _bots(server)
     bots = await bots_svc.resolve(
-        user, body.agent_ids, body.node_ids, collaboration=body.kind == "codex_collaboration"
+        user,
+        body.agent_ids,
+        body.node_ids,
+        collaboration=body.kind in ("codex_collaboration", "chat_collaboration"),
     )
     out = await _discussions(server).start(
         user,
@@ -532,6 +536,12 @@ class AskOut(BaseModel):
     accepted: bool = True
 
 
+class DispatchOut(AskOut):
+    task_id: str | None = Field(
+        default=None, description="Stable task identifier for an inline answer question"
+    )
+
+
 class CollaborationExecutionOut(BaseModel):
     team: str
     node: str
@@ -593,7 +603,44 @@ async def collaboration_tasks(
     )
 
 
+class AnswerQuery(BaseModel):
+    origin: Literal["thread", "group"]
+    answer_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class AnswerReply(BaseModel):
+    task_id: str
+    answer_id: str
+    quote: str
+    recipient: str
+    instruction: str
+    status: str
+    result: str
+
+
+@router.post(
+    "/im/discussions/{discussion_id}/answer-replies",
+    summary="Read follow-ups attached to visible answers",
+    description="Current group members can retrieve questions and replies for up to 100 answers in one conversation surface.",
+    response_model=list[AnswerReply],
+)
+async def answer_replies(
+    discussion_id: str,
+    body: AnswerQuery,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[AnswerReply]:
+    rows = await _discussions(server).answer_questions(
+        user, discussion_id, body.origin, body.answer_ids
+    )
+    return [AnswerReply.model_validate(row) for row in rows]
+
+
 class CollaborationDispatchBody(BaseModel):
+    answer_quote: AnswerQuote | None = Field(
+        default=None,
+        description="Selected text and its source answer. Dispatch with one executor and a unique message_id.",
+    )
     message_id: str | None = Field(
         default=None,
         max_length=256,
@@ -618,7 +665,8 @@ class CollaborationDispatchBody(BaseModel):
     description="After the group message is sent, dispatch to named bots and optionally send "
     "recent source conversation text privately to the named people and bots. Oversized group "
     "history is compacted server-side while the recent message tail is retained.",
-    response_model=AskOut,
+    response_model=DispatchOut,
+    response_model_exclude_none=True,
     status_code=202,
 )
 async def dispatch_collaboration(
@@ -627,7 +675,7 @@ async def dispatch_collaboration(
     request: Request,
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
-) -> AskOut:
+) -> DispatchOut:
     for task in await _bots(server).dispatch_collaboration(
         user,
         discussion_id,
@@ -639,11 +687,18 @@ async def dispatch_collaboration(
         summarize_source=body.summarize_source_context,
         message_id=body.message_id,
         selection=body.selection,
+        answer_quote=body.answer_quote,
         locale=resolve_request_locale(request),
     ):
         _RUNNING.add(task)
         task.add_done_callback(_RUNNING.discard)
-    return AskOut()
+    if body.answer_quote and body.message_id:
+        return DispatchOut(
+            task_id=collaboration_task_id(
+                discussion_id, user.id, body.bot_user_ids[0], body.message_id
+            )
+        )
+    return DispatchOut()
 
 
 @router.get(
