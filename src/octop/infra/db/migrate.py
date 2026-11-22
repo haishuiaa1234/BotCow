@@ -2611,6 +2611,15 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_control_blobs_schema(db)
     _ensure_thread_contributed_schema(db)
     _ensure_codex_requirements_schema(db)
+    # Existing v36 installations already applied the original migration.
+    if _table_exists(db, "published_tools") and not _table_exists(db, "published_tool_services"):
+        with db.transaction() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS published_tool_services ("
+                "tool_id TEXT PRIMARY KEY REFERENCES published_tools(tool_id) ON DELETE CASCADE, "
+                "node_id TEXT REFERENCES codex_nodes(node_id) ON DELETE SET NULL, "
+                "port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535), service_key TEXT NOT NULL)"
+            )
     _grant_default_nav_permissions(db)
     _grant_personalization_tab_permissions(db)
     _grant_bridge_permission(db)

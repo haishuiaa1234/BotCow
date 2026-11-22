@@ -326,6 +326,16 @@ class CodexHubRepo:
             ).fetchall()
         return map_rows(rows, CodexNodeRow)
 
+    def list_owned_nodes(self, user_id: int) -> list[CodexNodeRow]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT n.* FROM codex_nodes n JOIN codex_team_members m "
+                "ON m.team_id = n.team_id AND m.user_id = n.owner_user_id "
+                "WHERE n.owner_user_id = ? ORDER BY n.name, n.id",
+                (user_id,),
+            ).fetchall()
+        return map_rows(rows, CodexNodeRow)
+
     def update_node(self, node_id: str, *, name: str, shared: bool) -> None:
         with self._db.transaction() as conn:
             conn.execute(

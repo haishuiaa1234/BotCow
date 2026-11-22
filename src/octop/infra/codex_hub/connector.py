@@ -30,6 +30,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import date
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -45,7 +46,8 @@ logger = logging.getLogger(__name__)
 # 5: verbatim (``\\?\D:\...``) Windows paths compare like plain ones.
 # 6: exact-file read grants for thread citations validated by the hub.
 # 7: remove empty directories from the project folder picker.
-CONNECTOR_VERSION = "7"
+# 8: publish and invoke an explicitly identified loopback tool service.
+CONNECTOR_VERSION = "8"
 _INIT_ID = "octop-init"
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
@@ -76,6 +78,43 @@ _URL_DRIVE = re.compile(r"^[/\\]+(?=[A-Za-z]:)")
 _VERBATIM = re.compile(r"^[/\\]{2}\?[/\\](UNC[/\\])?", re.IGNORECASE)
 # Same as the Codex desktop app, so its chat list shows web-started threads.
 _THREAD_SOURCE = "user"
+
+
+def _local_tool_request(method: str, params: dict[str, Any]) -> Any:
+    port = params.get("port")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("invalid service port")
+
+    def request(path: str, *, limit: int, body: bytes | None = None) -> Any:
+        conn = HTTPConnection("127.0.0.1", port, timeout=3 if body is None else 30)
+        try:
+            conn.request(
+                "GET" if body is None else "POST", path, body, {"Content-Type": "application/json"}
+            )
+            response = conn.getresponse()
+            if response.status != 200:
+                raise ValueError("service unavailable")
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("service response too large")
+            value = json.loads(data)
+            json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            return value
+        finally:
+            conn.close()
+
+    manifest = request("/.well-known/octop-tool", limit=4096)
+    key = manifest.get("octop_tool") if isinstance(manifest, dict) else None
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key):
+        raise ValueError("invalid tool identity")
+    if method == "octop/toolHealth":
+        return key
+    if key != params.get("key"):
+        raise ValueError("tool identity changed")
+    body = json.dumps(
+        {"filename": params.get("filename"), "content_base64": params["content_base64"]}
+    ).encode()
+    return request(f"/octop-tools/{key}/run", body=body, limit=8 * 1024 * 1024)
 
 
 def connector_ws_url(server_url: str) -> str:
@@ -426,6 +465,7 @@ class CodexConnector:
     async def _serve_socket(self) -> None:
         headers = {"Authorization": f"Bearer {self._token}"}
         async with _ws_connect(self.ws_url, headers) as ws:
+            tool_calls: set[asyncio.Task[None]] = set()
             self._ws = ws
             try:
                 await ws.send(json.dumps(self.hello()))
@@ -436,9 +476,38 @@ class CodexConnector:
                 async for raw in ws:
                     frame = json.loads(raw)
                     if isinstance(frame, dict) and frame.get("t") == "rpc":
-                        await self._from_hub(frame.get("m"))
+                        msg = frame.get("m")
+                        if isinstance(msg, dict) and msg.get("method") in (
+                            "octop/toolHealth",
+                            "octop/toolRun",
+                        ):
+                            if len(tool_calls) >= 16:
+                                await self._to_hub(
+                                    {"id": msg.get("id"), "error": {"message": "tool service busy"}}
+                                )
+                            else:
+                                task = asyncio.create_task(self._local_tool_call(msg))
+                                tool_calls.add(task)
+                                task.add_done_callback(tool_calls.discard)
+                        else:
+                            await self._from_hub(msg)
             finally:
+                for task in tool_calls:
+                    task.cancel()
+                await asyncio.gather(*tool_calls, return_exceptions=True)
                 self._ws = None
+
+    async def _local_tool_call(self, msg: dict[str, Any]) -> None:
+        reply = {"id": msg.get("id")}
+        try:
+            reply["result"] = await asyncio.to_thread(
+                _local_tool_request, msg["method"], msg["params"]
+            )
+        except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError):
+            reply["error"] = {
+                "message": "local tool service unavailable or returned an invalid response"
+            }
+        await self._to_hub(reply)
 
     async def _from_hub(self, msg: Any) -> None:
         if not isinstance(msg, dict) or self._app is None or not self._app.alive:

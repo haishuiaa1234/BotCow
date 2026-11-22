@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
-import { Alert, Button, Empty, List, Spin, Tag } from "antd";
+import { useState } from "react";
+import { Alert, Button, Empty, List, Space, Spin } from "antd";
 import { Plus } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import {
-  publishedToolsApi,
-  type PublishedTool,
-} from "../../api/modules/publishedTools";
+import { publishedToolsApi } from "../../api/modules/publishedTools";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { userCan } from "../../utils/permissions";
 import PublishToolModal from "./PublishToolModal";
+import { useRequest } from "ahooks";
+import { ToolInfo, UninstallTool } from "./ToolInfo";
 import ToolDetail from "./ToolDetail";
 
 export default function PublishedToolsPage() {
@@ -23,24 +22,16 @@ function ToolList() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const user = useCurrentUser();
-  const [tools, setTools] = useState<PublishedTool[]>();
-  const [error, setError] = useState("");
+  const {
+    data: tools,
+    error,
+    refresh,
+  } = useRequest(publishedToolsApi.list, {
+    pollingInterval: 30000,
+    pollingWhenHidden: false,
+    refreshOnWindowFocus: true,
+  });
   const [publishing, setPublishing] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    publishedToolsApi
-      .list()
-      .then((items) => {
-        if (active) setTools(items);
-      })
-      .catch((cause) => {
-        if (active) setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
 
   return (
     <PageShell
@@ -52,13 +43,17 @@ function ToolList() {
             icon={<Plus size={15} />}
             onClick={() => setPublishing(true)}
           >
-            {t("toolCenter.publish")}
+            {t("toolCenter.add")}
           </Button>
         )
       }
     >
       {error ? (
-        <Alert type="error" showIcon message={error} />
+        <Alert
+          type="error"
+          showIcon
+          message={apiErrorMessage(error, t("toolCenter.failed"), t)}
+        />
       ) : !tools ? (
         <Spin />
       ) : (
@@ -76,11 +71,9 @@ function ToolList() {
             <List.Item
               key={tool.tool_id}
               extra={
-                <Tag color={tool.enabled ? "green" : undefined}>
-                  {t(
-                    tool.enabled ? "toolCenter.enabled" : "toolCenter.disabled",
-                  )}
-                </Tag>
+                tool.can_manage && (
+                  <UninstallTool tool={tool} onRemoved={refresh} />
+                )
               }
             >
               <List.Item.Meta
@@ -88,8 +81,11 @@ function ToolList() {
                   <Link to={`/tool-center/${tool.tool_id}`}>{tool.name}</Link>
                 }
                 description={
-                  tool.description ||
-                  t("toolCenter.version", { version: tool.version })
+                  <Space direction="vertical" size={2}>
+                    {tool.description ||
+                      t("toolCenter.version", { version: tool.version })}
+                    <ToolInfo tool={tool} />
+                  </Space>
                 }
               />
             </List.Item>

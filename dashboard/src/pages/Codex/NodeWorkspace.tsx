@@ -2010,6 +2010,7 @@ export default function NodeWorkspace({
         threadId === publishing.thread && (
           <Suspense fallback={<Spin size="small" />}>
             <PublishToolModal
+              initialNodeId={isOwner ? node.node_id : undefined}
               readWorkspacePackage={
                 socketOpen && searchRoot ? readWorkspacePackage : undefined
               }

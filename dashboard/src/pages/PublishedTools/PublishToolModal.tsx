@@ -1,17 +1,30 @@
 import { useState } from "react";
-import { Alert, Button, Form, Input, Modal, Space, Typography } from "antd";
+import {
+  Alert,
+  Button,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Segmented,
+  Select,
+  Space,
+  Typography,
+} from "antd";
 import { useTranslation } from "react-i18next";
 import {
   publishedToolsApi,
   type PublishedTool,
 } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
+import { useRequest } from "ahooks";
 import ToolResultView from "./ToolResultView";
 
 interface Props {
   onClose: () => void;
   onSaved: (tool: PublishedTool) => void;
   tool?: PublishedTool;
+  initialNodeId?: string;
   readWorkspacePackage?: (path: string) => Promise<File>;
 }
 
@@ -20,8 +33,18 @@ export default function PublishToolModal({
   onSaved,
   tool,
   readWorkspacePackage,
+  initialNodeId,
 }: Props) {
   const { t } = useTranslation();
+  const [mode, setMode] = useState<"service" | "package">(
+    tool ? "package" : "service",
+  );
+  const local = mode === "service";
+  const {
+    data: hosts,
+    error: hostError,
+    loading: loadingHosts,
+  } = useRequest(publishedToolsApi.hosts, { ready: local });
   const [file, setFile] = useState<File>();
   const [path, setPath] = useState("");
   const [verified, setVerified] = useState<{
@@ -30,7 +53,12 @@ export default function PublishToolModal({
   }>();
   const [pending, setPending] = useState<"verify" | "publish">();
   const [error, setError] = useState("");
-  const [form] = Form.useForm<{ name: string; description: string }>();
+  const [form] = Form.useForm<{
+    name: string;
+    description: string;
+    node_id: string;
+    port: number;
+  }>();
 
   async function verify() {
     setPending("verify");
@@ -49,19 +77,29 @@ export default function PublishToolModal({
   }
 
   async function publish() {
-    if (!verified) return;
+    if (!local && !verified) return;
     const values = tool ? null : await form.validateFields().catch(() => null);
     if (!tool && !values) return;
     setPending("publish");
     setError("");
     try {
-      const saved = values
-        ? await publishedToolsApi.publish(
-            verified.file,
-            values.name.trim(),
-            values.description ?? "",
-          )
-        : await publishedToolsApi.replace(tool!.tool_id, verified.file);
+      let saved: PublishedTool;
+      if (local && values) {
+        saved = await publishedToolsApi.publishService({
+          name: values.name.trim(),
+          description: values.description,
+          node_id: values.node_id,
+          port: values.port,
+        });
+      } else if (verified && values) {
+        saved = await publishedToolsApi.publish(
+          verified.file,
+          values.name.trim(),
+          values.description ?? "",
+        );
+      } else if (verified && tool) {
+        saved = await publishedToolsApi.replace(tool.tool_id, verified.file);
+      } else return;
       onSaved(saved);
     } catch (cause) {
       setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
@@ -79,19 +117,96 @@ export default function PublishToolModal({
       maskClosable={!pending}
       cancelButtonProps={{ disabled: !!pending }}
       okText={t("toolCenter.publish")}
-      okButtonProps={{ disabled: !verified || !!pending }}
+      okButtonProps={{
+        disabled:
+          (!local && !verified) ||
+          !!pending ||
+          (local && !hosts?.some((host) => host.ready)),
+      }}
       confirmLoading={pending === "publish"}
       onOk={() => void publish()}
     >
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        {!tool && (
+          <Segmented
+            value={mode}
+            disabled={!!pending}
+            options={[
+              { label: t("toolCenter.localService"), value: "service" },
+              { label: t("toolCenter.zipPackage"), value: "package" },
+            ]}
+            onChange={(value) => {
+              setMode(value as "service" | "package");
+              setError("");
+            }}
+          />
+        )}
         <Typography.Paragraph
-          copyable={{ text: t("toolCenter.codexPrompt") }}
+          copyable={{
+            text: t(
+              local ? "toolCenter.servicePrompt" : "toolCenter.codexPrompt",
+            ),
+          }}
           style={{ margin: 0 }}
         >
-          {t("toolCenter.packageHint")}
+          {t(local ? "toolCenter.serviceHint" : "toolCenter.packageHint")}
         </Typography.Paragraph>
         {!tool && (
-          <Form form={form} layout="vertical" disabled={!!pending}>
+          <Form
+            form={form}
+            initialValues={{ node_id: initialNodeId }}
+            layout="vertical"
+            disabled={!!pending}
+          >
+            {local && (
+              <>
+                <Form.Item
+                  name="node_id"
+                  label={t("toolCenter.computer")}
+                  rules={[{ required: true }]}
+                >
+                  <Select
+                    loading={loadingHosts}
+                    options={hosts?.map((host) => ({
+                      value: host.node_id,
+                      label: host.ready
+                        ? host.name
+                        : t("toolCenter.hostNotReady", { name: host.name }),
+                      disabled: !host.ready,
+                    }))}
+                  />
+                </Form.Item>
+                {hostError ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={apiErrorMessage(
+                      hostError,
+                      t("toolCenter.failed"),
+                      t,
+                    )}
+                  />
+                ) : (
+                  hosts &&
+                  !hosts.some((host) => host.ready) && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      message={t("toolCenter.noHosts")}
+                    />
+                  )
+                )}
+                <Form.Item
+                  name="port"
+                  label={t("toolCenter.port")}
+                  rules={[
+                    { required: true, type: "number", min: 1, max: 65535 },
+                  ]}
+                >
+                  <InputNumber min={1} max={65535} precision={0} />
+                </Form.Item>
+              </>
+            )}
             <Form.Item
               name="name"
               label={t("toolCenter.name")}
@@ -108,45 +223,49 @@ export default function PublishToolModal({
             </Form.Item>
           </Form>
         )}
-        {readWorkspacePackage && (
-          <label>
-            {t("toolCenter.workspacePackage")}
-            <Input
-              value={path}
-              placeholder="tool.zip"
-              disabled={!!pending || !!file}
-              onChange={(event) => {
-                setPath(event.target.value);
-                setVerified(undefined);
-                setError("");
-              }}
-            />
-          </label>
+        {!local && (
+          <>
+            {readWorkspacePackage && (
+              <label>
+                {t("toolCenter.workspacePackage")}
+                <Input
+                  value={path}
+                  placeholder="tool.zip"
+                  disabled={!!pending || !!file}
+                  onChange={(event) => {
+                    setPath(event.target.value);
+                    setVerified(undefined);
+                    setError("");
+                  }}
+                />
+              </label>
+            )}
+            <label>
+              {t("toolCenter.localPackage")}{" "}
+              <input
+                type="file"
+                accept=".zip"
+                disabled={!!pending}
+                onChange={(event) => {
+                  setFile(event.target.files?.[0]);
+                  setVerified(undefined);
+                  setError("");
+                }}
+              />
+            </label>
+            <Button
+              loading={pending === "verify"}
+              disabled={
+                !!pending || (!file && !(readWorkspacePackage && path.trim()))
+              }
+              onClick={() => void verify()}
+            >
+              {t("toolCenter.verify")}
+            </Button>
+          </>
         )}
-        <label>
-          {t("toolCenter.localPackage")}{" "}
-          <input
-            type="file"
-            accept=".zip"
-            disabled={!!pending}
-            onChange={(event) => {
-              setFile(event.target.files?.[0]);
-              setVerified(undefined);
-              setError("");
-            }}
-          />
-        </label>
-        <Button
-          loading={pending === "verify"}
-          disabled={
-            !!pending || (!file && !(readWorkspacePackage && path.trim()))
-          }
-          onClick={() => void verify()}
-        >
-          {t("toolCenter.verify")}
-        </Button>
         {error && <Alert type="error" showIcon message={error} />}
-        {verified && (
+        {!local && verified && (
           <>
             <Alert type="success" showIcon message={t("toolCenter.verified")} />
             <ToolResultView result={verified.result} />

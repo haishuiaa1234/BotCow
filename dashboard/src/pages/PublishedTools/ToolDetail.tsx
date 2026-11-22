@@ -10,11 +10,10 @@ import {
   Space,
   Spin,
   Switch,
-  Tag,
   Typography,
 } from "antd";
 import { ArrowLeft, Play, Upload } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   agentSharingApi,
@@ -30,27 +29,23 @@ import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { routerBasename } from "../../utils/publicUrl";
 import PublishToolModal from "./PublishToolModal";
+import { useRequest } from "ahooks";
+import { ToolInfo, UninstallTool } from "./ToolInfo";
 import ToolResultView from "./ToolResultView";
 
 export default function ToolDetail({ toolId }: { toolId: string }) {
   const { t } = useTranslation();
-  const [tool, setTool] = useState<PublishedTool>();
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    publishedToolsApi
-      .get(toolId)
-      .then((value) => {
-        if (active) setTool(value);
-      })
-      .catch((cause) => {
-        if (active) setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t, toolId]);
+  const navigate = useNavigate();
+  const {
+    data: tool,
+    error,
+    mutate: setTool,
+  } = useRequest(() => publishedToolsApi.get(toolId), {
+    refreshDeps: [toolId],
+    pollingInterval: 30000,
+    pollingWhenHidden: false,
+    refreshOnWindowFocus: true,
+  });
 
   return (
     <PageShell
@@ -65,21 +60,26 @@ export default function ToolDetail({ toolId }: { toolId: string }) {
       }
     >
       {error ? (
-        <Alert type="error" showIcon message={error} />
+        <Alert
+          type="error"
+          showIcon
+          message={apiErrorMessage(error, t("toolCenter.failed"), t)}
+        />
       ) : !tool ? (
         <Spin />
       ) : (
         <Space direction="vertical" size="large" style={{ width: "100%" }}>
           <Space wrap>
-            <Tag color={tool.enabled ? "green" : undefined}>
-              {t(tool.enabled ? "toolCenter.enabled" : "toolCenter.disabled")}
-            </Tag>
+            <ToolInfo tool={tool} />
             <Typography.Text type="secondary">
               {t("toolCenter.version", { version: tool.version })}
             </Typography.Text>
-            <Typography.Text type="secondary">
-              {t("toolCenter.defaultExecutor")}
-            </Typography.Text>
+            {tool.can_manage && (
+              <UninstallTool
+                tool={tool}
+                onRemoved={() => navigate("/tool-center", { replace: true })}
+              />
+            )}
           </Space>
           <RunTool tool={tool} />
           {tool.can_manage && <ManageTool tool={tool} onChange={setTool} />}
@@ -133,7 +133,7 @@ function RunTool({ tool }: { tool: PublishedTool }) {
         <Select<InputKind>
           aria-label={t("toolCenter.inputKind")}
           value={inputKind}
-          disabled={running || !tool.enabled}
+          disabled={running || !tool.available}
           options={(["file", "text", "json", "none"] as const).map((kind) => ({
             value: kind,
             label: t(`toolCenter.inputKinds.${kind}`),
@@ -150,7 +150,7 @@ function RunTool({ tool }: { tool: PublishedTool }) {
             aria-label={t(`toolCenter.inputKinds.${inputKind}`)}
             rows={4}
             value={text}
-            disabled={running || !tool.enabled}
+            disabled={running || !tool.available}
             onChange={(event) => {
               setText(event.target.value);
               setError("");
@@ -164,7 +164,7 @@ function RunTool({ tool }: { tool: PublishedTool }) {
               {t("toolCenter.input")}{" "}
               <input
                 type="file"
-                disabled={running || !tool.enabled}
+                disabled={running || !tool.available}
                 onChange={(event) => {
                   setFile(event.target.files?.[0]);
                   setError("");
@@ -177,7 +177,7 @@ function RunTool({ tool }: { tool: PublishedTool }) {
             type="primary"
             icon={<Play size={14} />}
             loading={running}
-            disabled={(inputKind === "file" && !file) || !tool.enabled}
+            disabled={(inputKind === "file" && !file) || !tool.available}
             onClick={() => void submit()}
           >
             {t("toolCenter.run")}
@@ -269,12 +269,14 @@ function ManageTool({
         title={t("toolCenter.manage")}
         size="small"
         extra={
-          <Button
-            icon={<Upload size={14} />}
-            onClick={() => setVersioning(true)}
-          >
-            {t("toolCenter.newVersion")}
-          </Button>
+          !tool.local_service && (
+            <Button
+              icon={<Upload size={14} />}
+              onClick={() => setVersioning(true)}
+            >
+              {t("toolCenter.newVersion")}
+            </Button>
+          )
         }
       >
         <Form

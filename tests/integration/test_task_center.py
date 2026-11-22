@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from octop.infra import task_center
+from octop.infra import published_tools, task_center
 from octop.infra.server import OctopServer
 from tests.support.auth import create_user, resolve_user_id
 
@@ -55,7 +55,7 @@ async def test_business_dispatch_and_history(
         calls.append(data.decode())
         return "checked"
 
-    monkeypatch.setattr(task_center, "run_script", invoke)
+    monkeypatch.setattr(published_tools, "run_script", invoke)
     definition = {
         "name": "Review",
         "steps": [
@@ -118,7 +118,7 @@ async def test_failed_step_stops_successors_and_restart_is_visible(
     def fail(*args: Any) -> None:
         raise task_center.OctopError.localized(task_center.ErrorCode.TOOL_RUN_FAILED)
 
-    monkeypatch.setattr(task_center, "run_script", fail)
+    monkeypatch.setattr(published_tools, "run_script", fail)
     response = await client.post(ROOT + "/runs", headers=auth, json={"workflow_id": flow})
     detail = (await client.get(ROOT + "/runs/" + response.json()["run_id"], headers=auth)).json()
     assert detail["status"] == "failed"

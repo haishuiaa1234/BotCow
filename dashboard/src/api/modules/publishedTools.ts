@@ -11,6 +11,10 @@ export interface ToolSettings {
 export interface PublishedTool extends ToolSettings {
   tool_id: string;
   owner_user_id: number;
+  owner_name: string;
+  available: boolean;
+  local_service: boolean;
+  host_name: string | null;
   version: number;
   can_manage: boolean;
   api_enabled: boolean;
@@ -38,6 +42,22 @@ function fileBody(field: "file" | "package", file: File) {
 const tools = "/published-tools";
 
 export const publishedToolsApi = {
+  hosts: () =>
+    request<{ node_id: string; name: string; ready: boolean }[]>(
+      `${tools}/hosts`,
+    ),
+  publishService: (settings: {
+    name: string;
+    description?: string;
+    node_id: string;
+    port: number;
+  }) =>
+    request<PublishedTool>(`${tools}/services`, {
+      method: "POST",
+      body: JSON.stringify(settings),
+    }),
+  uninstall: (id: string) =>
+    request<void>(`${tools}/${id}`, { method: "DELETE" }),
   list: () => request<PublishedTool[]>(tools),
   get: (id: string) => request<PublishedTool>(`${tools}/${id}`),
   verify: (file: File) =>

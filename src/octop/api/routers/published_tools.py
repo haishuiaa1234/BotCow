@@ -13,12 +13,15 @@ from pydantic import BaseModel, Field, JsonValue, StringConstraints
 
 from octop.api.common.upload_limit import read_upload_capped
 from octop.api.deps import current_user, get_server, require_permission
+from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.published_tools import (
     MAX_INPUT_BYTES,
     MAX_PACKAGE_BYTES,
     PublishedTools,
-    run_script,
+    check_availability,
+    run_published_tool,
+    supports_local_services,
     verify_package,
 )
 from octop.infra.server import OctopServer
@@ -49,13 +52,32 @@ class ToolSettings(BaseModel):
 class ToolSummary(BaseModel):
     tool_id: str
     owner_user_id: int
+    owner_name: str = Field(description="Publisher's display name, falling back to username.")
     name: str
     description: str
     version: int
     enabled: bool
     can_manage: bool
+    local_service: bool
+    host_name: str | None
+    available: bool = Field(
+        description="Tool is enabled and its execution environment answered the health check."
+    )
     api_enabled: bool
     shared_user_ids: list[int]
+
+
+class LocalServiceSettings(BaseModel):
+    name: ToolName
+    description: str = Field(default="", max_length=1000)
+    node_id: str = Field(min_length=1, max_length=120)
+    port: int = Field(ge=1, le=65535, description="HTTP port on the node's loopback interface.")
+
+
+class ToolHost(BaseModel):
+    node_id: str
+    name: str
+    ready: bool = Field(description="The node is connected with a local-service capable connector.")
 
 
 class ToolToken(BaseModel):
@@ -84,6 +106,15 @@ def _tools(server: OctopServer = Depends(get_server)) -> PublishedTools:
     return PublishedTools(server.services)
 
 
+def _relay(server: OctopServer = Depends(get_server)) -> CodexRelay:
+    return server.codex_relay
+
+
+async def _summary(item: dict[str, Any], relay: CodexRelay) -> ToolSummary:
+    await check_availability([item], relay)
+    return ToolSummary(**item)
+
+
 def _executors(server: OctopServer = Depends(get_server)) -> ToolExecutors:
     assert server.services is not None
     return ToolExecutors(server.services)
@@ -99,19 +130,52 @@ async def _read_package(package: UploadFile) -> bytes:
     return await read_upload_capped(package, max_bytes=MAX_PACKAGE_BYTES)
 
 
-async def _run(row: Mapping[str, Any], file: UploadFile | None) -> ToolResult:
+async def _run(row: Mapping[str, Any], file: UploadFile | None, relay: CodexRelay) -> ToolResult:
     data = await read_upload_capped(file, max_bytes=MAX_INPUT_BYTES) if file is not None else b""
-    result = await asyncio.get_running_loop().run_in_executor(
-        None, run_script, bytes(row["script"]), data, file.filename if file is not None else None
-    )
+    filename = file.filename if file is not None else None
+    result = await run_published_tool(row, data, filename, relay)
     return ToolResult(version=row["version"], result=result)
 
 
 @router.get("/published-tools", summary="List published tools visible to the current user")
-def list_tools(
-    user: User = Depends(_tool_user), tools: PublishedTools = Depends(_tools)
+async def list_tools(
+    user: User = Depends(_tool_user),
+    tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> list[ToolSummary]:
-    return [ToolSummary(**item) for item in tools.list(user)]
+    items = await asyncio.to_thread(tools.list, user)
+    await check_availability(items, relay)
+    return [ToolSummary(**item) for item in items]
+
+
+@router.get("/published-tools/hosts", summary="List your Codex computers for hosting tools")
+def list_hosts(
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
+) -> list[ToolHost]:
+    return [
+        ToolHost(**host, ready=supports_local_services(relay, host["node_id"]))
+        for host in tools.hosts(user)
+    ]
+
+
+@router.post(
+    "/published-tools/services",
+    status_code=201,
+    summary="Register a tool running on your Codex computer",
+    description="Checks the local HTTP service identity through the node connector before publishing.",
+)
+async def publish_local_service(
+    body: LocalServiceSettings,
+    user: User = Depends(_publisher),
+    tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
+) -> ToolSummary:
+    item = await tools.publish_service(
+        user, body.name, body.description, body.node_id, body.port, relay
+    )
+    return ToolSummary(**item, available=True)
 
 
 @router.post("/published-tools/verify", summary="Test a tool ZIP against its sample")
@@ -128,37 +192,56 @@ async def publish_tool(
     description: str = Form(default="", max_length=1000),
     user: User = Depends(_publisher),
     tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> ToolSummary:
     data = await _read_package(package)
     item = await asyncio.get_running_loop().run_in_executor(
         None, tools.publish, user, name, description, data
     )
-    return ToolSummary(**item)
+    return await _summary(item, relay)
 
 
 @router.get("/published-tools/{tool_id}", summary="View a published tool")
-def get_tool(
-    tool_id: str, user: User = Depends(_tool_user), tools: PublishedTools = Depends(_tools)
+async def get_tool(
+    tool_id: str,
+    user: User = Depends(_tool_user),
+    tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> ToolSummary:
-    return ToolSummary(**tools.detail(tool_id, user))
+    return await _summary(await asyncio.to_thread(tools.detail, tool_id, user), relay)
+
+
+@router.delete(
+    "/published-tools/{tool_id}",
+    status_code=204,
+    summary="Uninstall a published tool",
+    description="The owner or an administrator can remove this tool for everyone. Its shared links and API token immediately stop accepting new runs.",
+)
+def uninstall_tool(
+    tool_id: str, user: User = Depends(_publisher), tools: PublishedTools = Depends(_tools)
+) -> None:
+    tools.uninstall(tool_id, user)
 
 
 @router.put("/published-tools/{tool_id}", summary="Edit a tool and its authorized users")
-def update_tool(
+async def update_tool(
     tool_id: str,
     body: ToolSettings,
     user: User = Depends(_publisher),
     tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> ToolSummary:
-    return ToolSummary(
-        **tools.update(
+    return await _summary(
+        await asyncio.to_thread(
+            tools.update,
             tool_id,
             user,
             name=body.name,
             description=body.description,
             enabled=body.enabled,
             user_ids=body.shared_user_ids,
-        )
+        ),
+        relay,
     )
 
 
@@ -168,12 +251,13 @@ async def replace_tool_package(
     package: UploadFile = File(),
     user: User = Depends(_publisher),
     tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> ToolSummary:
     data = await _read_package(package)
     item = await asyncio.get_running_loop().run_in_executor(
         None, tools.replace, tool_id, user, data
     )
-    return ToolSummary(**item)
+    return await _summary(item, relay)
 
 
 @router.post("/published-tools/{tool_id}/run", summary="Run a tool with an optional input")
@@ -184,11 +268,12 @@ async def run_tool(
     ] = None,
     user: User = Depends(_tool_user),
     tools: PublishedTools = Depends(_tools),
+    relay: CodexRelay = Depends(_relay),
 ) -> ToolResult:
     item = await asyncio.get_running_loop().run_in_executor(
         None, partial(tools.require, tool_id, user, run=True)
     )
-    return await _run(item, file)
+    return await _run(item, file, relay)
 
 
 @router.post("/published-tools/{tool_id}/token", summary="Issue or rotate the tool API token")
@@ -232,7 +317,7 @@ async def run_tool_external(
     item = await asyncio.get_running_loop().run_in_executor(
         None, tools.authenticate_run, tool_id, token, server.user_manager.get_by_id
     )
-    return await _run(item, file)
+    return await _run(item, file, server.codex_relay)
 
 
 @router.get(

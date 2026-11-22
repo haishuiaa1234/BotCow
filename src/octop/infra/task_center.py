@@ -15,7 +15,7 @@ from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.db.repos._base import DbRow
 from octop.infra.errors import ErrorCode, OctopError
-from octop.infra.published_tools import MAX_INPUT_BYTES, PublishedTools, run_script
+from octop.infra.published_tools import MAX_INPUT_BYTES, PublishedTools, run_published_tool
 from octop.infra.tool_executors import ToolExecutors
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
@@ -266,22 +266,18 @@ class TaskCenter:
 
     async def _execute_step(self, user: User, step: Step, prompt: str) -> str:
         if step.kind == "tool":
-
-            def invoke() -> str:
-                if not any(
-                    user_has_permission(user, key) for key in ("tool_center", "tool_publish")
-                ):
-                    raise OctopError.localized(ErrorCode.FORBIDDEN)
-                row = PublishedTools(self.services).require(step.target_id, user, run=True)
-                data = prompt.encode()
-                if len(data) > MAX_INPUT_BYTES:
-                    raise OctopError.localized(ErrorCode.ATTACHMENT_TOO_LARGE)
-                result = run_script(bytes(row["script"]), data, "input.txt")
-                if result is None:
-                    return ""
-                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
-
-            return await asyncio.to_thread(invoke)
+            if not any(user_has_permission(user, key) for key in ("tool_center", "tool_publish")):
+                raise OctopError.localized(ErrorCode.FORBIDDEN)
+            tool = await asyncio.to_thread(
+                PublishedTools(self.services).require, step.target_id, user, run=True
+            )
+            data = prompt.encode()
+            if len(data) > MAX_INPUT_BYTES:
+                raise OctopError.localized(ErrorCode.ATTACHMENT_TOO_LARGE)
+            result = await run_published_tool(tool, data, "input.txt", self.server.codex_relay)
+            if result is None:
+                return ""
+            return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         if step.kind == "agent":
             row = await asyncio.to_thread(self.services.agent_repo.get, step.target_id)
             if row is None or not row.enabled or row.user_id != user.id:

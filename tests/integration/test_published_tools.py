@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import sys
 from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 from types import SimpleNamespace
+from typing import Any
 from zipfile import ZipFile
 
 import httpx
 import pytest
+import websockets
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
-from octop.api.routers import published_tools as tool_routes
 from octop.infra import published_tools
+from octop.infra.codex_hub.connector import CodexConnector
 from octop.infra.server import OctopServer
 from tests.support.app import octop_client, write_octop_config
 from tests.support.auth import bearer, create_user, resolve_user_id
@@ -55,7 +62,6 @@ async def test_publish_share_run_and_revoke_tool(env: Env, monkeypatch: pytest.M
         return {"issues": []}
 
     monkeypatch.setattr(published_tools, "run_script", fake_run)
-    monkeypatch.setattr(tool_routes, "run_script", fake_run)
     title = {"name": "Weekly report validation"}
     workbook = {"file": ("weekly.xlsx", b"uploaded workbook")}
 
@@ -124,7 +130,9 @@ async def test_tool_supports_arbitrary_file_text_json_and_empty_input(
     def docker(args: list[str], **_: object) -> CompletedProcess[bytes]:
         command = args[1]
         output = b""
-        if command == "run":
+        if command == "image":
+            assert args[2] == "inspect"
+        elif command == "run":
             container = args[args.index("--name") + 1]
             mount = args[args.index("--mount") + 1]
             host_path = Path(
@@ -276,3 +284,128 @@ async def test_manual_machine_inventory(env: Env) -> None:
     assert (await client.delete(entry, headers=manager)).status_code == 204
     assert (await client.delete(entry, headers=admin)).status_code == 204
     assert (await client.get(machines, headers=admin)).json() == rows[:1]
+
+
+@pytest.mark.asyncio
+async def test_local_service_lifecycle(env: Env) -> None:
+    client, server, admin = env
+    publisher = await create_user(
+        client, admin, username="toolmaker", permissions=["tool_publish", "codex_hub"]
+    )
+    colleague = await create_user(client, admin, username="reader", permissions=["tool_publish"])
+    team = (await client.post("/api/codex/teams", headers=publisher, json={"name": "Tools"})).json()
+    node = (
+        await client.post(
+            f"/api/codex/teams/{team['team_id']}/nodes",
+            headers=publisher,
+            json={"name": "My computer", "shared": False},
+        )
+    ).json()["node"]
+    node_id = node["node_id"]
+    key = "report"
+    calls = []
+
+    async def health(_request: web.Request) -> web.Response:
+        return web.json_response({"octop_tool": key})
+
+    async def run(request: web.Request) -> web.Response:
+        body = await request.json()
+        calls.append(body)
+        return web.json_response(body["content_base64"])
+
+    local = web.Application()
+    local.router.add_get("/.well-known/octop-tool", health)
+    local.router.add_post("/octop-tools/report/run", run)
+    relay = server.codex_relay
+    connected = asyncio.Event()
+
+    async def hub(ws: Any) -> None:
+        async def send(frame: dict[str, Any]) -> None:
+            await ws.send(json.dumps(frame))
+
+        link = await relay.attach_node(node_id, send, json.loads(await ws.recv()))
+        connected.set()
+        try:
+            async for raw in ws:
+                await relay.on_node_message(link, json.loads(raw)["m"])
+        finally:
+            await relay.detach_node(link)
+
+    async with TestServer(local) as http, websockets.serve(hub, "127.0.0.1", 0) as socket:
+        hub_port = socket.sockets[0].getsockname()[1]
+        connector = CodexConnector(
+            server_url=f"http://127.0.0.1:{hub_port}", token="test", codex_bin=sys.executable
+        )
+        registration = {"name": "Report", "node_id": node_id, "port": http.port}
+        endpoint = f"{TOOLS}/services"
+        assert (
+            await client.post(endpoint, headers=publisher, json=registration)
+        ).status_code == 503
+        async with asyncio.TaskGroup() as tasks:
+            connection = tasks.create_task(connector._serve_socket())
+            await asyncio.wait_for(connected.wait(), 10)
+            assert (
+                await client.post(endpoint, headers=colleague, json=registration)
+            ).status_code == 403
+            assert (await client.get(f"{TOOLS}/hosts", headers=publisher)).json() == [
+                {"node_id": node_id, "name": "My computer", "ready": True}
+            ]
+            added = await client.post(endpoint, headers=publisher, json=registration)
+            assert added.status_code == 201, added.text
+            tool = added.json()
+            assert tool["owner_name"] == "toolmaker" and tool["available"]
+            assert tool["local_service"] and tool["host_name"] == "My computer"
+            path = f"{TOOLS}/{tool['tool_id']}"
+            external = f"/api/v1/tool-api/{tool['tool_id']}/run"
+            assert (await client.get(TOOLS, headers=colleague)).json() == []
+            settings = {
+                "name": "Report",
+                "description": "",
+                "enabled": True,
+                "shared_user_ids": [await resolve_user_id(client, admin, "reader")],
+            }
+            assert (await client.put(path, headers=publisher, json=settings)).status_code == 200
+            listed = (await client.get(TOOLS, headers=colleague)).json()[0]
+            assert listed["available"] and not listed["can_manage"]
+            assert (await client.delete(path, headers=colleague)).status_code == 403
+            token = bearer((await client.post(f"{path}/token", headers=publisher)).json()["token"])
+            run_result = await client.post(
+                f"{path}/run", headers=colleague, files={"file": ("sample.txt", b"hello")}
+            )
+            assert run_result.json()["result"] == b64encode(b"hello").decode()
+            assert (await client.post(external, headers=token)).json()["result"] == ""
+            step = {
+                "kind": "tool",
+                "name": "Report",
+                "target_id": tool["tool_id"],
+                "template": "{{input}}",
+            }
+            flow = await client.post(
+                "/api/task-center/workflows",
+                headers=admin,
+                json={"name": "Local report", "steps": [step]},
+            )
+            assert flow.status_code == 201, flow.text
+            dispatch = await client.post(
+                "/api/task-center/runs",
+                headers=admin,
+                json={"workflow_id": flow.json()["workflow_id"], "input": "workflow"},
+            )
+            assert dispatch.status_code == 202, dispatch.text
+            detail = (
+                await client.get(
+                    f"/api/task-center/runs/{dispatch.json()['run_id']}", headers=admin
+                )
+            ).json()
+            assert detail["status"] == "completed", detail
+            assert detail["steps"][0]["result"] == b64encode(b"workflow").decode()
+            key = "different-service"
+            assert not (await client.get(path, headers=publisher)).json()["available"]
+            assert (await client.post(external, headers=token)).status_code == 422
+            assert len(calls) == 3
+            connection.cancel()
+    assert not (await client.get(path, headers=publisher)).json()["available"]
+    assert (await client.post(external, headers=token)).status_code == 503
+    assert (await client.delete(path, headers=admin)).status_code == 204
+    assert (await client.get(path, headers=colleague)).status_code == 404
+    assert (await client.post(external, headers=token)).status_code == 401

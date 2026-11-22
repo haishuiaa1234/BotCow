@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import builtins
 import hashlib
 import hmac
 import json
@@ -21,6 +24,7 @@ from zipfile import BadZipFile, ZipFile
 
 from pydantic import JsonValue
 
+from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.db.repos._base import DbRow
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -180,6 +184,22 @@ def run_script(script: bytes, data: bytes, filename: str | None) -> JsonValue:
                 _logger.warning("Could not remove tool container %s", container)
 
 
+def _runner_online() -> bool:
+    docker = shutil.which("docker")
+    if docker is None:
+        return False
+    try:
+        check = subprocess.run(  # noqa: S603
+            [docker, "image", "inspect", "--format", "{{.Id}}", RUNNER_IMAGE],
+            capture_output=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return check.returncode == 0
+
+
 class PublishedTools:
     def __init__(self, services: SharedServices) -> None:
         self._services = services
@@ -193,20 +213,24 @@ class PublishedTools:
         return {
             "tool_id": tool_id,
             "owner_user_id": row["owner_user_id"],
+            "owner_name": row["owner_name"],
             "name": row["name"],
             "description": row["description"],
             "version": row["version"],
             "enabled": bool(row["enabled"]),
+            "local_service": row["port"] is not None,
+            "host_name": row["host_name"],
+            "_node_id": row["node_id"],
+            "_port": row["port"],
+            "_key": row["service_key"],
             "can_manage": can_manage,
             "api_enabled": can_manage and row["token_hash"] is not None,
             "shared_user_ids": self._repo.users(tool_id) if can_manage and detail else [],
         }
 
     def list(self, user: User) -> list[dict[str, Any]]:
-        return [
-            self._payload(row, user)
-            for row in self._repo.list_visible(None if user.is_admin else user.id)
-        ]
+        rows = self._repo.list_visible(None if user.is_admin else user.id)
+        return [self._payload(row, user) for row in rows]
 
     def require(
         self, tool_id: str, user: User, *, manage: bool = False, run: bool = False
@@ -224,7 +248,12 @@ class PublishedTools:
         return row
 
     def detail(self, tool_id: str, user: User) -> dict[str, Any]:
-        return self._payload(self.require(tool_id, user), user, detail=True)
+        row = self.require(tool_id, user)
+        return self._payload(row, user, detail=True)
+
+    def uninstall(self, tool_id: str, user: User) -> None:
+        self.require(tool_id, user, manage=True)
+        self._repo.delete(tool_id)
 
     def publish(self, user: User, name: str, description: str, data: bytes) -> dict[str, Any]:
         package = verify_package(data)
@@ -232,8 +261,36 @@ class PublishedTools:
         self._repo.create(tool_id, user.id, name, description, package.script)
         return self.detail(tool_id, user)
 
+    def hosts(self, user: User) -> builtins.list[dict[str, str]]:
+        if not user_has_permission(user, "codex_hub"):
+            return []
+        return [
+            {"node_id": node.node_id, "name": node.name}
+            for node in self._services.codex_hub_repo.list_owned_nodes(user.id)
+        ]
+
+    async def publish_service(
+        self, user: User, name: str, description: str, node_id: str, port: int, relay: CodexRelay
+    ) -> dict[str, Any]:
+        hosts = await asyncio.to_thread(self.hosts, user)
+        if not any(host["node_id"] == node_id for host in hosts):
+            raise OctopError.localized(ErrorCode.FORBIDDEN)
+        key = await _service_key(relay, node_id, port)
+        tool_id = new_short_id()
+        await asyncio.to_thread(
+            self._repo.create,
+            tool_id,
+            user.id,
+            name,
+            description,
+            b"",
+            service=(node_id, port, key),
+        )
+        return await asyncio.to_thread(self.detail, tool_id, user)
+
     def replace(self, tool_id: str, user: User, data: bytes) -> dict[str, Any]:
-        self.require(tool_id, user, manage=True)
+        if self.require(tool_id, user, manage=True)["port"] is not None:
+            raise OctopError.localized(ErrorCode.TOOL_PACKAGE_INVALID)
         package = verify_package(data)
         self._repo.replace_script(tool_id, package.script)
         return self.detail(tool_id, user)
@@ -283,3 +340,74 @@ class PublishedTools:
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def supports_local_services(relay: CodexRelay, node_id: str | None) -> bool:
+    info = relay.link_info(node_id) if node_id else None
+    version = str((info or {}).get("connector", ""))
+    return version.isascii() and version.isdecimal() and int(version) >= 8
+
+
+async def _service_key(relay: CodexRelay, node_id: str, port: int) -> str:
+    if not supports_local_services(relay, node_id):
+        raise OctopError.localized(ErrorCode.TOOL_RUNNER_UNAVAILABLE)
+    try:
+        key = await relay.call(node_id, "octop/toolHealth", {"port": port}, timeout=5)
+    except OctopError as exc:
+        raise OctopError.localized(ErrorCode.TOOL_RUNNER_UNAVAILABLE) from exc
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key):
+        raise OctopError.localized(ErrorCode.TOOL_RUNNER_UNAVAILABLE)
+    return key
+
+
+async def check_availability(items: list[dict[str, Any]], relay: CodexRelay) -> None:
+    """Probe each visible endpoint once, sharing the local Docker check across ZIPs."""
+    endpoints = {(item["_node_id"], item["_port"]) for item in items if item["enabled"]}
+    limit = asyncio.Semaphore(8)
+
+    async def probe(node: str | None, port: int | None) -> str | bool:
+        async with limit:
+            if port is None:
+                return await asyncio.to_thread(_runner_online)
+            if node:
+                try:
+                    return await _service_key(relay, node, port)
+                except OctopError:
+                    pass
+            return False
+
+    results = dict(
+        zip(endpoints, await asyncio.gather(*(probe(*key) for key in endpoints)), strict=True)
+    )
+    for item in items:
+        result = results.get((item["_node_id"], item["_port"]), False)
+        item["available"] = item["enabled"] and (
+            result == item["_key"] if item["local_service"] else result
+        )
+
+
+async def run_published_tool(
+    row: DbRow, data: bytes, filename: str | None, relay: CodexRelay
+) -> JsonValue:
+    if row["port"] is None:
+        return await asyncio.to_thread(run_script, bytes(row["script"]), data, filename)
+    node = row["node_id"]
+    if not supports_local_services(relay, node):
+        raise OctopError.localized(ErrorCode.TOOL_RUNNER_UNAVAILABLE)
+    try:
+        result: JsonValue = await relay.call(
+            node,
+            "octop/toolRun",
+            {
+                "port": row["port"],
+                "key": row["service_key"],
+                "filename": _input_filename(filename) if filename else None,
+                "content_base64": base64.b64encode(data).decode("ascii"),
+            },
+            timeout=35,
+        )
+    except OctopError as exc:
+        if exc.code == ErrorCode.CODEX_NODE_OFFLINE:
+            raise OctopError.localized(ErrorCode.TOOL_RUNNER_UNAVAILABLE) from exc
+        raise OctopError.localized(ErrorCode.TOOL_RUN_FAILED) from exc
+    return result

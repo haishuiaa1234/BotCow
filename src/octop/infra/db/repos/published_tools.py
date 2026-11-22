@@ -3,7 +3,16 @@ from __future__ import annotations
 from octop.infra.db.pool import DatabasePool
 from octop.infra.db.repos._base import DbRow
 
-_FIELDS = "tool_id, owner_user_id, name, description, version, enabled, token_hash"
+_FIELDS = (
+    "t.tool_id, t.owner_user_id, t.name, t.description, t.version, t.enabled, t.token_hash, "
+    "COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS owner_name, "
+    "s.node_id, s.port, s.service_key, n.name AS host_name"
+)
+_FROM = (
+    "FROM published_tools t JOIN users u ON u.id = t.owner_user_id "
+    "LEFT JOIN published_tool_services s ON s.tool_id = t.tool_id "
+    "LEFT JOIN codex_nodes n ON n.node_id = s.node_id"
+)
 
 
 class PublishedToolRepo:
@@ -11,14 +20,14 @@ class PublishedToolRepo:
         self._db = db
 
     def list_visible(self, user_id: int | None) -> list[DbRow]:
-        sql = f"SELECT {_FIELDS} FROM published_tools"
+        sql = f"SELECT {_FIELDS} {_FROM}"
         with self._db.connect() as conn:
             if user_id is None:
-                rows = conn.execute(sql + " ORDER BY id DESC").fetchall()
+                rows = conn.execute(sql + " ORDER BY t.id DESC").fetchall()
             else:
                 rows = conn.execute(
-                    sql + " WHERE owner_user_id = ? OR (enabled = 1 AND tool_id IN "
-                    "(SELECT tool_id FROM published_tool_users WHERE user_id = ?)) ORDER BY id DESC",
+                    sql + " WHERE t.owner_user_id = ? OR (t.enabled = 1 AND t.tool_id IN "
+                    "(SELECT tool_id FROM published_tool_users WHERE user_id = ?)) ORDER BY t.id DESC",
                     (user_id, user_id),
                 ).fetchall()
         return list(rows)
@@ -27,12 +36,19 @@ class PublishedToolRepo:
         extra = ", script" if include_script else ""
         with self._db.connect() as conn:
             row: DbRow | None = conn.execute(
-                f"SELECT {_FIELDS}{extra} FROM published_tools WHERE tool_id = ?", (tool_id,)
+                f"SELECT {_FIELDS}{extra} {_FROM} WHERE t.tool_id = ?", (tool_id,)
             ).fetchone()
         return row
 
     def create(
-        self, tool_id: str, user_id: int, name: str, description: str, script: bytes
+        self,
+        tool_id: str,
+        user_id: int,
+        name: str,
+        description: str,
+        script: bytes,
+        *,
+        service: tuple[str, int, str] | None = None,
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
@@ -40,6 +56,12 @@ class PublishedToolRepo:
                 "VALUES (?, ?, ?, ?, ?)",
                 (tool_id, user_id, name, description, script),
             )
+            if service is not None:
+                conn.execute(
+                    "INSERT INTO published_tool_services(tool_id, node_id, port, service_key) "
+                    "VALUES (?, ?, ?, ?)",
+                    (tool_id, *service),
+                )
 
     def replace_script(self, tool_id: str, script: bytes) -> None:
         with self._db.transaction() as conn:
@@ -76,3 +98,7 @@ class PublishedToolRepo:
             conn.execute(
                 "UPDATE published_tools SET token_hash = ? WHERE tool_id = ?", (token_hash, tool_id)
             )
+
+    def delete(self, tool_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM published_tools WHERE tool_id = ?", (tool_id,))
