@@ -24,7 +24,13 @@ const CATALOG = [
   "browser",
   "codex_hub",
   "tool_center",
+  "codex_requirement",
+  "codex_discussion",
+  "codex_file_pool",
   "tool_publish",
+  "codex_publish_agent",
+  "codex_submit_result",
+  "codex_check_result",
   "tool_executors",
   "desktop",
   "mobile",
@@ -158,17 +164,22 @@ describe("buildPermissionPickerGroups", () => {
             kind: "page",
             id: "workbench",
             title: "nav.workbench",
-            keys: ["terminal", "browser", "codex_hub"],
-          },
-          {
-            kind: "page",
-            id: "tool-center",
-            title: "nav.toolCenter",
-            keys: ["tool_center", "tool_publish"],
+            keys: [
+              "terminal",
+              "browser",
+              "codex_hub",
+              "codex_requirement",
+              "codex_discussion",
+              "codex_file_pool",
+              "tool_publish",
+              "codex_publish_agent",
+              "codex_submit_result",
+              "codex_check_result",
+            ],
           },
           {
             kind: "chips",
-            keys: ["tool_executors"],
+            keys: ["tool_center", "tool_executors"],
           },
           {
             kind: "page",
@@ -303,7 +314,7 @@ describe("buildPermissionPickerGroups", () => {
     });
     expect(
       groups[4]?.blocks.map((block) => ("id" in block ? block.id : "")),
-    ).toEqual(["workbench", "tool-center", "", "remote-desktop"]);
+    ).toEqual(["workbench", "", "remote-desktop"]);
   });
 
   it("keeps personalization tabs with channels in the user's nav group", () => {

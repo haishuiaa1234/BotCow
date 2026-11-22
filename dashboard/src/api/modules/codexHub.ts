@@ -303,6 +303,17 @@ export const codexHubApi = {
     request<CodexRequirementSuggestionsBatch>(
       `${requirementPath(nodeId, threadId)}/suggestions`,
     ),
+  publishAgent: (
+    nodeId: string,
+    threadId: string,
+    body: { name: string; instructions: string },
+  ) =>
+    request<{ agent_id: string }>(
+      `/codex/nodes/${nodeId}/threads/${encodeURIComponent(
+        threadId,
+      )}/publish-agent`,
+      json(body),
+    ),
   submitRequirement: (
     nodeId: string,
     threadId: string,

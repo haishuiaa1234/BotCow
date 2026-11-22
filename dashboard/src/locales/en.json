@@ -8089,6 +8089,18 @@
   },
   "desktopChrome": {},
   "codexHub": {
+    "actions": {
+      "publish": "Publish",
+      "publishAgent": "Publish agent",
+      "submitResult": "Submit result",
+      "checkResult": "Check result",
+      "pendingPlatform": "Awaiting external platform integration",
+      "instructions": "Agent instructions",
+      "instructionsHint": "Review the instructions before publishing. Anyone who installs this agent will receive this content.",
+      "loadWorkspace": "Use AGENTS.md from the working directory",
+      "emptyFile": "AGENTS.md is empty",
+      "published": "Agent created and published to the expert catalog"
+    },
     "requirement": {
       "submit": "Submit requirement",
       "update": "Update requirement",

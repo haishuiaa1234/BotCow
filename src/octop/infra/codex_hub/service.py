@@ -327,6 +327,41 @@ class CodexHubService:
             "created_at": node.created_at,
         }
 
+    async def publish_agent(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        registry: Any,
+        *,
+        name: str,
+        instructions: str,
+    ) -> str:
+        """Seed a new owned agent and publish its reviewed instructions as a template."""
+        from octop.infra.agents.experts.published_creation import publish_agent_expert
+        from octop.infra.agents.manager import AgentCreateSpec
+
+        _require(self.node_context(user, node_id).access >= NodeAccess.OPERATE)
+
+        async def seed_and_publish(row: Any, workspace: Any) -> None:
+            await workspace.awrite_text("SOUL.md", instructions, force=True)
+            await publish_agent_expert(
+                services=self._services,
+                registry=registry,
+                user=user,
+                source=row,
+                workspace=workspace,
+                name=name,
+            )
+
+        row = await registry.create(
+            AgentCreateSpec(name=name, user_id=user.id),
+            workspace_initializer=seed_and_publish,
+            defer_bootstrap=True,
+        )
+        self._audit(user, "agent.publish", row.agent_id, node_id=node_id, thread_id=thread_id)
+        return str(row.agent_id)
+
     # ── shared sessions ──────────────────────────────────────────────────
     # Shares are visible to every user with the codex_hub permission; only
     # the machine owner can share its threads, and forks land on a machine

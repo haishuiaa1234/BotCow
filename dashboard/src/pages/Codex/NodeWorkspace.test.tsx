@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  codexHubApi,
   CodexNodeSession,
   type CodexNode,
   type CodexSessionFrame,
@@ -28,7 +29,11 @@ const im = vi.hoisted(() => ({
     data: { messageList: [] },
   })),
 }));
-const user = vi.hoisted(() => ({ id: 1 }));
+const user = vi.hoisted(() => ({
+  id: 1,
+  role: "user",
+  permissions: ["codex_requirement", "codex_discussion", "codex_file_pool"],
+}));
 vi.mock("../../hooks/useCurrentUser", () => ({ useCurrentUser: () => user }));
 vi.mock("../../api/modules/im", () => ({ imApi: im }));
 vi.mock("../../context/imStore", () => ({
@@ -116,6 +121,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
         },
       ],
       getRequirement: async () => null,
+      publishAgent: vi.fn(async () => ({ agent_id: "new-agent" })),
     },
     CodexNodeSession: class {
       constructor(
@@ -481,6 +487,11 @@ const expandProcessSummary = () => {
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    user.permissions = [
+      "codex_requirement",
+      "codex_discussion",
+      "codex_file_pool",
+    ];
     saveDownload.mockClear();
     calls.length = 0;
     responds.length = 0;
@@ -499,6 +510,59 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("shows only granted business actions and prepares an editable agent", async () => {
+    user.permissions = ["codex_publish_agent", "codex_submit_result"];
+    render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    expect(
+      await screen.findByRole("button", {
+        name: "codexHub.actions.submitResult",
+      }),
+    ).toBeDisabled();
+    expect(screen.queryByText("codexHub.actions.checkResult")).toBeNull();
+    expect(screen.queryByText("codexHub.requirement.submit")).toBeNull();
+    expect(screen.queryByText("codexHub.pool.button")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "codexHub.actions.publish" }),
+    );
+    expect(
+      screen.queryByRole("menuitem", { name: "toolCenter.publish" }),
+    ).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "codexHub.actions.publishAgent",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByLabelText("experts.published.fieldName"),
+    ).toHaveValue("Fix the login bug");
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "codexHub.actions.loadWorkspace",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByLabelText("codexHub.actions.instructions"),
+      ).toHaveValue("hello notes"),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("codexHub.actions.instructions"),
+      { target: { value: "Reviewed instructions" } },
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "codexHub.actions.publish" }),
+    );
+    await waitFor(() =>
+      expect(codexHubApi.publishAgent).toHaveBeenCalledWith("n1", "t1", {
+        name: "Fix the login bug",
+        instructions: "Reviewed instructions",
+      }),
+    );
+  });
 
   it("uses labeled icon-only buttons to create sessions", async () => {
     render(<NodeWorkspace node={node} />);

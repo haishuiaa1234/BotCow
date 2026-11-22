@@ -8089,6 +8089,18 @@
   },
   "desktopChrome": {},
   "codexHub": {
+    "actions": {
+      "publish": "发布",
+      "publishAgent": "发布 Agent",
+      "submitResult": "提交结果",
+      "checkResult": "核对",
+      "pendingPlatform": "等待接入外部平台",
+      "instructions": "Agent 说明",
+      "instructionsHint": "请确认要发布的说明。其他用户安装此 Agent 后也会获得这段内容。",
+      "loadWorkspace": "改用工作目录的 AGENTS.md",
+      "emptyFile": "AGENTS.md 为空",
+      "published": "已创建 Agent，并发布到专家市场"
+    },
     "requirement": {
       "submit": "提交需求",
       "update": "更新需求",

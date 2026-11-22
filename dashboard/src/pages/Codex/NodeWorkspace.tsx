@@ -13,6 +13,7 @@ import {
   Alert,
   Badge,
   Button,
+  Dropdown,
   Empty,
   Input,
   Segmented,
@@ -35,7 +36,7 @@ import {
   Search,
   Share2,
   SquareTerminal,
-  Wrench,
+  Upload,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -119,6 +120,7 @@ const FilePreview = lazy(() => import("./FilePreview"));
 const WorkspaceFiles = lazy(() => import("./WorkspaceFiles"));
 const WorkspaceGit = lazy(() => import("./WorkspaceGit"));
 const WorkspaceTerminal = lazy(() => import("./WorkspaceTerminal"));
+const PublishAgentModal = lazy(() => import("./PublishAgentModal"));
 const PublishToolModal = lazy(
   () => import("../PublishedTools/PublishToolModal"),
 );
@@ -341,7 +343,22 @@ export default function NodeWorkspace({
   const [collaborationQuote, setCollaborationQuote] = useState<{
     text: string;
   } | null>(null);
-  const [publishingTool, setPublishingTool] = useState(false);
+  const [publishing, setPublishing] = useState<{
+    kind: "tool" | "agent";
+    thread: string;
+  } | null>(null);
+  const canUsePool = userCan(user, "codex_file_pool");
+  const canDiscuss = userCan(user, "codex_discussion");
+  const canPublishTool = userCan(user, "tool_publish");
+  const canPublishAgent = userCan(user, "codex_publish_agent");
+  const publishOptions = [];
+  if (canPublishTool)
+    publishOptions.push({ key: "tool", label: t("toolCenter.publish") });
+  if (canPublishAgent)
+    publishOptions.push({
+      key: "agent",
+      label: t("codexHub.actions.publishAgent"),
+    });
   const [publishedToolId, setPublishedToolId] = useState<string>();
   const timeZone = useServerTimezone();
   const sessionRef = useRef<CodexNodeSession | null>(null);
@@ -440,7 +457,8 @@ export default function NodeWorkspace({
   threadsRef.current = threads;
   itemsRef.current = items;
   const canOperate = access === "operate";
-  const imEnabled = useImEnabled();
+  const messagingEnabled = useImEnabled();
+  const imEnabled = messagingEnabled && canDiscuss;
   const dock = useDiscussionDock();
   const collaborationOpen =
     imEnabled &&
@@ -602,6 +620,7 @@ export default function NodeWorkspace({
     setSession(session);
     ++historyRequest.current;
     threadRef.current = null;
+    setPublishing(null);
     setThreadId(null);
     setItems([]);
     setLocalThreads([]);
@@ -706,6 +725,7 @@ export default function NodeWorkspace({
       request === historyRequest.current &&
       id === threadRef.current;
     threadRef.current = id;
+    setPublishing(null);
     setThreadId(id);
     setItems([]);
     setHistoryView(null);
@@ -1894,52 +1914,113 @@ export default function NodeWorkspace({
                 teamId={node.team_id}
                 nodeId={node.node_id}
                 threadId={threadId}
-                canOperate
+                canOperate={userCan(user, "codex_requirement")}
+                canUsePool={canUsePool}
                 defaultTitle={title}
                 onChange={requirementChanged}
                 onWithdraw={() => requirementWithdrawn(threadId)}
                 readFile={readMachineFile}
               />
-              <DiscussionButton
-                kind="codex_collaboration"
-                nodeId={node.node_id}
-                threadId={threadId}
-                title=""
-                canStart
-              />
-              <RequirementPoolButton
-                nodeId={node.node_id}
-                threadId={threadId}
-                onOpen={(path) => setPreview({ path })}
-              />
-              {userCan(user, "tool_publish") && (
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<Wrench size={15} />}
-                  onClick={() => setPublishingTool(true)}
+              {canDiscuss && (
+                <DiscussionButton
+                  kind="codex_collaboration"
+                  nodeId={node.node_id}
+                  threadId={threadId}
+                  title=""
+                  canStart
+                />
+              )}
+              {canUsePool && (
+                <RequirementPoolButton
+                  nodeId={node.node_id}
+                  threadId={threadId}
+                  onOpen={(path) => setPreview({ path })}
+                />
+              )}
+              {publishOptions.length > 0 && (
+                <Dropdown
+                  trigger={["click"]}
+                  menu={{
+                    items: publishOptions,
+                    onClick: ({ key }) => {
+                      if (key === "agent" || key === "tool")
+                        setPublishing({ kind: key, thread: threadId });
+                    },
+                  }}
                 >
-                  {t("toolCenter.publish")}
-                </Button>
+                  <Button size="small" type="text" icon={<Upload size={15} />}>
+                    {t("codexHub.actions.publish")}
+                  </Button>
+                </Dropdown>
+              )}
+              {(["codex_submit_result", "codex_check_result"] as const).map(
+                (key) =>
+                  userCan(user, key) && (
+                    <Tooltip
+                      key={key}
+                      trigger={["hover", "focus"]}
+                      title={t("codexHub.actions.pendingPlatform")}
+                    >
+                      <span tabIndex={0}>
+                        <Button size="small" type="text" disabled>
+                          {t(
+                            key === "codex_submit_result"
+                              ? "codexHub.actions.submitResult"
+                              : "codexHub.actions.checkResult",
+                          )}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  ),
               )}
             </>
           ) : null
         }
       />
-      {publishingTool && (
-        <Suspense fallback={<Spin size="small" />}>
-          <PublishToolModal
-            readWorkspacePackage={
-              socketOpen && searchRoot ? readWorkspacePackage : undefined
-            }
-            onClose={() => setPublishingTool(false)}
-            onSaved={(tool) => {
-              setPublishingTool(false);
-              setPublishedToolId(tool.tool_id);
-            }}
-          />
-        </Suspense>
-      )}
+      {publishing?.kind === "agent" &&
+        canPublishAgent &&
+        threadId === publishing.thread && (
+          <Suspense fallback={<Spin size="small" />}>
+            <PublishAgentModal
+              nodeId={node.node_id}
+              threadId={threadId}
+              title={title}
+              conversation={items
+                .map((item) =>
+                  item.type === "userMessage"
+                    ? userMessageText(item)
+                    : item.type === "agentMessage"
+                    ? str(item.text)
+                    : "",
+                )
+                .filter(Boolean)
+                .join("\n\n")}
+              readInstructions={
+                socketOpen && searchRoot
+                  ? () =>
+                      readMachineFile(joinRemotePath(searchRoot, "AGENTS.md"))
+                  : undefined
+              }
+              onClose={() => setPublishing(null)}
+            />
+          </Suspense>
+        )}
+      {publishing?.kind === "tool" &&
+        canPublishTool &&
+        threadId === publishing.thread && (
+          <Suspense fallback={<Spin size="small" />}>
+            <PublishToolModal
+              readWorkspacePackage={
+                socketOpen && searchRoot ? readWorkspacePackage : undefined
+              }
+              onClose={() => setPublishing(null)}
+              onSaved={(tool) => {
+                setPublishing(null);
+                setPublishedToolId(tool.tool_id);
+              }}
+            />
+          </Suspense>
+        )}
     </div>
   );
 
@@ -2301,16 +2382,18 @@ export default function NodeWorkspace({
                   canOperate={false}
                   defaultTitle={title}
                 />
-                <DiscussionButton
-                  kind="codex"
-                  nodeId={node.node_id}
-                  threadId={threadId}
-                  title={title}
-                  canStart={false}
-                />
+                {canDiscuss && (
+                  <DiscussionButton
+                    kind="codex"
+                    nodeId={node.node_id}
+                    threadId={threadId}
+                    title={title}
+                    canStart={false}
+                  />
+                )}
               </>
             )}
-            {tab === "chat" && threadId && !canOperate && (
+            {tab === "chat" && threadId && !canOperate && canDiscuss && (
               <DiscussionButton
                 kind="codex_collaboration"
                 nodeId={node.node_id}
@@ -2457,7 +2540,7 @@ export default function NodeWorkspace({
           <FilePreview
             session={session}
             target={preview}
-            nodeId={canOperate ? node.node_id : ""}
+            nodeId={canOperate && canUsePool ? node.node_id : ""}
             threadId={threadId}
             onClose={() => setPreview(null)}
           />

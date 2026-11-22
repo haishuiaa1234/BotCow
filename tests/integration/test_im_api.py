@@ -215,7 +215,7 @@ async def test_group_needs_another_member_and_known_users(env: Env) -> None:
 async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
-    codex = ["codex_hub"]
+    codex = ["codex_hub", "codex_requirement"]
     alice = await create_user(client, admin, username="alice", permissions=codex)
     await create_user(client, admin, username="bob", permissions=codex)
     outsider = await create_user(client, admin, username="erin", permissions=codex)
@@ -396,7 +396,7 @@ async def test_chat_transcript_waits_for_history(env_with_provider: Env) -> None
 async def test_codex_discussion_needs_operate_access(env: Env) -> None:
     client, srv, admin = env
     _enable(srv)
-    codex = ["codex_hub"]
+    codex = ["codex_hub", "codex_discussion"]
     alice = await create_user(client, admin, username="alice", permissions=codex)
     carol = await create_user(client, admin, username="carol", permissions=codex)
     await create_user(client, admin, username="bob")
@@ -435,7 +435,9 @@ async def test_codex_discussion_needs_operate_access(env: Env) -> None:
 async def test_codex_collaboration_does_not_share_private_history(env: Env) -> None:
     client, srv, admin = env
     im = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     bob = await create_user(client, admin, username="bob")
     ids = await _ids(client, alice)
     team = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
@@ -474,7 +476,9 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
 ) -> None:
     client, srv, admin = env
     im = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     bob = await create_user(client, admin, username="bob")
     await create_user(client, admin, username="carol")
     ids = await _ids(client, alice)
@@ -629,7 +633,9 @@ async def test_collaboration_dispatch_compacts_oversized_group_context(
 ) -> None:
     client, srv, admin = env
     _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     await create_user(client, admin, username="bob")
     ids = await _ids(client, alice)
     node_id = await _codex_node(client, alice)
@@ -696,7 +702,9 @@ async def test_collaboration_dispatch_compacts_oversized_group_context(
 async def test_collaboration_progress_keeps_offline_failure_and_durable_execution(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
-    user = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    user = await create_user(
+        client, admin, username="owner", permissions=["codex_hub", "codex_discussion"]
+    )
     node = await _codex_node(client, user)
     room = await client.post(
         "/api/im/discussions",
@@ -730,7 +738,12 @@ async def test_collaboration_progress_keeps_offline_failure_and_durable_executio
 async def test_codex_discussion_uses_the_requirement_ticket(env: Env) -> None:
     client, srv, admin = env
     fake = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client,
+        admin,
+        username="alice",
+        permissions=["codex_hub", "codex_discussion", "codex_requirement"],
+    )
     await create_user(client, admin, username="bob")
     ids = await _ids(client, alice)
     r = await client.post("/api/codex/teams", json={"name": "Core"}, headers=alice)
@@ -893,7 +906,9 @@ async def test_markdown_collaboration_from_document_to_group_reply(
 ) -> None:
     client, srv, admin = env
     im = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     node = await _codex_node(client, alice)
     bot = f"octop_codex_{node}"
     created = await client.post(
@@ -1102,7 +1117,9 @@ async def test_tagged_team_dispatches_and_shares_workspace_artifact(
 ) -> None:
     client, srv, admin = env_with_provider
     fake = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     member_id, _ = await _chat_thread(client, srv, alice)
     second = await client.post(
         "/api/agents/from-expert/default", json={"name": "QA expert"}, headers=alice
@@ -1219,7 +1236,9 @@ async def test_selected_answer_question_routes_and_restores_only_its_reply(
 ) -> None:
     client, srv, admin = env_with_provider
     im = _enable(srv)
-    alice = await create_user(client, admin, username="alice", permissions=["codex_hub"])
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
     node = await _codex_node(client, alice)
     if expert:
         agent, thread = await _chat_thread(client, srv, alice)
@@ -1298,7 +1317,9 @@ async def test_expert_proposes_an_edit_to_the_selected_document(
 ) -> None:
     client, srv, admin = env_with_provider
     im = _enable(srv)
-    owner = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    owner = await create_user(
+        client, admin, username="owner", permissions=["codex_hub", "codex_discussion"]
+    )
     agent, _ = await _chat_thread(client, srv, owner)
     node = await _codex_node(client, owner)
     response = await client.post(
@@ -1350,7 +1371,9 @@ async def test_owner_expert_reuses_first_turn_and_its_compressed_context(
 ) -> None:
     client, srv, admin = env_with_provider
     im = _enable(srv)
-    owner = await create_user(client, admin, username="owner", permissions=["codex_hub"])
+    owner = await create_user(
+        client, admin, username="owner", permissions=["codex_hub", "codex_discussion"]
+    )
     agent_id, _ = await _chat_thread(client, srv, owner)
     node_id = await _codex_node(client, owner)
     second_agent, _ = await _chat_thread(client, srv, owner, name="second-expert")
@@ -1505,7 +1528,9 @@ async def test_collaboration_can_tag_visible_shared_experts_and_rechecks_access(
     client, srv, admin = env_with_provider
     im = _enable(srv)
     owner = await create_user(client, admin, username="owner")
-    viewer = await create_user(client, admin, username="viewer", permissions=["codex_hub"])
+    viewer = await create_user(
+        client, admin, username="viewer", permissions=["codex_hub", "codex_discussion"]
+    )
     ids = await _ids(client, viewer)
     agent_id, _ = await _chat_thread(client, srv, owner)
     agent_url = f"/api/agents/{agent_id}"
@@ -1568,7 +1593,7 @@ async def test_collaboration_can_tag_connected_cloud_experts(
     client, srv, admin = env
     im = _enable(srv)
     viewer = await create_user(
-        client, admin, username="viewer", permissions=["codex_hub", "bridge"]
+        client, admin, username="viewer", permissions=["codex_hub", "bridge", "codex_discussion"]
     )
     other = await create_user(client, admin, username="other", permissions=["codex_hub"])
     actor_id = (await _ids(client, viewer))["viewer"]

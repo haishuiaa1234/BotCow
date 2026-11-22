@@ -51,6 +51,7 @@ interface Props {
   /** Called after the requirement is withdrawn. */
   onWithdraw?: () => void;
   /** Reads a machine file for requirement attachments (see the submit modal). */
+  canUsePool?: boolean;
   readFile?: (path: string) => Promise<string>;
 }
 
@@ -68,6 +69,7 @@ export default function ThreadRequirement({
   onChange,
   onWithdraw,
   readFile,
+  canUsePool,
 }: Props) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -154,6 +156,7 @@ export default function ThreadRequirement({
         onClose={() => setMode(null)}
         onSubmitted={saved}
         readFile={readFile}
+        canUsePool={canUsePool}
       />
 
       <Drawer

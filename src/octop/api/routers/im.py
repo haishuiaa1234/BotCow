@@ -15,12 +15,14 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
+from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService, collaboration_task_id
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.documents import MAX_TEXT, Document, Proposal, Selection
 from octop.infra.openim.task_progress import AnswerQuote
 from octop.infra.users.identity import User
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.locale import resolve_request_locale
 
 router = APIRouter()
@@ -278,6 +280,12 @@ async def start_discussion(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> DiscussionOut:
+    if body.kind in ("codex", "codex_collaboration"):
+        for key in ("codex_hub", "codex_discussion"):
+            if not user_has_permission(user, key):
+                raise OctopError(
+                    ErrorCode.FORBIDDEN, "permission required", details={"permission": key}
+                )
     bots_svc = _bots(server)
     bots = await bots_svc.resolve(
         user,

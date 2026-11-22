@@ -17,11 +17,11 @@ import contextlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import get_server, require_permission, resolve_user_from_token
 from octop.infra.codex_hub import connector as connector_module
@@ -565,6 +565,43 @@ async def delete_node(
     return OkOut()
 
 
+class PublishAgentBody(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    instructions: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32000)
+    ] = Field(description="Reviewed conversation text or workspace instructions to seed SOUL.md")
+
+
+class PublishedAgentOut(BaseModel):
+    agent_id: str
+
+
+@router.post(
+    "/codex/nodes/{node_id}/threads/{thread_id}/publish-agent",
+    status_code=201,
+    summary="Publish a new agent from a Codex conversation",
+    description="Operators with the publish-agent permission can create an owned agent and "
+    "publish its reviewed instructions as an installable expert template.",
+)
+async def publish_thread_agent(
+    node_id: str,
+    thread_id: str,
+    body: PublishAgentBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_publish_agent")),
+    server: Any = Depends(get_server),
+) -> PublishedAgentOut:
+    agent_id = await _service(server).publish_agent(
+        user,
+        node_id,
+        thread_id,
+        server.app_runtime.agent_registry,
+        name=body.name,
+        instructions=body.instructions,
+    )
+    return PublishedAgentOut(agent_id=agent_id)
+
+
 # ── requirements ─────────────────────────────────────────────────────────
 
 _REQ_PATH = "/codex/nodes/{node_id}/threads/{thread_id}/requirement"
@@ -586,6 +623,7 @@ async def requirement_hospitals(
     node_id: str,
     q: str = Query("", max_length=200, description="Partial hospital name or exact project number"),
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> HospitalDirectory | None:
     return await _requirements(server).hospitals(user, node_id, q)
@@ -636,6 +674,7 @@ async def edit_requirement(
     node_id: str,
     thread_id: str,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementEditOut:
     return RequirementEditOut(**await _requirements(server).edit(user, node_id, thread_id))
@@ -654,6 +693,7 @@ async def requirement_draft(
     node_id: str,
     thread_id: str,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementDraftOut:
     draft = await _requirements(server).draft(user, node_id, thread_id, _relay(server))
@@ -674,6 +714,7 @@ async def requirement_suggestions(
     thread_id: str,
     field: Literal["title", "description", "acceptance_criteria"],
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementSuggestionsOut:
     try:
@@ -698,6 +739,7 @@ async def requirement_suggestions_batch(
     node_id: str,
     thread_id: str,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementSuggestionsBatchOut:
     try:
@@ -727,6 +769,7 @@ async def submit_requirement(
     thread_id: str,
     body: RequirementSubmitBody,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementOut:
     req = await _requirements(server).submit(
@@ -759,6 +802,7 @@ async def update_requirement(
     thread_id: str,
     body: RequirementUpdateBody,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementOut:
     req = await _requirements(server).update(
@@ -789,6 +833,7 @@ async def withdraw_requirement(
     node_id: str,
     thread_id: str,
     user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> OkOut:
     RequirementService(server.services).withdraw(user, node_id, thread_id)

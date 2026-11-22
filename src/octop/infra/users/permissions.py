@@ -146,6 +146,24 @@ PERMISSIONS: dict[str, PermissionDef] = {
     "terminal": _p("terminal", "control", "工作台/终端", "Workbench / Terminal"),
     "browser": _p("browser", "control", "工作台/浏览器", "Workbench / Browser"),
     "codex_hub": _p("codex_hub", "control", "工作台/Codex 镜像", "Workbench / Codex Mirror"),
+    "codex_requirement": _p(
+        "codex_requirement", "control", "Codex 镜像/提交需求", "Codex Mirror / Submit requirements"
+    ),
+    "codex_discussion": _p(
+        "codex_discussion", "control", "Codex 镜像/发起讨论", "Codex Mirror / Start discussions"
+    ),
+    "codex_file_pool": _p(
+        "codex_file_pool", "control", "Codex 镜像/文件候选池", "Codex Mirror / File candidate pool"
+    ),
+    "codex_publish_agent": _p(
+        "codex_publish_agent", "control", "Codex 镜像/发布 Agent", "Codex Mirror / Publish agents"
+    ),
+    "codex_submit_result": _p(
+        "codex_submit_result", "control", "Codex 镜像/提交结果", "Codex Mirror / Submit results"
+    ),
+    "codex_check_result": _p(
+        "codex_check_result", "control", "Codex 镜像/核对", "Codex Mirror / Check results"
+    ),
     "tool_center": _p("tool_center", "control", "使用已发布工具", "Use published tools"),
     "tool_publish": _p("tool_publish", "control", "发布和管理工具", "Publish and manage tools"),
     "tool_executors": _p("tool_executors", "control", "管理机器", "Manage machines"),

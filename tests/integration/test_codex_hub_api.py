@@ -15,7 +15,7 @@ from tests.support.http import ASGIWebSocketSession, ws_connect, ws_token
 
 Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
 # Codex Hub is a role-granted module ("Workbench / Codex Hub").
-_CODEX = ["codex_hub"]
+_CODEX = ["codex_hub", "codex_requirement"]
 
 
 async def _team_with_node(
@@ -78,6 +78,44 @@ async def _next_op(ws: ASGIWebSocketSession, op: str) -> dict[str, Any]:
         frame = await ws.receive_json()
         if frame.get("op") == op:
             return frame
+
+
+@pytest.mark.asyncio
+async def test_publish_thread_agent_requires_grant_and_machine_access(env: Env) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/publish-agent"
+    body = {"name": "Report assistant", "instructions": "Review the report for missing fields."}
+    assert (await client.post(path, headers=ctx["bob"], json=body)).status_code == 403
+    owner = await create_user(
+        client, admin, username="publisher", permissions=["codex_hub", "codex_publish_agent"]
+    )
+    assert (await client.post(path, headers=owner, json=body)).status_code == 404
+    members = f"/api/codex/teams/{ctx['team_id']}/members"
+    response = await client.post(
+        members, headers=ctx["alice"], json={"username": "publisher", "role": "viewer"}
+    )
+    assert response.status_code == 200
+    assert (await client.post(path, headers=owner, json=body)).status_code == 403
+    roster = (await client.get(members, headers=ctx["alice"])).json()
+    member_id = next(m["user_id"] for m in roster if m["username"] == "publisher")
+    response = await client.patch(
+        f"{members}/{member_id}", headers=ctx["alice"], json={"role": "member"}
+    )
+    assert response.status_code == 200
+    response = await client.post(path, headers=owner, json=body)
+    assert response.status_code == 201, response.text
+    assert server.services is not None
+    row = server.services.published_expert_repo.get_by_source_agent_id(response.json()["agent_id"])
+    assert row is not None and row.name == body["name"]
+    files = server.services.control_file_repo
+    assert files.get(files.PUBLISHED_EXPERT, row.id, "SOUL.md") == body["instructions"].encode()
+    schema = client._octop_app.openapi()  # type: ignore[attr-defined]
+    route = schema["paths"]["/api/codex/nodes/{node_id}/threads/{thread_id}/publish-agent"]["post"]
+    assert route["summary"] and "201" in route["responses"]
+    assert (
+        await client.get(path.replace("/publish-agent", "/requirement/draft"), headers=owner)
+    ).status_code == 403
 
 
 @pytest.mark.asyncio

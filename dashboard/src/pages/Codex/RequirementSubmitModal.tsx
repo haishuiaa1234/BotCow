@@ -138,6 +138,7 @@ interface Props {
    * Base64 of a file on the machine, read with this browser's preview access.
    * Pool files the conversation never names are sent this way.
    */
+  canUsePool?: boolean;
   readFile?: (path: string) => Promise<string>;
 }
 
@@ -184,9 +185,10 @@ export default function RequirementSubmitModal({
   onClose,
   onSubmitted,
   readFile,
+  canUsePool = true,
 }: Props) {
   const { t } = useTranslation();
-  const pool = useRequirementPool(nodeId, threadId);
+  const pool = useRequirementPool(nodeId, canUsePool ? threadId : null);
   const [form] = Form.useForm<
     CodexRequirementText & { hospital_id?: string }
   >();

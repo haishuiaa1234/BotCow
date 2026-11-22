@@ -61,12 +61,23 @@ const NAV_PERMISSION_CHIPS: readonly {
   {
     key: "workbench",
     labelKey: "nav.workbench",
-    permissions: ["terminal", "browser", "codex_hub"],
+    permissions: [
+      "terminal",
+      "browser",
+      "codex_hub",
+      "codex_requirement",
+      "codex_discussion",
+      "codex_file_pool",
+      "tool_publish",
+      "codex_publish_agent",
+      "codex_submit_result",
+      "codex_check_result",
+    ],
   },
   {
     key: "tool-center",
     labelKey: "nav.toolCenter",
-    permissions: ["tool_center", "tool_publish"],
+    permissions: ["tool_center"],
   },
   {
     key: "tool-executors",
