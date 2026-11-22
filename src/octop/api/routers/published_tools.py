@@ -22,7 +22,13 @@ from octop.infra.published_tools import (
     verify_package,
 )
 from octop.infra.server import OctopServer
-from octop.infra.tool_executors import ExecutorBinding, ExecutorKind, ExecutorTarget, ToolExecutors
+from octop.infra.tool_executors import (
+    ExecutorBinding,
+    ExecutorKind,
+    ExecutorTarget,
+    RegisteredMachine,
+    ToolExecutors,
+)
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 
@@ -222,6 +228,16 @@ async def run_tool_external(
         None, tools.authenticate_run, tool_id, token, server.user_manager.get_by_id
     )
     return await _run(item, file)
+
+
+@router.get(
+    "/machines",
+    summary="List colleagues’ registered computers",
+    description="Requires the Manage machines permission. Lists each bridge or Codex registration with its owner.",
+    dependencies=[Depends(_executor_manager)],
+)
+def list_machines(executors: ToolExecutors = Depends(_executors)) -> list[RegisteredMachine]:
+    return executors.registered_machines()
 
 
 @router.get("/tool-executors", summary="List attached executor targets")

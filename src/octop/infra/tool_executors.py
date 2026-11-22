@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from octop.infra.codex_hub.policy import NodeAccess, node_access
+from octop.infra.db.repos.tool_executors import RegisteredMachine as RegisteredMachine
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
@@ -35,6 +36,9 @@ class ToolExecutors:
     def __init__(self, services: SharedServices) -> None:
         self._services = services
         self._repo = services.repos.tool_executor_repo
+
+    def registered_machines(self) -> list[RegisteredMachine]:
+        return self._repo.registered_machines()
 
     def targets(self, user: User) -> list[ExecutorTarget]:
         targets = [

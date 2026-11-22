@@ -187,6 +187,10 @@ async def test_external_run_is_documented(tmp_octop_home: Path) -> None:
     async with octop_client(tmp_octop_home) as (client, _server):
         assert (await client.get("/api/docs")).status_code == 200
         spec = (await client.get("/api/openapi.json")).json()
+        machines = spec["paths"]["/api/machines"]["get"]
+        assert machines["summary"] == "List colleagues’ registered computers"
+        schema = machines["responses"]["200"]["content"]["application/json"]["schema"]
+        assert schema["items"]["$ref"] == "#/components/schemas/RegisteredMachine"
         operation = spec["paths"]["/api/v1/tool-api/{tool_id}/run"]["post"]
         assert operation["security"] == [{"PublishedToolToken": []}]
         assert "multipart/form-data" in operation["requestBody"]["content"]
@@ -200,6 +204,7 @@ async def test_executor_bindings_respect_resource_access(env: Env) -> None:
         client, admin, username="executor-manager", permissions=["tool_executors", "codex_hub"]
     )
     assert (await client.get(EXECUTORS, headers=viewer)).status_code == 403
+    assert (await client.get("/api/machines", headers=viewer)).status_code == 403
 
     assert server.services is not None
     admin_id = await resolve_user_id(client, admin, "admin")
@@ -217,6 +222,21 @@ async def test_executor_bindings_respect_resource_access(env: Env) -> None:
         json={"name": "Codex target", "shared": False},
     )
     node_id = registered.json()["node"]["node_id"]
+    manager_id = await resolve_user_id(client, admin, "executor-manager")
+    server.services.bridge_connection_repo.create(
+        connection_id="manager-pc",
+        owner_user_id=manager_id,
+        peer_base_url="https://manager.example.test",
+        peer_username="manager",
+        display_name="Bridge target",
+    )
+    inventory = await client.get("/api/machines", headers=manager)
+    assert inventory.status_code == 200
+    assert [(row["owner_username"], row["kind"], row["name"]) for row in inventory.json()] == [
+        ("admin", "machine", "Bridge target"),
+        ("admin", "codex", "Codex target"),
+        ("executor-manager", "machine", "Bridge target"),
+    ]
     targets = (await client.get(f"{EXECUTORS}/targets", headers=admin)).json()
     assert {target["kind"] for target in targets} == {"machine", "agent", "codex"}
     for kind, target_id in (("machine", "bridge-test"), ("codex", node_id)):

@@ -21,18 +21,12 @@ export interface ToolRun {
   result: unknown;
 }
 
-export type ExecutorKind = "machine" | "agent" | "codex";
-
-export interface ExecutorTarget {
-  kind: ExecutorKind;
+export interface RegisteredMachine {
+  kind: "machine" | "codex";
   target_id: string;
   name: string;
-}
-
-export interface ToolExecutor extends Omit<ExecutorTarget, "name"> {
-  executor_id: string;
-  owner_user_id: number;
-  name: string | null;
+  owner_username: string;
+  owner_display_name: string | null;
 }
 
 function fileBody(field: "file" | "package", file: File) {
@@ -42,7 +36,6 @@ function fileBody(field: "file" | "package", file: File) {
 }
 
 const tools = "/published-tools";
-const executors = "/tool-executors";
 
 export const publishedToolsApi = {
   list: () => request<PublishedTool[]>(tools),
@@ -81,14 +74,5 @@ export const publishedToolsApi = {
     new URL(getApiUrl(`/v1/tool-api/${id}/run`), window.location.origin).href,
 };
 
-export const toolExecutorsApi = {
-  list: () => request<ToolExecutor[]>(executors),
-  targets: () => request<ExecutorTarget[]>(`${executors}/targets`),
-  attach: (target: ExecutorTarget) =>
-    request<void>(executors, {
-      method: "POST",
-      body: JSON.stringify({ kind: target.kind, target_id: target.target_id }),
-    }),
-  detach: (id: string) =>
-    request<void>(`${executors}/${id}`, { method: "DELETE" }),
-};
+export const listRegisteredMachines = () =>
+  request<RegisteredMachine[]>("/machines");
