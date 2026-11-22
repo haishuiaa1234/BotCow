@@ -506,6 +506,8 @@
     "TOOL_PACKAGE_INVALID": "ZIP 根目录必须包含 tool.py，可附一份样例和一份预期结果。",
     "TOOL_SAMPLE_MISMATCH": "样例输出与预期结果不一致。",
     "TOOL_RUNNER_UNAVAILABLE": "工具执行服务不可用，请联系 Octop 管理员。",
+    "TASK_DISPATCH_CONFLICT": "此业务任务号已用于其他编排或输入。",
+    "TASK_STEP_FAILED": "执行对象未成功完成此步骤。",
     "TOOL_RUN_FAILED": "工具未能成功运行。",
     "TOOL_RESULT_INVALID": "工具输出须为 UTF-8，大小不超过 8 MB。",
     "VOICE_BROWSER_ONLY": "语音输入仅在浏览器中可用。",

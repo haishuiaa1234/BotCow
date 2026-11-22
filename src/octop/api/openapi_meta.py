@@ -98,6 +98,10 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         "description": "Link this workspace to remote workspace instances (HTTP tunnel + remote chat).",
     },
     {
+        "name": "task-center",
+        "description": "Configure ordered business workflows, dispatch runs and inspect step results.",
+    },
+    {
         "name": "codex-hub",
         "description": (
             "Team access to members' local Codex CLIs: teams, roles, registered machines, "

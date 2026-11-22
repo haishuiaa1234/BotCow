@@ -13,6 +13,7 @@ const PersonalizationPage = lazy(
 );
 const ACPPage = lazy(() => import("../pages/Agent/ACP"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
+const TaskCenterPage = lazy(() => import("../pages/TaskCenter"));
 const PublishedToolsPage = lazy(() => import("../pages/PublishedTools"));
 const ToolExecutorsPage = lazy(
   () => import("../pages/PublishedTools/ExecutorsPage"),
@@ -72,6 +73,7 @@ export const pathToKey: Record<string, string> = {
   // Common
   "/experts": "experts",
   "/tasks": "tasks",
+  "/task-center": "task-center",
   "/connectors": "connectors",
   "/skill-packages": "skill-packages",
   "/knowledge-bases": "knowledge-bases",
@@ -221,6 +223,7 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/browser", element: null },
   { path: "/workbench/cloud", element: null },
   { path: "/workbench/codex", element: null },
+  { path: "/task-center", element: <TaskCenterPage /> },
   { path: "/tool-center", element: <PublishedToolsPage /> },
   { path: "/tool-center/:toolId", element: <PublishedToolsPage /> },
   { path: "/tool-executors", element: <ToolExecutorsPage /> },

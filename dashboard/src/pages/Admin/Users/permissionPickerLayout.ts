@@ -16,6 +16,11 @@ const NAV_PERMISSION_CHIPS: readonly {
 }[] = [
   { key: "chat", labelKey: "nav.chat", permissions: [] },
   { key: "experts", labelKey: "nav.experts", permissions: ["experts"] },
+  {
+    key: "task-center",
+    labelKey: "nav.taskCenter",
+    permissions: ["task_center"],
+  },
   { key: "tasks", labelKey: "nav.tasks", permissions: ["tasks"] },
   {
     key: "token-usage",
@@ -152,7 +157,13 @@ const NAV_PERMISSION_CHIPS: readonly {
   },
 ];
 
-const DEFAULT_UNGROUPED = ["chat", "experts", "tasks", "token-usage"] as const;
+const DEFAULT_UNGROUPED = [
+  "chat",
+  "experts",
+  "task-center",
+  "tasks",
+  "token-usage",
+] as const;
 
 const DEFAULT_GROUPS: readonly { id: string; items: readonly string[] }[] = [
   {

@@ -19,7 +19,13 @@ async def test_openapi_has_bearer_security_and_descriptions(tmp_octop_home: Path
     try:
         app = build_app(srv)
         with TestClient(app) as c:
+            assert c.get("/api/docs").status_code == 200
             spec = c.get("/api/openapi.json").json()
+        dispatch = spec["paths"]["/api/task-center/runs"]["post"]
+        assert "task-center" in dispatch["tags"]
+        assert dispatch["responses"]["202"]["content"]["application/json"]["schema"][
+            "$ref"
+        ].endswith("/Receipt")
         assert spec["info"]["description"]
         assert "BearerAuth" in spec["components"]["securitySchemes"]
         login = spec["paths"]["/api/auth/login"]["post"]

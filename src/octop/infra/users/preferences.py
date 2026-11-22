@@ -25,6 +25,7 @@ SIDEBAR_NAV_KEYS = frozenset(
         "messages",
         "experts",
         "tasks",
+        "task-center",
         "token-usage",
         "personalization",
         "channels",

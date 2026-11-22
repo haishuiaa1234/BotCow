@@ -40,6 +40,7 @@ from octop.infra.db.repos.sessions import SessionRepo
 from octop.infra.db.repos.settings import SettingsRepo
 from octop.infra.db.repos.skill_packages import SkillPackageRepo
 from octop.infra.db.repos.sso import SsoRepo
+from octop.infra.db.repos.task_center import TaskCenterRepo
 from octop.infra.db.repos.thread_messages import ThreadMessageRepo
 from octop.infra.db.repos.threads import ThreadRepo
 from octop.infra.db.repos.tool_executors import ToolExecutorRepo
@@ -101,6 +102,7 @@ class RepoBundle:
     profile_avatar_repo: ProfileAvatarRepo
     control_file_repo: ControlFileRepo
     published_tool_repo: PublishedToolRepo
+    task_center_repo: TaskCenterRepo
     tool_executor_repo: ToolExecutorRepo
 
     @classmethod
@@ -148,6 +150,7 @@ class RepoBundle:
             profile_avatar_repo=ProfileAvatarRepo(db),
             control_file_repo=ControlFileRepo(db),
             published_tool_repo=PublishedToolRepo(db),
+            task_center_repo=TaskCenterRepo(db),
             tool_executor_repo=ToolExecutorRepo(db),
         )
 

@@ -506,6 +506,8 @@
     "TOOL_PACKAGE_INVALID": "The ZIP must contain tool.py at its root and can include one sample file and one expected result.",
     "TOOL_SAMPLE_MISMATCH": "The sample output differs from the expected result.",
     "TOOL_RUNNER_UNAVAILABLE": "The tool runner is unavailable. Contact your Octop administrator.",
+    "TASK_DISPATCH_CONFLICT": "This business task number was already used with a different workflow or input.",
+    "TASK_STEP_FAILED": "The executor did not complete this step successfully.",
     "TOOL_RUN_FAILED": "The tool failed to finish successfully.",
     "TOOL_RESULT_INVALID": "Tool output must be UTF-8 and no larger than 8 MB.",
     "VOICE_BROWSER_ONLY": "Voice input is only available in the browser.",

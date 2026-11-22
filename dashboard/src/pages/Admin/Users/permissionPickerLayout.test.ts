@@ -3,6 +3,7 @@ import { buildPermissionPickerGroups } from "./permissionPickerLayout";
 
 const CATALOG = [
   "experts",
+  "task_center",
   "tasks",
   "token_usage",
   "skills",
@@ -107,7 +108,7 @@ describe("buildPermissionPickerGroups", () => {
         blocks: [
           {
             kind: "chips",
-            keys: ["chat", "experts", "tasks", "token_usage"],
+            keys: ["chat", "experts", "task_center", "tasks", "token_usage"],
             fixed: ["chat"],
           },
         ],
@@ -286,7 +287,7 @@ describe("buildPermissionPickerGroups", () => {
     expect(groups[0]?.blocks).toEqual([
       {
         kind: "chips",
-        keys: ["chat", "experts", "tasks", "token_usage"],
+        keys: ["chat", "experts", "task_center", "tasks", "token_usage"],
         fixed: ["chat"],
       },
     ]);

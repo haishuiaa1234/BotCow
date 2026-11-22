@@ -102,6 +102,7 @@ export const PLUGIN_TAB_PERMISSIONS = {
 export const NAV_PERMISSIONS = {
   experts: PERM.experts,
   tasks: PERM.tasks,
+  "task-center": ["task_center"],
   "token-usage": PERM.tokenUsage,
   personalization: PERM.personalization,
   channels: PERM.channels,
@@ -332,6 +333,7 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   if (pathname === "/experts" || pathname.startsWith("/experts/")) {
     return PERM.experts;
   }
+  if (pathname === "/task-center") return NAV_PERMISSIONS["task-center"];
   if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
     return PERM.tasks;
   }

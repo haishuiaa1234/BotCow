@@ -534,6 +534,7 @@ async def test_new_directory_user_gets_the_preset_role_template(
         "skill_packages",
         "skills",
         "subagents",
+        "task_center",
         "tasks",
         "token_usage",
         "tools",

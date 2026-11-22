@@ -85,19 +85,8 @@ class ExternalApiRuntime:
         return None
 
     async def create_session(self, *, server: Any, row: Any) -> SessionState:
-        registry = server.app_runtime.agent_registry
-        if not registry.is_bootstrapped(row.agent_id):
-            await registry.start(row.agent_id)
-        session_id = new_ulid()
-        session_key = f"external-api:{session_id}"
-        thread_id = await server.app_runtime.gateway.thread_registry.get_or_create_by_key(
-            session_key=session_key,
-            agent_id=row.agent_id,
-            user_id=int(row.user_id or 0),
-            channel_type="external_api",
-        )
-        state = SessionState(session_id, row.agent_id, int(row.user_id or 0), thread_id)
-        self.sessions[session_id] = state
+        state = await create_agent_session(server, row)
+        self.sessions[state.session_id] = state
         return state
 
     def submit(
@@ -119,32 +108,51 @@ class ExternalApiRuntime:
     async def _run(self, server: Any, session: SessionState, task: TaskState, message: str) -> None:
         task.status = "running"
         try:
-            from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
-
-            msg = InboundMessage(
-                channel_id="external-api",
-                channel_type="external_api",
-                tenant_id=session.agent_id,
-                channel_subject=ChannelSubject(subject_id=str(session.user_id)),
-                channel_session_id=f"external-api:{session.session_id}",
-                content=[TextContent(text=message)],
-                metadata={
-                    "thread_id": session.thread_id,
-                    "session_key": f"external-api:{session.session_id}",
-                },
-            )
-            processor = server.app_runtime.gateway.processor
-            chunks: list[str] = []
-            async for chunk in processor.iter_turn_chunks(msg):
-                if chunk.get("type") == "token" and isinstance(chunk.get("content"), str):
-                    chunks.append(chunk["content"])
-                if chunk.get("type") == "error":
-                    raise RuntimeError(str(chunk.get("message") or "expert execution failed"))
-            task.result = "".join(chunks)
+            task.result = await run_session_message(server, session, message)
             task.status = "completed"
         except Exception as exc:
             task.error = str(exc)
             task.status = "failed"
+
+
+async def create_agent_session(server: Any, row: Any) -> SessionState:
+    registry = server.app_runtime.agent_registry
+    if not registry.is_bootstrapped(row.agent_id):
+        await registry.start(row.agent_id)
+    session_id = new_ulid()
+    session_key = f"external-api:{session_id}"
+    thread_id = await server.app_runtime.gateway.thread_registry.get_or_create_by_key(
+        session_key=session_key,
+        agent_id=row.agent_id,
+        user_id=int(row.user_id or 0),
+        channel_type="external_api",
+    )
+    return SessionState(session_id, row.agent_id, int(row.user_id or 0), thread_id)
+
+
+async def run_session_message(server: Any, session: SessionState, message: str) -> str:
+    from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
+
+    msg = InboundMessage(
+        channel_id="external-api",
+        channel_type="external_api",
+        tenant_id=session.agent_id,
+        channel_subject=ChannelSubject(subject_id=str(session.user_id)),
+        channel_session_id=f"external-api:{session.session_id}",
+        content=[TextContent(text=message)],
+        metadata={
+            "thread_id": session.thread_id,
+            "session_key": f"external-api:{session.session_id}",
+        },
+    )
+    processor = server.app_runtime.gateway.processor
+    chunks: list[str] = []
+    async for chunk in processor.iter_turn_chunks(msg):
+        if chunk.get("type") == "token" and isinstance(chunk.get("content"), str):
+            chunks.append(chunk["content"])
+        if chunk.get("type") == "error":
+            raise RuntimeError(str(chunk.get("message") or "expert execution failed"))
+    return "".join(chunks)
 
 
 runtime = ExternalApiRuntime()
