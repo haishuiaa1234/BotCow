@@ -40,6 +40,13 @@ class ToolExecutors:
     def registered_machines(self) -> list[RegisteredMachine]:
         return self._repo.registered_machines()
 
+    def register_machine(self, owner_user_id: int, name: str) -> None:
+        if not self._repo.register_machine(new_short_id(), owner_user_id, name):
+            raise OctopError(ErrorCode.NOT_FOUND, "active machine owner not found")
+
+    def remove_machine(self, machine_id: str) -> None:
+        self._repo.remove_machine(machine_id)
+
     def targets(self, user: User) -> list[ExecutorTarget]:
         targets = [
             ExecutorTarget("agent", row.agent_id, row.name)

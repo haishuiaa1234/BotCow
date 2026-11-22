@@ -22,7 +22,7 @@ export interface ToolRun {
 }
 
 export interface RegisteredMachine {
-  kind: "machine" | "codex";
+  kind: "manual";
   target_id: string;
   name: string;
   owner_username: string;
@@ -76,3 +76,16 @@ export const publishedToolsApi = {
 
 export const listRegisteredMachines = () =>
   request<RegisteredMachine[]>("/machines");
+
+export interface MachineRegistration {
+  name: string;
+  owner_user_id: number;
+}
+
+export const registerMachine = (values: MachineRegistration) =>
+  request<void>("/machines", { method: "POST", body: JSON.stringify(values) });
+
+export const removeMachine = (machineId: string) =>
+  request<void>(`/machines/${encodeURIComponent(machineId)}`, {
+    method: "DELETE",
+  });

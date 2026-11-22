@@ -69,6 +69,11 @@ class ToolResult(BaseModel):
     )
 
 
+class MachineRegistration(BaseModel):
+    name: ToolName
+    owner_user_id: int = Field(gt=0, description="Account of the colleague who owns the computer.")
+
+
 class ExecutorAttach(BaseModel):
     kind: ExecutorKind
     target_id: str = Field(min_length=1, max_length=120)
@@ -233,11 +238,35 @@ async def run_tool_external(
 @router.get(
     "/machines",
     summary="List colleagues’ registered computers",
-    description="Requires the Manage machines permission. Lists each bridge or Codex registration with its owner.",
+    description="Requires the Manage machines permission. Lists computers explicitly added to the inventory with their owners.",
     dependencies=[Depends(_executor_manager)],
 )
 def list_machines(executors: ToolExecutors = Depends(_executors)) -> list[RegisteredMachine]:
     return executors.registered_machines()
+
+
+@router.post(
+    "/machines",
+    status_code=204,
+    summary="Manually register a colleague’s computer",
+    description="Requires the Manage machines permission. Repeating the same name for the same owner is idempotent.",
+    dependencies=[Depends(_executor_manager)],
+)
+def register_machine(
+    body: MachineRegistration, executors: ToolExecutors = Depends(_executors)
+) -> None:
+    executors.register_machine(body.owner_user_id, body.name)
+
+
+@router.delete(
+    "/machines/{machine_id}",
+    status_code=204,
+    summary="Remove a computer from the inventory",
+    description="Requires the Manage machines permission. Only the inventory entry is removed.",
+    dependencies=[Depends(_executor_manager)],
+)
+def remove_machine(machine_id: str, executors: ToolExecutors = Depends(_executors)) -> None:
+    executors.remove_machine(machine_id)
 
 
 @router.get("/tool-executors", summary="List attached executor targets")

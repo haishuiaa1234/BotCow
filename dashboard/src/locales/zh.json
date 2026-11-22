@@ -100,12 +100,12 @@
     "tokenOnce": "请现在复制令牌，令牌只显示一次。",
     "machineName": "电脑名称",
     "machineOwner": "所属同事",
-    "connectionType": "接入方式",
-    "noMachines": "尚无同事登记电脑。",
-    "kind": {
-      "machine": "Octop 桥接",
-      "codex": "Codex 节点"
-    }
+    "registerMachine": "手动接入",
+    "removeMachine": "移除",
+    "removeMachineConfirm": "确定从机器清单移除这台电脑吗？",
+    "machineNameRequired": "请输入电脑名称。",
+    "machineOwnerRequired": "请选择所属同事。",
+    "noMachines": "尚无同事登记电脑。"
   },
   "chatgptLauncher": {
     "title": "打开 ChatGPT",

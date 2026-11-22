@@ -100,12 +100,12 @@
     "tokenOnce": "Copy this token now. It is shown only once.",
     "machineName": "Computer name",
     "machineOwner": "Owner",
-    "connectionType": "Connection type",
-    "noMachines": "No computers have been registered yet.",
-    "kind": {
-      "machine": "Octop bridge",
-      "codex": "Codex node"
-    }
+    "registerMachine": "Register computer",
+    "removeMachine": "Remove",
+    "removeMachineConfirm": "Remove this computer from the inventory?",
+    "machineNameRequired": "Enter a computer name.",
+    "machineOwnerRequired": "Select a colleague.",
+    "noMachines": "No computers have been registered yet."
   },
   "chatgptLauncher": {
     "title": "Open ChatGPT",

@@ -9,7 +9,7 @@ from octop.infra.db.repos._base import DbRow
 
 @dataclass(frozen=True)
 class RegisteredMachine:
-    kind: Literal["machine", "codex"]
+    kind: Literal["manual"]
     target_id: str
     name: str
     owner_username: str
@@ -23,25 +23,41 @@ class ToolExecutorRepo:
     def registered_machines(self) -> list[RegisteredMachine]:
         with self._db.connect() as conn:
             rows = conn.execute(
-                "SELECT m.kind, m.target_id, m.name, u.username, u.display_name "
-                "FROM ("
-                " SELECT 'machine' AS kind, connection_id AS target_id, "
-                " COALESCE(NULLIF(display_name, ''), connection_id) AS name, owner_user_id "
-                " FROM bridge_connections UNION ALL "
-                " SELECT 'codex', node_id, name, owner_user_id FROM codex_nodes"
-                ") m JOIN users u ON u.id = m.owner_user_id "
-                "ORDER BY u.username, m.name, m.kind, m.target_id"
+                "SELECT m.machine_id, m.name, u.username, u.display_name "
+                "FROM registered_machines m JOIN users u ON u.id = m.owner_user_id "
+                "ORDER BY u.username, m.name, m.machine_id"
             ).fetchall()
         return [
             RegisteredMachine(
-                kind=row["kind"],
-                target_id=row["target_id"],
+                kind="manual",
+                target_id=row["machine_id"],
                 name=row["name"],
                 owner_username=row["username"],
                 owner_display_name=row["display_name"],
             )
             for row in rows
         ]
+
+    def register_machine(self, machine_id: str, owner_user_id: int, name: str) -> bool:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO registered_machines(machine_id, owner_user_id, name) "
+                "SELECT ?, id, ? FROM users WHERE id = ? AND disabled = 0 "
+                "ON CONFLICT(owner_user_id, name) DO NOTHING",
+                (machine_id, name, owner_user_id),
+            )
+            return (
+                conn.execute(
+                    "SELECT 1 FROM registered_machines m JOIN users u ON m.owner_user_id = u.id "
+                    "WHERE u.id = ? AND u.disabled = 0 AND m.name = ?",
+                    (owner_user_id, name),
+                ).fetchone()
+                is not None
+            )
+
+    def remove_machine(self, machine_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM registered_machines WHERE machine_id = ?", (machine_id,))
 
     def list(self, owner_user_id: int) -> list[DbRow]:
         sql = "SELECT executor_id, owner_user_id, kind, target_id FROM tool_executors"

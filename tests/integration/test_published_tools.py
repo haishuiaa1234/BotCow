@@ -222,21 +222,8 @@ async def test_executor_bindings_respect_resource_access(env: Env) -> None:
         json={"name": "Codex target", "shared": False},
     )
     node_id = registered.json()["node"]["node_id"]
-    manager_id = await resolve_user_id(client, admin, "executor-manager")
-    server.services.bridge_connection_repo.create(
-        connection_id="manager-pc",
-        owner_user_id=manager_id,
-        peer_base_url="https://manager.example.test",
-        peer_username="manager",
-        display_name="Bridge target",
-    )
-    inventory = await client.get("/api/machines", headers=manager)
-    assert inventory.status_code == 200
-    assert [(row["owner_username"], row["kind"], row["name"]) for row in inventory.json()] == [
-        ("admin", "machine", "Bridge target"),
-        ("admin", "codex", "Codex target"),
-        ("executor-manager", "machine", "Bridge target"),
-    ]
+    # Neither a bridge connection nor a Codex node implicitly enrolls a machine.
+    assert (await client.get("/api/machines", headers=manager)).json() == []
     targets = (await client.get(f"{EXECUTORS}/targets", headers=admin)).json()
     assert {target["kind"] for target in targets} == {"machine", "agent", "codex"}
     for kind, target_id in (("machine", "bridge-test"), ("codex", node_id)):
@@ -253,3 +240,39 @@ async def test_executor_bindings_respect_resource_access(env: Env) -> None:
     assert len((await client.get(EXECUTORS, headers=admin)).json()) == 2
     assert (await client.delete(executor, headers=admin)).status_code == 204
     assert len((await client.get(EXECUTORS, headers=admin)).json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_manual_machine_inventory(env: Env) -> None:
+    client, _server, admin = env
+    manager = await create_user(
+        client, admin, username="pc-manager", permissions=["tool_executors"]
+    )
+    colleague = await create_user(client, admin, username="pc-owner", permissions=["tool_center"])
+    owner_id = await resolve_user_id(client, admin, "pc-owner")
+    data = {"name": "  Workstation  ", "owner_user_id": owner_id}
+    machines = "/api/machines"
+    assert (await client.post(machines, headers=colleague, json=data)).status_code == 403
+    assert (
+        await client.post(machines, headers=manager, json={**data, "owner_user_id": 999999})
+    ).status_code == 404
+    assert (
+        await client.post(machines, headers=manager, json={**data, "name": " "})
+    ).status_code == 422
+    for headers in (manager, admin):
+        assert (await client.post(machines, headers=headers, json=data)).status_code == 204
+    manager_id = await resolve_user_id(client, admin, "pc-manager")
+    assert (
+        await client.post(machines, headers=admin, json={**data, "owner_user_id": manager_id})
+    ).status_code == 204
+    rows = (await client.get(machines, headers=manager)).json()
+    assert [(row["owner_username"], row["kind"], row["name"]) for row in rows] == [
+        ("pc-manager", "manual", "Workstation"),
+        ("pc-owner", "manual", "Workstation"),
+    ]
+    assert (await client.get(machines, headers=colleague)).status_code == 403
+    entry = f"{machines}/{rows[1]['target_id']}"
+    assert (await client.delete(entry, headers=colleague)).status_code == 403
+    assert (await client.delete(entry, headers=manager)).status_code == 204
+    assert (await client.delete(entry, headers=admin)).status_code == 204
+    assert (await client.get(machines, headers=admin)).json() == rows[:1]
