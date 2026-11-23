@@ -58,7 +58,7 @@ export const websiteLocales = {
     embedHint:
       "页面空白或登录异常？请使用右上角“新标签页打开”。第三方网站可能限制嵌入或跨站 Cookie。",
     mixedContent:
-      "当前系统使用 HTTPS，浏览器不允许嵌入 HTTP 网站。请使用上方按钮独立打开。",
+      "浏览器可能会阻止在 HTTPS 工作台内加载 HTTP 网站。如果页面空白，可点击“新标签页打开”。",
     newTabHint: "此网站设置为独立打开，请点击上方“新标签页打开”。",
   },
   en: {
@@ -119,7 +119,7 @@ export const websiteLocales = {
     embedHint:
       "Blank page or login trouble? Use “Open in new tab”. External websites may restrict embedding or cross-site cookies.",
     mixedContent:
-      "This dashboard uses HTTPS and cannot embed an HTTP website. Use the button above to open it separately.",
+      "Your browser may block HTTP websites embedded in this HTTPS dashboard. If the page is blank, use “Open in new tab”.",
     newTabHint: "This website opens separately. Click “Open in new tab” above.",
   },
 };

@@ -36,13 +36,8 @@ export function websiteDirectUrl(
   site: WebsiteLink,
   dashboardOrigin: string,
 ): string | null {
-  if (site.auth_mode === "octop") return null;
-  const target = externalWebsiteTarget(site.url, dashboardOrigin);
-  if (!target) return null;
-  const mixedContent =
-    new URL(dashboardOrigin).protocol === "https:" &&
-    target.protocol === "http:";
-  return site.open_mode === "new_tab" || mixedContent ? target.href : null;
+  if (site.open_mode !== "new_tab" || site.auth_mode === "octop") return null;
+  return externalWebsiteTarget(site.url, dashboardOrigin)?.href ?? null;
 }
 
 /** Handle a menu click for a website; returns false to fall back to the in-app view. */

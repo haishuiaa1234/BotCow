@@ -99,18 +99,15 @@ export default function WebsiteView() {
           action={<Button onClick={sso.retry}>{t("websites.retry")}</Button>}
         />
       )}
-      {site.open_mode === "new_tab" || mixedContent ? (
+      {site.open_mode === "new_tab" ? (
         <div className={styles.center}>
-          <Alert
-            type="info"
-            message={t(
-              mixedContent ? "websites.mixedContent" : "websites.newTabHint",
-            )}
-          />
+          <Alert type="info" message={t("websites.newTabHint")} />
         </div>
       ) : (
         <>
-          <div className={styles.hint}>{t("websites.embedHint")}</div>
+          <div className={styles.hint}>
+            {t(mixedContent ? "websites.mixedContent" : "websites.embedHint")}
+          </div>
           <iframe
             ref={frameRef}
             onLoad={sso.hello}

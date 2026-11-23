@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://workspace.example.com/"}
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +52,7 @@ describe("external websites", () => {
     view();
     const frame = await screen.findByTitle("项目进度");
     expect(frame).toHaveAttribute("src", site.url);
+    expect(screen.getByText("websites.mixedContent")).toBeInTheDocument();
     expect(frame.getAttribute("sandbox")).not.toContain("allow-top-navigation");
     expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(screen.getByRole("link")).toHaveAttribute(
@@ -100,9 +102,12 @@ describe("external websites", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("opens non-embeddable websites from the menu in a new tab", () => {
+  it("uses the configured menu open mode for HTTP and HTTPS websites", () => {
     const https = "https://workspace.example.com";
-    expect(websiteDirectUrl(site, https)).toBe("http://172.16.18.6:5184/");
+    expect(websiteDirectUrl(site, https)).toBeNull();
+    expect(websiteDirectUrl({ ...site, open_mode: "new_tab" }, https)).toBe(
+      site.url,
+    );
     expect(websiteDirectUrl(site, "http://localhost:5173")).toBeNull();
     const secure = { ...site, url: "https://lims.example.com/welcome" };
     expect(websiteDirectUrl(secure, https)).toBeNull();
