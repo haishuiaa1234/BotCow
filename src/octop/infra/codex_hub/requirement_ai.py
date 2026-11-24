@@ -40,6 +40,8 @@ _DEFAULT_WINDOW = 4096
 _REPORTED_WINDOW = re.compile(r'(?:"n_ctx"\s*:\s*|available context size\s*\()(\d+)', re.I)
 # Per call; a field's calls run in parallel.
 TIMEOUT = 90.0
+# Reserve part of the batch deadline for a single short answer on slow hosts.
+_BATCH_FIRST_TIMEOUT = 60.0
 # The model answers this when the conversation has nothing for a field.
 _NOTHING = "无"
 
@@ -80,11 +82,17 @@ _BATCH = (
     "<<<DESCRIPTION>>>\n"
     "输出 2 到 3 个候选说明，每个候选前单独输出 <<<CANDIDATE>>>，候选之间不要夹杂解释；"
     "说明写清对话中出现的报告、位置、字段、规则和空值处理，按简要、标准、详细排序；"
-    "分别不超过 200、600、1500 字。\n"
+    "每个候选只写一小段，尽量在 120 字内说清。\n"
     "<<<ACCEPTANCE_CRITERIA>>>\n"
     "输出 1 到 3 个候选验收条件，每个候选前单独输出 <<<CANDIDATE>>>；"
-    "按“当……时，报告……”写明可验证结果，覆盖对话提到的分支，每个候选不超过 1000 字；"
+    "按“当……时，报告……”写明可验证结果，覆盖对话提到的分支，每个候选尽量在 150 字内；"
     f"没有可验证预期时，在第一个候选中只输出“{_NOTHING}”。\n"
+)
+_COMPACT_BATCH = (
+    "请用最短的文字整理本次需求，标题、说明、验收条件各写一个候选，"
+    "保留项目号、字段名、规则和预期结果。不要解释。严格按以下格式作答：\n"
+    "<<<TITLE>>>\n一行标题\n<<<DESCRIPTION>>>\n<<<CANDIDATE>>>\n一段说明\n"
+    "<<<ACCEPTANCE_CRITERIA>>>\n<<<CANDIDATE>>>\n一句验收条件，没有则写无"
 )
 _STYLES = {
     "description": (
@@ -184,16 +192,24 @@ def _positive_limit(profile: dict[str, Any], key: str, default: int) -> int:
     return limit if isinstance(limit, int) and limit > 0 else default
 
 
-async def _ask(access: Any, instruction: str, conversation: str) -> str:
+async def _ask(
+    access: Any,
+    instruction: str,
+    conversation: str,
+    *,
+    timeout: float = TIMEOUT,
+    input_limit: int | None = None,
+    output_limit: int | None = None,
+) -> str:
     profile = getattr(getattr(access, "chat_model", None), "profile", None) or {}
     input_cap = _positive_limit(profile, "max_input_tokens", 0)
     window = _positive_limit(profile, "context_window", input_cap or _DEFAULT_WINDOW)
     output_cap = _positive_limit(profile, "max_output_tokens", 8192)
 
     def request(window: int, cost: Callable[[str], int]) -> tuple[str, int]:
-        output = max(1, min(window // 3, output_cap))
+        output = max(1, min(window // 3, output_cap, output_limit or output_cap))
         # Leave room for role markers and the provider's chat template.
-        budget = min(input_cap or window, window - output) - 64
+        budget = min(input_cap or window, window - output, input_limit or window) - 64
         excerpt = excerpt_to_budget(
             conversation,
             budget,
@@ -204,12 +220,18 @@ async def _ask(access: Any, instruction: str, conversation: str) -> str:
         return instruction + _CONVERSATION.format(conversation=excerpt), output
 
     async def invoke(prompt: str, output: int) -> str:
+        logger.info(
+            "Requesting requirement summary: prompt_chars=%d max_tokens=%d timeout=%.1fs",
+            len(prompt) + len(_SYSTEM),
+            output,
+            timeout,
+        )
         answer = await access.ainvoke_text(
-            prompt, system=_SYSTEM, max_tokens=output, timeout_s=TIMEOUT
+            prompt, system=_SYSTEM, max_tokens=output, timeout_s=timeout
         )
         return str(answer or "")
 
-    async with asyncio.timeout(TIMEOUT):
+    async with asyncio.timeout(timeout):
         prompt, output = request(window, estimate_tokens)
         try:
             return await invoke(prompt, output)
@@ -254,24 +276,43 @@ async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSu
 
 
 async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
-    """Ask the host model once for all requirement fields."""
+    """Generate all fields together, retrying a timed-out batch in compact form."""
     conversation = conversation_text(turns, _CONTEXT_CHARS)
     if not conversation:
         return BatchSuggestions()
+    errors: list[str] = []
     try:
         access = models.get(None)
-        answer = await _ask(access, _BATCH, conversation)
+        async with asyncio.timeout(TIMEOUT):
+            try:
+                answer = await _ask(
+                    access,
+                    _BATCH,
+                    conversation,
+                    timeout=_BATCH_FIRST_TIMEOUT,
+                    input_limit=3072,
+                    output_limit=1536,
+                )
+            except TimeoutError as exc:
+                errors.append(_reason(exc))
+                logger.info("Requirement summary timed out, retrying with one candidate per field")
+                answer = await _ask(
+                    access,
+                    _COMPACT_BATCH,
+                    conversation,
+                    timeout=TIMEOUT - _BATCH_FIRST_TIMEOUT,
+                    input_limit=1536,
+                    output_limit=768,
+                )
     except Exception as exc:
-        reason = _reason(exc)
-        failed = FieldSuggestions(errors=[reason], calls=1)
-        return BatchSuggestions(
-            title=failed,
-            description=FieldSuggestions(errors=[reason], calls=1),
-            acceptance_criteria=FieldSuggestions(errors=[reason], calls=1),
-        )
+        errors.append(_reason(exc))
+        out = BatchSuggestions()
+        for name in AI_FIELDS:
+            setattr(out, name, FieldSuggestions(errors=errors.copy(), calls=len(errors)))
+        return out
     out, missing = parse_batch(str(answer or ""))
     for name in AI_FIELDS:
-        getattr(out, name).calls = 1
+        getattr(out, name).calls = 1 + len(errors)
     out.missing = missing
     return out
 
@@ -281,7 +322,7 @@ def _clean(raw: str) -> str:
 
 
 def _reason(exc: BaseException) -> str:
-    if isinstance(exc, TimeoutError):
-        return f"TimeoutError: no answer within {int(TIMEOUT)}s"
+    if isinstance(exc, TimeoutError) and not str(exc).strip():
+        return "TimeoutError: model request timed out"
     detail = str(exc).strip() or type(exc).__name__
     return f"{type(exc).__name__}: {detail}"[:300]

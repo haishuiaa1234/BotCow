@@ -470,6 +470,37 @@ async def test_suggest_all_uses_one_model_call_for_all_fields() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("retry_times_out", [False, True])
+async def test_batch_timeout_retries_once_with_a_smaller_request(retry_times_out: bool) -> None:
+    requests: list[tuple[int, int, float]] = []
+
+    class SlowModel(_BatchModels):
+        chat_model = SimpleNamespace(profile={"context_window": 64000})
+
+        async def ainvoke_text(
+            self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
+        ) -> str:
+            requests.append((len(prompt), max_tokens, timeout_s))
+            assert "J147" in prompt and "最新验收条件" in prompt
+            if len(requests) == 1 or retry_times_out:
+                raise TimeoutError
+            return await super().ainvoke_text(
+                prompt, system=system, timeout_s=timeout_s, max_tokens=max_tokens
+            )
+
+    turns = _turns(("user", "J147 " + "报告内容" * 10000), ("user", "最新验收条件"))
+    result = await suggest_all(SlowModel(), turns)
+    first, retry = requests
+    assert retry[0] < first[0] and retry[1] < first[1]
+    assert first[2] + retry[2] <= 90
+    assert result.missing == ()
+    for field in (result.title, result.description, result.acceptance_criteria):
+        assert field.calls == 2
+        assert field.failed == retry_times_out
+        assert bool(field.values) != retry_times_out
+
+
+@pytest.mark.asyncio
 async def test_suggest_all_does_not_retry_when_batch_model_fails() -> None:
     models = _FailingBatchModels()
     out = await suggest_all(models, _turns(("user", "J147 检测小结自动填充")))
