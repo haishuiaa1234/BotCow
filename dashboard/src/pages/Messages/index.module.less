@@ -554,8 +554,11 @@
 .taskTimes {
   grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--ant-color-text-secondary, GrayText);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Empty, Pagination, Spin, Typography } from "antd";
 import { ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,10 @@ import {
 } from "../../api/modules/im";
 import type { GroupAnswerTarget } from "./taskNavigation";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
-import { formatServerDateTime } from "../../utils/formatMessageTime";
+import {
+  formatServerDateTime,
+  formatServerYmd,
+} from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
@@ -31,6 +34,17 @@ export default function CollaborationProgress({
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
+  const clock = useMemo(
+    () =>
+      new Intl.DateTimeFormat(undefined, {
+        timeZone,
+        hourCycle: "h23",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    [timeZone],
+  );
   const [page, setPage] = useState(1);
   const privateTurns = [...experts]
     .reverse()
@@ -98,6 +112,15 @@ export default function CollaborationProgress({
   const current = snapshot?.key === key ? snapshot : undefined;
   const total = privateTurns.length + (current?.data.total ?? 0);
   const title = t("codexHub.collaboration.progress.title");
+  function timestamp(seconds: number) {
+    const date = new Date(seconds * 1000);
+    const full = formatServerDateTime(seconds, timeZone);
+    return (
+      <time dateTime={date.toISOString()} title={full} aria-label={full}>
+        {clock.format(date)}
+      </time>
+    );
+  }
   function row(
     id: string,
     recipient: string,
@@ -108,6 +131,11 @@ export default function CollaborationProgress({
     steps?: string,
   ) {
     const label = `${recipient} · ${question}`;
+    const dates = new Set(
+      [times.created_at, times.completed_at]
+        .filter((value): value is number => value != null)
+        .map((value) => formatServerYmd(value * 1000, timeZone)),
+    );
     return (
       <button
         key={id}
@@ -126,16 +154,17 @@ export default function CollaborationProgress({
             {t("codexHub.collaboration.progress.askedAt")}{" "}
             {times.created_at == null
               ? t("codexHub.collaboration.progress.unrecorded")
-              : formatServerDateTime(times.created_at, timeZone)}
+              : timestamp(times.created_at)}
           </span>
           <span>
             {t("codexHub.collaboration.progress.completedAt")}{" "}
             {times.completed_at != null
-              ? formatServerDateTime(times.completed_at, timeZone)
+              ? timestamp(times.completed_at)
               : status === "completed"
               ? t("codexHub.collaboration.progress.unrecorded")
               : "—"}
           </span>
+          {dates.size > 0 && <span>{Array.from(dates).join(" → ")}</span>}
         </span>
       </button>
     );

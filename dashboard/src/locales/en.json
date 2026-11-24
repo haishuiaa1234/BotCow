@@ -8499,7 +8499,7 @@
       "inputPlaceholder": "Message this group or type @ to assign a task",
       "progress": {
         "askedAt": "Asked",
-        "completedAt": "Completed at",
+        "completedAt": "Finished",
         "unrecorded": "Not recorded",
         "title": "Task progress",
         "loadFailed": "Could not load task progress",

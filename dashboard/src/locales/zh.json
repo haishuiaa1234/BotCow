@@ -8498,8 +8498,8 @@
       "source": "Codex 原会话",
       "inputPlaceholder": "发到当前协作群，输入 @ 可分派任务",
       "progress": {
-        "askedAt": "提问时间",
-        "completedAt": "完成时间",
+        "askedAt": "提问",
+        "completedAt": "完成",
         "unrecorded": "未记录",
         "title": "任务进度",
         "loadFailed": "暂时无法读取任务进度",

@@ -16,7 +16,7 @@ vi.mock("../../api/modules/im", () => ({
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
   const base = {
-    created_at: 1763935200,
+    created_at: Date.parse("2025-11-23T23:59:35Z") / 1000,
     result: "",
     steps_total: 0,
     steps_done: 0,
@@ -88,14 +88,14 @@ it("counts delivered assignments and opens the progress of each executor", async
     expect.any(AbortSignal),
   );
   expect(task).toHaveTextContent("command 1/2");
-  expect(task).toHaveTextContent(
-    "askedAt " + formatServerDateTime(base.created_at, "UTC"),
-  );
+  expect(task).toHaveTextContent("askedAt 23:59:35");
   expect(task).toHaveTextContent("completedAt —");
-  expect(
-    screen.getByRole("button", { name: /QA · Review cases/ }),
-  ).toHaveTextContent(
-    "completedAt " + formatServerDateTime(base.created_at + 65, "UTC"),
+  const completed = screen.getByRole("button", { name: /QA · Review cases/ });
+  expect(completed).toHaveTextContent("completedAt 00:00:40");
+  expect(completed).toHaveTextContent("2025-11-23 → 2025-11-24");
+  expect(screen.getByText("00:00:40")).toHaveAttribute(
+    "title",
+    formatServerDateTime(base.created_at + 65, "UTC"),
   );
   expect(
     screen.getByRole("button", { name: /Editor · Old question/ }),
