@@ -63,7 +63,16 @@ export type CollaborationTaskStatus =
   | "failed"
   | "interrupted";
 
+export interface TaskBranch {
+  group_id?: string | null;
+  total: number;
+  completed: number;
+  status?: CollaborationTaskStatus | null;
+  result: string;
+}
+
 export interface CollaborationTask {
+  branch?: TaskBranch | null;
   task_id: string;
   recipient: string;
   instruction: string;
@@ -106,11 +115,16 @@ function documents(group: string) {
 
 export type AnswerOrigin = "thread" | "group";
 export interface AnswerQuote {
+  parent_task_id?: string;
   origin: AnswerOrigin;
   answer_id: string;
   quote: string;
 }
 export interface AnswerReply {
+  discussion_id?: string;
+  bot_user_id?: string | null;
+  parent_task_id?: string | null;
+  branch?: TaskBranch | null;
   task_id: string;
   answer_id: string;
   recipient: string;
@@ -149,13 +163,15 @@ export interface ImGroup {
 export type ImDiscussionKind =
   | "chat"
   | "chat_collaboration"
+  | "direct_collaboration"
   | "codex"
   | "codex_collaboration";
 
 /** A group chat bound to one conversation (expert chat thread or Codex session). */
 export interface ImDiscussion {
   discussion_id: string;
-  kind: ImDiscussionKind;
+  kind: ImDiscussionKind | "task_collaboration";
+  shared_context?: string;
   agent_id: string | null;
   node_id: string | null;
   thread_id: string;
@@ -238,6 +254,21 @@ export const imApi = {
       )}`,
       { signal },
     ),
+  branchTask: (
+    id: string,
+    task: string,
+    body: ImBotPicks & {
+      title: string;
+      shared_context: string;
+      member_user_ids: number[];
+    },
+  ) =>
+    request<{ group_id: string }>(
+      `/im/discussions/${encodeURIComponent(id)}/tasks/${encodeURIComponent(
+        task,
+      )}/branch`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   collaborationTasks: (
     id: string,
     limit: number,
@@ -249,6 +280,15 @@ export const imApi = {
         id,
       )}/tasks?limit=${limit}&offset=${offset}`,
       { signal },
+    ),
+  directReplies: (peerId: string, answerIds: string[], signal: AbortSignal) =>
+    request<AnswerReply[]>(
+      `/im/contacts/${encodeURIComponent(peerId)}/answer-replies`,
+      {
+        method: "POST",
+        body: JSON.stringify({ origin: "thread", answer_ids: answerIds }),
+        signal,
+      },
     ),
   answerReplies: (
     id: string,

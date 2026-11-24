@@ -67,7 +67,10 @@ class FakeOpenIM:
         if path == "/group/create_group":
             members = [body["ownerUserID"], *body["memberUserIDs"]]
             assert all(m in self.users for m in members)
-            group = {**body["groupInfo"], "groupID": f"g{len(self.groups) + 1}"}
+            gid = body["groupInfo"].get("groupID") or f"g{len(self.groups) + 1}"
+            if gid in self.members:
+                return httpx.Response(200, json={"errCode": 1201, "errMsg": "group exists"})
+            group = {**body["groupInfo"], "groupID": gid}
             self.groups.append({**body, "groupInfo": group})
             self.members[group["groupID"]] = set(members)
             return self._ok({"groupInfo": group})
@@ -1250,8 +1253,11 @@ async def test_selected_answer_question_routes_and_restores_only_its_reply(
         }
         target = bot_user_id("agent", agent)
 
+        runs: list[tuple[str, str]] = []
+
         async def stream(aid: str, request: dict[str, Any]) -> Any:
-            assert aid == agent and "selected clause" in request["messages"][-1].content
+            assert aid == agent
+            runs.append((request["thread_id"], request["messages"][-1].content))
             yield {"type": "token", "content": "A" * 2300}
 
         monkeypatch.setattr(srv.app_runtime.agent_registry, "stream", stream)
@@ -1310,6 +1316,129 @@ async def test_selected_answer_question_routes_and_restores_only_its_reply(
         assert (
             await client.post(path + "/answer-replies", json=unrelated, headers=alice)
         ).json() == []
+
+    follow = {
+        **dispatch,
+        "message_id": "next",
+        "text": "What about timeouts?",
+        "answer_quote": {**dispatch["answer_quote"], "parent_task_id": row["task_id"]},
+    }
+    invalid = {**follow, "answer_quote": {**follow["answer_quote"], "answer_id": "other"}}
+    assert (await client.post(path + "/dispatch", json=invalid, headers=alice)).status_code == 400
+    receipt = await client.post(path + "/dispatch", json=follow, headers=alice)
+    assert receipt.status_code == 202, receipt.text
+    await _wait_for(lambda: len(im.messages) == 4)
+    rows = (await client.post(path + "/answer-replies", json=query, headers=alice)).json()
+    assert rows[1]["parent_task_id"] == row["task_id"]
+    assert rows[1]["bot_user_id"] == target
+    if not expert:
+        prompts = [c["params"]["input"][0]["text"] for c in calls if c["method"] == "turn/start"]
+        assert "Can this happen?" in prompts[-1] and "AAAA" in prompts[-1]
+        return
+    assert runs[0][0] == runs[1][0] != thread
+    assert "selected clause" in runs[0][1]
+    sibling = {**follow, "message_id": "sibling", "text": "What about reconnects?"}
+    assert (await client.post(path + "/dispatch", json=sibling, headers=alice)).status_code == 202
+    await _wait_for(lambda: len(im.messages) == 6)
+    assert runs[-1][0] != runs[1][0]
+    assert "Can this happen?" in runs[-1][1] and "What about timeouts?" not in runs[-1][1]
+    observer = await create_user(client, admin, username="observer")
+    contacts = (await client.get("/api/im/contacts", headers=alice)).json()
+    observer_id = next(c["user_id"] for c in contacts if c["username"] == "observer")
+    assert (
+        await client.post(
+            "/api/im/discussions",
+            json={**room_body, "member_user_ids": [observer_id]},
+            headers=alice,
+        )
+    ).status_code == 200
+    branch_url = path + "/tasks/" + row["task_id"] + "/branch"
+    body = {
+        "title": "Follow-up work",
+        "shared_context": "Approved handoff only",
+        "agent_ids": [agent],
+    }
+    assert (await client.post(branch_url, json=body, headers=admin)).status_code in (403, 404)
+    first, second = await asyncio.gather(
+        *[client.post(branch_url, json=body, headers=alice) for _ in range(2)]
+    )
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    group = first.json()["group_id"]
+    assert group == second.json()["group_id"] != room.json()["group_id"]
+    assert len(im.groups) == 2
+    info = await client.get("/api/im/discussions/by-group/" + group, headers=alice)
+    assert info.json()["shared_context"] == body["shared_context"]
+    branch = "/api/im/discussions/" + info.json()["discussion_id"]
+    assert (await client.get(branch + "/transcript", headers=alice)).status_code == 404
+    assert (await client.get(branch + "/tasks", headers=observer)).status_code == 403
+    assert (await client.post(branch_url, json=body, headers=observer)).status_code == 403
+    response = await client.post(
+        "/api/im/groups/" + group + "/ask",
+        json={"text": "Start work", "bot_user_id": target, "context": []},
+        headers=alice,
+    )
+    assert response.status_code == 202
+    await _wait_for(lambda: len(im.messages) == 7)
+    assert runs[-1][0] != runs[0][0]
+    assert "Approved handoff only" in runs[-1][1] and "selected clause" not in runs[-1][1]
+    for _ in range(150):
+        promoted = (await client.post(path + "/answer-replies", json=query, headers=alice)).json()[
+            0
+        ]["branch"]
+        if promoted["completed"]:
+            break
+        await asyncio.sleep(0.02)
+    assert promoted["group_id"] == group and promoted["total"] == 1
+    assert promoted["result"] and promoted["completed"] == 1
+    hidden = (await client.post(path + "/answer-replies", json=query, headers=observer)).json()[0][
+        "branch"
+    ]
+    assert hidden["group_id"] is None and not hidden["result"]
+
+
+async def test_colleague_excerpts_are_scoped_to_asker_contact_and_executor(env: Env) -> None:
+    client, srv, admin = env
+    fake = _enable(srv)
+    alice = await create_user(
+        client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
+    )
+    bob = await create_user(client, admin, username="bob")
+    contacts = (await client.get("/api/im/contacts", headers=alice)).json()
+    peer = next(c["user_id"] for c in contacts if c["username"] == "bob")
+    node = await _codex_node(client, alice)
+    await _attach_fake_codex(srv, node, answer="DNS check")
+    agent, _ = await _chat_thread(client, srv, alice)
+    body = {"kind": "direct_collaboration", "thread_id": str(peer), "node_ids": [node]}
+    first = await client.post("/api/im/discussions", json=body, headers=alice)
+    assert first.status_code == 200, first.text
+    second = await client.post(
+        "/api/im/discussions", json={**body, "node_ids": [], "agent_ids": [agent]}, headers=alice
+    )
+    assert second.status_code == 200, second.text
+    assert first.json()["group_id"] != second.json()["group_id"]
+    assert bot_user_id("agent", agent) not in fake.members[first.json()["group_id"]]
+    route = "/api/im/discussions/" + first.json()["discussion_id"]
+    assert (await client.get(route + "/transcript", headers=alice)).status_code == 404
+    r = await client.post(
+        route + "/dispatch",
+        json={
+            "message_id": "dm1-check",
+            "text": "Why?",
+            "bot_user_ids": [bot_user_id("codex", node)],
+            "answer_quote": {"origin": "thread", "answer_id": "dm1", "quote": "Wi-Fi"},
+        },
+        headers=alice,
+    )
+    assert r.status_code == 202, r.text
+    await _wait_for(lambda: len(fake.messages) == 2)
+    url = f"/api/im/contacts/{peer}/answer-replies"
+    query = {"origin": "thread", "answer_ids": ["dm1"]}
+    rows = (await client.post(url, json=query, headers=alice)).json()
+    assert len(rows) == 1 and rows[0]["quote"] == "Wi-Fi"
+    assert (await client.post(url, json=query, headers=bob)).json() == []
+    assert (
+        await client.post(f"/api/im/contacts/{peer + 99}/answer-replies", json=query, headers=alice)
+    ).json() == []
 
 
 async def test_expert_proposes_an_edit_to_the_selected_document(

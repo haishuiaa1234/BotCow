@@ -177,7 +177,9 @@ async def im_create_group(
 
 
 class DiscussionBody(BaseModel):
-    kind: Literal["chat", "chat_collaboration", "codex", "codex_collaboration"] = Field(
+    kind: Literal[
+        "chat", "chat_collaboration", "codex", "codex_collaboration", "direct_collaboration"
+    ] = Field(
         description="Expert chat discussion, Codex discussion, or Codex collaboration without transcript sharing"
     )
     thread_id: str = Field(..., min_length=1)
@@ -194,6 +196,7 @@ class DiscussionBody(BaseModel):
 
 
 class DiscussionOut(BaseModel):
+    shared_context: str = ""
     discussion_id: str
     kind: str
     agent_id: str | None
@@ -291,7 +294,8 @@ async def start_discussion(
         user,
         body.agent_ids,
         body.node_ids,
-        collaboration=body.kind in ("codex_collaboration", "chat_collaboration"),
+        collaboration=body.kind
+        in ("codex_collaboration", "chat_collaboration", "direct_collaboration"),
     )
     out = await _discussions(server).start(
         user,
@@ -556,7 +560,58 @@ class CollaborationExecutionOut(BaseModel):
     thread: str
 
 
+class TaskBranchBody(BaseModel):
+    title: str = Field(min_length=1, max_length=64)
+    shared_context: str = Field(
+        default="",
+        max_length=8000,
+        description="Only this confirmed excerpt is carried into the new session.",
+    )
+    member_user_ids: list[int] = Field(default_factory=list, max_length=50)
+    agent_ids: list[str] = Field(default_factory=list, max_length=50)
+    node_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class TaskBranchOut(BaseModel):
+    group_id: str
+
+
+class TaskBranchProgress(BaseModel):
+    group_id: str | None = None
+    total: int = 0
+    completed: int = 0
+    status: str | None = None
+    result: str = ""
+
+
+@router.post(
+    "/im/discussions/{discussion_id}/tasks/{task_id}/branch",
+    summary="Continue a task in an independent group",
+    description="Current group members choose the new audience and excerpt. Retrying opens the existing session if the caller is a member.",
+    response_model=TaskBranchOut,
+)
+async def branch_task(
+    discussion_id: str,
+    task_id: str,
+    body: TaskBranchBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> TaskBranchOut:
+    group = await _bots(server).branch_task(
+        user,
+        discussion_id,
+        task_id,
+        title=body.title,
+        context=body.shared_context,
+        member_user_ids=body.member_user_ids,
+        agent_ids=body.agent_ids,
+        node_ids=body.node_ids,
+    )
+    return TaskBranchOut(group_id=group)
+
+
 class CollaborationTaskOut(BaseModel):
+    branch: TaskBranchProgress | None = None
     task_id: str
     recipient: str
     instruction: str
@@ -617,6 +672,10 @@ class AnswerQuery(BaseModel):
 
 
 class AnswerReply(BaseModel):
+    discussion_id: str
+    branch: TaskBranchProgress | None = None
+    bot_user_id: str | None = None
+    parent_task_id: str | None = None
     task_id: str
     answer_id: str
     quote: str
@@ -624,6 +683,22 @@ class AnswerReply(BaseModel):
     instruction: str
     status: str
     result: str
+
+
+@router.post(
+    "/im/contacts/{peer_id}/answer-replies",
+    summary="Read your follow-ups on a colleague's messages",
+    description="Returns only excerpts shared by the caller with individual executors for this contact.",
+    response_model=list[AnswerReply],
+)
+async def direct_replies(
+    peer_id: int,
+    body: AnswerQuery,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[AnswerReply]:
+    rows = await _discussions(server).direct_replies(user, peer_id, body.answer_ids)
+    return [AnswerReply.model_validate(row) for row in rows]
 
 
 @router.post(

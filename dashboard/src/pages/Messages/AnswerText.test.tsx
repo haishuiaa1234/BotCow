@@ -20,9 +20,18 @@ vi.mock("../../api/modules/im", () => ({
     startDiscussion: vi.fn(),
     answerReplies: vi.fn(),
     bots: vi.fn(),
+    contacts: vi.fn(),
+    branchTask: vi.fn(),
     dispatchCollaboration: vi.fn(),
   },
 }));
+vi.mock("../../hooks/useCurrentUser", () => ({
+  useCurrentUser: () => ({ id: 1 }),
+}));
+vi.mock("react-i18next", () => {
+  const t = (key: string) => key;
+  return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
+});
 vi.mock("../../components/Markdown/LazyMarkdown", () => ({
   default: ({ content }: { content: string }) => <p>{content}</p>,
 }));
@@ -103,6 +112,7 @@ beforeEach(() => {
         ...q,
         task_id: body.message_id!,
         recipient: body.bot_user_ids[0],
+        bot_user_id: body.bot_user_ids[0],
         status: "queued",
         result: "",
         instruction: body.text,
@@ -192,3 +202,63 @@ it("keeps the native context menu when the selection is empty or crosses answers
   expect(fireEvent.contextMenu(a)).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("continues a specific reply and confirms the audience and excerpt before creating a separate chat", async () => {
+  rows = [
+    {
+      task_id: "q",
+      answer_id: "a",
+      bot_user_id: "octop_agent_qa",
+      recipient: "QA",
+      quote: "three times",
+      instruction: "Why three?",
+      result: "Old reply",
+      status: "completed",
+    },
+  ];
+  vi.mocked(imApi.contacts).mockResolvedValue([
+    { user_id: 2, im_user_id: "octop_2", username: "sam", display_name: "Sam" },
+  ]);
+  vi.mocked(imApi.branchTask).mockResolvedValue({ group_id: "new-group" });
+  view();
+  await screen.findByText("Old reply");
+  fireEvent.click(screen.getByRole("button", { name: "answerAsk.continue" }));
+  const editor = screen.getByRole("textbox", { name: "answerAsk.continue" });
+  fireEvent.change(editor, { target: { value: "And with timeouts?" } });
+  fireEvent.keyDown(editor, { key: "Enter" });
+  await waitFor(() =>
+    expect(imApi.dispatchCollaboration).toHaveBeenCalledWith(
+      "d",
+      expect.objectContaining({
+        text: "And with timeouts?",
+        bot_user_ids: ["octop_agent_qa"],
+        answer_quote: expect.objectContaining({
+          parent_task_id: "q",
+          answer_id: "a",
+        }),
+      }),
+    ),
+  );
+  expect(imApi.startDiscussion).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "answerAsk.split" })[0],
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const excerpt = dialog.getByLabelText("answerAsk.handoffContext");
+  expect(excerpt).toHaveValue("three times");
+  fireEvent.change(excerpt, { target: { value: "Approved excerpt" } });
+  const ok = dialog.getByRole("button", { name: "OK" });
+  expect(ok).toBeDisabled();
+  fireEvent.click(await dialog.findByRole("checkbox", { name: /Sam/ }));
+  fireEvent.click(ok);
+  expect(
+    await screen.findByRole("link", { name: "answerAsk.openSession" }),
+  ).toHaveAttribute("href", expect.stringContaining("group%3Anew-group"));
+  expect(imApi.branchTask).toHaveBeenCalledWith("d", "q", {
+    title: "Why three?",
+    shared_context: "Approved excerpt",
+    member_user_ids: [2],
+    agent_ids: [],
+    node_ids: [],
+  });
+}, 15000);

@@ -22,6 +22,12 @@ async def test_api_docs_endpoint(tmp_octop_home: Path) -> None:
             assert "/api/openapi.json" in r.text
             spec = c.get("/api/openapi.json")
             assert spec.status_code == 200
+            branch = spec.json()["paths"][
+                "/api/im/discussions/{discussion_id}/tasks/{task_id}/branch"
+            ]["post"]
+            assert branch["summary"] and branch["requestBody"]["content"]["application/json"][
+                "schema"
+            ]["$ref"].endswith("/TaskBranchBody")
             replies = spec.json()["paths"]["/api/im/discussions/{discussion_id}/answer-replies"][
                 "post"
             ]

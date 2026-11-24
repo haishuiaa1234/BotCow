@@ -17,6 +17,7 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { publicUrl } from "../../utils/publicUrl";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 
+import TaskConversation from "./TaskConversation";
 import styles from "./index.module.less";
 
 export default function CollaborationProgress({
@@ -31,6 +32,7 @@ export default function CollaborationProgress({
   const [snapshot, setSnapshot] = useState<Awaited<
     ReturnType<typeof imApi.collaborationTasks>
   > | null>(null);
+  const [room, setRoom] = useState(discussionId);
   const [failed, setFailed] = useState(false);
 
   const [page, setPage] = useState(1);
@@ -50,6 +52,7 @@ export default function CollaborationProgress({
           setFailed(false);
           return;
         }
+        setRoom(id);
         const rows = await imApi.collaborationTasks(
           id,
           10,
@@ -166,6 +169,7 @@ export default function CollaborationProgress({
                       {task.result}
                     </Typography.Paragraph>
                   )}
+                  {room && <TaskConversation discussionId={room} task={task} />}
                 </div>
               </List.Item>
             )}

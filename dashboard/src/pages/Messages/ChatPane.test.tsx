@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   discussionByGroup: vi.fn(),
   startDiscussion: vi.fn(),
   answerReplies: vi.fn(),
+  directReplies: vi.fn(),
   transcript: vi.fn(),
   ask: vi.fn(),
   groupArtifact: vi.fn(),
@@ -99,10 +100,57 @@ describe("ChatPane transcript link", () => {
     sdk.getGroupMemberList.mockResolvedValue({ data: [] });
     api.discussionByGroup.mockResolvedValue({
       discussion_id: "d1",
+      kind: "chat",
       title: "Export CSV",
     });
   });
 
+  it("anchors a contact follow-up in the private chat", async () => {
+    sdk.getAdvancedHistoryMessageList.mockResolvedValue({
+      data: {
+        messageList: [
+          {
+            ...kickoff,
+            sendID: "octop_8",
+            clientMsgID: "dm1",
+            textElem: { content: "Login fails on Wi-Fi" },
+          },
+        ],
+        isEnd: true,
+      },
+    });
+    api.directReplies.mockResolvedValue([
+      {
+        task_id: "q",
+        discussion_id: "private-room",
+        answer_id: "dm1",
+        quote: "Wi-Fi",
+        instruction: "Why?",
+        result: "Check DNS",
+        recipient: "QA",
+        status: "completed",
+      },
+    ]);
+    render(
+      <ChatPane
+        conversation={{
+          ...conversation,
+          conversationID: "si_2_8",
+          conversationType: 1,
+          userID: "octop_8",
+          groupID: "",
+        }}
+        selfID="octop_2"
+      />,
+    );
+    expect(await screen.findByText("Check DNS")).toBeVisible();
+    expect(api.directReplies).toHaveBeenCalledWith(
+      "8",
+      ["dm1"],
+      expect.any(AbortSignal),
+    );
+    expect(api.ask).not.toHaveBeenCalled();
+  });
   it("opens the conversation beside the chat from the kickoff link", async () => {
     render(<ChatPane conversation={conversation} selfID="octop_2" />);
 

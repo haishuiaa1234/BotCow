@@ -423,6 +423,14 @@
     "IM_CONTEXT_SUMMARY_FAILED": "消息已发送，但上下文摘要生成失败，任务未派发。请重新点名后重试。"
   },
   "answerAsk": {
+    "sharedDirect": "只向这位执行者发送选段和问题。",
+    "continue": "继续追问",
+    "split": "转为独立会话",
+    "openSession": "打开独立会话",
+    "separateSession": "已转为独立会话",
+    "sessionName": "会话名称",
+    "handoffContext": "带入新会话的内容",
+    "audienceHint": "所选成员将看到以上名称和内容。你可以编辑或清空引用。",
     "title": "就选中内容提问",
     "ask": "问{name}",
     "question": "针对这段话，你想问什么？",

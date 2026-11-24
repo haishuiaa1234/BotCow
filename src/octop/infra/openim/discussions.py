@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
 from octop.i18n import tr
 from octop.infra.codex_hub.mentions import read_thread
@@ -24,6 +25,7 @@ from octop.infra.db.repos.im_discussions import ImDiscussionRow
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.threads import ThreadRegistry
+from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.service import (
     GROUP_NAME_LIMIT,
     INTRO_LIMIT,
@@ -37,7 +39,17 @@ from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
-Kind = Literal["chat", "chat_collaboration", "codex", "codex_collaboration"]
+COLLABORATION_KINDS = {
+    "codex_collaboration",
+    "chat_collaboration",
+    "task_collaboration",
+    "direct_collaboration",
+}
+
+Kind = Literal["chat", "chat_collaboration", "codex", "codex_collaboration", "direct_collaboration"]
+_room_locks: WeakValueDictionary[tuple[OpenIMClient, str, str], asyncio.Lock] = (
+    WeakValueDictionary()
+)
 SOURCE_TURNS = 6
 SOURCE_CHARS = 8000
 
@@ -91,8 +103,38 @@ class DiscussionService:
         """Create the conversation's group, or add people to the existing one."""
         others = [uid for uid in dict.fromkeys(member_user_ids) if uid != user.id]
         bot_ids = bot_im_ids or []
+        if kind == "direct_collaboration":
+            if (
+                not thread_id.isascii()
+                or not thread_id.isdecimal()
+                or len(thread_id) > 18
+                or others
+                or len(bot_ids) != 1
+            ):
+                raise OctopError(
+                    ErrorCode.IM_GROUP_INVALID, "Choose one executor for this private excerpt"
+                )
+            thread_id = f"{user.id}/{int(thread_id)}/{bot_ids[0]}"
         if not others and not bot_ids:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "pick at least one other member")
+        lock = _room_locks.setdefault((self._im.client, kind, thread_id), asyncio.Lock())
+        async with lock:
+            return await self._open_or_invite(
+                user, kind, thread_id, others, bot_ids, agent_id, node_id, title, locale
+            )
+
+    async def _open_or_invite(
+        self,
+        user: User,
+        kind: Kind,
+        thread_id: str,
+        others: list[int],
+        bot_ids: list[str],
+        agent_id: str | None,
+        node_id: str | None,
+        title: str,
+        locale: str,
+    ) -> dict[str, Any]:
         row = await asyncio.to_thread(self._repo.find, kind, thread_id)
         if row is not None:
             if not (await self._may_manage(user, row) or await self._is_member(user, row)):
@@ -136,7 +178,7 @@ class DiscussionService:
             name if req else title or name or tr("im.untitled_conversation", locale),
             GROUP_NAME_LIMIT,
         )
-        if kind in ("codex_collaboration", "chat_collaboration"):
+        if kind in COLLABORATION_KINDS:
             name = tr(
                 "im.codex_collaboration"
                 if kind == "codex_collaboration"
@@ -185,7 +227,7 @@ class DiscussionService:
     ) -> ImDiscussionRow:
         """Authorize the sender and all selected recipients before dispatch."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
-        if row is None or row.kind not in ("codex_collaboration", "chat_collaboration"):
+        if row is None or row.kind not in COLLABORATION_KINDS:
             raise OctopError(ErrorCode.NOT_FOUND, "collaboration not found")
         sender = im_user_id(user.id)
         required = set(recipients) | {sender}
@@ -202,7 +244,23 @@ class DiscussionService:
             self._repo.list_tasks, discussion_id, limit, offset
         )
         self._apply_task_progress(rows)
+        await self._branch_updates(user, rows)
         return total, completed, rows
+
+    async def direct_replies(
+        self, user: User, peer_id: int, answer_ids: list[str]
+    ) -> list[dict[str, object]]:
+        rooms = await asyncio.to_thread(self._repo.direct_rooms, user.id, peer_id)
+        rows = []
+        for room in rooms:
+            matches = await asyncio.to_thread(
+                self._repo.answer_questions, room.discussion_id, "thread", answer_ids
+            )
+            if matches and await self._is_member(user, room):
+                rows.extend(matches)
+        self._apply_task_progress(rows)
+        await self._branch_updates(user, rows)
+        return rows
 
     async def answer_questions(
         self, user: User, discussion_id: str, origin: str, answer_ids: list[str]
@@ -212,7 +270,29 @@ class DiscussionService:
             self._repo.answer_questions, discussion_id, origin, answer_ids
         )
         self._apply_task_progress(rows)
+        await self._branch_updates(user, rows)
         return rows
+
+    async def _branch_updates(self, user: User, rows: list[dict[str, object]]) -> None:
+        for row in rows:
+            group = row.pop("branch_group", None)
+            if not group:
+                continue
+            uid = im_user_id(user.id)
+            row["branch"] = {}
+            if uid not in await self._im.client.group_member_ids(str(group), [uid]):
+                continue
+            total, completed, latest = await asyncio.to_thread(
+                self._repo.list_tasks, str(group), 1, 0
+            )
+            self._apply_task_progress(latest)
+            row["branch"] = {
+                "group_id": group,
+                "total": total,
+                "completed": completed,
+                "status": latest[0]["status"] if latest else None,
+                "result": latest[0]["result"] if latest else "",
+            }
 
     @staticmethod
     def _apply_task_progress(rows: list[dict[str, object]]) -> None:
@@ -280,11 +360,7 @@ class DiscussionService:
     async def require_reader(self, user: User, discussion_id: str) -> ImDiscussionRow:
         """The discussion, if the caller may read its conversation."""
         row = await asyncio.to_thread(self._repo.get, discussion_id)
-        if (
-            row is None
-            or row.kind in ("codex_collaboration", "chat_collaboration")
-            or not await self._may_open(user, row)
-        ):
+        if row is None or row.kind not in ("chat", "codex") or not await self._may_open(user, row):
             raise OctopError(ErrorCode.NOT_FOUND, "discussion not found")
         return row
 
@@ -308,6 +384,8 @@ class DiscussionService:
 
         Returns the conversation's own title, if it has one.
         """
+        if kind == "direct_collaboration":
+            return ""
         if kind in ("chat", "chat_collaboration"):
             thread = await asyncio.to_thread(self._threads.get_thread, thread_id)
             if thread is None or thread.agent_id != agent_id or thread.user_id != user.id:
@@ -336,12 +414,15 @@ class DiscussionService:
             "kind": row.kind,
             "agent_id": row.agent_id,
             "node_id": row.node_id,
-            "thread_id": row.thread_id,
+            "thread_id": row.discussion_id if row.kind == "direct_collaboration" else row.thread_id,
             "group_id": row.group_id,
             "conversation_id": f"sg_{row.group_id}",
             "title": row.title,
             "owner_user_id": row.owner_user_id,
             "is_owner": row.owner_user_id == user.id,
+            "shared_context": await asyncio.to_thread(self._repo.branch_context, row.thread_id)
+            if row.kind == "task_collaboration"
+            else "",
         }
 
 

@@ -14,7 +14,12 @@ import {
 } from "../../api/modules/im";
 
 export interface AnswerSurface {
-  kind: "codex_collaboration" | "chat_collaboration";
+  kind:
+    | "codex_collaboration"
+    | "chat_collaboration"
+    | "task_collaboration"
+    | "direct_collaboration";
+  memberIds?: string[];
   threadId: string;
   agentId?: string;
   nodeId?: string;
@@ -30,12 +35,22 @@ export interface AnswerTarget {
 }
 interface AnswerActions {
   replies: AnswerReply[];
+  discussionId?: string;
+  memberIds?: string[];
+  direct: boolean;
+  refresh: () => void;
+  continueReply: (
+    row: AnswerReply,
+    text: string,
+    requestId: string,
+  ) => Promise<void>;
   ask: (
     id: string,
     quote: string,
     target: AnswerTarget,
     question: string,
     requestId: string,
+    parentId?: string,
   ) => Promise<void>;
 }
 
@@ -92,6 +107,7 @@ function BoundQuestions({
   const [createdId, setCreatedId] = useState<string>();
   const [replies, setReplies] = useState<AnswerReply[]>([]);
   const [revision, setRevision] = useState(0);
+  const direct = kind === "direct_collaboration" && !discussionId;
   const knownRoom = discussionId || createdId;
   const idsKey = JSON.stringify([...new Set(ids.filter(Boolean))].sort());
   // Serialize room creation/invitations when two questions are sent before the first returns.
@@ -104,26 +120,35 @@ function BoundQuestions({
     async function refresh() {
       try {
         let room = knownRoom;
-        if (!room) {
+        if (!room && !direct && kind !== "task_collaboration") {
           const found = await imApi.findDiscussion(kind, threadId);
           room = found?.discussion_id;
         }
-        if (!room || controller.signal.aborted) return;
+        if ((!room && !direct) || controller.signal.aborted) return;
+        if (room) setCreatedId(room);
         const rows: AnswerReply[] = [];
         for (let i = 0; i < ids.length; i += 100) {
           rows.push(
-            ...(await imApi.answerReplies(
-              room,
-              origin,
-              ids.slice(i, i + 100),
-              controller.signal,
-            )),
+            ...(direct
+              ? await imApi.directReplies(
+                  threadId,
+                  ids.slice(i, i + 100),
+                  controller.signal,
+                )
+              : await imApi.answerReplies(
+                  room!,
+                  origin,
+                  ids.slice(i, i + 100),
+                  controller.signal,
+                )),
           );
         }
         if (controller.signal.aborted) return;
         setReplies(rows);
         if (rows.some((r) => pending.has(r.status)))
           timer = setTimeout(refresh, 1500);
+        else if (rows.some((r) => r.branch?.group_id))
+          timer = setTimeout(refresh, 5000);
       } catch {
         if (!controller.signal.aborted) timer = setTimeout(refresh, 5000);
       }
@@ -136,7 +161,7 @@ function BoundQuestions({
       clearTimeout(timer);
       window.removeEventListener("focus", revisit);
     };
-  }, [kind, threadId, origin, knownRoom, idsKey, revision]);
+  }, [kind, threadId, origin, knownRoom, idsKey, revision, direct]);
 
   async function ask(
     answerId: string,
@@ -144,7 +169,26 @@ function BoundQuestions({
     target: AnswerTarget,
     question: string,
     requestId: string,
+    parentId?: string,
   ) {
+    if (
+      kind === "task_collaboration" ||
+      (kind === "direct_collaboration" && discussionId)
+    ) {
+      if (!discussionId || !surface.memberIds?.includes(target.imId))
+        throw new Error(t("messages.sendFailed"));
+      await sendQuestion(
+        discussionId,
+        answerId,
+        quote,
+        target.imId,
+        target.name,
+        question,
+        requestId,
+        parentId,
+      );
+      return;
+    }
     const invite = invitations.current.then(() =>
       imApi.startDiscussion({
         kind,
@@ -160,12 +204,58 @@ function BoundQuestions({
     const room = await invite;
     if (discussionId && discussionId !== room.discussion_id)
       throw new Error(t("messages.sendFailed"));
-    setCreatedId(room.discussion_id);
-    const receipt = await imApi.dispatchCollaboration(room.discussion_id, {
+    if (!direct) setCreatedId(room.discussion_id);
+    await sendQuestion(
+      room.discussion_id,
+      answerId,
+      quote,
+      target.imId,
+      target.name,
+      question,
+      requestId,
+      parentId,
+    );
+  }
+
+  async function continueReply(
+    row: AnswerReply,
+    question: string,
+    requestId: string,
+  ) {
+    const roomId = row.discussion_id || knownRoom;
+    if (!roomId || !row.bot_user_id) throw new Error(t("messages.sendFailed"));
+    await sendQuestion(
+      roomId,
+      row.answer_id,
+      row.quote,
+      row.bot_user_id,
+      row.recipient,
+      question,
+      requestId,
+      row.task_id,
+    );
+  }
+
+  async function sendQuestion(
+    roomId: string,
+    answerId: string,
+    quote: string,
+    botId: string,
+    name: string,
+    question: string,
+    requestId: string,
+    parentId?: string,
+  ) {
+    const receipt = await imApi.dispatchCollaboration(roomId, {
       message_id: requestId,
-      answer_quote: { answer_id: answerId, origin, quote },
+      answer_quote: {
+        answer_id: answerId,
+        origin,
+        quote,
+        parent_task_id: parentId,
+      },
       text: question,
-      bot_user_ids: [target.imId],
+      bot_user_ids: [botId],
       user_ids: [],
       context: [],
       include_source_context: false,
@@ -179,10 +269,13 @@ function BoundQuestions({
               ...current,
               {
                 task_id: task,
+                discussion_id: roomId,
                 answer_id: answerId,
                 quote,
+                bot_user_id: botId,
+                parent_task_id: parentId,
                 instruction: question,
-                recipient: target.name,
+                recipient: name,
                 status: "queued",
                 result: "",
               },
@@ -191,6 +284,18 @@ function BoundQuestions({
     setRevision((v) => v + 1);
   }
   return (
-    <Context.Provider value={{ replies, ask }}>{children}</Context.Provider>
+    <Context.Provider
+      value={{
+        replies,
+        ask,
+        discussionId: knownRoom,
+        direct,
+        memberIds: surface.memberIds,
+        refresh: () => setRevision((v) => v + 1),
+        continueReply,
+      }}
+    >
+      {children}
+    </Context.Provider>
   );
 }

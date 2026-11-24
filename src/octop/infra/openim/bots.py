@@ -52,7 +52,7 @@ from octop.infra.gateway.ws import WS_CHANNEL_ID
 from octop.infra.history.projection import TurnHistoryTracker
 from octop.infra.openim.artifacts import MAX_ARTIFACT_BYTES, GroupArtifact, GroupArtifacts
 from octop.infra.openim.client import OpenIMClient
-from octop.infra.openim.discussions import DiscussionService
+from octop.infra.openim.discussions import COLLABORATION_KINDS, DiscussionService
 from octop.infra.openim.documents import (
     Document,
     Selection,
@@ -71,7 +71,7 @@ from octop.infra.openim.task_progress import (
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.llm_text import strip_thinking
-from octop.infra.utils.ulid import new_short_id
+from octop.infra.utils.ulid import new_short_id, new_ulid
 
 if TYPE_CHECKING:
     from octop.infra.agents.manager import AgentManager
@@ -476,6 +476,69 @@ class GroupBotService:
             raise OctopError(ErrorCode.NOT_FOUND, "Machine offline")
         return await self._relay.workspaces.roots(self._relay, node_id)
 
+    async def branch_task(
+        self,
+        user: User,
+        discussion_id: str,
+        task_id: str,
+        *,
+        title: str,
+        context: str,
+        member_user_ids: list[int],
+        agent_ids: list[str],
+        node_ids: list[str],
+    ) -> str:
+        discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
+        await discussions.collaboration_dispatch(user, discussion_id, [])
+        repo = self._services.im_discussion_repo
+        if not await asyncio.to_thread(repo.task_exists, discussion_id, task_id):
+            raise OctopError(ErrorCode.NOT_FOUND, "task not found")
+        existing = await asyncio.to_thread(repo.find, "task_collaboration", task_id)
+        if existing:
+            await discussions.collaboration_dispatch(user, existing.discussion_id, [])
+            return existing.group_id
+        bots = await self.resolve(user, agent_ids, node_ids, collaboration=True)
+        people = sorted(set(member_user_ids) - {user.id})
+        if not title.strip() or not (people or bots):
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "Name the session and select participants")
+        owner, *members = await self._im.ensure_users([user.id, *people])
+        members.extend(await self.register(bots))
+        audience = json.dumps(sorted(set(members)))
+        reservation = await asyncio.to_thread(
+            repo.reserve_branch, task_id, new_ulid(), user.id, title.strip(), context, audience
+        )
+        if (
+            reservation["owner_user_id"] != user.id
+            or reservation["audience"] != audience
+            or reservation["shared_context"] != context
+            or reservation["title"] != title.strip()
+        ):
+            raise OctopError(
+                ErrorCode.IM_GROUP_INVALID, "A different handoff already exists for this task"
+            )
+        group = str(reservation["group_id"])
+        # A retry after remote creation uses the reserved group and original audience.
+        try:
+            created = await self._im.client.create_group(
+                owner_user_id=owner,
+                member_user_ids=members,
+                group_id=group,
+                name=title.strip(),
+                ex=json.dumps({"kind": "task_collaboration"}),
+            )
+        except OctopError:
+            initial_members = {owner, *members}
+            if initial_members != await self._im.client.group_member_ids(
+                group, sorted(initial_members)
+            ):
+                raise
+        else:
+            if created.get("groupID") != group:
+                raise OctopError(ErrorCode.IM_GROUP_INVALID, "Unexpected task group identifier")
+        await self.bind(user, group, bots)
+        await asyncio.to_thread(repo.finish_branch, task_id)
+        return group
+
     async def dispatch_collaboration(
         self,
         user: User,
@@ -498,7 +561,11 @@ class GroupBotService:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "invalid collaboration recipients")
         discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
         room = await discussions.collaboration_dispatch(user, discussion_id, people + bots)
-        if room.kind == "chat_collaboration" and (not answer_quote or include_source):
+        if room.kind == "task_collaboration" and include_source:
+            raise OctopError(ErrorCode.IM_GROUP_INVALID, "No source transcript in task sessions")
+        if room.kind in ("chat_collaboration", "direct_collaboration") and (
+            not answer_quote or include_source
+        ):
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "Expected an answer question")
         if answer_quote:
             if (
@@ -518,6 +585,29 @@ class GroupBotService:
                 agent = await asyncio.to_thread(self._agents.get_row, target[1])
                 if agent is None or agent_kind(agent) == "team":
                     raise OctopError(ErrorCode.IM_GROUP_INVALID, "Expected an expert")
+            if answer_quote.parent_task_id:
+                history = await asyncio.to_thread(
+                    self._services.im_discussion_repo.answer_history,
+                    discussion_id,
+                    answer_quote.origin,
+                    answer_quote.answer_id,
+                    answer_quote.quote,
+                    bots[0],
+                    answer_quote.parent_task_id,
+                )
+                if not history or (
+                    history[-1]["status"] == "queued" and answer_quote.parent_task_id in live_tasks
+                ):
+                    raise OctopError(
+                        ErrorCode.IM_GROUP_INVALID,
+                        "No finished follow-up for this answer and executor",
+                    )
+                context = [
+                    str(turn[field])
+                    for turn in history
+                    for field in ("instruction", "result")
+                    if turn[field]
+                ]
         document = None
         if selection is not None:
             if len(bots) != 1 or people:
@@ -637,10 +727,7 @@ class GroupBotService:
             )
 
         discussion = await asyncio.to_thread(self._services.im_discussion_repo.by_group, group_id)
-        collaboration = discussion is not None and discussion.kind in (
-            "codex_collaboration",
-            "chat_collaboration",
-        )
+        collaboration = discussion is not None and discussion.kind in COLLABORATION_KINDS
         if acknowledge and not collaboration:
             await post(tr("im.bot_working", locale))
 
@@ -661,6 +748,9 @@ class GroupBotService:
                 answer_origin=answer_quote.origin if answer_quote else None,
                 answer_id=answer_quote.answer_id if answer_quote else "",
                 quote=answer_quote.quote if answer_quote else "",
+                parent_task_id=answer_quote.parent_task_id if answer_quote else None,
+                asker_id=user.id if answer_quote else None,
+                bot_id=bot_id,
             )
             if not created:
                 return asyncio.create_task(asyncio.sleep(0))
@@ -718,6 +808,21 @@ class GroupBotService:
                         locale,
                     )
                     resume_key = binding[0] if binding else None
+                    if answer_quote and answer_quote.parent_task_id and kind == "agent":
+                        resume_key = await asyncio.to_thread(
+                            repo.take_answer_session, answer_quote.parent_task_id, user.id
+                        )
+                        if resume_key:
+                            question = replace(question, context=[])
+                    if (
+                        discussion
+                        and discussion.kind == "task_collaboration"
+                        and not resume_key
+                        and not answer_quote
+                    ):
+                        shared = await asyncio.to_thread(repo.branch_context, discussion.thread_id)
+                        if shared:
+                            question = replace(question, source=shared)
                     if cloud is not None:
                         if collaboration and isinstance(meta.get("added_by"), int):
                             answer = await self._answer_cloud(
@@ -754,6 +859,10 @@ class GroupBotService:
                             or answer_quote is not None,
                             cwd=selection.cwd if selection else None,
                             review_document=selection is not None or answer_quote is not None,
+                        )
+                    if answer_quote and task_id and answer.session_key:
+                        await asyncio.to_thread(
+                            repo.save_answer_session, task_id, answer.session_key
                         )
                     if expert and discussion and not binding and answer.session_key:
                         await asyncio.to_thread(

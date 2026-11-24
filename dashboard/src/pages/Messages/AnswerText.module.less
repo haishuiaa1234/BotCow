@@ -79,6 +79,9 @@
 .recipient {
   color: var(--reply-accent);
 }
+.reply[data-continuation] {
+  margin-inline-start: 12px;
+}
 .reply + .reply {
   margin-top: 6px;
 }
@@ -97,4 +100,20 @@
 ::highlight(octop-answer-quote) {
   background-color: Highlight;
   color: HighlightText;
+}
+
+.replyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  button {
+    font-size: inherit;
+  }
+}
+.continueForm {
+  flex: 1 0 100%;
+  textarea {
+    font-size: inherit;
+  }
 }

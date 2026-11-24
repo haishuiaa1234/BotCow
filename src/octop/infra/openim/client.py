@@ -73,6 +73,7 @@ class OpenIMClient:
         owner_user_id: str,
         member_user_ids: list[str],
         name: str,
+        group_id: str | None = None,
         introduction: str = "",
         ex: str = "",
     ) -> dict[str, Any]:
@@ -83,6 +84,7 @@ class OpenIMClient:
                 "memberUserIDs": member_user_ids,
                 "adminUserIDs": [],
                 "groupInfo": {
+                    **({"groupID": group_id} if group_id else {}),
                     "groupName": name,
                     "introduction": introduction,
                     "ex": ex,

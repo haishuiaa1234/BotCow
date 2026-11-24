@@ -119,6 +119,9 @@ class ImDiscussionRepo:
         answer_origin: str | None = None,
         answer_id: str = "",
         quote: str = "",
+        parent_task_id: str | None = None,
+        bot_id: str = "",
+        asker_id: int | None = None,
     ) -> bool:
         with self._db.transaction() as conn:
             inserted = conn.execute(
@@ -134,7 +137,102 @@ class ImDiscussionRepo:
                     "INSERT INTO im_answer_questions (task_id, origin, answer_id, quote) VALUES (?, ?, ?, ?)",
                     (task_id, answer_origin, answer_id, quote),
                 )
+                if asker_id is not None:
+                    conn.execute(
+                        "INSERT INTO im_answer_turns (task_id, parent_task_id, bot_user_id, asker_id) VALUES (?, ?, ?, ?)",
+                        (task_id, parent_task_id, bot_id, asker_id),
+                    )
             return True
+
+    def direct_rooms(self, owner_id: int, peer_id: int) -> list[ImDiscussionRow]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM im_discussions WHERE owner_user_id=? AND kind='direct_collaboration' AND thread_id LIKE ?",
+                (owner_id, f"{owner_id}/{peer_id}/%"),
+            ).fetchall()
+        return [ImDiscussionRow.from_row(row) for row in rows]
+
+    def answer_history(
+        self, discussion_id: str, origin: str, answer_id: str, quote: str, bot_id: str, parent: str
+    ) -> list[dict[str, object]]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "WITH RECURSIVE history(task_id, parent_id, instruction, result, status, depth) AS ("
+                "SELECT t.task_id, a.parent_task_id, t.instruction, t.result, t.status, 1 "
+                "FROM im_collaboration_tasks t JOIN im_answer_questions q ON q.task_id=t.task_id "
+                "LEFT JOIN im_answer_turns a ON a.task_id=t.task_id WHERE t.task_id=? AND t.discussion_id=? "
+                "AND q.origin=? AND q.answer_id=? AND q.quote=? AND (a.bot_user_id=? OR a.bot_user_id IS NULL) UNION ALL "
+                "SELECT t.task_id, a.parent_task_id, t.instruction, t.result, t.status, h.depth+1 FROM history h "
+                "JOIN im_collaboration_tasks t ON t.task_id=h.parent_id LEFT JOIN im_answer_turns a ON a.task_id=t.task_id "
+                "WHERE h.depth<15) SELECT instruction, result, status FROM history ORDER BY depth DESC",
+                (parent, discussion_id, origin, answer_id, quote, bot_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def take_answer_session(self, task_id: str, asker_id: int) -> str | None:
+        # Only one child can append to this native history. Forks replay the selected exchanges.
+        with self._db.transaction() as conn:
+            row = conn.execute(
+                "SELECT session_key FROM im_answer_turns WHERE task_id=? AND asker_id=?",
+                (task_id, asker_id),
+            ).fetchone()
+            if (
+                row
+                and row["session_key"]
+                and conn.execute(
+                    "UPDATE im_answer_turns SET session_key=NULL WHERE task_id=? AND session_key=?",
+                    (task_id, row["session_key"]),
+                ).rowcount
+            ):
+                return str(row["session_key"])
+        return None
+
+    def save_answer_session(self, task_id: str, session_key: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE im_answer_turns SET session_key=? WHERE task_id=?", (session_key, task_id)
+            )
+
+    def task_exists(self, discussion_id: str, task_id: str) -> bool:
+        with self._db.read() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM im_collaboration_tasks WHERE discussion_id=? AND task_id=?",
+                    (discussion_id, task_id),
+                ).fetchone()
+                is not None
+            )
+
+    def reserve_branch(
+        self, task_id: str, group_id: str, owner_id: int, title: str, context: str, audience: str
+    ) -> dict[str, object]:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO im_task_branches (task_id, group_id, owner_user_id, title, shared_context, audience) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (task_id) DO NOTHING",
+                (task_id, group_id, owner_id, title, context, audience),
+            )
+            row = conn.execute(
+                "SELECT * FROM im_task_branches WHERE task_id=?", (task_id,)
+            ).fetchone()
+            assert row is not None
+            return dict(row)
+
+    def branch_context(self, task_id: str) -> str:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT shared_context FROM im_task_branches WHERE task_id=?", (task_id,)
+            ).fetchone()
+        return str(row["shared_context"]) if row else ""
+
+    def finish_branch(self, task_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO im_discussions (discussion_id, kind, thread_id, group_id, owner_user_id, title, created_at) "
+                "SELECT group_id, 'task_collaboration', task_id, group_id, owner_user_id, title, ? "
+                "FROM im_task_branches WHERE task_id=? ON CONFLICT (kind,thread_id) DO NOTHING",
+                (now_ts(), task_id),
+            )
 
     def answer_questions(
         self, discussion_id: str, origin: str, answer_ids: list[str]
@@ -144,8 +242,10 @@ class ImDiscussionRepo:
         marks = ", ".join("?" for _ in answer_ids)
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT t.task_id, t.recipient, t.instruction, t.result, t.status, q.answer_id, q.quote "
+                "SELECT t.discussion_id, t.task_id, t.recipient, t.instruction, t.result, t.status, q.answer_id, q.quote, a.bot_user_id, a.parent_task_id, b.group_id AS branch_group "
                 "FROM im_answer_questions q JOIN im_collaboration_tasks t ON t.task_id = q.task_id "
+                "LEFT JOIN im_answer_turns a ON a.task_id=t.task_id LEFT JOIN im_discussions b "
+                "ON b.kind='task_collaboration' AND b.thread_id=t.task_id "
                 f"WHERE t.discussion_id = ? AND q.origin = ? AND q.answer_id IN ({marks}) ORDER BY t.id",
                 (discussion_id, origin, *answer_ids),
             ).fetchall()
@@ -186,7 +286,8 @@ class ImDiscussionRepo:
                 return int(counts["total"]), int(counts["completed"]), []
             rows = conn.execute(
                 "SELECT task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, steps_done, steps_total, execution "
-                "FROM im_collaboration_tasks WHERE discussion_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                ", (SELECT group_id FROM im_discussions b WHERE b.kind='task_collaboration' AND b.thread_id=t.task_id) AS branch_group "
+                "FROM im_collaboration_tasks t WHERE discussion_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
                 (discussion_id, limit, offset),
             ).fetchall()
         tasks = [

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 class AnswerQuote(BaseModel):
     origin: Literal["thread", "group"]
     answer_id: str = Field(min_length=1, max_length=256)
+    parent_task_id: str | None = Field(default=None, min_length=1, max_length=128)
     quote: str = Field(min_length=1, max_length=8000)
 
 

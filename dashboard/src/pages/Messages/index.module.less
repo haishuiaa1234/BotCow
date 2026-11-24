@@ -517,3 +517,17 @@
   color: var(--fn-text-secondary);
   font-size: 12px;
 }
+
+.sharedExcerpt {
+  width: 100%;
+  font-size: 13px;
+  summary {
+    cursor: pointer;
+  }
+  p {
+    max-height: 24vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}

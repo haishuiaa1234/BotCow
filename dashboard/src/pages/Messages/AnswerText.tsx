@@ -7,14 +7,25 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Button, Input, Spin, Typography } from "antd";
+import { Button, Input, Select, Spin, Typography } from "antd";
 import { useTranslation } from "react-i18next";
-import { imApi, type ImBotCandidates } from "../../api/modules/im";
+import {
+  imApi,
+  type AnswerReply,
+  type ImBotCandidates,
+} from "../../api/modules/im";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { apiErrorMessage } from "../../utils/apiError";
 import { isImeComposing } from "../../utils/ime";
 import { type AnswerTarget, useAnswerQuestions } from "./AnswerQuestions";
+import TaskConversation from "./TaskConversation";
 import styles from "./AnswerText.module.less";
+
+function questionId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
 
 interface SelectionMenu {
   quote: string;
@@ -38,6 +49,28 @@ export default function AnswerText({
       {children}
     </SelectableAnswer>
   );
+}
+
+function orderedReplies(rows: AnswerReply[]) {
+  const ids = new Set(rows.map((row) => row.task_id));
+  const children = new Map<string, AnswerReply[]>();
+  for (const row of rows) {
+    const parent =
+      row.parent_task_id && ids.has(row.parent_task_id)
+        ? row.parent_task_id
+        : "";
+    const siblings = children.get(parent) ?? [];
+    siblings.push(row);
+    children.set(parent, siblings);
+  }
+  const stack = [...(children.get("") ?? [])].reverse();
+  const ordered: AnswerReply[] = [];
+  while (stack.length) {
+    const row = stack.pop()!;
+    ordered.push(row);
+    stack.push(...[...(children.get(row.task_id) ?? [])].reverse());
+  }
+  return ordered;
 }
 
 function SelectableAnswer({
@@ -72,7 +105,19 @@ function SelectableAnswer({
     imApi
       .bots(true)
       .then((data) => {
-        if (live) setBots(data);
+        if (live)
+          setBots(
+            actions.memberIds
+              ? {
+                  agents: data.agents.filter((a) =>
+                    actions.memberIds!.includes(a.im_user_id),
+                  ),
+                  codex: data.codex.filter((n) =>
+                    actions.memberIds!.includes(n.im_user_id),
+                  ),
+                }
+              : data,
+          );
       })
       .catch((e) => {
         if (live) setError(apiErrorMessage(e, t("messages.loadFailed"), t));
@@ -80,7 +125,7 @@ function SelectableAnswer({
     return () => {
       live = false;
     };
-  }, [menu, t]);
+  }, [menu, t, actions.memberIds]);
   useEffect(() => {
     if (!menu) return;
     function escape(e: KeyboardEvent) {
@@ -186,10 +231,7 @@ function SelectableAnswer({
         lastRequest.current?.question !== instruction ||
         lastRequest.current.target !== target.imId
       ) {
-        const key = Array.from(
-          crypto.getRandomValues(new Uint8Array(16)),
-          (byte) => byte.toString(16).padStart(2, "0"),
-        ).join("");
+        const key = questionId();
         lastRequest.current = {
           question: instruction,
           target: target.imId,
@@ -220,10 +262,17 @@ function SelectableAnswer({
           aria-label={t("answerAsk.replies")}
           aria-live="polite"
         >
-          {rows.map((row) => (
-            <div key={row.task_id} className={styles.reply}>
-              <strong className={styles.recipient}>{row.recipient}</strong>
-              <blockquote>{row.quote}</blockquote>
+          {orderedReplies(rows).map((row) => (
+            <div
+              key={row.task_id}
+              className={styles.reply}
+              data-continuation={row.parent_task_id ? true : undefined}
+            >
+              <strong className={styles.recipient}>
+                {row.parent_task_id && "↳ "}
+                {row.recipient}
+              </strong>
+              {!row.parent_task_id && <blockquote>{row.quote}</blockquote>}
               <p>{row.instruction}</p>
               {row.result && (
                 <Markdown className={styles.replyBody} content={row.result} />
@@ -233,6 +282,19 @@ function SelectableAnswer({
                   {t(`codexHub.collaboration.progress.${row.status}`)}
                 </Typography.Text>
               )}
+              <div className={styles.replyActions}>
+                {["completed", "needs_input", "interrupted", "failed"].includes(
+                  row.status,
+                ) && <ContinueAnswer row={row} />}
+                {(row.discussion_id || actions.discussionId) && (
+                  <TaskConversation
+                    discussionId={(row.discussion_id || actions.discussionId)!}
+                    task={row}
+                    quote={row.quote}
+                    onCreated={actions.refresh}
+                  />
+                )}
+              </div>
             </div>
           ))}
         </section>
@@ -287,7 +349,13 @@ function SelectableAnswer({
                   }}
                 />
                 <div className={styles.footer}>
-                  <small>{t("answerAsk.shared")}</small>
+                  <small>
+                    {t(
+                      actions.direct
+                        ? "answerAsk.sharedDirect"
+                        : "answerAsk.shared",
+                    )}
+                  </small>
                   <Button
                     size="small"
                     type="primary"
@@ -380,5 +448,135 @@ function SelectableAnswer({
           document.body,
         )}
     </>
+  );
+}
+
+function ContinueAnswer({ row }: { row: AnswerReply }) {
+  const { t } = useTranslation();
+  const actions = useAnswerQuestions()!;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [candidates, setCandidates] = useState<AnswerTarget[]>([]);
+  const [picked, setPicked] = useState<AnswerTarget>();
+  const edit = async () => {
+    setEditing(true);
+    if (row.bot_user_id) return;
+    try {
+      const bots = await imApi.bots(true);
+      setCandidates(
+        [
+          ...bots.agents
+            .filter((a) => a.kind !== "team")
+            .map((a) => ({
+              id: a.agent_id,
+              imId: a.im_user_id,
+              name: a.name,
+              machine: false,
+            })),
+          ...bots.codex
+            .filter((n) => n.online)
+            .map((n) => ({
+              id: n.node_id,
+              imId: n.im_user_id,
+              name: n.name,
+              machine: true,
+            })),
+        ].filter(
+          (candidate) =>
+            !actions.memberIds || actions.memberIds.includes(candidate.imId),
+        ),
+      );
+    } catch (e) {
+      setError(apiErrorMessage(e, t("messages.loadFailed"), t));
+    }
+  };
+  const request = useRef<{ text: string; id: string }>();
+  const sending = useRef(false);
+  async function send() {
+    const text = draft.trim();
+    if (!text || sending.current || (!row.bot_user_id && !picked)) return;
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    if (request.current?.text !== text)
+      request.current = { text, id: questionId() };
+    try {
+      if (picked && !row.bot_user_id)
+        await actions.ask(
+          row.answer_id,
+          row.quote,
+          picked,
+          text,
+          request.current.id,
+          row.task_id,
+        );
+      else await actions.continueReply(row, text, request.current.id);
+      request.current = undefined;
+      setDraft("");
+      setEditing(false);
+    } catch (e) {
+      setError(apiErrorMessage(e, t("messages.sendFailed"), t));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  if (!editing)
+    return (
+      <Button size="small" type="link" onClick={edit}>
+        {t("answerAsk.continue")}
+      </Button>
+    );
+  return (
+    <div className={styles.continueForm}>
+      {!row.bot_user_id && (
+        <Select
+          aria-label={t("markdown.recipient")}
+          placeholder={t("markdown.recipient")}
+          value={picked?.imId}
+          onChange={(id) => setPicked(candidates.find((c) => c.imId === id))}
+          options={candidates.map((c) => ({ value: c.imId, label: c.name }))}
+        />
+      )}
+      <Input.TextArea
+        autoFocus
+        aria-label={t("answerAsk.continue")}
+        value={draft}
+        maxLength={10000}
+        disabled={busy}
+        autoSize={{ minRows: 1, maxRows: 5 }}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
+            e.preventDefault();
+            void send();
+          }
+        }}
+      />
+      <Button
+        size="small"
+        type="primary"
+        onClick={send}
+        disabled={!draft.trim() || (!row.bot_user_id && !picked)}
+        loading={busy}
+      >
+        {t("messages.send")}
+      </Button>
+      <Button
+        size="small"
+        type="text"
+        onClick={() => setEditing(false)}
+        disabled={busy}
+      >
+        {t("common.cancel")}
+      </Button>
+      {error && (
+        <Typography.Text role="alert" type="danger">
+          {error}
+        </Typography.Text>
+      )}
+    </div>
   );
 }

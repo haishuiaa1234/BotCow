@@ -423,6 +423,14 @@
     "IM_CONTEXT_SUMMARY_FAILED": "The message was sent, but the context summary failed and the task was not dispatched. Mention the recipients again to retry."
   },
   "answerAsk": {
+    "sharedDirect": "Only the selected passage and question go to this executor.",
+    "continue": "Follow up",
+    "split": "Move to a separate chat",
+    "openSession": "Open separate chat",
+    "separateSession": "Moved to a separate chat",
+    "sessionName": "Chat name",
+    "handoffContext": "Context to share",
+    "audienceHint": "The selected participants will see this name and text. Edit or clear the excerpt before creating the chat.",
     "title": "Ask about selection",
     "ask": "Ask {name}",
     "question": "Ask about this passage…",

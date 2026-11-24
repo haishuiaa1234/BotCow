@@ -226,8 +226,12 @@ export default function ChatPane({
   );
   const everyone = t("messages.everyone");
   const explicitMentions =
-    collaboration || discussion?.kind === "codex_collaboration";
+    collaboration ||
+    discussion?.kind === "codex_collaboration" ||
+    discussion?.kind === "task_collaboration" ||
+    discussion?.kind === "direct_collaboration";
   const convId = conversation.conversationID;
+  const peer = !isGroup && /^octop_(\d+)$/.exec(conversation.userID)?.[1];
 
   const markRead = useCallback(() => imStore.markRead(convId), [convId]);
 
@@ -525,8 +529,7 @@ export default function ChatPane({
   const viewConversation =
     discussion &&
     !docked &&
-    discussion.kind !== "codex_collaboration" &&
-    discussion.kind !== "chat_collaboration"
+    (discussion.kind === "codex" || discussion.kind === "chat")
       ? () => setTranscriptOpen(true)
       : undefined;
   const showTranscript = !!discussion && transcriptOpen;
@@ -586,6 +589,13 @@ export default function ChatPane({
           <Text strong ellipsis className={styles.chatTitle}>
             {conversation.showName}
           </Text>
+          {discussion?.kind === "task_collaboration" &&
+            discussion.shared_context && (
+              <details className={styles.sharedExcerpt}>
+                <summary>{t("answerAsk.handoffContext")}</summary>
+                <p>{discussion.shared_context}</p>
+              </details>
+            )}
           {isGroup && members.length > 0 && (
             <Popover
               trigger="click"
@@ -879,19 +889,28 @@ export default function ChatPane({
         discussion &&
         discussion.group_id === conversation.groupID &&
         (discussion.kind === "codex_collaboration" ||
-          discussion.kind === "chat_collaboration")
+          discussion.kind === "chat_collaboration" ||
+          discussion.kind === "task_collaboration" ||
+          discussion.kind === "direct_collaboration")
           ? {
               kind: discussion.kind,
+              memberIds:
+                discussion.kind === "task_collaboration" ||
+                discussion.kind === "direct_collaboration"
+                  ? members.map((m) => m.userID)
+                  : undefined,
               threadId: discussion.thread_id,
               nodeId: discussion.node_id ?? undefined,
               agentId: discussion.agent_id ?? undefined,
               origin: "group",
               discussionId: discussion.discussion_id,
             }
+          : peer
+          ? { kind: "direct_collaboration", threadId: peer, origin: "thread" }
           : null
       }
       ids={messages
-        .filter((m) => botKind(m.sendID || ""))
+        .filter((m) => messageKind(m) === "text")
         .map((m) => m.clientMsgID)}
     >
       {pane}
@@ -1037,7 +1056,7 @@ function MessageRow({
             </Text>
           </a>
         ) : kind === "text" ? (
-          <AnswerText id={botKind(msg.sendID || "") ? msg.clientMsgID : ""}>
+          <AnswerText id={msg.clientMsgID}>
             {mentionSegments(
               messageText(msg),
               msg.atTextElem?.atUsersInfo,
