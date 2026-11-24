@@ -1,3 +1,5 @@
+@import "../../styles/followUpTypography.less";
+
 .popup {
   position: fixed;
   z-index: 1100;
@@ -42,6 +44,7 @@
   gap: 8px;
 }
 .replies {
+  .followUpTypography();
   --reply-accent: #715192;
   :global(html[data-theme="dark"]) & {
     --reply-accent: #ceafea;
@@ -50,12 +53,8 @@
   min-inline-size: 0;
   max-inline-size: 100%;
   margin-block: 8px 0;
-  font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
-  @media (max-width: 767px) {
-    font-size: 14px;
-  }
 }
 .reply {
   padding: 8px 12px;
@@ -64,12 +63,8 @@
   border-radius: 5px;
   color: var(--fn-text-primary);
   .replyBody {
-    font-size: inherit;
     line-height: inherit;
     overflow-x: auto;
-  }
-  .status {
-    font-size: inherit;
   }
   > p {
     width: fit-content;
@@ -114,15 +109,9 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px;
-  button {
-    font-size: inherit;
-  }
 }
 .continueForm {
   flex: 1 0 100%;
-  textarea {
-    font-size: inherit;
-  }
 }
 
 .reply:focus {

@@ -1,3 +1,5 @@
+@import "../../styles/followUpTypography.less";
+
 .columnHead {
   display: flex;
   align-items: center;
@@ -1579,6 +1581,7 @@
 }
 
 .expertQuestion {
+  .followUpTypography();
   --expert-accent: #715192;
   :global(html[data-theme="dark"]) & {
     --expert-accent: #ceafea;
@@ -1589,7 +1592,6 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--expert-accent) 8%, transparent);
   min-width: 0;
-  font-size: 13px;
 }
 .expertPrompt {
   width: fit-content;

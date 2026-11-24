@@ -5,11 +5,11 @@
   word-break: break-word;
   word-wrap: break-word;
   overflow-wrap: break-word;
-  font-size: 15px;
+  font-size: var(--markdown-font-size, 15px);
   color: var(--fn-text-primary);
 
   @media (max-width: 767px) {
-    font-size: 16px;
+    font-size: var(--markdown-font-size, 16px);
   }
 
   > :first-child {
@@ -216,7 +216,7 @@
   background: var(--fn-bg-secondary);
   border: 1px solid var(--fn-border-secondary);
   overflow-x: auto;
-  font-size: 13px;
+  font-size: var(--markdown-font-size, 13px);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
   code {
@@ -252,7 +252,7 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: var(--markdown-font-size, 13px);
 
     th,
     td {

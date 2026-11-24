@@ -286,7 +286,7 @@ function SelectableAnswer({
                 <Markdown className={styles.replyBody} content={row.result} />
               )}
               {row.status !== "completed" && (
-                <Typography.Text className={styles.status} type="secondary">
+                <Typography.Text type="secondary">
                   {t(`codexHub.collaboration.progress.${row.status}`)}
                 </Typography.Text>
               )}
