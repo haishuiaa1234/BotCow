@@ -324,12 +324,15 @@ class DiscussionService:
     async def collaboration_source(self, user: User, row: ImDiscussionRow) -> str:
         await self.require_source_access(user, row)
         assert row.node_id is not None
+        return await self.recent_codex_source(row.node_id, row.thread_id)
+
+    async def recent_codex_source(self, node_id: str, thread_id: str) -> str:
         try:
             page = await self._relay.call(
-                row.node_id,
+                node_id,
                 "thread/turns/list",
                 {
-                    "threadId": row.thread_id,
+                    "threadId": thread_id,
                     "limit": SOURCE_TURNS + 1,
                     "sortDirection": "desc",
                     "itemsView": "full",
@@ -339,7 +342,7 @@ class DiscussionService:
         except OctopError as exc:
             if exc.status != 502:
                 raise
-            _, turns = await read_thread(self._relay, row.node_id, row.thread_id)
+            _, turns = await read_thread(self._relay, node_id, thread_id)
         return _recent_source_text(turns)
 
     async def share_source_text(

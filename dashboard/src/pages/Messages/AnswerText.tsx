@@ -21,11 +21,7 @@ import { type AnswerTarget, useAnswerQuestions } from "./AnswerQuestions";
 import TaskConversation from "./TaskConversation";
 import styles from "./AnswerText.module.less";
 
-function questionId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
+import { questionId } from "../../utils/questionId";
 
 interface SelectionMenu {
   quote: string;

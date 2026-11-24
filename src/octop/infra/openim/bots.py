@@ -130,6 +130,7 @@ class GroupQuestion:
     asker: str
     locale: str
     retry_window: int | None = None
+    private: bool = False
 
     def prompt(self, *, expert_window: int | None = None) -> str:
         expert_window = self.retry_window or expert_window
@@ -169,15 +170,23 @@ class GroupQuestion:
                     f"[Context digest v{GROUP_CONTEXT_SUMMARY_VERSION}] {history or '[…]'}"
                     + (f"\n[Recent messages]\n{recent}" if recent else "")
                 )
-        prompt = tr(
-            "im.bot_prompt",
-            self.locale,
-            context=history or "-",
-            asker=self.asker,
-            text=self.text.strip(),
+        prompt = (
+            self.text.strip()
+            if self.private
+            else tr(
+                "im.bot_prompt",
+                self.locale,
+                context=history or "-",
+                asker=self.asker,
+                text=self.text.strip(),
+            )
         )
         if source:
-            prompt += "\n\n" + tr("im.collaboration_context_prompt", self.locale, context=source)
+            prompt += "\n\n" + tr(
+                "im.private_expert_context" if self.private else "im.collaboration_context_prompt",
+                self.locale,
+                context=source,
+            )
         return prompt
 
     def compact_retry(self, prompt: str, window: int, reason: str) -> GroupQuestion | None:
@@ -633,7 +642,7 @@ class GroupBotService:
         async def load() -> str:
             source = await discussions.collaboration_source(user, room)
             return (
-                await self._summarize_context(source, locale)
+                await self.summarize_context(source, locale)
                 if source and summarize_source
                 else source
             )
@@ -669,7 +678,7 @@ class GroupBotService:
             for bot in bots
         ]
 
-    async def _summarize_context(
+    async def summarize_context(
         self, source: str, locale: str, *, system_key: str = "im.collaboration_summary_system"
     ) -> str:
         try:
@@ -935,6 +944,33 @@ class GroupBotService:
 
         return asyncio.create_task(run())
 
+    async def consult_expert(
+        self,
+        user: User,
+        agent_id: str,
+        text: str,
+        source: str,
+        locale: str,
+        session_key: str | None,
+    ) -> BotAnswer:
+        question = GroupQuestion(
+            text, [], source, user.display_name or user.username, locale, private=True
+        )
+        if ref := parse_bridge_agent_id(agent_id):
+            return await self._answer_cloud(
+                user, ref, "", question, locale, session_key=session_key
+            )
+        return await self._answer_agent(
+            agent_id,
+            "",
+            {"added_by": user.id},
+            question,
+            locale,
+            asker=user,
+            collaboration=True,
+            session_key=session_key,
+        )
+
     async def _answer_agent(
         self,
         agent_id: str,
@@ -953,7 +989,7 @@ class GroupBotService:
             return BotAnswer(tr("im.bot_unavailable", locale), status="failed")
         channel = ThreadRegistry.CHANNEL_DASHBOARD
         team = agent_kind(row) == "team"
-        if row.user_id != inviter and (team or not collaboration):
+        if (question.private and team) or (row.user_id != inviter and (team or not collaboration)):
             return BotAnswer(tr("im.bot_unavailable", locale), status="failed")
         shared = collaboration and not team and asker.id != row.user_id
         if shared and (
@@ -964,12 +1000,17 @@ class GroupBotService:
         ):
             return BotAnswer(tr("im.bot_expert_no_access", locale), status="failed")
         actor_id = asker.id if collaboration and not team else inviter
+        chat_type = (
+            ThreadRegistry.CHAT_TYPE_DM if question.private else ThreadRegistry.CHAT_TYPE_GROUP
+        )
         first_turn = session_key is None
         if session_key is None:
             if team:
                 # Inbox follow-ups can outlive this stream. The room identifies the
                 # destination and stays separate from other requests to the same team.
                 subject = f"{_TEAM_ROOM_SUBJECT}{quote(group_id, safe='')}/{new_short_id()}"
+            elif question.private:
+                subject = f"codex-expert/{actor_id}/{new_short_id()}"
             elif collaboration:
                 subject = f"im-expert/{quote(group_id, safe='')}/{actor_id}/{new_short_id()}"
             else:
@@ -978,17 +1019,19 @@ class GroupBotService:
                 agent_id=agent_id,
                 channel_type=channel,
                 channel_subject_id=subject,
-                channel_chat_type="group",
+                channel_chat_type=chat_type,
             )
         thread_id = await self._threads.get_or_create_by_key(
             session_key=session_key,
             agent_id=agent_id,
             user_id=actor_id,
             channel_type=channel,
-            channel_chat_type="group",
+            channel_chat_type=chat_type,
         )
         await asyncio.to_thread(
-            self._threads.set_title_if_null, thread_id, tr("im.bot_thread_title", locale)
+            self._threads.set_title_if_null,
+            thread_id,
+            question.text[:80] if question.private else tr("im.bot_thread_title", locale),
         )
         tracker = None
         window = agent_max_input_tokens(parse_config_json(row.config_json))
@@ -1028,7 +1071,11 @@ class GroupBotService:
         parts: list[str] = []
         started = False
         failure: str | None = None
-        before = await asyncio.to_thread(self._threads.get_thread, thread_id)
+        before = (
+            None
+            if question.private
+            else await asyncio.to_thread(self._threads.get_thread, thread_id)
+        )
         try:
             async for chunk in chunks:
                 if tracker is not None:
@@ -1081,6 +1128,8 @@ class GroupBotService:
                 session_key=session_key if started else None,
             )
         answer = strip_thinking("".join(parts)).strip()
+        if question.private:
+            return BotAnswer(answer or tr("im.bot_empty", locale), session_key=session_key)
         after = await asyncio.to_thread(self._threads.get_thread, thread_id)
         previous = set(before.artifacts) if before else set()
         files = [
@@ -1166,7 +1215,9 @@ class GroupBotService:
             agent_id=ref.remote_agent_id,
             channel_type=channel,
             channel_subject_id=f"im-cloud/{new_short_id()}",
-            channel_chat_type="group",
+            channel_chat_type=ThreadRegistry.CHAT_TYPE_DM
+            if question.private
+            else ThreadRegistry.CHAT_TYPE_GROUP,
         )
         parts: list[str] = []
         thread_id = ""
@@ -1211,7 +1262,11 @@ class GroupBotService:
                 status="failed",
                 session_key=session_key if started else None,
             )
-        refs = await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
+        refs = (
+            None
+            if question.private
+            else await self._cloud_artifacts(bridge, user.id, ref, group_id, thread_id)
+        )
         return BotAnswer(
             strip_thinking("".join(parts)).strip() or tr("im.bot_empty", locale),
             refs,

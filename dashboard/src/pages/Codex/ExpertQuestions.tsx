@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input } from "antd";
+import { useTranslation } from "react-i18next";
+import Markdown from "../../components/Markdown/LazyMarkdown";
+import {
+  imApi,
+  type ExpertQuestionBody,
+  type ExpertTurn,
+} from "../../api/modules/im";
+import { message } from "@/utils/antdMessage";
+import { apiErrorMessage } from "../../utils/apiError";
+import { questionId } from "../../utils/questionId";
+import styles from "./index.module.less";
+
+export function useExpertQuestions(
+  node: string,
+  thread: string | null,
+  userId: number | undefined,
+) {
+  const { t } = useTranslation();
+  const scope = JSON.stringify([node, thread, userId]);
+  const active = useRef(scope);
+  active.current = scope;
+  const [snapshot, setSnapshot] = useState<{
+    scope: string;
+    rows: ExpertTurn[];
+  }>();
+  const [revision, refresh] = useState(0);
+  const [loadFailed, setLoadFailed] = useState("");
+  const retry = useRef<{ signature: string; id: string }>();
+  useEffect(() => {
+    if (!thread || !userId) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const rows = await imApi.expertTurns(node, thread!);
+        if (disposed) return;
+        setLoadFailed("");
+        setSnapshot({ scope, rows });
+        if (rows.some((row) => row.status === "running"))
+          timer = setTimeout(read, 1000);
+      } catch {
+        if (!disposed) {
+          setLoadFailed(scope);
+          timer = setTimeout(read, 5000);
+        }
+      }
+    }
+    void read();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [scope, node, thread, userId, revision]);
+
+  async function ask(body: ExpertQuestionBody) {
+    if (!thread) return false;
+    try {
+      await imApi.askExperts(node, thread, body);
+      if (active.current !== scope) return false;
+      refresh((n) => n + 1);
+      return true;
+    } catch (err) {
+      if (active.current === scope) {
+        message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+        refresh((n) => n + 1);
+      }
+      return false;
+    }
+  }
+  async function start(
+    question: string,
+    agents: string[],
+    anchor: string,
+    include: boolean,
+    summarize: boolean,
+  ) {
+    const signature = JSON.stringify([
+      scope,
+      question,
+      agents,
+      anchor,
+      include,
+      summarize,
+    ]);
+    if (retry.current?.signature !== signature)
+      retry.current = { signature, id: questionId() };
+    const ok = await ask({
+      question_id: retry.current.id,
+      question,
+      agent_ids: agents,
+      anchor,
+      include_source: include,
+      summarize,
+    });
+    if (ok) retry.current = undefined;
+    return ok;
+  }
+  const groups = useMemo(() => {
+    const result = new Map<string, ExpertTurn[]>();
+    if (snapshot?.scope === scope)
+      for (const turn of snapshot.rows) {
+        const group = result.get(turn.question_id);
+        if (group) group.push(turn);
+        else result.set(turn.question_id, [turn]);
+      }
+    return Array.from(result.values());
+  }, [snapshot, scope]);
+  return { groups, ask, start, loadFailed: loadFailed === scope };
+}
+
+type CardActions = {
+  ask: (body: ExpertQuestionBody) => Promise<boolean>;
+  quote: (text: string) => void;
+};
+
+export function ExpertQuestion({
+  turns,
+  ask,
+  quote,
+}: { turns: ExpertTurn[] } & CardActions) {
+  const cards = new Map<string, ExpertTurn[]>();
+  for (const turn of turns) {
+    const card = cards.get(turn.agent_id);
+    if (card) card.push(turn);
+    else cards.set(turn.agent_id, [turn]);
+  }
+  return (
+    <section className={styles.expertQuestion}>
+      <div className={styles.expertPrompt}>{turns[0].question}</div>
+      {Array.from(cards.values())
+        .sort((a, b) => a[0].position - b[0].position)
+        .map((card) => (
+          <ExpertCard
+            key={card[0].agent_id}
+            turns={card}
+            defaultOpen={cards.size <= 2}
+            ask={ask}
+            quote={quote}
+          />
+        ))}
+    </section>
+  );
+}
+
+function ExpertCard({
+  turns,
+  defaultOpen,
+  ask,
+  quote,
+}: { turns: ExpertTurn[]; defaultOpen: boolean } & CardActions) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(defaultOpen);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const last = turns[turns.length - 1];
+  async function send() {
+    if (!draft.trim() || sending || last.status === "running") return;
+    setSending(true);
+    const ok = await ask({
+      question_id: last.question_id,
+      agent_ids: [last.agent_id],
+      question: draft.trim(),
+      turn_index: last.turn_index + 1,
+    });
+    if (ok) {
+      setDraft("");
+      setEditing(false);
+    }
+    setSending(false);
+  }
+  return (
+    <article className={styles.expertCard}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={styles.expertHeader}
+        onClick={() => setOpen(!open)}
+      >
+        <span aria-hidden>{open ? "▾" : "▸"}</span>
+        <strong>{last.name}</strong>
+        <span>{t("codexHub.collaboration.progress." + last.status)}</span>
+        {!open && (
+          <span className={styles.expertSnippet}>
+            {last.answer.slice(0, 160)}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className={styles.expertContent}>
+          {turns.map((turn) => (
+            <div key={turn.turn_index}>
+              {turn.turn_index > 0 && (
+                <div className={styles.expertPrompt}>{turn.question}</div>
+              )}
+              {turn.answer && <Markdown content={turn.answer} />}
+              {turn.status === "completed" && turn.answer && (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => quote(`@${turn.name}\n${turn.answer}`)}
+                >
+                  {t("codexHub.experts.quote")}
+                </Button>
+              )}
+            </div>
+          ))}
+          {last.status !== "running" &&
+            (editing ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send();
+                }}
+              >
+                <Input.TextArea
+                  disabled={sending}
+                  autoFocus
+                  value={draft}
+                  maxLength={10000}
+                  aria-label={t("codexHub.experts.follow")}
+                  onChange={(e) => setDraft(e.target.value)}
+                  autoSize={{ minRows: 1, maxRows: 6 }}
+                />
+                <Button
+                  size="small"
+                  htmlType="submit"
+                  loading={sending}
+                  disabled={!draft.trim()}
+                >
+                  {t("codexHub.composer.send")}
+                </Button>
+              </form>
+            ) : (
+              <Button size="small" type="link" onClick={() => setEditing(true)}>
+                {t("codexHub.experts.follow")}
+              </Button>
+            ))}
+        </div>
+      )}
+    </article>
+  );
+}

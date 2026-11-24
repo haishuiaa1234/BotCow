@@ -7,14 +7,16 @@ messages with the OpenIM web SDK directly.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
-from octop.api.deps import current_user, get_server
+from octop.api.deps import current_user, get_server, require_permission
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
+from octop.infra.codex_hub.expert_questions import ExpertQuestions
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService, collaboration_task_id
@@ -850,3 +852,90 @@ async def ask_group_bot(
 
 # Keep background answers referenced until they finish.
 _RUNNING: set[asyncio.Task[None]] = set()
+
+
+class ExpertTurnOut(BaseModel):
+    question_id: str
+    anchor: str
+    agent_id: str
+    name: str
+    position: int
+    turn_index: int
+    question: str
+    status: str
+    answer: str
+
+
+class ExpertQuestionBody(BaseModel):
+    question_id: UUID = Field(description="Stable id shared by the cards for one question.")
+    anchor: str = Field(default="", max_length=512, description="Preceding native transcript item.")
+    agent_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=512)]] = Field(
+        min_length=1, max_length=50
+    )
+    turn_index: int = Field(
+        default=0, ge=0, description="For a follow-up, the next index on one expert card."
+    )
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)
+    ]
+    include_source: bool = False
+    summarize: bool = False
+
+
+_expert_path = "/codex/nodes/{node_id}/threads/{thread_id}/expert-questions"
+_expert_permissions = [
+    Depends(require_permission("codex_hub")),
+    Depends(require_permission("codex_discussion")),
+]
+
+
+@router.get(
+    _expert_path,
+    summary="Read your inline expert answers",
+    dependencies=_expert_permissions,
+    response_model=list[ExpertTurnOut],
+)
+async def expert_questions(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[ExpertTurnOut]:
+    svc = ExpertQuestions(server.services)
+    scope = await svc.scope(user, node_id, thread_id)
+    return [ExpertTurnOut(**row) for row in await svc.history(scope)]
+
+
+@router.post(
+    _expert_path,
+    summary="Ask experts privately in a Codex workbench",
+    description="Dispatches independent expert turns. Reuse the question id and turn index when retrying.",
+    status_code=202,
+    response_model=AskOut,
+    dependencies=_expert_permissions,
+)
+async def ask_experts(
+    node_id: str,
+    thread_id: str,
+    body: ExpertQuestionBody,
+    request: Request,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> AskOut:
+    svc = ExpertQuestions(server.services)
+    scope = await svc.scope(user, node_id, thread_id)
+    await svc.ask(
+        scope,
+        user,
+        _bots(server),
+        _discussions(server),
+        question_id=str(body.question_id),
+        anchor=body.anchor,
+        agent_ids=body.agent_ids,
+        turn_index=body.turn_index,
+        question=body.question,
+        include_source=body.include_source,
+        summarize=body.summarize,
+        locale=resolve_request_locale(request),
+    )
+    return AskOut()

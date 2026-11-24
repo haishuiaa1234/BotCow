@@ -1811,3 +1811,80 @@ async def test_collaboration_can_tag_connected_cloud_experts(
     await _wait_for(lambda: len(im.messages) == 2)
     assert len(keys) == 2 and keys[0] == keys[1]
     assert im.messages[1]["content"]["content"] == "@viewer Cloud expert reply"
+
+
+async def test_inline_experts_are_private_independent_and_resumable(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    owner = await create_user(
+        client, admin, username="owner", permissions=["codex_hub", "codex_discussion"]
+    )
+    a, _ = await _chat_thread(client, srv, owner)
+    b, _ = await _chat_thread(client, srv, owner, name="second")
+    node = await _codex_node(client, owner)
+    peer = await create_user(
+        client, admin, username="peer", permissions=["codex_hub", "codex_discussion"]
+    )
+    team = (await client.get("/api/codex/teams", headers=owner)).json()[0]["team_id"]
+    member = await client.post(
+        f"/api/codex/teams/{team}/members",
+        headers=owner,
+        json={"username": "peer", "role": "member"},
+    )
+    assert member.status_code == 200, member.text
+    path = f"/api/codex/nodes/{node}/threads/native/expert-questions"
+    gate = asyncio.Event()
+    calls: list[tuple[str, str, str]] = []
+
+    async def stream(msg: Any) -> Any:
+        calls.append((msg.tenant_id, msg.metadata["session_key"], msg.text))
+        if msg.tenant_id == a:
+            await gate.wait()
+        yield {"type": "token", "content": "reply " + msg.tenant_id}
+
+    assert srv.app_runtime is not None
+    monkeypatch.setattr(srv.app_runtime.gateway.processor, "iter_turn_chunks", stream)
+
+    async def wait_status(index: int, status: str) -> list[dict[str, Any]]:
+        async with asyncio.timeout(10):
+            while True:
+                res = await client.get(path, headers=owner)
+                assert res.status_code == 200, res.text
+                rows = res.json()
+                if len(rows) > index and rows[index]["status"] == status:
+                    return rows
+                await asyncio.sleep(0.02)
+
+    body = {
+        "question_id": "d6bb4e66-b275-47b9-bd1a-753b88147cfa",
+        "agent_ids": [a, b],
+        "question": "review",
+        "anchor": "answer-1",
+    }
+    try:
+        for _ in range(2):
+            res = await client.post(path, headers=owner, json=body)
+            assert res.status_code == 202, res.text
+        rows = await wait_status(1, "completed")
+        assert [(r["agent_id"], r["status"]) for r in rows] == [(a, "running"), (b, "completed")]
+    finally:
+        gate.set()
+    await wait_status(0, "completed")
+    assert (await client.get(path, headers=peer)).json() == []
+    assert (await client.get(path, headers=admin)).status_code == 404
+    assert (await client.get(path.replace("/native/", "/other/"), headers=owner)).json() == []
+    follow = {**body, "agent_ids": [b], "turn_index": 1, "question": "explain"}
+    for _ in range(2):
+        assert (await client.post(path, headers=owner, json=follow)).status_code == 202
+    rows = await wait_status(2, "completed")
+    assert [r["question"] for r in rows] == ["review", "review", "explain"]
+    assert len(calls) == 3
+    sessions = {aid: key for aid, key, _ in calls}
+    assert sessions[a] != sessions[b]
+    assert [(key, text) for aid, key, text in calls if aid == b] == [
+        (sessions[b], "review"),
+        (sessions[b], "explain"),
+    ]
+    assert not im.messages and not im.groups

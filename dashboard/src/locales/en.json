@@ -8482,6 +8482,13 @@
       "empty": "No projects yet. Projects you create in the Codex app show up here; other sessions are under Recent sessions.",
       "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
+    "experts": {
+      "destination": "Separate expert replies",
+      "placeholder": "Ask the selected experts",
+      "follow": "Ask a follow-up",
+      "quote": "Quote in Codex",
+      "loadFailed": "Could not load expert replies. Retrying…"
+    },
     "collaboration": {
       "source": "Codex session",
       "inputPlaceholder": "Message this group or type @ to assign a task",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from octop.infra.db.pool import DatabasePool
 from octop.infra.db.repos._base import DbRow, map_rows, now_ts
@@ -561,3 +562,53 @@ class CodexHubRepo:
                 (node_id, thread_id),
             ).fetchone()
         return CodexShareRow.from_row(r) if r else None
+
+    def expert_turns(self, scope: tuple[int, str, str]) -> list[dict[str, Any]]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM codex_expert_turns WHERE user_id=? AND node_id=? AND thread_id=? ORDER BY id",
+                scope,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def reserve_expert_turns(
+        self,
+        scope: tuple[int, str, str],
+        question_id: str,
+        anchor: str,
+        experts: list[tuple[str, str, int]],
+        turn_index: int,
+        question: str,
+        owner: str,
+    ) -> list[tuple[int, str]]:
+        claimed: list[tuple[int, str]] = []
+        with self._db.transaction() as conn:
+            for agent_id, name, position in experts:
+                row = conn.execute(
+                    "INSERT INTO codex_expert_turns(user_id,node_id,thread_id,question_id,anchor,"
+                    "agent_id,name,position,turn_index,question,status,run_owner) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,'running',?) ON CONFLICT DO NOTHING RETURNING id",
+                    (
+                        *scope,
+                        question_id,
+                        anchor,
+                        agent_id,
+                        name,
+                        position,
+                        turn_index,
+                        question,
+                        owner,
+                    ),
+                ).fetchone()
+                if row is not None:
+                    claimed.append((int(row["id"]), agent_id))
+        return claimed
+
+    def finish_expert_turn(
+        self, pk: int, status: str, answer: str, session_key: str | None
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_expert_turns SET status=?, answer=?, session_key=? WHERE id=?",
+                (status, answer, session_key, pk),
+            )

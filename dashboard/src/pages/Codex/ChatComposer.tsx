@@ -157,6 +157,7 @@ export default function ChatComposer({
   searchFiles,
   canUploadFiles = false,
   onSubmit,
+  onConsult,
   onCollaborate,
   collaborationThreadId,
   collaborationOpen,
@@ -182,12 +183,18 @@ export default function ChatComposer({
   disabled: boolean;
   usage: TokenUsageInfo | null;
   /** Put text back in the box (e.g. "edit and resend"); `seq` re-triggers. */
-  prefill?: { text: string; seq: number } | null;
+  prefill?: { text: string; seq: number; append?: boolean } | null;
   /** Fuzzy file search under the session directory; null disables `@`. */
   searchFiles: ((query: string) => Promise<FileMatch[]>) | null;
   /** Machine owner: non-image files may be uploaded to the machine. */
   canUploadFiles?: boolean;
   onSubmit: (input: ComposerSubmit) => Promise<boolean>;
+  onConsult?: (
+    text: string,
+    agents: string[],
+    includeSource: boolean,
+    summarize: boolean,
+  ) => Promise<boolean>;
   onCollaborate?: (
     text: string,
     recipients: CollaborationRecipient[],
@@ -220,7 +227,12 @@ export default function ChatComposer({
   const [modelOpen, setModelOpen] = useState(false);
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
   const [opening, setOpening] = useState(false);
-  const sendsToGroup = !!collaborationOpen || recipients.length > 0;
+  const consult =
+    !!onConsult &&
+    !collaborationOpen &&
+    recipients.length > 0 &&
+    recipients.every((r) => r.kind === "agent");
+  const addressed = !!collaborationOpen || recipients.length > 0;
   const [includeSource, setIncludeSource] = useState(true);
   const [summarizeSource, setSummarizeSource] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -284,7 +296,11 @@ export default function ChatComposer({
 
   useEffect(() => {
     if (!prefill) return;
-    setSourceDraft(prefill.text);
+    setSourceDraft((prev) =>
+      prefill.append && prev.trim()
+        ? prev.trimEnd() + "\n\n" + prefill.text
+        : prefill.text,
+    );
     setRecipients([]);
     setCaret(prefill.text.length);
     areaRef.current?.focus({ cursor: "end" });
@@ -297,12 +313,10 @@ export default function ChatComposer({
   const efforts = current?.supportedReasoningEfforts ?? [];
   const shownEffort = effort ?? activeEffort ?? current?.defaultReasoningEffort;
 
-  const slash = sendsToGroup ? null : parseSlash(draft);
+  const slash = addressed ? null : parseSlash(draft);
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery =
-    mention && searchFiles && !markdownRef && !sendsToGroup
-      ? mention.query
-      : null;
+    mention && searchFiles && !markdownRef && !addressed ? mention.query : null;
   const { contacts, bots } = useParticipantOptions(
     !!onCollaborate && !!mention,
     true,
@@ -458,7 +472,8 @@ export default function ChatComposer({
   };
 
   const canSend =
-    (!disabled || sendsToGroup) &&
+    (!disabled || addressed) &&
+    (!consult || !!draft.trim()) &&
     (!markdownRef ||
       (recipients.length === 1 && !!draft.trim() && project.ready)) &&
     (!!draft.trim() ||
@@ -477,7 +492,7 @@ export default function ChatComposer({
 
   const submit = async () => {
     if (!canSend || sending || opening) return;
-    if (sendsToGroup) {
+    if (addressed) {
       if (
         !onCollaborate ||
         (!collaborationOpen && (images.length || uploads.length))
@@ -488,20 +503,27 @@ export default function ChatComposer({
       setOpening(true);
       try {
         if (
-          await onCollaborate(
-            draft.trim(),
-            recipients,
-            recipients.length > 0 && includeSource,
-            recipients.length > 0 && includeSource && summarizeSource,
-            ...(markdownRef
-              ? [
-                  {
-                    ...markdownRef.range,
-                    ...(project.cwd ? { cwd: project.cwd } : {}),
-                  },
-                ]
-              : []),
-          )
+          consult && onConsult
+            ? await onConsult(
+                draft.trim(),
+                recipients.map((r) => String(r.id)),
+                includeSource,
+                includeSource && summarizeSource,
+              )
+            : await onCollaborate(
+                draft.trim(),
+                recipients,
+                recipients.length > 0 && includeSource,
+                recipients.length > 0 && includeSource && summarizeSource,
+                ...(markdownRef
+                  ? [
+                      {
+                        ...markdownRef.range,
+                        ...(project.cwd ? { cwd: project.cwd } : {}),
+                      },
+                    ]
+                  : []),
+              )
         ) {
           if (markdownRef) clearMarkdown?.();
           setDraft("");
@@ -583,7 +605,7 @@ export default function ChatComposer({
         return;
       }
     }
-    if (e.key === "Escape" && running && !sendsToGroup) {
+    if (e.key === "Escape" && running && !addressed) {
       e.preventDefault();
       onInterrupt();
       return;
@@ -605,7 +627,7 @@ export default function ChatComposer({
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) e.preventDefault();
       }}
-      onDrop={sendsToGroup ? (e) => e.preventDefault() : onDrop}
+      onDrop={addressed ? (e) => e.preventDefault() : onDrop}
     >
       {showPopup && (
         <ul className={styles.suggestions} role="listbox" ref={suggestionList}>
@@ -688,11 +710,12 @@ export default function ChatComposer({
           ))}
         </div>
       )}
-      {(collaborationOpen || recipients.length > 0) && (
+      {consult && <Tag>{t("codexHub.experts.destination")}</Tag>}
+      {!consult && (collaborationOpen || recipients.length > 0) && (
         <Segmented
           aria-label={t("codexHub.collaboration.destination")}
           size="small"
-          value={sendsToGroup ? "collaboration" : "codex"}
+          value={addressed ? "collaboration" : "codex"}
           disabled={recipients.length > 0 || opening}
           onChange={onReturnToThread}
           options={[
@@ -779,11 +802,13 @@ export default function ChatComposer({
         onSelect={(e) =>
           setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)
         }
-        onPaste={sendsToGroup ? undefined : onPaste}
+        onPaste={addressed ? undefined : onPaste}
         onKeyDown={onKeyDown}
         autoSize={{ minRows: 3, maxRows: 16 }}
         placeholder={
-          sendsToGroup
+          consult
+            ? t("codexHub.experts.placeholder")
+            : addressed
             ? t("codexHub.collaboration.inputPlaceholder")
             : running
             ? t("codexHub.composer.steerPlaceholder")
@@ -792,7 +817,7 @@ export default function ChatComposer({
       />
       <div className={styles.composerBar}>
         <div className={styles.composerTools}>
-          {!sendsToGroup && (
+          {!addressed && (
             <>
               <Tooltip title={t("codexHub.composer.addImage")}>
                 <Button
@@ -878,7 +903,7 @@ export default function ChatComposer({
             </>
           )}
           {tools}
-          {!sendsToGroup && usage && (
+          {!addressed && usage && (
             <Tooltip
               title={t("codexHub.composer.usageDetail", {
                 total: usage.total.toLocaleString(),
@@ -899,7 +924,7 @@ export default function ChatComposer({
           )}
         </div>
         <div className={styles.composerActions}>
-          {!sendsToGroup && running && (
+          {!addressed && running && (
             <Tooltip title={t("codexHub.thread.interrupt")}>
               <Button
                 danger
@@ -911,9 +936,7 @@ export default function ChatComposer({
           )}
           <Tooltip
             title={
-              !sendsToGroup && running
-                ? t("codexHub.composer.steer")
-                : undefined
+              !addressed && running ? t("codexHub.composer.steer") : undefined
             }
           >
             <Button

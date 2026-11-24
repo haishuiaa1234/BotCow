@@ -1578,3 +1578,53 @@
   margin-bottom: 6px;
   font-size: 12px;
 }
+
+.expertQuestion {
+  margin: 12px 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.expertPrompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  margin: 6px 0;
+}
+.expertCard {
+  margin-block: 5px;
+  border-inline-start: 3px solid var(--ant-color-info-border, #91caff);
+  border-radius: 4px;
+  background: var(--ant-color-info-bg, rgba(64, 150, 255, 0.08));
+  overflow: hidden;
+}
+.expertHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  > strong,
+  > span {
+    flex-shrink: 0;
+  }
+  > .expertSnippet {
+    flex-shrink: 1;
+  }
+}
+.expertSnippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.expertContent {
+  padding: 0 10px 7px;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}

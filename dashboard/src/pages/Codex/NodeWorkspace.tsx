@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -69,6 +70,7 @@ import { contextLines, encodeMentions } from "../../utils/imMessages";
 import { apiErrorMessage } from "../../utils/apiError";
 import { discussionDock, useDiscussionDock } from "../Messages/dockStore";
 import { modal } from "@/utils/antdModal";
+import { ExpertQuestion, useExpertQuestions } from "./ExpertQuestions";
 import ChatComposer, {
   type CollaborationRecipient,
   type CodexModel,
@@ -440,9 +442,11 @@ export default function NodeWorkspace({
   const [turnDiff, setTurnDiff] = useState("");
   const [preview, setPreview] = useState<FileRef | null>(null);
   const [usage, setUsage] = useState<TokenUsageInfo | null>(null);
-  const [prefill, setPrefill] = useState<{ text: string; seq: number } | null>(
-    null,
-  );
+  const [prefill, setPrefill] = useState<{
+    text: string;
+    seq: number;
+    append?: boolean;
+  } | null>(null);
   const [shareInfo, setShareInfo] = useState<CodexShareLookup | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const initialRef = useRef<string | null>(null);
@@ -460,6 +464,11 @@ export default function NodeWorkspace({
   const canOperate = access === "operate";
   const messagingEnabled = useImEnabled();
   const imEnabled = messagingEnabled && canDiscuss;
+  const experts = useExpertQuestions(
+    node.node_id,
+    imEnabled && canOperate && isVisible ? threadId : null,
+    user?.id,
+  );
   const dock = useDiscussionDock();
   const collaborationOpen =
     imEnabled &&
@@ -926,7 +935,7 @@ export default function NodeWorkspace({
 
   useEffect(() => {
     if (stickRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [items.length, requests.length]);
+  }, [items.length, requests.length, experts.groups.length]);
 
   busyRef.current =
     sending ||
@@ -1787,7 +1796,10 @@ export default function NodeWorkspace({
               {t("messages.loadMore")}
             </Button>
           )}
-          {items.length === 0 && !itemsLoading && (
+          {experts.loadFailed && (
+            <Text type="secondary">{t("codexHub.experts.loadFailed")}</Text>
+          )}
+          {items.length === 0 && !experts.groups.length && !itemsLoading && (
             <Text type="secondary" className={styles.hint}>
               {threadId
                 ? t("codexHub.thread.noItems")
@@ -1796,7 +1808,25 @@ export default function NodeWorkspace({
           )}
           {(() => {
             const renderedProcesses = new Set<string>();
-            return items.map((item) => {
+            const nativeIds = new Set(items.map((item) => item.id));
+            const byAnchor = new Map<string, ReactNode[]>();
+            for (const group of experts.groups) {
+              const anchor = nativeIds.has(group[0].anchor)
+                ? group[0].anchor
+                : "";
+              const card = (
+                <ExpertQuestion
+                  key={group[0].question_id}
+                  turns={group}
+                  ask={experts.ask}
+                  quote={(text) =>
+                    setPrefill({ text, seq: Date.now(), append: true })
+                  }
+                />
+              );
+              byAnchor.set(anchor, [...(byAnchor.get(anchor) ?? []), card]);
+            }
+            function renderItem(item: CodexItem) {
               if (isCodexProcessItem(item)) {
                 const processKey = codexProcessKey(item);
                 if (renderedProcesses.has(processKey)) return null;
@@ -1824,7 +1854,18 @@ export default function NodeWorkspace({
                   onUserAction={canOperate ? onUserAction : undefined}
                 />
               );
-            });
+            }
+            return (
+              <>
+                {byAnchor.get("")}
+                {items.map((item) => (
+                  <Fragment key={item.id}>
+                    {renderItem(item)}
+                    {byAnchor.get(item.id)}
+                  </Fragment>
+                ))}
+              </>
+            );
           })()}
         </Spin>
         {canOperate && !threadId && items.length === 0 && !itemsLoading && (
@@ -1900,6 +1941,18 @@ export default function NodeWorkspace({
         searchFiles={searchFiles}
         canUploadFiles={isOwner}
         onSubmit={send}
+        onConsult={
+          imEnabled && threadId
+            ? (text, agents, include, summarize) =>
+                experts.start(
+                  text,
+                  agents,
+                  items[items.length - 1]?.id ?? "",
+                  include,
+                  summarize,
+                )
+            : undefined
+        }
         collaborationThreadId={threadId}
         collaborationOpen={collaborationOpen}
         onReturnToThread={() => discussionDock.close()}

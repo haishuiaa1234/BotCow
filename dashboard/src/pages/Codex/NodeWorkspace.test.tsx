@@ -30,6 +30,8 @@ const im = vi.hoisted(() => ({
   })),
   getGroupMemberList: vi.fn(async () => ({ data: [] })),
   discussionByGroup: vi.fn(async () => null),
+  expertTurns: vi.fn(),
+  askExperts: vi.fn(),
   contacts: vi.fn(),
   bots: vi.fn(),
   findDiscussion: vi.fn(),
@@ -521,6 +523,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "codex_discussion",
       "codex_file_pool",
     ];
+    im.expertTurns.mockResolvedValue([]);
     saveDownload.mockClear();
     calls.length = 0;
     responds.length = 0;
@@ -1455,7 +1458,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   const typeInBox = (value: string) => {
     const box = screen.getByPlaceholderText(
-      /(?:thread|collaboration)\.inputPlaceholder$/,
+      /(?:thread|collaboration)\.inputPlaceholder$|experts\.placeholder$/,
     ) as HTMLTextAreaElement;
     fireEvent.change(box, {
       target: { value, selectionStart: value.length },
@@ -1498,6 +1501,110 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await waitFor(() => expect(box.value).toBe("look at src/app.ts "));
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
+
+  it(
+    "keeps multiple expert replies inline and quotes into the native draft",
+    { timeout: 60_000 },
+    async () => {
+      im.enabled = true;
+      im.startDiscussion.mockClear();
+      im.contacts.mockResolvedValue([]);
+      const names = ["Alpha", "Beta", "Gamma"];
+      im.bots.mockResolvedValue({
+        agents: names.map((name) => ({
+          agent_id: name,
+          name,
+          im_user_id: name,
+        })),
+        codex: [],
+      });
+      im.collaborationTasks.mockResolvedValue({
+        total: 0,
+        completed: 0,
+        tasks: [],
+      });
+      im.findDiscussion.mockResolvedValue(null);
+      im.askExperts.mockImplementation(async (_node, _thread, body) => {
+        if (!body.turn_index)
+          im.expertTurns.mockResolvedValue(
+            names.map((name, position) => ({
+              question_id: body.question_id,
+              question: body.question,
+              name,
+              position,
+              agent_id: name,
+              anchor: body.anchor,
+              status: position === 0 ? "running" : "completed",
+              answer: position === 0 ? "" : name + " reply",
+              turn_index: 0,
+            })),
+          );
+        return { accepted: true };
+      });
+      try {
+        await openImporter();
+        for (const name of names) {
+          typeInBox("review @" + name);
+          fireEvent.mouseDown(
+            await screen.findByRole("option", { name: new RegExp(name) }),
+          );
+        }
+        key(
+          screen.getByPlaceholderText("codexHub.experts.placeholder"),
+          "Enter",
+        );
+        const beta = await screen.findByRole("button", {
+          name: /Beta.*completed/,
+        });
+        const headers = screen.getAllByRole("button", {
+          name: /^(?:▸ )?(?:Alpha|Beta|Gamma).*progress/,
+        });
+        expect(headers.map((h) => h.textContent)).toEqual(
+          names.map((name) => expect.stringContaining(name)),
+        );
+        expect(
+          headers.every((h) => h.getAttribute("aria-expanded") === "false"),
+        ).toBe(true);
+        expect(im.startDiscussion).not.toHaveBeenCalled();
+        expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+        const input = typeInBox("my draft");
+        fireEvent.click(beta);
+        fireEvent.click(
+          screen.getByRole("button", { name: "codexHub.experts.follow" }),
+        );
+        fireEvent.change(screen.getByLabelText("codexHub.experts.follow"), {
+          target: { value: "why?" },
+        });
+        fireEvent.click(
+          within(beta.closest("article")!).getByRole("button", {
+            name: "codexHub.composer.send",
+          }),
+        );
+        await waitFor(() =>
+          expect(im.askExperts).toHaveBeenLastCalledWith(
+            "n1",
+            "t3",
+            expect.objectContaining({
+              agent_ids: ["Beta"],
+              question: "why?",
+              turn_index: 1,
+            }),
+          ),
+        );
+        fireEvent.click(
+          screen.getByRole("button", { name: "codexHub.experts.quote" }),
+        );
+        expect(input.value).toBe("my draft\n\n@Beta\nBeta reply");
+        expect(calls.some((c) => c.method === "turn/start")).toBe(false);
+        key(input, "Enter");
+        await waitFor(() =>
+          expect(calls.some((c) => c.method === "turn/start")).toBe(true),
+        );
+      } finally {
+        im.enabled = false;
+      }
+    },
+  );
 
   it("continues @ in the main pane", { timeout: 60_000 }, async () => {
     im.enabled = true;

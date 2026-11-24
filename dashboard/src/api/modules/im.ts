@@ -219,7 +219,41 @@ export interface ImTranscript {
   snapshot: { turns?: unknown[] } | null;
 }
 
+export interface ExpertTurn {
+  question_id: string;
+  anchor: string;
+  agent_id: string;
+  name: string;
+  position: number;
+  turn_index: number;
+  question: string;
+  answer: string;
+  status: "running" | "completed" | "failed" | "needs_input" | "interrupted";
+}
+
+export interface ExpertQuestionBody {
+  question_id: string;
+  question: string;
+  agent_ids: string[];
+  anchor?: string;
+  include_source?: boolean;
+  summarize?: boolean;
+  turn_index?: number;
+}
+
+const expertPath = (node: string, thread: string) =>
+  `/codex/nodes/${encodeURIComponent(node)}/threads/${encodeURIComponent(
+    thread,
+  )}/expert-questions`;
+
 export const imApi = {
+  expertTurns: (node: string, thread: string) =>
+    request<ExpertTurn[]>(expertPath(node, thread)),
+  askExperts: (node: string, thread: string, body: ExpertQuestionBody) =>
+    request<{ accepted: boolean }>(expertPath(node, thread), {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   openDocument: (group: string, source: string, title: string, text: string) =>
     request<GroupMarkdown>(documents(group), {
       method: "POST",
