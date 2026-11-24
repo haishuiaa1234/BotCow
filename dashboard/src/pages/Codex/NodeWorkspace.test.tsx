@@ -14,16 +14,30 @@ import {
   type CodexSessionFrame,
   type CodexShareLookup,
 } from "../../api/modules/codexHub";
+import type { MessageItem } from "@openim/wasm-client-sdk";
 import { discussionDock } from "../Messages/dockStore";
 
 const im = vi.hoisted(() => ({
   enabled: false,
+  receive: undefined as ((incoming: MessageItem[]) => void) | undefined,
+  getOneConversation: vi.fn(async () => ({
+    data: {
+      conversationID: "sg_g1",
+      conversationType: 3,
+      groupID: "g1",
+      showName: "Import review",
+    },
+  })),
+  getGroupMemberList: vi.fn(async () => ({ data: [] })),
+  discussionByGroup: vi.fn(async () => null),
   contacts: vi.fn(),
   bots: vi.fn(),
   findDiscussion: vi.fn(),
   startDiscussion: vi.fn(),
   dispatchCollaboration: vi.fn(),
   sendMessage: vi.fn(),
+  createTextMessage: vi.fn(async () => ({ data: { clientMsgID: "plain" } })),
+  collaborationTasks: vi.fn(),
   createTextAtMessage: vi.fn(),
   getAdvancedHistoryMessageList: vi.fn(async () => ({
     data: { messageList: [] },
@@ -34,15 +48,30 @@ const user = vi.hoisted(() => ({
   role: "user",
   permissions: ["codex_requirement", "codex_discussion", "codex_file_pool"],
 }));
+vi.mock("react-i18next", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-i18next")>();
+  const t = (key: string, options?: { defaultValue?: string }) =>
+    options?.defaultValue ?? key;
+  return { ...actual, useTranslation: () => ({ t, i18n: { language: "zh" } }) };
+});
 vi.mock("../../hooks/useCurrentUser", () => ({ useCurrentUser: () => user }));
 vi.mock("../../api/modules/im", () => ({ imApi: im }));
 vi.mock("../../context/imStore", () => ({
   useImEnabled: () => im.enabled,
-  useImSnapshot: () => ({ phase: "loading" }),
+  useImSnapshot: () => ({ phase: "ready", selfID: "octop_1" }),
   imStore: {
     start: vi.fn(),
     sdk: () => im,
     publishMessages: vi.fn(),
+    upsertConversation: vi.fn(),
+    markRead: vi.fn(),
+    onMessages: (receive: (incoming: MessageItem[]) => void) => {
+      im.receive = receive;
+      return () => {
+        im.receive = undefined;
+      };
+    },
+    onGroupMembersChanged: () => () => undefined,
   },
 }));
 
@@ -1426,7 +1455,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
 
   const typeInBox = (value: string) => {
     const box = screen.getByPlaceholderText(
-      "codexHub.thread.inputPlaceholder",
+      /(?:thread|collaboration)\.inputPlaceholder$/,
     ) as HTMLTextAreaElement;
     fireEvent.change(box, {
       target: { value, selectionStart: value.length },
@@ -1470,7 +1499,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it("docks @ collaboration", { timeout: 40_000 }, async () => {
+  it("continues @ in the main pane", { timeout: 60_000 }, async () => {
     im.enabled = true;
     im.contacts.mockResolvedValue([
       { user_id: 7, im_user_id: "octop_7", display_name: "Xiaolin" },
@@ -1482,7 +1511,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ]);
     im.bots.mockResolvedValue({
       agents: [
-        { agent_id: "a2", name: "Review agent", im_user_id: "octop_agent_a2" },
+        {
+          agent_id: "a2",
+          name: "Review agent",
+          im_user_id: "octop_agent_a2",
+        },
         ...Array.from({ length: 12 }, (_, i) => ({
           agent_id: `expert${i}`,
           im_user_id: `octop_agent_expert${i}`,
@@ -1505,6 +1538,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ],
     });
     im.findDiscussion.mockResolvedValue(null);
+    im.collaborationTasks.mockResolvedValue({
+      total: 0,
+      completed: 0,
+      tasks: [],
+    });
     im.createTextAtMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.sendMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.dispatchCollaboration.mockResolvedValue({ accepted: true });
@@ -1522,6 +1560,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         name: "codexHub.collaboration.title",
       });
       expect(collaboration).toHaveAttribute("aria-pressed", "false");
+      const progress = screen.getByRole("complementary", {
+        name: "codexHub.collaboration.progress.title",
+      });
+      expect(
+        await within(progress).findByText(
+          "codexHub.collaboration.progress.empty",
+        ),
+      ).toBeVisible();
       typeInBox("check the tests @");
       expect(
         await screen.findByRole("option", { name: /Review agent/ }),
@@ -1558,11 +1604,31 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(summary).not.toBeChecked();
       fireEvent.click(summary);
       key(box, "Enter");
-      const dock = await screen.findByRole("complementary", {
+      const dock = await screen.findByRole("region", {
         name: "codexHub.collaboration.title",
       });
-      expect(dock).toBeVisible();
-      expect(screen.getByText("please fix")).toBeVisible();
+      expect(await within(dock).findByText("Import review")).toBeVisible();
+      act(
+        () =>
+          im.receive?.([
+            {
+              clientMsgID: "reply",
+              groupID: "g1",
+              sessionType: 3,
+              contentType: 101,
+              sendID: "octop_agent_expert11",
+              senderNickname: "Review agent",
+              sendTime: 1,
+              textElem: { content: "The importer checks passed" },
+            } as MessageItem,
+          ]),
+      );
+      expect(
+        await within(dock).findByText("The importer checks passed"),
+      ).toBeVisible();
+      expect(progress).toBeVisible();
+      expect(progress).not.toContainElement(dock);
+      expect(screen.getByText("please fix")).not.toBeVisible();
       expect(collaboration).toHaveAttribute("aria-pressed", "true");
       expect(im.startDiscussion).toHaveBeenCalledWith({
         kind: "codex_collaboration",
@@ -1588,17 +1654,22 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         ),
       );
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(
-        screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
-      ).toBeVisible();
-      expect(
-        screen.getAllByPlaceholderText("codexHub.thread.inputPlaceholder"),
-      ).toHaveLength(1);
-      fireEvent.click(collaboration);
+      const follow = typeInBox("Any updates?");
+      key(follow, "Enter");
+      await waitFor(() =>
+        expect(im.createTextMessage).toHaveBeenCalledWith("Any updates?"),
+      );
+      await waitFor(() => expect(follow.value).toBe(""));
+      typeInBox("group draft");
+      fireEvent.click(screen.getByText("codexHub.collaboration.source"));
       expect(dock).not.toBeInTheDocument();
-      expect(collaboration).toHaveAttribute("aria-pressed", "false");
+      expect(screen.queryByText("The importer checks passed")).toBeNull();
+      expect(screen.getByText("please fix")).toBeVisible();
+      expect(progress).toBeVisible();
+      const source = typeInBox("private draft");
       fireEvent.click(collaboration);
       expect(collaboration).toHaveAttribute("aria-pressed", "true");
+      expect(source.value).toBe("group draft");
       expect(im.startDiscussion).toHaveBeenCalledTimes(1);
       expect(calls.some((c) => c.method === "turn/start")).toBe(false);
       im.startDiscussion.mockResolvedValue({
@@ -1607,6 +1678,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         kind: "codex_collaboration",
         continuing_agent_ids: ["expert11"],
       });
+      await within(
+        screen.getByRole("region", { name: "codexHub.collaboration.title" }),
+      ).findByText("Import review");
       const historyReads = im.getAdvancedHistoryMessageList.mock.calls.length;
       const followup = typeInBox("follow up @11");
       fireEvent.mouseDown(
@@ -1624,6 +1698,15 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       );
       expect(im.getAdvancedHistoryMessageList).toHaveBeenCalledTimes(
         historyReads,
+      );
+      await waitFor(() => expect(source.value).toBe(""));
+      fireEvent.click(collaboration);
+      expect(source.value).toBe("private draft");
+      key(source, "Enter");
+      await waitFor(() =>
+        expect(
+          calls.find((c) => c.method === "turn/start")?.params.threadId,
+        ).toBe("t3"),
       );
     } finally {
       im.enabled = false;

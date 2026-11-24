@@ -160,6 +160,7 @@ export default function ChatComposer({
   onCollaborate,
   collaborationThreadId,
   collaborationOpen,
+  onReturnToThread,
   collaborationQuote,
   markdownRef,
   clearMarkdown,
@@ -196,6 +197,7 @@ export default function ChatComposer({
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
+  onReturnToThread: () => void;
   markdownRef?: MarkdownReference | null;
   clearMarkdown?: () => void;
   collaborationQuote?: { text: string } | null;
@@ -205,7 +207,10 @@ export default function ChatComposer({
   tools?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState("");
+  const [sourceDraft, setSourceDraft] = useState("");
+  const [groupDraft, setGroupDraft] = useState("");
+  const draft = collaborationOpen ? groupDraft : sourceDraft;
+  const setDraft = collaborationOpen ? setGroupDraft : setSourceDraft;
   const [caret, setCaret] = useState(0);
   const [images, setImages] = useState<Attachment[]>([]);
   const [files, setFiles] = useState<FileMatch[]>([]);
@@ -215,9 +220,7 @@ export default function ChatComposer({
   const [modelOpen, setModelOpen] = useState(false);
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
   const [opening, setOpening] = useState(false);
-  const [destination, setDestination] = useState<"codex" | "collaboration">(
-    "codex",
-  );
+  const sendsToGroup = !!collaborationOpen || recipients.length > 0;
   const [includeSource, setIncludeSource] = useState(true);
   const [summarizeSource, setSummarizeSource] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -232,8 +235,7 @@ export default function ChatComposer({
     if (!markdownRef) return;
     setRecipients([]);
     setDismissed(null);
-    setDestination("collaboration");
-    setDraft((prev) => (prev.trimEnd() ? prev.trimEnd() + " @" : "@"));
+    setGroupDraft((prev) => (prev.trimEnd() ? prev.trimEnd() + " @" : "@"));
     requestAnimationFrame(() => {
       const el = areaRef.current?.resizableTextArea?.textArea;
       if (el) {
@@ -242,39 +244,47 @@ export default function ChatComposer({
         el.setSelectionRange(el.value.length, el.value.length);
       }
     });
-  }, [markdownRef]);
-  const previousCollaborationThread = useRef(collaborationThreadId);
-
+  }, [markdownRef, setGroupDraft]);
+  const lastScope = useRef({
+    threadId: collaborationThreadId,
+    open: collaborationOpen,
+  });
   useLayoutEffect(() => {
-    if (previousCollaborationThread.current === collaborationThreadId) return;
-    previousCollaborationThread.current = collaborationThreadId;
+    const previous = lastScope.current;
+    lastScope.current = {
+      threadId: collaborationThreadId,
+      open: collaborationOpen,
+    };
+    if (previous.threadId !== collaborationThreadId) {
+      setGroupDraft("");
+      if (!previous.open && recipients.length) setSourceDraft("");
+      setIncludeSource(true);
+      setSummarizeSource(false);
+    } else if (!previous.open || collaborationOpen) {
+      return;
+    }
     clearMarkdown?.();
-    setDestination("codex");
-    setIncludeSource(true);
-    setSummarizeSource(false);
-    if (recipients.length === 0) return;
     setRecipients([]);
-    setDraft("");
-  }, [collaborationThreadId, recipients.length, clearMarkdown]);
-
-  useEffect(() => {
-    if (!collaborationOpen) setDestination("codex");
-  }, [collaborationOpen]);
+  }, [
+    collaborationThreadId,
+    collaborationOpen,
+    recipients.length,
+    clearMarkdown,
+  ]);
 
   useEffect(() => {
     if (!collaborationQuote) return;
-    setDraft((prev) =>
+    setGroupDraft((prev) =>
       [prev.trimEnd(), collaborationQuote.text, ""]
         .filter((s, i) => s || i > 0)
         .join("\n\n"),
     );
-    setDestination("collaboration");
     areaRef.current?.focus();
-  }, [collaborationQuote]);
+  }, [collaborationQuote, setGroupDraft]);
 
   useEffect(() => {
     if (!prefill) return;
-    setDraft(prefill.text);
+    setSourceDraft(prefill.text);
     setRecipients([]);
     setCaret(prefill.text.length);
     areaRef.current?.focus({ cursor: "end" });
@@ -287,10 +297,12 @@ export default function ChatComposer({
   const efforts = current?.supportedReasoningEfforts ?? [];
   const shownEffort = effort ?? activeEffort ?? current?.defaultReasoningEffort;
 
-  const slash = parseSlash(draft);
+  const slash = sendsToGroup ? null : parseSlash(draft);
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery =
-    mention && searchFiles && !markdownRef ? mention.query : null;
+    mention && searchFiles && !markdownRef && !sendsToGroup
+      ? mention.query
+      : null;
   const { contacts, bots } = useParticipantOptions(
     !!onCollaborate && !!mention,
     true,
@@ -445,17 +457,13 @@ export default function ChatComposer({
     void addFiles(Array.from(e.dataTransfer.files));
   };
 
-  const sendsToGroup =
-    recipients.length > 0 ||
-    (collaborationOpen && destination === "collaboration");
   const canSend =
     (!disabled || sendsToGroup) &&
     (!markdownRef ||
       (recipients.length === 1 && !!draft.trim() && project.ready)) &&
     (!!draft.trim() ||
       recipients.length > 0 ||
-      images.length > 0 ||
-      uploads.length > 0);
+      (!collaborationOpen && (images.length > 0 || uploads.length > 0)));
 
   const runCommand = async (name: SlashCommandName, arg: string) => {
     setDraft("");
@@ -470,7 +478,10 @@ export default function ChatComposer({
   const submit = async () => {
     if (!canSend || sending || opening) return;
     if (sendsToGroup) {
-      if (!onCollaborate || images.length || uploads.length) {
+      if (
+        !onCollaborate ||
+        (!collaborationOpen && (images.length || uploads.length))
+      ) {
         message.warning(t("codexHub.collaboration.textOnly"));
         return;
       }
@@ -572,7 +583,7 @@ export default function ChatComposer({
         return;
       }
     }
-    if (e.key === "Escape" && running) {
+    if (e.key === "Escape" && running && !sendsToGroup) {
       e.preventDefault();
       onInterrupt();
       return;
@@ -594,7 +605,7 @@ export default function ChatComposer({
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) e.preventDefault();
       }}
-      onDrop={onDrop}
+      onDrop={sendsToGroup ? (e) => e.preventDefault() : onDrop}
     >
       {showPopup && (
         <ul className={styles.suggestions} role="listbox" ref={suggestionList}>
@@ -683,9 +694,9 @@ export default function ChatComposer({
           size="small"
           value={sendsToGroup ? "collaboration" : "codex"}
           disabled={recipients.length > 0 || opening}
-          onChange={setDestination}
+          onChange={onReturnToThread}
           options={[
-            { value: "codex", label: t("codexHub.tab.chat") },
+            { value: "codex", label: t("codexHub.collaboration.source") },
             {
               value: "collaboration",
               label: t("codexHub.collaboration.title"),
@@ -714,7 +725,7 @@ export default function ChatComposer({
           </Checkbox>
         </div>
       )}
-      {images.length > 0 && (
+      {!collaborationOpen && images.length > 0 && (
         <Image.PreviewGroup>
           <div className={styles.attachRow}>
             {images.map((img) => (
@@ -735,7 +746,7 @@ export default function ChatComposer({
           </div>
         </Image.PreviewGroup>
       )}
-      {uploads.length > 0 && (
+      {!collaborationOpen && uploads.length > 0 && (
         <div className={styles.attachRow}>
           {uploads.map((f) => (
             <span key={f.id} className={styles.fileChip}>
@@ -768,100 +779,106 @@ export default function ChatComposer({
         onSelect={(e) =>
           setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)
         }
-        onPaste={onPaste}
+        onPaste={sendsToGroup ? undefined : onPaste}
         onKeyDown={onKeyDown}
         autoSize={{ minRows: 3, maxRows: 16 }}
         placeholder={
-          running
+          sendsToGroup
+            ? t("codexHub.collaboration.inputPlaceholder")
+            : running
             ? t("codexHub.composer.steerPlaceholder")
             : t("codexHub.thread.inputPlaceholder")
         }
       />
       <div className={styles.composerBar}>
         <div className={styles.composerTools}>
-          <Tooltip title={t("codexHub.composer.addImage")}>
-            <Button
-              size="small"
-              type="text"
-              icon={<ImagePlus size={15} />}
-              onClick={() => fileRef.current?.click()}
-            />
-          </Tooltip>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            data-testid="codex-image-input"
-            onChange={(e) => {
-              const picked = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              void addFiles(picked);
-            }}
-          />
-          {canUploadFiles && (
+          {!sendsToGroup && (
             <>
-              <Tooltip title={t("codexHub.composer.addFile")}>
+              <Tooltip title={t("codexHub.composer.addImage")}>
                 <Button
                   size="small"
                   type="text"
-                  aria-label={t("codexHub.composer.addFileLabel")}
-                  icon={<Paperclip size={15} />}
-                  onClick={() => uploadRef.current?.click()}
+                  icon={<ImagePlus size={15} />}
+                  onClick={() => fileRef.current?.click()}
                 />
               </Tooltip>
               <input
-                ref={uploadRef}
+                ref={fileRef}
                 type="file"
+                accept="image/*"
                 multiple
                 hidden
-                data-testid="codex-file-input"
+                data-testid="codex-image-input"
                 onChange={(e) => {
                   const picked = Array.from(e.target.files ?? []);
                   e.target.value = "";
                   void addFiles(picked);
                 }}
               />
+              {canUploadFiles && (
+                <>
+                  <Tooltip title={t("codexHub.composer.addFile")}>
+                    <Button
+                      size="small"
+                      type="text"
+                      aria-label={t("codexHub.composer.addFileLabel")}
+                      icon={<Paperclip size={15} />}
+                      onClick={() => uploadRef.current?.click()}
+                    />
+                  </Tooltip>
+                  <input
+                    ref={uploadRef}
+                    type="file"
+                    multiple
+                    hidden
+                    data-testid="codex-file-input"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []);
+                      e.target.value = "";
+                      void addFiles(picked);
+                    }}
+                  />
+                </>
+              )}
+              <Select
+                size="small"
+                variant="borderless"
+                popupMatchSelectWidth={false}
+                className={styles.modelSelect}
+                open={modelOpen}
+                onOpenChange={setModelOpen}
+                value={shownModel ?? undefined}
+                placeholder={t("codexHub.composer.modelDefault")}
+                onChange={(value: string) => {
+                  onModelChange(value);
+                  onEffortChange(null);
+                }}
+                options={visibleModels.map((m) => ({
+                  value: m.model,
+                  label: m.displayName || m.model,
+                }))}
+              />
+              {efforts.length > 0 && (
+                <Select
+                  size="small"
+                  variant="borderless"
+                  popupMatchSelectWidth={false}
+                  className={styles.effortSelect}
+                  value={shownEffort ?? undefined}
+                  onChange={(value: string) => onEffortChange(value)}
+                  options={efforts.map((e) => ({
+                    value: e.reasoningEffort,
+                    label: t(`codexHub.composer.effort.${e.reasoningEffort}`, {
+                      defaultValue: e.reasoningEffort,
+                    }),
+                    title: e.description,
+                  }))}
+                />
+              )}
             </>
           )}
-          <Select
-            size="small"
-            variant="borderless"
-            popupMatchSelectWidth={false}
-            className={styles.modelSelect}
-            open={modelOpen}
-            onOpenChange={setModelOpen}
-            value={shownModel ?? undefined}
-            placeholder={t("codexHub.composer.modelDefault")}
-            onChange={(value: string) => {
-              onModelChange(value);
-              onEffortChange(null);
-            }}
-            options={visibleModels.map((m) => ({
-              value: m.model,
-              label: m.displayName || m.model,
-            }))}
-          />
-          {efforts.length > 0 && (
-            <Select
-              size="small"
-              variant="borderless"
-              popupMatchSelectWidth={false}
-              className={styles.effortSelect}
-              value={shownEffort ?? undefined}
-              onChange={(value: string) => onEffortChange(value)}
-              options={efforts.map((e) => ({
-                value: e.reasoningEffort,
-                label: t(`codexHub.composer.effort.${e.reasoningEffort}`, {
-                  defaultValue: e.reasoningEffort,
-                }),
-                title: e.description,
-              }))}
-            />
-          )}
           {tools}
-          {usage && (
+          {!sendsToGroup && usage && (
             <Tooltip
               title={t("codexHub.composer.usageDetail", {
                 total: usage.total.toLocaleString(),
@@ -882,7 +899,7 @@ export default function ChatComposer({
           )}
         </div>
         <div className={styles.composerActions}>
-          {running && (
+          {!sendsToGroup && running && (
             <Tooltip title={t("codexHub.thread.interrupt")}>
               <Button
                 danger
@@ -892,7 +909,13 @@ export default function ChatComposer({
               />
             </Tooltip>
           )}
-          <Tooltip title={running ? t("codexHub.composer.steer") : undefined}>
+          <Tooltip
+            title={
+              !sendsToGroup && running
+                ? t("codexHub.composer.steer")
+                : undefined
+            }
+          >
             <Button
               type="primary"
               size="small"

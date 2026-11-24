@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   Alert,
-  Button,
   Empty,
   List,
-  Modal,
   Pagination,
   Progress,
   Space,
@@ -19,24 +17,42 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { publicUrl } from "../../utils/publicUrl";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 
-export default function CollaborationProgress({ id }: { id: string }) {
+import styles from "./index.module.less";
+
+export default function CollaborationProgress({
+  threadId,
+  discussionId,
+}: {
+  threadId: string | null;
+  discussionId?: string;
+}) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const [snapshot, setSnapshot] = useState<Awaited<
     ReturnType<typeof imApi.collaborationTasks>
   > | null>(null);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState(false);
 
   const [page, setPage] = useState(1);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    if (!threadId) return;
+    const thread = threadId;
+    let id = discussionId;
     async function refresh() {
       try {
+        id ??= (await imApi.findDiscussion("codex_collaboration", thread))
+          ?.discussion_id;
+        if (controller.signal.aborted) return;
+        if (!id) {
+          setSnapshot({ total: 0, completed: 0, tasks: [] });
+          setFailed(false);
+          return;
+        }
         const rows = await imApi.collaborationTasks(
           id,
-          open ? 10 : 0,
+          10,
           (page - 1) * 10,
           controller.signal,
         );
@@ -51,7 +67,7 @@ export default function CollaborationProgress({ id }: { id: string }) {
         }
       } finally {
         if (!controller.signal.aborted)
-          timer = setTimeout(refresh, open ? 1500 : 4000);
+          timer = setTimeout(refresh, id ? 2500 : 10000);
       }
     }
     void refresh();
@@ -59,27 +75,22 @@ export default function CollaborationProgress({ id }: { id: string }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, open, page]);
+  }, [threadId, discussionId, page]);
 
   const { total = 0, completed = 0, tasks = [] } = snapshot ?? {};
   const title = t("codexHub.collaboration.progress.title");
   return (
-    <>
-      <Button
-        size="small"
-        icon={<ListChecks size={14} />}
-        onClick={() => setOpen(true)}
-      >
-        {title}
-        {snapshot && ` ${completed}/${total}`}
-        {failed && " ⚠"}
-      </Button>
-      <Modal
-        open={open}
-        title={title}
-        footer={null}
-        onCancel={() => setOpen(false)}
-      >
+    <aside className={styles.taskPanel} aria-label={title}>
+      <div className={styles.dockHead}>
+        <ListChecks size={15} />
+        <Typography.Text strong>{title}</Typography.Text>
+        {snapshot && (
+          <Typography.Text type="secondary">
+            {completed}/{total}
+          </Typography.Text>
+        )}
+      </div>
+      <div className={styles.taskList}>
         {failed ? (
           <Alert
             type="warning"
@@ -88,7 +99,7 @@ export default function CollaborationProgress({ id }: { id: string }) {
           />
         ) : (
           <List
-            loading={snapshot === null}
+            loading={!!threadId && snapshot === null}
             dataSource={tasks}
             pagination={false}
             locale={{
@@ -160,7 +171,7 @@ export default function CollaborationProgress({ id }: { id: string }) {
             )}
           />
         )}
-        {open && total > 10 && (
+        {total > 10 && (
           <Pagination
             size="small"
             current={page}
@@ -170,7 +181,7 @@ export default function CollaborationProgress({ id }: { id: string }) {
             onChange={setPage}
           />
         )}
-      </Modal>
-    </>
+      </div>
+    </aside>
   );
 }

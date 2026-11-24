@@ -8475,6 +8475,8 @@
       "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
     "collaboration": {
+      "source": "Codex session",
+      "inputPlaceholder": "Message this group or type @ to assign a task",
       "progress": {
         "title": "Task progress",
         "loadFailed": "Could not load task progress",

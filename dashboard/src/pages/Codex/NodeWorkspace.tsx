@@ -95,6 +95,7 @@ import CodexProcessSummary, {
 } from "./CodexProcessSummary";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import DiscussionButton from "../Messages/DiscussionButton";
+import CollaborationProgress from "../Messages/CollaborationProgress";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
@@ -1620,8 +1621,10 @@ export default function NodeWorkspace({
           label = `${name} (${suffix})`;
         mentions.set(label, imId);
       }
-      discussionDock.open({ discussion, target });
-      if (!text) return true;
+      if (!text) {
+        discussionDock.open({ discussion, target });
+        return true;
+      }
       await imStore.start(user.id);
       if (threadId !== threadRef.current) return false;
       const sdk = imStore.sdk();
@@ -1692,6 +1695,8 @@ export default function NodeWorkspace({
           if (selection) return false;
         }
       }
+      if (threadId !== threadRef.current) return false;
+      if (!collaborationOpen) discussionDock.open({ discussion, target });
       return true;
     } catch (err) {
       message.error(apiErrorMessage(err, t("messages.createFailed"), t));
@@ -1897,6 +1902,7 @@ export default function NodeWorkspace({
         onSubmit={send}
         collaborationThreadId={threadId}
         collaborationOpen={collaborationOpen}
+        onReturnToThread={() => discussionDock.close()}
         collaborationQuote={collaborationQuote}
         markdownRef={
           collaborationOpen && markdownRef?.group === dock?.discussion.group_id
@@ -2458,9 +2464,14 @@ export default function NodeWorkspace({
           <div className={styles.mainBody}>
             {pane(
               "chat",
-              <div className={styles.sharedChat}>
-                <div className={styles.chatWithDock}>
-                  <div className={styles.chatPane}>
+              <div className={styles.chatWithDock}>
+                <div className={styles.sharedChat}>
+                  <div
+                    hidden={collaborationOpen}
+                    className={
+                      collaborationOpen ? styles.paneHidden : styles.chatPane
+                    }
+                  >
                     <AnswerQuestions
                       surface={
                         canOperate && imEnabled && threadId
@@ -2479,7 +2490,7 @@ export default function NodeWorkspace({
                       {chatPane}
                     </AnswerQuestions>
                   </div>
-                  {collaborationOpen ? (
+                  {collaborationOpen && (
                     <DiscussionDock
                       kind="codex_collaboration"
                       onDocument={canOperate ? setMarkdownRef : undefined}
@@ -2489,11 +2500,21 @@ export default function NodeWorkspace({
                           : undefined
                       }
                     />
-                  ) : (
-                    <DiscussionDock kind="codex" />
                   )}
+                  {sharedComposer}
                 </div>
-                {sharedComposer}
+                {!collaborationOpen && <DiscussionDock kind="codex" />}
+                {imEnabled && isVisible && tab === "chat" && (
+                  <CollaborationProgress
+                    key={threadId ?? ""}
+                    threadId={threadId}
+                    discussionId={
+                      collaborationOpen
+                        ? dock.discussion.discussion_id
+                        : undefined
+                    }
+                  />
+                )}
               </div>,
             )}
             {pane(

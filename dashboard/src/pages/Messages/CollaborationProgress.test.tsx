@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
@@ -10,7 +10,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key.split(".").pop() }),
 }));
 vi.mock("../../api/modules/im", () => ({
-  imApi: { collaborationTasks: vi.fn() },
+  imApi: { findDiscussion: vi.fn(), collaborationTasks: vi.fn() },
 }));
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
@@ -39,9 +39,22 @@ it("counts delivered assignments and opens the progress of each executor", async
       },
     ],
   });
-  render(<CollaborationProgress id="discussion" />);
-  fireEvent.click(await screen.findByRole("button", { name: /1\/2/ }));
-  expect(await screen.findByText("Codex B")).toBeInTheDocument();
+  vi.mocked(imApi.findDiscussion).mockResolvedValue({
+    discussion_id: "discussion",
+  } as Awaited<ReturnType<typeof imApi.findDiscussion>>);
+  render(<CollaborationProgress threadId="thread" />);
+  expect(await screen.findByText("Codex B")).toBeVisible();
+  expect(imApi.findDiscussion).toHaveBeenCalledWith(
+    "codex_collaboration",
+    "thread",
+  );
+  expect(imApi.collaborationTasks).toHaveBeenCalledWith(
+    "discussion",
+    10,
+    0,
+    expect.any(AbortSignal),
+  );
+  expect(screen.getAllByText("1/2").length).toBeGreaterThan(0);
   expect(screen.getByRole("link", { name: "openExecution" })).toHaveAttribute(
     "href",
     expect.stringContaining("node=b&thread=ct1"),
