@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { formatServerDateTime } from "../../utils/formatMessageTime";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
 
@@ -14,7 +15,12 @@ vi.mock("../../api/modules/im", () => ({
 }));
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
-  const base = { created_at: 0, result: "", steps_total: 0, steps_done: 0 };
+  const base = {
+    created_at: 1763935200,
+    result: "",
+    steps_total: 0,
+    steps_done: 0,
+  };
   vi.mocked(imApi.collaborationTasks).mockResolvedValue({
     total: 2,
     completed: 1,
@@ -35,6 +41,7 @@ it("counts delivered assignments and opens the progress of each executor", async
         recipient: "QA",
         instruction: "Review cases",
         status: "completed",
+        completed_at: base.created_at + 65,
         result: "Reviewed",
       },
     ],
@@ -47,7 +54,21 @@ it("counts delivered assignments and opens the progress of each executor", async
     <CollaborationProgress
       threadId="thread"
       nodeId="b"
-      experts={[]}
+      experts={[
+        [
+          {
+            question_id: "q",
+            agent_id: "a",
+            name: "Editor",
+            anchor: "",
+            position: 0,
+            turn_index: 0,
+            question: "Old question",
+            status: "completed",
+            answer: "",
+          },
+        ],
+      ]}
       onExpert={vi.fn()}
       onGroup={onGroup}
     />,
@@ -62,11 +83,23 @@ it("counts delivered assignments and opens the progress of each executor", async
   );
   expect(imApi.collaborationTasks).toHaveBeenCalledWith(
     "discussion",
-    10,
+    9,
     0,
     expect.any(AbortSignal),
   );
   expect(task).toHaveTextContent("command 1/2");
+  expect(task).toHaveTextContent(
+    "askedAt " + formatServerDateTime(base.created_at, "UTC"),
+  );
+  expect(task).toHaveTextContent("completedAt —");
+  expect(
+    screen.getByRole("button", { name: /QA · Review cases/ }),
+  ).toHaveTextContent(
+    "completedAt " + formatServerDateTime(base.created_at + 65, "UTC"),
+  );
+  expect(
+    screen.getByRole("button", { name: /Editor · Old question/ }),
+  ).toHaveTextContent("completedAt unrecorded");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByText("Reviewed")).toBeNull();
   fireEvent.click(task);

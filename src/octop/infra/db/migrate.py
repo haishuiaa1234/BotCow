@@ -2166,6 +2166,15 @@ def _apply_postgresql_migration(conn: Any, sql: str) -> None:
         conn.execute(stmt)
 
 
+def _ensure_workbench_task_times(db: DatabasePool) -> None:
+    stamp = "BIGINT" if db.dialect == "postgresql" else "INTEGER"
+    if _table_exists(db, "codex_expert_turns"):
+        _ensure_column(db, "codex_expert_turns", "created_at", stamp)
+        _ensure_column(db, "codex_expert_turns", "completed_at", stamp)
+    if _table_exists(db, "im_collaboration_tasks"):
+        _ensure_column(db, "im_collaboration_tasks", "completed_at", stamp)
+
+
 def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
     """Apply one SQLite migration.
 
@@ -2345,6 +2354,11 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
     if version == 26:
         if _table_exists(db, "agents"):
             _ensure_column(db, "agents", "external_api_json", "TEXT")
+        with db.connect() as conn:
+            conn.execute("UPDATE _schema_version SET version = ?", (version,))
+        return
+    if version == 41:
+        _ensure_workbench_task_times(db)
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
@@ -2611,6 +2625,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_control_blobs_schema(db)
     _ensure_thread_contributed_schema(db)
     _ensure_codex_requirements_schema(db)
+    _ensure_workbench_task_times(db)
     # Existing v36 installations already applied the original migration.
     if _table_exists(db, "published_tools") and not _table_exists(db, "published_tool_services"):
         with db.transaction() as conn:

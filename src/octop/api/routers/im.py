@@ -613,6 +613,9 @@ async def branch_task(
 
 
 class CollaborationTaskOut(BaseModel):
+    completed_at: int | None = Field(
+        default=None, description="Successful completion time in epoch seconds, when recorded."
+    )
     source_answer_id: str | None = Field(
         default=None, description="Original thread answer for a selected-passage question."
     )
@@ -874,6 +877,12 @@ _RUNNING: set[asyncio.Task[None]] = set()
 
 
 class ExpertTurnOut(BaseModel):
+    created_at: int | None = Field(
+        default=None, description="Question time in epoch seconds, when recorded."
+    )
+    completed_at: int | None = Field(
+        default=None, description="Successful completion time in epoch seconds, when recorded."
+    )
     question_id: str
     anchor: str
     agent_id: str

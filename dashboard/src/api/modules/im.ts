@@ -72,6 +72,7 @@ export interface TaskBranch {
 }
 
 export interface CollaborationTask {
+  completed_at?: number | null;
   source_answer_id?: string | null;
   branch?: TaskBranch | null;
   task_id: string;
@@ -221,6 +222,8 @@ export interface ImTranscript {
 }
 
 export interface ExpertTurn {
+  created_at?: number | null;
+  completed_at?: number | null;
   question_id: string;
   anchor: string;
   agent_id: string;

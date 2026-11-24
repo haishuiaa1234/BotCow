@@ -72,8 +72,15 @@
     font-size: inherit;
   }
   > p {
-    margin: 4px 0;
-    font-weight: 600;
+    width: fit-content;
+    max-width: 90%;
+    margin: 4px 0 8px auto;
+    padding: 5px 10px;
+    border-radius: 10px 10px 3px 10px;
+    background: color-mix(in srgb, var(--reply-accent) 12%, transparent);
+    text-align: start;
+    white-space: pre-wrap;
+    font-weight: 500;
   }
 }
 .recipient {

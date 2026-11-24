@@ -262,13 +262,15 @@ class ImDiscussionRepo:
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
-                "UPDATE im_collaboration_tasks SET status = ?, result = ?, steps_done = ?, steps_total = ?, execution = ? WHERE task_id = ?",
+                "UPDATE im_collaboration_tasks SET status = ?, result = ?, steps_done = ?, steps_total = ?, execution = ?, "
+                "completed_at=COALESCE(completed_at, ?) WHERE task_id = ?",
                 (
                     status,
                     result,
                     steps_done,
                     steps_total,
                     json.dumps(execution) if execution else None,
+                    now_ts() if status == "completed" else None,
                     task_id,
                 ),
             )
@@ -300,7 +302,7 @@ class ImDiscussionRepo:
             if not limit:
                 return int(counts["total"]), int(counts["completed"]), []
             rows = conn.execute(
-                "SELECT t.task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, steps_done, steps_total, execution, "
+                "SELECT t.task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, completed_at, steps_done, steps_total, execution, "
                 "q.answer_id AS source_answer_id "
                 ", (SELECT group_id FROM im_discussions b WHERE b.kind='task_collaboration' AND b.thread_id=t.task_id) AS branch_group "
                 "FROM im_collaboration_tasks t LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "

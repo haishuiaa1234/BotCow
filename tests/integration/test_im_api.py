@@ -575,6 +575,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
             await asyncio.sleep(0.02)
         [active] = rows
         assert active["status"] == "command"
+        assert active["created_at"] > 0 and active["completed_at"] is None
         assert (active["steps_done"], active["steps_total"]) == (1, 2)
         assert active["execution"] is None
         assert "private step" not in str(active)
@@ -615,6 +616,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     [task] = page.json()["tasks"]
     assert page.json()["completed"] == 1
     assert task["status"] == "completed"
+    assert task["created_at"] == active["created_at"] <= task["completed_at"]
     assert meta["collaboration_task"] == task["task_id"]
     exact = f"{tasks_url}/{task['task_id']}"
     assert (await client.get(exact, headers=bob)).json()["result"] == "Fixed the export."
@@ -1878,6 +1880,9 @@ async def test_inline_experts_are_private_independent_and_resumable(
             assert res.status_code == 202, res.text
         rows = await wait_status(1, "completed")
         assert [(r["agent_id"], r["status"]) for r in rows] == [(a, "running"), (b, "completed")]
+        assert 0 < rows[0]["created_at"] == rows[1]["created_at"] <= rows[1]["completed_at"]
+        assert rows[0]["completed_at"] is None
+        first_completion = rows[1]["completed_at"]
     finally:
         gate.set()
     await wait_status(0, "completed")
@@ -1889,6 +1894,9 @@ async def test_inline_experts_are_private_independent_and_resumable(
         assert (await client.post(path, headers=owner, json=follow)).status_code == 202
     rows = await wait_status(2, "completed")
     assert [r["question"] for r in rows] == ["review", "review", "explain"]
+    assert rows[1]["completed_at"] == first_completion
+    assert all(r["created_at"] <= r["completed_at"] for r in rows)
+    assert first_completion <= rows[2]["created_at"]
     assert len(calls) == 3
     sessions = {aid: key for aid, key, _ in calls}
     assert sessions[a] != sessions[b]

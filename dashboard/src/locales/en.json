@@ -8498,6 +8498,9 @@
       "source": "Codex session",
       "inputPlaceholder": "Message this group or type @ to assign a task",
       "progress": {
+        "askedAt": "Asked",
+        "completedAt": "Completed at",
+        "unrecorded": "Not recorded",
         "title": "Task progress",
         "loadFailed": "Could not load task progress",
         "empty": "No assignments to agents or Codex yet",

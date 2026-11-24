@@ -120,13 +120,12 @@
   align-self: flex-end;
   width: fit-content;
   max-width: min(74%, 720px);
-  margin-right: max(0px, calc((100% - 960px) / 2));
-  text-align: left;
+  text-align: start;
   padding: 10px 14px;
   border: 1px solid var(--fn-border-secondary);
   border-radius: 16px 16px 4px 16px;
   background: var(--fn-bg-secondary);
-  margin-left: auto;
+  margin-inline-start: auto;
   margin-top: 12px;
   margin-bottom: 20px;
   line-height: 1.6;
@@ -1593,10 +1592,16 @@
   font-size: 13px;
 }
 .expertPrompt {
+  width: fit-content;
+  max-width: 90%;
+  margin: 6px 0 8px auto;
+  padding: 5px 10px;
+  border-radius: 10px 10px 3px 10px;
+  background: color-mix(in srgb, var(--expert-accent) 12%, transparent);
+  text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-weight: 500;
-  margin: 6px 0;
 }
 .expertCard {
   margin-block: 5px;
@@ -1617,7 +1622,10 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  > strong,
+  > strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   > span {
     flex-shrink: 0;
   }

@@ -8,6 +8,8 @@ import {
   type ImDiscussion,
 } from "../../api/modules/im";
 import type { GroupAnswerTarget } from "./taskNavigation";
+import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
@@ -28,6 +30,7 @@ export default function CollaborationProgress({
   onGroup: (target: GroupAnswerTarget) => void;
 }) {
   const { t } = useTranslation();
+  const timeZone = useServerTimezone();
   const [page, setPage] = useState(1);
   const privateTurns = [...experts]
     .reverse()
@@ -100,6 +103,7 @@ export default function CollaborationProgress({
     recipient: string,
     question: string,
     status: string,
+    times: { created_at?: number | null; completed_at?: number | null },
     open: () => void,
     steps?: string,
   ) {
@@ -117,6 +121,22 @@ export default function CollaborationProgress({
           {t("codexHub.collaboration.progress." + status)}
           {steps && " " + steps}
         </span>
+        <span className={styles.taskTimes}>
+          <span>
+            {t("codexHub.collaboration.progress.askedAt")}{" "}
+            {times.created_at == null
+              ? t("codexHub.collaboration.progress.unrecorded")
+              : formatServerDateTime(times.created_at, timeZone)}
+          </span>
+          <span>
+            {t("codexHub.collaboration.progress.completedAt")}{" "}
+            {times.completed_at != null
+              ? formatServerDateTime(times.completed_at, timeZone)
+              : status === "completed"
+              ? t("codexHub.collaboration.progress.unrecorded")
+              : "—"}
+          </span>
+        </span>
       </button>
     );
   }
@@ -133,6 +153,7 @@ export default function CollaborationProgress({
             turn.name,
             turn.question,
             turn.status,
+            turn,
             () => onExpert(turn),
           ),
         )}
@@ -142,6 +163,7 @@ export default function CollaborationProgress({
             task.recipient,
             task.instruction,
             task.status,
+            task,
             () => current.room && onGroup({ task, room: current.room }),
             task.steps_total
               ? `${task.steps_done}/${task.steps_total}`

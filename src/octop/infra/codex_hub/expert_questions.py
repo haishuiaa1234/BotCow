@@ -10,6 +10,7 @@ from uuid import uuid4
 from octop.i18n import tr
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.db.repos._base import now_ts
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.bots import GroupBotService
@@ -56,6 +57,7 @@ class ExpertQuestions:
         summarize: bool,
         locale: str,
     ) -> None:
+        created_at = now_ts()
         rows = [r for r in await self.history(scope) if r["question_id"] == question_id]
         source = ""
         session_key = None
@@ -95,6 +97,7 @@ class ExpertQuestions:
             turn_index,
             question,
             _run_owner,
+            created_at,
         )
         for pk, agent in claimed:
             task = asyncio.create_task(

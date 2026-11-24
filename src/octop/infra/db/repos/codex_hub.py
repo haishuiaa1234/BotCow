@@ -580,14 +580,15 @@ class CodexHubRepo:
         turn_index: int,
         question: str,
         owner: str,
+        created_at: int,
     ) -> list[tuple[int, str]]:
         claimed: list[tuple[int, str]] = []
         with self._db.transaction() as conn:
             for agent_id, name, position in experts:
                 row = conn.execute(
                     "INSERT INTO codex_expert_turns(user_id,node_id,thread_id,question_id,anchor,"
-                    "agent_id,name,position,turn_index,question,status,run_owner) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,'running',?) ON CONFLICT DO NOTHING RETURNING id",
+                    "agent_id,name,position,turn_index,question,status,run_owner,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,'running',?,?) ON CONFLICT DO NOTHING RETURNING id",
                     (
                         *scope,
                         question_id,
@@ -598,6 +599,7 @@ class CodexHubRepo:
                         turn_index,
                         question,
                         owner,
+                        created_at,
                     ),
                 ).fetchone()
                 if row is not None:
@@ -609,6 +611,7 @@ class CodexHubRepo:
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
-                "UPDATE codex_expert_turns SET status=?, answer=?, session_key=? WHERE id=?",
-                (status, answer, session_key, pk),
+                "UPDATE codex_expert_turns SET status=?, answer=?, session_key=?, "
+                "completed_at=COALESCE(completed_at, ?) WHERE id=?",
+                (status, answer, session_key, now_ts() if status == "completed" else None, pk),
             )

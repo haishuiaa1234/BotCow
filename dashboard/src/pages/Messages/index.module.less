@@ -533,7 +533,8 @@
 }
 
 .taskRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 8px;
   width: 100%;
@@ -550,8 +551,15 @@
 .taskRow:focus-visible {
   background: var(--ant-control-item-bg-hover, rgb(127 127 127 / 12%));
 }
+.taskTimes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, GrayText);
+}
 .taskTitle {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
