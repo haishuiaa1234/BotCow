@@ -276,12 +276,14 @@ function SelectableAnswer({
               className={styles.reply}
               data-continuation={row.parent_task_id ? true : undefined}
             >
-              <strong className={styles.recipient}>
-                {row.parent_task_id && "↳ "}
-                {t("answerAsk.replyContext")} · @{row.recipient}
-              </strong>
-              {!row.parent_task_id && <blockquote>{row.quote}</blockquote>}
-              <p>{row.instruction}</p>
+              <div className={styles.question}>
+                <strong className={styles.recipient}>
+                  {row.parent_task_id && "↳ "}
+                  {t("answerAsk.replyContext")} · @{row.recipient}
+                </strong>
+                {!row.parent_task_id && <blockquote>{row.quote}</blockquote>}
+                <p>{row.instruction}</p>
+              </div>
               {row.result && (
                 <Markdown className={styles.replyBody} content={row.result} />
               )}

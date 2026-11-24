@@ -66,14 +66,21 @@
     line-height: inherit;
     overflow-x: auto;
   }
+}
+.question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: fit-content;
+  max-width: 90%;
+  margin-inline-start: auto;
+  margin-block-end: 8px;
+  padding: 5px 10px;
+  border-radius: 10px 10px 3px 10px;
+  background: color-mix(in srgb, var(--reply-accent) 12%, transparent);
+  text-align: start;
   > p {
-    width: fit-content;
-    max-width: 90%;
-    margin: 4px 0 8px auto;
-    padding: 5px 10px;
-    border-radius: 10px 10px 3px 10px;
-    background: color-mix(in srgb, var(--reply-accent) 12%, transparent);
-    text-align: start;
+    margin: 0;
     white-space: pre-wrap;
     font-weight: 500;
   }
@@ -88,7 +95,7 @@
   margin-top: 6px;
 }
 .popup blockquote,
-.reply > blockquote {
+.question > blockquote {
   border-inline-start: 2px solid var(--ant-color-border, #aaa);
   margin: 4px 0;
   padding-inline-start: 8px;
