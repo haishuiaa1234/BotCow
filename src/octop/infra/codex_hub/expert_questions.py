@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
-from octop.infra.openim.bots import GroupBotService
+from octop.infra.openim.bots import CONTEXT_LINES, GroupBotService
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.users.identity import User
 
@@ -21,6 +22,47 @@ logger = logging.getLogger(__name__)
 _run_owner = uuid4().hex
 _jobs: set[asyncio.Task[None]] = set()
 Scope = tuple[int, str, str]
+
+
+def _expert_context(
+    history: list[dict[str, Any]], question: str, locale: str, session_key: str | None
+) -> list[str]:
+    """Prioritize one recent reply per named expert, then fill by completion time."""
+    completed = sorted(
+        (
+            row
+            for row in history
+            if row["status"] == "completed"
+            and row["answer"]
+            and (not session_key or row["session_key"] != session_key)
+        ),
+        key=lambda row: (row["completed_at"] or row["created_at"] or 0, row["id"]),
+        reverse=True,
+    )
+    named: dict[str, dict[str, Any]] = {}
+    recent: list[dict[str, Any]] = []
+    for row in completed:
+        name = row["name"]
+        if (
+            row["agent_id"] not in named
+            and name
+            and re.search(
+                rf"(?<![a-z0-9_]){re.escape(name)}(?![a-z0-9_])", question, re.IGNORECASE | re.ASCII
+            )
+        ):
+            named[row["agent_id"]] = row
+        elif len(recent) < CONTEXT_LINES:
+            recent.append(row)
+    return [
+        tr(
+            "im.expert_exchange",
+            locale,
+            name=row["name"],
+            question=row["question"],
+            answer=row["answer"],
+        )
+        for row in [*named.values(), *recent][:CONTEXT_LINES]
+    ]
 
 
 class ExpertQuestions:
@@ -58,7 +100,8 @@ class ExpertQuestions:
         locale: str,
     ) -> None:
         created_at = now_ts()
-        rows = [r for r in await self.history(scope) if r["question_id"] == question_id]
+        history = await self.history(scope)
+        rows = [r for r in history if r["question_id"] == question_id]
         source = ""
         session_key = None
         if turn_index:
@@ -99,9 +142,12 @@ class ExpertQuestions:
             _run_owner,
             created_at,
         )
+        # All recipients of this question see the same snapshot, including older cards.
+        # A resumed expert already has its own card's turns in its session.
+        context = _expert_context(history, question, locale, session_key)
         for pk, agent in claimed:
             task = asyncio.create_task(
-                self._run(pk, user, bots, agent, question, source, locale, session_key)
+                self._run(pk, user, bots, agent, question, source, locale, session_key, context)
             )
             _jobs.add(task)
             task.add_done_callback(_jobs.discard)
@@ -126,9 +172,12 @@ class ExpertQuestions:
         source: str,
         locale: str,
         session_key: str | None,
+        context: list[str],
     ) -> None:
         try:
-            answer = await bots.consult_expert(user, agent, question, source, locale, session_key)
+            answer = await bots.consult_expert(
+                user, agent, question, source, locale, session_key, context
+            )
             status, text = answer.status, answer.text
             session_key = answer.session_key or session_key
         except Exception:

@@ -69,3 +69,24 @@ def test_expert_briefing_leaves_short_input_intact_and_preserves_long_question()
     long = GroupQuestion("用户的完整问题" * 2000, ["Alice: OLD"], "", "Alice", "zh")
     assert long.text in long.prompt(expert_window=4096)
     assert "OLD" not in long.prompt(expert_window=4096)
+
+
+def test_private_expert_can_read_a_full_reply_or_a_bounded_excerpt() -> None:
+    reply = "@Alice\n" + "evidence " * 90 + "final decision"
+    question = GroupQuestion("Review Alice's answer", [reply], "", "Bob", "en", private=True)
+    assert reply in question.prompt(expert_window=4096)
+    compact = question.prompt(expert_window=256)
+    assert reply not in compact
+    assert "@Alice" in compact and "final decision" in compact
+    assert estimate_tokens(compact.removeprefix(question.text)) <= 256 // 4
+
+
+def test_private_history_shares_one_budget_with_source_and_yields_to_the_question() -> None:
+    reply = "@甲\n" + "证据" * 500
+    source = "[User] " + "原始讨论" * 200
+    question = GroupQuestion("评审甲的建议", [reply], source, "乙", "zh", private=True)
+    prompt = question.prompt(expert_window=1024)
+    assert "@甲" in prompt and "原始讨论" in prompt
+    assert estimate_tokens(prompt.removeprefix(question.text)) <= 1024 // 4
+    question.text *= 200
+    assert question.prompt(expert_window=1024) == question.text

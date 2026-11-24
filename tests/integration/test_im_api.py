@@ -1858,10 +1858,10 @@ async def test_inline_experts_are_private_independent_and_resumable(
     assert srv.app_runtime is not None
     monkeypatch.setattr(srv.app_runtime.gateway.processor, "iter_turn_chunks", stream)
 
-    async def wait_status(index: int, status: str) -> list[dict[str, Any]]:
+    async def wait_status(index: int, status: str, route: str = path) -> list[dict[str, Any]]:
         async with asyncio.timeout(10):
             while True:
-                res = await client.get(path, headers=owner)
+                res = await client.get(route, headers=owner)
                 assert res.status_code == 200, res.text
                 rows = res.json()
                 if len(rows) > index and rows[index]["status"] == status:
@@ -1900,8 +1900,24 @@ async def test_inline_experts_are_private_independent_and_resumable(
     assert len(calls) == 3
     sessions = {aid: key for aid, key, _ in calls}
     assert sessions[a] != sessions[b]
-    assert [(key, text) for aid, key, text in calls if aid == b] == [
-        (sessions[b], "review"),
-        (sessions[b], "explain"),
-    ]
+    first, next_turn = [(key, text) for aid, key, text in calls if aid == b]
+    assert first == (sessions[b], "review")
+    assert next_turn[0] == sessions[b] and next_turn[1].startswith("explain")
+    assert "@private-bot" in next_turn[1] and f"reply {a}" in next_turn[1]
+    assert f"reply {b}" not in next_turn[1]
+
+    # A fresh mention in the main input can reference other cards by name.
+    another = {
+        **body,
+        "question_id": "82124179-9aa0-4cea-81fa-7c00ca4e5fb2",
+        "agent_ids": [a],
+        "question": "assess B",
+    }
+    assert (await client.post(path, headers=owner, json=another)).status_code == 202
+    await wait_status(3, "completed")
+    assert "@second" in calls[-1][2] and f"reply {b}" in calls[-1][2]
+    other_path = path.replace("/native/", "/other/")
+    assert (await client.post(other_path, headers=owner, json=another)).status_code == 202
+    await wait_status(0, "completed", other_path)
+    assert calls[-1][2] == "assess B"
     assert not im.messages and not im.groups

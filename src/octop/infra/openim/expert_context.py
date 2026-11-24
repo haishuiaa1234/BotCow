@@ -24,21 +24,23 @@ def _terms(text: str) -> set[str]:
     return terms
 
 
-def _digest(entries: list[str], budget: int, terms: set[str]) -> str:
+def _digest(entries: list[str], budget: int, terms: set[str] | None) -> str:
     full = "\n".join(entries)
     if estimate_tokens(full) <= budget:
         return full
     if not entries or budget < 8:
         return ""
-    entries = list(dict.fromkeys(reversed(entries)))[::-1]
-    # Keep the latest update, opening constraints and question-related messages.
-    # Render the selected excerpts in their original order.
-    ranked = sorted(
-        range(1, len(entries) - 1),
-        key=lambda i: (len(terms & _terms(entries[i])), i),
-        reverse=True,
-    )
-    indices = list(dict.fromkeys([len(entries) - 1, 0, *ranked]))
+    if terms is None:
+        # The workbench already ranked replies by named expert and recency.
+        indices = list(range(len(entries)))
+    else:
+        entries = list(dict.fromkeys(reversed(entries)))[::-1]
+        ranked = sorted(
+            range(1, len(entries) - 1),
+            key=lambda i: (len(terms & _terms(entries[i])), i),
+            reverse=True,
+        )
+        indices = list(dict.fromkeys([len(entries) - 1, 0, *ranked]))
     selected: dict[int, str] = {}
     remaining = budget
     for position, index in enumerate(indices):
@@ -61,13 +63,32 @@ def _digest(entries: list[str], budget: int, terms: set[str]) -> str:
 
 
 def expert_history(
-    text: str, group: list[str], source: str, *, locale: str, asker: str, window: int
+    text: str,
+    group: list[str],
+    source: str,
+    *,
+    locale: str,
+    asker: str,
+    window: int,
+    private: bool = False,
 ) -> tuple[str, str]:
     """Compress authorized histories separately so private text keeps its label."""
-    framing = tr("im.bot_prompt", locale, asker=asker, text=text, context="-")
-    if source:
-        framing += "\n\n" + tr("im.collaboration_context_prompt", locale, context="")
-    budget = max(0, min(window // 4, window // 2 - estimate_tokens(framing)))
+    if private:
+        headings = ""
+        if group:
+            headings += "\n\n" + tr("im.private_expert_replies", locale, context="")
+        if source:
+            headings += "\n\n" + tr("im.private_expert_context", locale, context="")
+        budget = (
+            min(window // 4, window // 2 - estimate_tokens(text)) - estimate_tokens(headings) - 3
+        )
+        if budget <= 0:
+            return "", ""
+    else:
+        framing = tr("im.bot_prompt", locale, asker=asker, text=text, context="-")
+        if source:
+            framing += "\n\n" + tr("im.collaboration_context_prompt", locale, context="")
+        budget = max(0, min(window // 4, window // 2 - estimate_tokens(framing)))
     source_entries = re.split(r"\n\n(?=\[(?:User|Assistant)\] )", source) if source else []
     group_cost = estimate_tokens("\n".join(group))
     source_cost = estimate_tokens(source)
@@ -75,6 +96,12 @@ def expert_history(
         return "\n".join(group), source
     source_budget = min(source_cost, max(budget // 2, budget - group_cost))
     terms = _terms(text)
+    if private:
+        group_budget = budget - source_budget
+        return (
+            excerpt_to_budget(_digest(group, group_budget, None), group_budget),
+            excerpt_to_budget(_digest(source_entries, source_budget, terms), source_budget),
+        )
     return (
         _digest(group, budget - source_budget, terms) or ("[…]" if group else ""),
         _digest(source_entries, source_budget, terms) or ("[…]" if source else ""),

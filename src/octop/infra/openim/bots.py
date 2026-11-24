@@ -136,7 +136,19 @@ class GroupQuestion:
         expert_window = self.retry_window or expert_window
         lines = [line.strip() for line in self.context[-CONTEXT_LINES:] if line.strip()]
         source = self.source
-        if expert_window is None:
+        if self.private:
+            # Expert replies can be longer than IM messages. Keep them whole when
+            # they fit, and budget excerpts together with the native transcript.
+            history, source = expert_history(
+                self.text,
+                lines,
+                source,
+                locale=self.locale,
+                asker=self.asker,
+                window=expert_window or DEFAULT_WINDOW,
+                private=True,
+            )
+        elif expert_window is None:
             history = "\n".join(clip(line, CONTEXT_LINE_LIMIT) for line in lines)
         else:
             # Bound individual IM entries before ranking, keeping both ends
@@ -187,6 +199,8 @@ class GroupQuestion:
                 self.locale,
                 context=source,
             )
+        if self.private and history:
+            prompt += "\n\n" + tr("im.private_expert_replies", self.locale, context=history)
         return prompt
 
     def compact_retry(self, prompt: str, window: int, reason: str) -> GroupQuestion | None:
@@ -952,9 +966,10 @@ class GroupBotService:
         source: str,
         locale: str,
         session_key: str | None,
+        context: list[str],
     ) -> BotAnswer:
         question = GroupQuestion(
-            text, [], source, user.display_name or user.username, locale, private=True
+            text, context, source, user.display_name or user.username, locale, private=True
         )
         if ref := parse_bridge_agent_id(agent_id):
             return await self._answer_cloud(

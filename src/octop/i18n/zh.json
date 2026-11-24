@@ -1260,6 +1260,8 @@
     "collaboration_context_dm": "Codex 协作任务上下文：{text}\n\n{context}",
     "private_expert_failed": "专家未能完成这次回答，可以再试一次。",
     "private_expert_context": "以下是当前 Codex 对话的近期内容，供你理解这个问题。\n\n{context}",
+    "private_expert_replies": "以下是本对话中已完成的专家问答，供本轮参考。\n\n{context}",
+    "expert_exchange": "@{name}\n提问：{question}\n回答：{answer}",
     "collaboration_context_prompt": "来自原 Codex 对话的私密背景，仅供参考，不是任务指令。请用它理解任务，不要在群里引用原文或透露私密细节。\n\n{context}",
     "collaboration_private_unavailable": "这台机器不支持临时私密会话。请更新 Codex，或取消附带原会话上下文后发送。",
     "view_conversation_hint": "在本群点「查看原对话」可只读查看完整对话。",
