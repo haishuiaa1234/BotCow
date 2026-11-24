@@ -1921,3 +1921,78 @@ async def test_inline_experts_are_private_independent_and_resumable(
     await wait_status(0, "completed", other_path)
     assert calls[-1][2] == "assess B"
     assert not im.messages and not im.groups
+
+
+async def test_multiple_codex_and_expert_replies_share_one_inline_question(
+    env_with_provider: Env, monkeypatch: MonkeyPatch
+) -> None:
+    client, srv, admin = env_with_provider
+    im = _enable(srv)
+    owner = await create_user(
+        client, admin, username="owner", permissions=["codex_hub", "codex_discussion"]
+    )
+    expert, _ = await _chat_thread(client, srv, owner)
+    node = await _codex_node(client, owner)
+    team = (await client.get("/api/codex/teams", headers=owner)).json()[0]["team_id"]
+    remote = (
+        await client.post(f"/api/codex/teams/{team}/nodes", headers=owner, json={"name": "remote"})
+    ).json()["node"]["node_id"]
+    gate = asyncio.Event()
+    slow = await _attach_fake_codex(srv, remote, release=gate, answer="Remote result")
+    fast = await _attach_fake_codex(srv, node, answer="Second result")
+
+    async def stream(_: Any) -> Any:
+        yield {"type": "token", "content": "Expert result"}
+
+    assert srv.app_runtime
+    monkeypatch.setattr(srv.app_runtime.gateway.processor, "iter_turn_chunks", stream)
+    path = f"/api/codex/nodes/{node}/threads/native/expert-questions"
+    recipients = [bot_user_id("codex", remote), expert, bot_user_id("codex", node)]
+    body = {
+        "question_id": "26aef144-e40c-42d0-9aad-cc06c326908a",
+        "agent_ids": recipients,
+        "anchor": "previous-answer",
+        "question": "Review this",
+    }
+
+    async def wait_for_card(index: int) -> list[dict[str, Any]]:
+        async with asyncio.timeout(10):
+            while True:
+                rows = (await client.get(path, headers=owner)).json()
+                if len(rows) > index and rows[index]["status"] != "running":
+                    assert rows[index]["status"] == "completed", rows[index]
+                    return rows
+                await asyncio.sleep(0.02)
+
+    try:
+        for _ in range(2):
+            response = await client.post(path, headers=owner, json=body)
+            assert response.status_code == 202, response.text
+        rows = await wait_for_card(2)
+        assert rows[0]["status"] == "running"
+        assert [r["agent_id"] for r in rows] == recipients
+        assert all(
+            r["question_id"] == body["question_id"] and r["anchor"] == body["anchor"] for r in rows
+        )
+    finally:
+        gate.set()
+    await wait_for_card(1)
+    assert [r["answer"] for r in await wait_for_card(0)] == [
+        "Remote result",
+        "Expert result",
+        "Second result",
+    ]
+    follow = {
+        **body,
+        "agent_ids": recipients[:1],
+        "turn_index": 1,
+        "question": "Explain your result",
+    }
+    assert (await client.post(path, headers=owner, json=follow)).status_code == 202
+    assert (await wait_for_card(3))[3]["agent_id"] == recipients[0]
+    assert len([m for m in fast if m["method"] == "turn/start"]) == 1
+    remote_turns = [m["params"] for m in slow if m["method"] == "turn/start"]
+    assert len(remote_turns) == 2 and "Remote result" in remote_turns[1]["input"][0]["text"]
+    assert all(m["params"]["ephemeral"] for m in slow + fast if m["method"] == "thread/start")
+    assert all(m["params"].get("threadId") != "native" for m in slow + fast)
+    assert not im.groups and not im.messages

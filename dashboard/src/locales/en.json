@@ -8486,13 +8486,13 @@
     "experts": {
       "nativeContext": "Codex · Current chat",
       "nativeTarget": "Send to the current Codex chat",
-      "context": "{{recipients}} · Can refer to earlier expert replies",
+      "context": "{{recipients}} · Can refer to earlier replies",
       "followTarget": "Follow up with @{{name}}",
-      "destination": "Separate expert replies",
-      "placeholder": "Ask the selected experts",
+      "destination": "Individual replies",
+      "placeholder": "Ask the selected experts or Codex machines",
       "follow": "Ask a follow-up",
       "quote": "Quote in Codex",
-      "loadFailed": "Could not load expert replies. Retrying…"
+      "loadFailed": "Could not load replies. Retrying…"
     },
     "collaboration": {
       "source": "Codex session",

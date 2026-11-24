@@ -75,7 +75,7 @@ export function useExpertQuestions(
   }
   async function start(
     question: string,
-    agents: string[],
+    recipientIds: string[],
     anchor: string,
     include: boolean,
     summarize: boolean,
@@ -83,7 +83,7 @@ export function useExpertQuestions(
     const signature = JSON.stringify([
       scope,
       question,
-      agents,
+      recipientIds,
       anchor,
       include,
       summarize,
@@ -93,7 +93,7 @@ export function useExpertQuestions(
     const ok = await ask({
       question_id: retry.current.id,
       question,
-      agent_ids: agents,
+      agent_ids: recipientIds,
       anchor,
       include_source: include,
       summarize,

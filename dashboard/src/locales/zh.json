@@ -8486,13 +8486,13 @@
     "experts": {
       "nativeContext": "Codex · 当前会话",
       "nativeTarget": "发送至当前 Codex 会话",
-      "context": "{{recipients}} · 可参考此前的专家回答",
+      "context": "{{recipients}} · 可参考此前的回答",
       "followTarget": "单独追问 @{{name}}",
-      "destination": "专家分别回答",
-      "placeholder": "向选中的专家提问",
+      "destination": "分别回答",
+      "placeholder": "向选中的专家或 Codex 提问",
       "follow": "继续追问",
       "quote": "引用给 Codex",
-      "loadFailed": "暂时无法读取专家回答，正在重试。"
+      "loadFailed": "暂时无法读取回答，正在重试。"
     },
     "collaboration": {
       "source": "Codex 原会话",

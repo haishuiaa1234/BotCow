@@ -1531,21 +1531,29 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
-  it(
-    "keeps multiple expert replies inline and quotes into the native draft",
-    { timeout: 60_000 },
-    async () => {
+  it.each([0, 2, 3])(
+    "keeps multiple replies inline with %i Codex recipients and quotes into the native draft",
+    async (machineCount) => {
       im.enabled = true;
       im.startDiscussion.mockClear();
       im.contacts.mockResolvedValue([]);
       const names = ["Alpha", "Beta", "Gamma"];
+      const expertCount = names.length - machineCount;
+      const recipientIds = names.map((name, i) =>
+        i < expertCount ? name : "octop_codex_" + name,
+      );
       im.bots.mockResolvedValue({
-        agents: names.map((name) => ({
+        agents: names.slice(0, expertCount).map((name) => ({
           agent_id: name,
           name,
           im_user_id: name,
         })),
-        codex: [],
+        codex: names.slice(expertCount).map((name) => ({
+          node_id: name,
+          name,
+          im_user_id: "octop_codex_" + name,
+          online: true,
+        })),
       });
       im.collaborationTasks.mockResolvedValue({
         total: 0,
@@ -1561,7 +1569,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
               question: body.question,
               name,
               position,
-              agent_id: name,
+              agent_id: body.agent_ids[position],
               anchor: body.anchor,
               status: position === 0 ? "running" : "completed",
               answer: position === 0 ? "" : name + " reply",
@@ -1586,6 +1594,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
           name: /Beta.*completed/,
           expanded: false,
         });
+        expect(im.askExperts).toHaveBeenCalledWith(
+          "n1",
+          "t3",
+          expect.objectContaining({ agent_ids: recipientIds }),
+        );
         const headers = screen.getAllByRole("button", {
           name: /^(?:▸ )?(?:Alpha|Beta|Gamma).*progress/,
           expanded: false,
@@ -1631,7 +1644,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
             "n1",
             "t3",
             expect.objectContaining({
-              agent_ids: ["Beta"],
+              agent_ids: [recipientIds[1]],
               question: "why?",
               turn_index: 1,
             }),
@@ -1650,6 +1663,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         im.enabled = false;
       }
     },
+    60_000,
   );
 
   it(

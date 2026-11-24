@@ -958,10 +958,10 @@ class GroupBotService:
 
         return asyncio.create_task(run())
 
-    async def consult_expert(
+    async def consult_recipient(
         self,
         user: User,
-        agent_id: str,
+        target: tuple[BotKind, str],
         text: str,
         source: str,
         locale: str,
@@ -971,12 +971,17 @@ class GroupBotService:
         question = GroupQuestion(
             text, context, source, user.display_name or user.username, locale, private=True
         )
-        if ref := parse_bridge_agent_id(agent_id):
+        kind, recipient_id = target
+        if kind == "codex":
+            return await self._answer_codex(
+                user, recipient_id, "", {}, question.prompt(), locale, private=True
+            )
+        if ref := parse_bridge_agent_id(recipient_id):
             return await self._answer_cloud(
                 user, ref, "", question, locale, session_key=session_key
             )
         return await self._answer_agent(
-            agent_id,
+            recipient_id,
             "",
             {"added_by": user.id},
             question,
@@ -1458,6 +1463,8 @@ class GroupBotService:
             return BotAnswer(
                 answer or tr("im.bot_empty", locale), execution=execution, status="interrupted"
             )
+        if not group_id:
+            return BotAnswer(answer or tr("im.bot_empty", locale))
         paths = _result_paths(thread.get("cwd"), answer, changes)
         refs = await self._artifacts.capture(
             group_id, ((node_id, path) for path in paths), self._read_codex_file

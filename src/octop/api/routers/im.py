@@ -885,7 +885,7 @@ class ExpertTurnOut(BaseModel):
     )
     question_id: str
     anchor: str
-    agent_id: str
+    agent_id: str = Field(description="Stable recipient key to use when following up on this card.")
     name: str
     position: int
     turn_index: int
@@ -898,7 +898,9 @@ class ExpertQuestionBody(BaseModel):
     question_id: UUID = Field(description="Stable id shared by the cards for one question.")
     anchor: str = Field(default="", max_length=512, description="Preceding native transcript item.")
     agent_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=512)]] = Field(
-        min_length=1, max_length=50
+        min_length=1,
+        max_length=50,
+        description="Ordered recipients: expert IDs or Codex machine im_user_id values from the bot candidates. For a follow-up, use the card's agent_id.",
     )
     turn_index: int = Field(
         default=0, ge=0, description="For a follow-up, the next index on one expert card."
@@ -919,7 +921,7 @@ _expert_permissions = [
 
 @router.get(
     _expert_path,
-    summary="Read your inline expert answers",
+    summary="Read your inline expert and Codex answers",
     dependencies=_expert_permissions,
     response_model=list[ExpertTurnOut],
 )
@@ -936,8 +938,8 @@ async def expert_questions(
 
 @router.post(
     _expert_path,
-    summary="Ask experts privately in a Codex workbench",
-    description="Dispatches independent expert turns. Reuse the question id and turn index when retrying.",
+    summary="Ask experts and Codex machines privately in a workbench chat",
+    description="Dispatches one turn per recipient. Read the cards from this chat's history. Reuse the question id and turn index when retrying.",
     status_code=202,
     response_model=AskOut,
     dependencies=_expert_permissions,

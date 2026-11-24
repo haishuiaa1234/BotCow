@@ -14,7 +14,7 @@ from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
-from octop.infra.openim.bots import CONTEXT_LINES, GroupBotService
+from octop.infra.openim.bots import CONTEXT_LINES, BotKind, GroupBotService, parse_bot
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.users.identity import User
 
@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 _run_owner = uuid4().hex
 _jobs: set[asyncio.Task[None]] = set()
 Scope = tuple[int, str, str]
+
+
+def _recipient(card_id: str) -> tuple[BotKind, str]:
+    # Preserve existing expert keys. Machine cards use their OpenIM candidate ID.
+    target = parse_bot(card_id)
+    return target if target and target[0] == "codex" else ("agent", card_id)
 
 
 def _expert_context(
@@ -104,6 +110,7 @@ class ExpertQuestions:
         rows = [r for r in history if r["question_id"] == question_id]
         source = ""
         session_key = None
+        targets = {key: _recipient(key) for key in agent_ids}
         if turn_index:
             if len(agent_ids) != 1:
                 raise OctopError(ErrorCode.TASK_DISPATCH_CONFLICT, "expert turn changed")
@@ -122,10 +129,13 @@ class ExpertQuestions:
             return
         else:
             resolved = await bots.resolve(
-                user, list(dict.fromkeys(agent_ids)), [], collaboration=True
+                user,
+                [ref for kind, ref in targets.values() if kind == "agent"],
+                [ref for kind, ref in targets.values() if kind == "codex"],
+                collaboration=True,
             )
-            names = {bot.ref: bot.name for bot in resolved}
-            experts = [(agent, names[agent], i) for i, agent in enumerate(dict.fromkeys(agent_ids))]
+            names = {(bot.kind, bot.ref): bot.name for bot in resolved}
+            experts = [(key, names[target], i) for i, (key, target) in enumerate(targets.items())]
             if include_source:
                 source = await discussions.recent_codex_source(scope[1], scope[2])
                 if source and summarize:
@@ -145,9 +155,16 @@ class ExpertQuestions:
         # All recipients of this question see the same snapshot, including older cards.
         # A resumed expert already has its own card's turns in its session.
         context = _expert_context(history, question, locale, session_key)
+        if turn_index and targets[agent_ids[0]][0] == "codex":
+            # Each remote turn is ephemeral. Include the preceding exchange on this
+            # card even when newer replies from other recipients fill the context.
+            prior = _expert_context(turns, question, locale, None)
+            context = list(dict.fromkeys([*prior[:1], *context]))[:CONTEXT_LINES]
         for pk, agent in claimed:
             task = asyncio.create_task(
-                self._run(pk, user, bots, agent, question, source, locale, session_key, context)
+                self._run(
+                    pk, user, bots, targets[agent], question, source, locale, session_key, context
+                )
             )
             _jobs.add(task)
             task.add_done_callback(_jobs.discard)
@@ -167,7 +184,7 @@ class ExpertQuestions:
         pk: int,
         user: User,
         bots: GroupBotService,
-        agent: str,
+        target: tuple[BotKind, str],
         question: str,
         source: str,
         locale: str,
@@ -175,8 +192,8 @@ class ExpertQuestions:
         context: list[str],
     ) -> None:
         try:
-            answer = await bots.consult_expert(
-                user, agent, question, source, locale, session_key, context
+            answer = await bots.consult_recipient(
+                user, target, question, source, locale, session_key, context
             )
             status, text = answer.status, answer.text
             session_key = answer.session_key or session_key

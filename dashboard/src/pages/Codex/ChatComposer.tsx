@@ -191,7 +191,7 @@ export default function ChatComposer({
   onSubmit: (input: ComposerSubmit) => Promise<boolean>;
   onConsult?: (
     text: string,
-    agents: string[],
+    recipientIds: string[],
     includeSource: boolean,
     summarize: boolean,
   ) => Promise<boolean>;
@@ -230,8 +230,9 @@ export default function ChatComposer({
   const consult =
     !!onConsult &&
     !collaborationOpen &&
-    recipients.length > 0 &&
-    recipients.every((r) => r.kind === "agent");
+    !markdownRef &&
+    (recipients.length > 1 || recipients[0]?.kind === "agent") &&
+    recipients.every((r) => r.kind === "agent" || r.kind === "machine");
   const addressed = !!collaborationOpen || recipients.length > 0;
   const [includeSource, setIncludeSource] = useState(true);
   const [summarizeSource, setSummarizeSource] = useState(false);
@@ -506,7 +507,9 @@ export default function ChatComposer({
           consult && onConsult
             ? await onConsult(
                 draft.trim(),
-                recipients.map((r) => String(r.id)),
+                recipients.map((r) =>
+                  r.kind === "machine" ? r.imId : String(r.id),
+                ),
                 includeSource,
                 includeSource && summarizeSource,
               )
