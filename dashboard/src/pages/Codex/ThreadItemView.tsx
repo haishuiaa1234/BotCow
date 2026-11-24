@@ -176,6 +176,9 @@ export default function ThreadItemView({
       const images = userMessageImages(item);
       return (
         <div className={styles.userBubble}>
+          <span className={styles.nativeContext}>
+            {t("codexHub.experts.nativeContext")}
+          </span>
           {images.length > 0 && (
             <Image.PreviewGroup>
               <div className={styles.thumbRow}>
@@ -223,6 +226,9 @@ export default function ThreadItemView({
     case "agentMessage":
       return (
         <div className={styles.agentBlock}>
+          <span className={styles.nativeContext}>
+            {t("codexHub.experts.nativeContext")}
+          </span>
           <AnswerText id={item.id}>
             {splitFileCitations(str(item.text)).map((part, idx) =>
               part.kind === "file" ? (

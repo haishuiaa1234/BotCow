@@ -423,6 +423,7 @@
     "IM_CONTEXT_SUMMARY_FAILED": "消息已发送，但上下文摘要生成失败，任务未派发。请重新点名后重试。"
   },
   "answerAsk": {
+    "replyContext": "选段追问",
     "sharedDirect": "只向这位执行者发送选段和问题。",
     "continue": "继续追问",
     "split": "转为独立会话",
@@ -8483,6 +8484,10 @@
       "unavailable": "这台机器的接入程序版本较旧，读不到 Codex 项目。请机器主人在这台机器上重新运行一次“接入本机”的命令（会自动更新），之后项目就会显示；会话可先在“最近会话”中查看。"
     },
     "experts": {
+      "nativeContext": "Codex · 当前会话",
+      "nativeTarget": "发送至当前 Codex 会话",
+      "context": "@ 专家 · 独立上下文",
+      "followTarget": "单独追问 @{{name}}",
       "destination": "专家分别回答",
       "placeholder": "向选中的专家提问",
       "follow": "继续追问",

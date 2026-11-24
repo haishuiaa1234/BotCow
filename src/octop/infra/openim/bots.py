@@ -889,7 +889,7 @@ class GroupBotService:
                 answer = BotAnswer(
                     _failure(str(exc) or type(exc).__name__, locale), status="failed"
                 )
-            metadata: dict[str, Any] = {}
+            metadata: dict[str, Any] = {"collaboration_task": task_id} if task_id else {}
             if answer_quote and task_id:
                 metadata["answer_question"] = task_id
             if document and selection:
@@ -934,7 +934,7 @@ class GroupBotService:
                             repo.finish_task,
                             task_id,
                             answer.status,
-                            answer.text if answer_quote else answer.text[:2000],
+                            answer.text,
                             progress.steps_done,
                             progress.steps_total,
                             progress.execution,

@@ -34,6 +34,7 @@ export interface AnswerTarget {
   machine: boolean;
 }
 interface AnswerActions {
+  focusTask?: { task_id: string };
   replies: AnswerReply[];
   discussionId?: string;
   memberIds?: string[];
@@ -68,10 +69,12 @@ const pending = new Set([
 export function AnswerQuestions({
   surface,
   ids,
+  focusTask,
   children,
 }: {
   surface?: AnswerSurface | null;
   ids: string[];
+  focusTask?: { task_id: string };
   children: ReactNode;
 }) {
   if (!surface)
@@ -87,6 +90,7 @@ export function AnswerQuestions({
       ])}
       surface={surface}
       ids={ids}
+      focusTask={focusTask}
     >
       {children}
     </BoundQuestions>
@@ -96,10 +100,12 @@ export function AnswerQuestions({
 function BoundQuestions({
   surface,
   ids,
+  focusTask,
   children,
 }: {
   surface: AnswerSurface;
   ids: string[];
+  focusTask?: { task_id: string };
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -161,7 +167,7 @@ function BoundQuestions({
       clearTimeout(timer);
       window.removeEventListener("focus", revisit);
     };
-  }, [kind, threadId, origin, knownRoom, idsKey, revision, direct]);
+  }, [kind, threadId, origin, knownRoom, idsKey, revision, direct, focusTask]);
 
   async function ask(
     answerId: string,
@@ -287,6 +293,7 @@ function BoundQuestions({
     <Context.Provider
       value={{
         replies,
+        focusTask,
         ask,
         discussionId: knownRoom,
         direct,

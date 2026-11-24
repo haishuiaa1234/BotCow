@@ -1,4 +1,7 @@
 import { AnswerQuestions } from "./AnswerQuestions";
+import { FocusedTaskAnswer, waitingForReply } from "./FocusedTaskAnswer";
+import { revealAnswer, type GroupAnswerTarget } from "./taskNavigation";
+import TaskConversation from "./TaskConversation";
 import AnswerText from "./AnswerText";
 import {
   MarkdownReferenceBar,
@@ -130,6 +133,7 @@ function imageSize(file: File): Promise<{ width: number; height: number }> {
 }
 
 interface Props {
+  taskAnswer?: GroupAnswerTarget;
   conversation: ConversationItem;
   selfID: string;
   /** Docked beside the conversation itself: no link back to it. */
@@ -149,6 +153,7 @@ interface Participant {
 
 export default function ChatPane({
   conversation,
+  taskAnswer,
   selfID,
   docked,
   initialDraft,
@@ -255,7 +260,7 @@ export default function ChatPane({
       })
       .then(({ data }) => {
         if (!alive) return;
-        setMessages(data.messageList);
+        setMessages((prev) => appendMessages(data.messageList, prev));
         setHasMore(!data.isEnd);
       })
       .catch(() => alive && toast.error(t("messages.loadFailed")))
@@ -355,6 +360,53 @@ export default function ChatPane({
       if (el) el.scrollTop = el.scrollHeight - before;
     });
   };
+
+  const focusedRef = useRef<HTMLDivElement>(null);
+  const matchingId =
+    taskAnswer &&
+    messages.find((msg) => botMetadata(msg).taskId === taskAnswer.task.task_id)
+      ?.clientMsgID;
+  const cursor = messages[0]?.clientMsgID;
+  useEffect(() => {
+    if (!taskAnswer || loading) return;
+    stickToBottom.current = false;
+    revealAnswer(focusedRef.current);
+  }, [taskAnswer, matchingId, loading]);
+  // A completed task may point into an older page of the group transcript.
+  useEffect(() => {
+    if (
+      !taskAnswer ||
+      waitingForReply(taskAnswer.task.status) ||
+      matchingId ||
+      loading ||
+      !hasMore ||
+      !cursor
+    )
+      return;
+    let cancelled = false;
+    imStore
+      .sdk()
+      .getAdvancedHistoryMessageList({
+        conversationID: convId,
+        count: PAGE,
+        startClientMsgID: cursor,
+        viewType: HISTORY_VIEW,
+      })
+      .then(({ data }) => {
+        if (cancelled) return;
+        const older = data.messageList;
+        setHasMore(
+          !data.isEnd && !!older.length && older[0].clientMsgID !== cursor,
+        );
+        if (older.length) setMessages((prev) => appendMessages(older, prev));
+      })
+      .catch(() => {
+        /* The selected task's saved answer remains visible. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [taskAnswer, matchingId, loading, hasMore, cursor, convId]);
 
   /** Show a created message right away, then swap in the sent one. */
   const deliver = async (msg: MessageItem) => {
@@ -672,7 +724,7 @@ export default function ChatPane({
                         showID: duplicateNames.has(name),
                       }
                     : undefined;
-                return (
+                const row = (
                   <MessageRow
                     key={m.clientMsgID}
                     msg={m}
@@ -723,7 +775,33 @@ export default function ChatPane({
                     }
                   />
                 );
+                return taskAnswer && m.clientMsgID === matchingId ? (
+                  <div
+                    key={m.clientMsgID}
+                    ref={focusedRef}
+                    tabIndex={-1}
+                    className={styles.taskAnswer}
+                  >
+                    {row}
+                    <TaskConversation
+                      discussionId={taskAnswer.room.discussion_id}
+                      task={taskAnswer.task}
+                    />
+                  </div>
+                ) : (
+                  row
+                );
               })}
+              {taskAnswer && !matchingId && (
+                <div
+                  key={taskAnswer.task.task_id}
+                  ref={focusedRef}
+                  tabIndex={-1}
+                  className={styles.taskAnswer}
+                >
+                  <FocusedTaskAnswer target={taskAnswer} />
+                </div>
+              )}
             </>
           )}
         </div>
@@ -919,6 +997,7 @@ export default function ChatPane({
 }
 
 function botMetadata(msg: MessageItem): {
+  taskId?: string;
   execution?: string;
   document?: string;
   proposal?: string;
@@ -953,6 +1032,12 @@ function botMetadata(msg: MessageItem): {
     const validId = (id: unknown): id is string =>
       typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
     return {
+      taskId:
+        typeof data?.collaboration_task === "string"
+          ? data.collaboration_task
+          : typeof data?.answer_question === "string"
+          ? data.answer_question
+          : undefined,
       execution,
       files,
       document: validId(data.markdown_document)

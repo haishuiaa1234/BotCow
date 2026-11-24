@@ -423,6 +423,7 @@
     "IM_CONTEXT_SUMMARY_FAILED": "The message was sent, but the context summary failed and the task was not dispatched. Mention the recipients again to retry."
   },
   "answerAsk": {
+    "replyContext": "Quoted passage follow-up",
     "sharedDirect": "Only the selected passage and question go to this executor.",
     "continue": "Follow up",
     "split": "Move to a separate chat",
@@ -8483,6 +8484,10 @@
       "unavailable": "This machine runs an older connector that cannot read Codex projects. Ask the machine owner to run the \"Connect this machine\" command again (it updates itself); meanwhile sessions are under Recent sessions."
     },
     "experts": {
+      "nativeContext": "Codex · Current chat",
+      "nativeTarget": "Send to the current Codex chat",
+      "context": "@ experts · Separate context",
+      "followTarget": "Follow up with @{{name}}",
       "destination": "Separate expert replies",
       "placeholder": "Ask the selected experts",
       "follow": "Ask a follow-up",

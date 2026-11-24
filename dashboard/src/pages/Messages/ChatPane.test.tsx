@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   transcript: vi.fn(),
   ask: vi.fn(),
   groupArtifact: vi.fn(),
+  taskAnswer: vi.fn(),
   document: vi.fn(),
   dispatchCollaboration: vi.fn(),
   bots: vi.fn(),
@@ -312,6 +313,67 @@ describe("ChatPane transcript link", () => {
     );
     expect(text).toBeVisible();
   });
+  it("loads the older group page and focuses the exact task reply", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const room = {
+      discussion_id: "d1",
+      kind: "codex_collaboration" as const,
+      agent_id: null,
+      node_id: "n1",
+      thread_id: "t1",
+      group_id: "g1",
+      conversation_id: "sg_g1",
+      title: "",
+      owner_user_id: 1,
+      is_owner: true,
+    };
+    const task = {
+      task_id: "assignment",
+      recipient: "QA",
+      instruction: "Review",
+      status: "completed" as const,
+      result: "saved result",
+      created_at: 1,
+      steps_done: 0,
+      steps_total: 0,
+    };
+    api.discussionByGroup.mockResolvedValue(room);
+    api.answerReplies.mockResolvedValue([]);
+    api.taskAnswer.mockResolvedValue(task);
+    sdk.getAdvancedHistoryMessageList.mockImplementation(
+      async ({ startClientMsgID }) => ({
+        data: startClientMsgID
+          ? {
+              isEnd: true,
+              messageList: [
+                {
+                  ...kickoff,
+                  clientMsgID: "older",
+                  sendID: "octop_agent_qa",
+                  textElem: { content: "original group reply" },
+                  ex: JSON.stringify({ collaboration_task: "assignment" }),
+                },
+              ],
+            }
+          : { isEnd: false, messageList: [kickoff] },
+      }),
+    );
+    render(
+      <ChatPane
+        conversation={conversation}
+        selfID="octop_2"
+        taskAnswer={{ room, task }}
+        docked
+      />,
+    );
+    const reply = await screen.findByText("original group reply");
+    await waitFor(() => expect(reply.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(sdk.getAdvancedHistoryMessageList).toHaveBeenCalledWith(
+      expect.objectContaining({ startClientMsgID: "m1" }),
+    );
+    expect(screen.queryByText("saved result")).toBeNull();
+  });
+
   it("opens a bot result with the group-scoped preview reader", async () => {
     const id = "a".repeat(32);
     api.groupArtifact.mockResolvedValue({

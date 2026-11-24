@@ -247,6 +247,15 @@ class DiscussionService:
         await self._branch_updates(user, rows)
         return total, completed, rows
 
+    async def task_answer(self, user: User, discussion_id: str, task_id: str) -> dict[str, object]:
+        await self.collaboration_dispatch(user, discussion_id, [])
+        row = await asyncio.to_thread(self._repo.task_answer, discussion_id, task_id)
+        if row is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "task not found in discussion")
+        self._apply_task_progress([row])
+        await self._branch_updates(user, [row])
+        return row
+
     async def direct_replies(
         self, user: User, peer_id: int, answer_ids: list[str]
     ) -> list[dict[str, object]]:

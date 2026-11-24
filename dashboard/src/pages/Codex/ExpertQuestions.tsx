@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import Markdown from "../../components/Markdown/LazyMarkdown";
@@ -10,6 +10,10 @@ import {
 import { message } from "@/utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
 import { questionId } from "../../utils/questionId";
+import {
+  revealAnswer,
+  type ExpertAnswerTarget,
+} from "../Messages/taskNavigation";
 import styles from "./index.module.less";
 
 export function useExpertQuestions(
@@ -111,15 +115,18 @@ export function useExpertQuestions(
 }
 
 type CardActions = {
+  focus?: ExpertAnswerTarget;
   ask: (body: ExpertQuestionBody) => Promise<boolean>;
   quote: (text: string) => void;
 };
 
 export function ExpertQuestion({
   turns,
+  focus,
   ask,
   quote,
 }: { turns: ExpertTurn[] } & CardActions) {
+  const { t } = useTranslation();
   const cards = new Map<string, ExpertTurn[]>();
   for (const turn of turns) {
     const card = cards.get(turn.agent_id);
@@ -128,6 +135,9 @@ export function ExpertQuestion({
   }
   return (
     <section className={styles.expertQuestion}>
+      <span className={styles.expertContext}>
+        {t("codexHub.experts.context")}
+      </span>
       <div className={styles.expertPrompt}>{turns[0].question}</div>
       {Array.from(cards.values())
         .sort((a, b) => a[0].position - b[0].position)
@@ -135,6 +145,12 @@ export function ExpertQuestion({
           <ExpertCard
             key={card[0].agent_id}
             turns={card}
+            focus={
+              focus?.question_id === card[0].question_id &&
+              focus?.agent_id === card[0].agent_id
+                ? focus
+                : undefined
+            }
             defaultOpen={cards.size <= 2}
             ask={ask}
             quote={quote}
@@ -147,11 +163,21 @@ export function ExpertQuestion({
 function ExpertCard({
   turns,
   defaultOpen,
+  focus,
   ask,
   quote,
 }: { turns: ExpertTurn[]; defaultOpen: boolean } & CardActions) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
+  const answerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (focus) setOpen(true);
+  }, [focus]);
+  useLayoutEffect(() => {
+    if (!open || !focus) return;
+    const frame = requestAnimationFrame(() => revealAnswer(answerRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [open, focus]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -191,9 +217,21 @@ function ExpertCard({
       {open && (
         <div className={styles.expertContent}>
           {turns.map((turn) => (
-            <div key={turn.turn_index}>
+            <div
+              key={turn.turn_index}
+              tabIndex={-1}
+              ref={
+                focus?.turn_index === turn.turn_index ? answerRef : undefined
+              }
+              className={styles.taskAnswerTarget}
+            >
               {turn.turn_index > 0 && (
                 <div className={styles.expertPrompt}>{turn.question}</div>
+              )}
+              {turn.status !== "completed" && (
+                <small>
+                  {t("codexHub.collaboration.progress." + turn.status)}
+                </small>
               )}
               {turn.answer && <Markdown content={turn.answer} />}
               {turn.status === "completed" && turn.answer && (
@@ -215,15 +253,18 @@ function ExpertCard({
                   void send();
                 }}
               >
-                <Input.TextArea
-                  disabled={sending}
-                  autoFocus
-                  value={draft}
-                  maxLength={10000}
-                  aria-label={t("codexHub.experts.follow")}
-                  onChange={(e) => setDraft(e.target.value)}
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                />
+                <label className={styles.expertContext}>
+                  {t("codexHub.experts.followTarget", { name: last.name })}
+                  <Input.TextArea
+                    disabled={sending}
+                    autoFocus
+                    value={draft}
+                    maxLength={10000}
+                    aria-label={t("codexHub.experts.follow")}
+                    onChange={(e) => setDraft(e.target.value)}
+                    autoSize={{ minRows: 1, maxRows: 6 }}
+                  />
+                </label>
                 <Button
                   size="small"
                   htmlType="submit"

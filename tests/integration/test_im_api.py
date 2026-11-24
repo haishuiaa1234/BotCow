@@ -615,6 +615,11 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     [task] = page.json()["tasks"]
     assert page.json()["completed"] == 1
     assert task["status"] == "completed"
+    assert meta["collaboration_task"] == task["task_id"]
+    exact = f"{tasks_url}/{task['task_id']}"
+    assert (await client.get(exact, headers=bob)).json()["result"] == "Fixed the export."
+    assert (await client.get(exact, headers=admin)).status_code == 403
+    assert (await client.get(f"{tasks_url}/missing", headers=bob)).status_code == 404
     assert task["instruction"] == body["text"]
     assert task["result"] == "Fixed the export."
     assert (task["steps_done"], task["steps_total"]) == (1, 2)
@@ -1304,6 +1309,10 @@ async def test_selected_answer_question_routes_and_restores_only_its_reply(
     )
     assert len(im.messages) == 2
     assert json.loads(im.messages[-1]["ex"])["answer_question"] == row["task_id"]
+    listing = (await client.get(path + "/tasks", headers=alice)).json()["tasks"][0]
+    assert listing["source_answer_id"] == ("answer-1" if origin == "thread" else None)
+    detail = (await client.get(path + "/tasks/" + row["task_id"], headers=alice)).json()
+    assert detail["result"] == "A" * 2300
     if not expert:
         assert (
             "selected clause"

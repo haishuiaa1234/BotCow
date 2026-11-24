@@ -273,6 +273,21 @@ class ImDiscussionRepo:
                 ),
             )
 
+    def task_answer(self, discussion_id: str, task_id: str) -> dict[str, object] | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT t.*, q.answer_id AS source_answer_id, b.group_id AS branch_group FROM im_collaboration_tasks t "
+                "LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "
+                "LEFT JOIN im_discussions b ON b.kind='task_collaboration' AND b.thread_id=t.task_id "
+                "WHERE t.discussion_id=? AND t.task_id=?",
+                (discussion_id, task_id),
+            ).fetchone()
+        return (
+            dict(row, execution=json.loads(row["execution"]) if row["execution"] else None)
+            if row
+            else None
+        )
+
     def list_tasks(
         self, discussion_id: str, limit: int, offset: int
     ) -> tuple[int, int, list[dict[str, object]]]:
@@ -285,9 +300,11 @@ class ImDiscussionRepo:
             if not limit:
                 return int(counts["total"]), int(counts["completed"]), []
             rows = conn.execute(
-                "SELECT task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, steps_done, steps_total, execution "
+                "SELECT t.task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, steps_done, steps_total, execution, "
+                "q.answer_id AS source_answer_id "
                 ", (SELECT group_id FROM im_discussions b WHERE b.kind='task_collaboration' AND b.thread_id=t.task_id) AS branch_group "
-                "FROM im_collaboration_tasks t WHERE discussion_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                "FROM im_collaboration_tasks t LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "
+                "WHERE discussion_id = ? ORDER BY t.id DESC LIMIT ? OFFSET ?",
                 (discussion_id, limit, offset),
             ).fetchall()
         tasks = [

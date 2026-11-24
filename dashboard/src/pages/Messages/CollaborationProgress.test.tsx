@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
@@ -42,8 +42,20 @@ it("counts delivered assignments and opens the progress of each executor", async
   vi.mocked(imApi.findDiscussion).mockResolvedValue({
     discussion_id: "discussion",
   } as Awaited<ReturnType<typeof imApi.findDiscussion>>);
-  render(<CollaborationProgress threadId="thread" />);
-  expect(await screen.findByText("Codex B")).toBeVisible();
+  const onGroup = vi.fn();
+  render(
+    <CollaborationProgress
+      threadId="thread"
+      nodeId="b"
+      experts={[]}
+      onExpert={vi.fn()}
+      onGroup={onGroup}
+    />,
+  );
+  const task = await screen.findByRole("button", {
+    name: /Codex B · Check export/,
+  });
+  expect(task).toBeVisible();
   expect(imApi.findDiscussion).toHaveBeenCalledWith(
     "codex_collaboration",
     "thread",
@@ -54,11 +66,13 @@ it("counts delivered assignments and opens the progress of each executor", async
     0,
     expect.any(AbortSignal),
   );
-  expect(screen.getAllByText("1/2").length).toBeGreaterThan(0);
-  expect(screen.getByRole("link", { name: "openExecution" })).toHaveAttribute(
-    "href",
-    expect.stringContaining("node=b&thread=ct1"),
+  expect(task).toHaveTextContent("command 1/2");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText("Reviewed")).toBeNull();
+  fireEvent.click(task);
+  expect(onGroup).toHaveBeenCalledWith(
+    expect.objectContaining({
+      task: expect.objectContaining({ task_id: "1" }),
+    }),
   );
-  expect(screen.getByText("command")).toBeInTheDocument();
-  expect(screen.getByText("Reviewed")).toBeInTheDocument();
 });

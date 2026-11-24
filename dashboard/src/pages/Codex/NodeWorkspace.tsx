@@ -97,6 +97,10 @@ import CodexProcessSummary, {
 } from "./CodexProcessSummary";
 import { PlanCard, TurnDiffCard, type TurnPlan } from "./TurnProgress";
 import DiscussionButton from "../Messages/DiscussionButton";
+import {
+  type ExpertAnswerTarget,
+  type GroupAnswerTarget,
+} from "../Messages/taskNavigation";
 import CollaborationProgress from "../Messages/CollaborationProgress";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ThreadRequirement from "./ThreadRequirement";
@@ -469,6 +473,12 @@ export default function NodeWorkspace({
     imEnabled && canOperate && isVisible ? threadId : null,
     user?.id,
   );
+  const [nativeJump, setNativeJump] = useState<GroupAnswerTarget>();
+  const jumpAttempt = useRef<{
+    target: GroupAnswerTarget;
+    page: OlderHistory | "summary";
+  }>();
+  const [expertFocus, setExpertFocus] = useState<ExpertAnswerTarget>();
   const dock = useDiscussionDock();
   const collaborationOpen =
     imEnabled &&
@@ -784,7 +794,7 @@ export default function NodeWorkspace({
     }
   }, []);
 
-  const loadExecutionDetails = async () => {
+  const loadExecutionDetails = useCallback(async () => {
     const session = sessionRef.current;
     if (!session || !threadId || historyView !== "summary" || olderLoading)
       return;
@@ -827,9 +837,9 @@ export default function NodeWorkspace({
         setHistoryView("summary");
       }
     }
-  };
+  }, [threadId, historyView, olderLoading]);
 
-  const loadOlderHistory = async () => {
+  const loadOlderHistory = useCallback(async () => {
     const session = sessionRef.current;
     if (
       !session ||
@@ -873,7 +883,7 @@ export default function NodeWorkspace({
     } finally {
       if (isCurrent()) setOlderLoading(false);
     }
-  };
+  }, [threadId, olderHistory, olderLoading, historyView]);
 
   useLayoutEffect(() => {
     const anchor = prependAnchor.current;
@@ -1713,6 +1723,89 @@ export default function NodeWorkspace({
     }
   };
 
+  const showGroupReply = useCallback(
+    (target: GroupAnswerTarget) => {
+      if (!threadId) return;
+      discussionDock.open({
+        discussion: target.room,
+        target: {
+          kind: "codex_collaboration",
+          threadId,
+          nodeId: node.node_id,
+          title,
+        },
+        taskAnswer: target,
+      });
+    },
+    [threadId, node.node_id, title],
+  );
+
+  function openGroupAnswer(target: GroupAnswerTarget) {
+    stickRef.current = false;
+    setExpertFocus(undefined);
+    if (target.task.source_answer_id && canOperate && online) {
+      if (collaborationOpen) discussionDock.close();
+      setNativeJump({ ...target, task: { ...target.task } });
+    } else {
+      setNativeJump(undefined);
+      showGroupReply(target);
+    }
+  }
+
+  useEffect(() => {
+    if (!nativeJump) return;
+    if (
+      !isVisible ||
+      nativeJump.room.thread_id !== threadId ||
+      nativeJump.room.node_id !== node.node_id ||
+      collaborationOpen ||
+      !imEnabled
+    ) {
+      setNativeJump(undefined);
+      return;
+    }
+    if (
+      itemsLoading ||
+      olderLoading ||
+      historyView === "loading" ||
+      items.some(
+        (item) =>
+          item.id === nativeJump.task.source_answer_id &&
+          item.type === "agentMessage",
+      )
+    )
+      return;
+    const page = historyView === "summary" ? "summary" : olderHistory;
+    if (
+      page &&
+      (jumpAttempt.current?.target !== nativeJump ||
+        jumpAttempt.current.page !== page)
+    ) {
+      jumpAttempt.current = { target: nativeJump, page };
+      if (page === "summary") void loadExecutionDetails();
+      else void loadOlderHistory();
+    } else if (!page || error) {
+      setNativeJump(undefined);
+      showGroupReply(nativeJump);
+    }
+  }, [
+    nativeJump,
+    isVisible,
+    threadId,
+    node.node_id,
+    collaborationOpen,
+    imEnabled,
+    itemsLoading,
+    olderLoading,
+    historyView,
+    items,
+    olderHistory,
+    error,
+    loadExecutionDetails,
+    loadOlderHistory,
+    showGroupReply,
+  ]);
+
   const chatPane = (
     <>
       <div
@@ -1818,6 +1911,7 @@ export default function NodeWorkspace({
                 <ExpertQuestion
                   key={group[0].question_id}
                   turns={group}
+                  focus={expertFocus}
                   ask={experts.ask}
                   quote={(text) =>
                     setPrefill({ text, seq: Date.now(), append: true })
@@ -2526,6 +2620,7 @@ export default function NodeWorkspace({
                     }
                   >
                     <AnswerQuestions
+                      focusTask={nativeJump?.task}
                       surface={
                         canOperate && imEnabled && threadId
                           ? {
@@ -2559,13 +2654,22 @@ export default function NodeWorkspace({
                 {!collaborationOpen && <DiscussionDock kind="codex" />}
                 {imEnabled && isVisible && tab === "chat" && (
                   <CollaborationProgress
-                    key={threadId ?? ""}
+                    key={JSON.stringify([user?.id, node.node_id, threadId])}
                     threadId={threadId}
-                    discussionId={
-                      collaborationOpen
-                        ? dock.discussion.discussion_id
-                        : undefined
-                    }
+                    nodeId={node.node_id}
+                    experts={experts.groups}
+                    onExpert={(turn) => {
+                      stickRef.current = false;
+                      if (collaborationOpen) discussionDock.close();
+                      setNativeJump(undefined);
+                      setExpertFocus({
+                        question_id: turn.question_id,
+                        agent_id: turn.agent_id,
+                        turn_index: turn.turn_index,
+                      });
+                    }}
+                    onGroup={openGroupAnswer}
+                    discussion={collaborationOpen ? dock.discussion : undefined}
                   />
                 )}
               </div>,

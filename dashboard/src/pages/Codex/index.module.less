@@ -1580,7 +1580,15 @@
 }
 
 .expertQuestion {
+  --expert-accent: #715192;
+  :global(html[data-theme="dark"]) & {
+    --expert-accent: #ceafea;
+  }
   margin: 12px 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--expert-accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--expert-accent) 8%, transparent);
   min-width: 0;
   font-size: 13px;
 }
@@ -1592,9 +1600,9 @@
 }
 .expertCard {
   margin-block: 5px;
-  border-inline-start: 3px solid var(--ant-color-info-border, #91caff);
+  border: 1px solid color-mix(in srgb, var(--expert-accent) 25%, transparent);
   border-radius: 4px;
-  background: var(--ant-color-info-bg, rgba(64, 150, 255, 0.08));
+  background: var(--ant-color-bg-container, Canvas);
   overflow: hidden;
 }
 .expertHeader {
@@ -1627,4 +1635,22 @@
   padding: 0 10px 7px;
   overflow-wrap: anywhere;
   overflow-x: auto;
+}
+
+.expertContext,
+.nativeContext {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-block-end: 4px;
+}
+.expertContext {
+  color: var(--expert-accent);
+}
+.nativeContext {
+  color: var(--ant-color-text-secondary, GrayText);
+}
+.taskAnswerTarget:focus {
+  outline: 2px solid var(--expert-accent);
+  outline-offset: -2px;
 }

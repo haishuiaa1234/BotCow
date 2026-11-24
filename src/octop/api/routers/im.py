@@ -613,6 +613,9 @@ async def branch_task(
 
 
 class CollaborationTaskOut(BaseModel):
+    source_answer_id: str | None = Field(
+        default=None, description="Original thread answer for a selected-passage question."
+    )
     branch: TaskBranchProgress | None = None
     task_id: str
     recipient: str
@@ -637,6 +640,22 @@ class CollaborationTaskOut(BaseModel):
         default=None,
         description="Link target for a persistent Codex session. Opening it requires access to the machine.",
     )
+
+
+@router.get(
+    "/im/discussions/{discussion_id}/tasks/{task_id}",
+    summary="Read the answer to one collaboration task",
+    description="Returns the saved answer and current progress for a member of the discussion.",
+    response_model=CollaborationTaskOut,
+)
+async def collaboration_task_answer(
+    discussion_id: str,
+    task_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> CollaborationTaskOut:
+    row = await _discussions(server).task_answer(user, discussion_id, task_id)
+    return CollaborationTaskOut.model_validate(row)
 
 
 class CollaborationTaskPage(BaseModel):

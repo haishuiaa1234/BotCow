@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ConversationItem } from "@openim/wasm-client-sdk";
+import type { GroupAnswerTarget } from "./taskNavigation";
 import type { ImDiscussion, ImDiscussionKind } from "../../api/modules/im";
 
 /** The conversation a discussion belongs to (for adding people later). */
@@ -12,6 +13,7 @@ export interface DiscussionTarget {
 }
 
 export interface DockEntry {
+  taskAnswer?: GroupAnswerTarget;
   discussion: ImDiscussion;
   target: DiscussionTarget;
   draft?: { text: string; mentions: Map<string, string> };

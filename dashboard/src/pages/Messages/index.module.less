@@ -531,3 +531,43 @@
     white-space: pre-wrap;
   }
 }
+
+.taskRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  border-block-end: 1px solid var(--ant-color-border-secondary, #ddd);
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.taskRow:hover,
+.taskRow:focus-visible {
+  background: var(--ant-control-item-bg-hover, rgb(127 127 127 / 12%));
+}
+.taskTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.taskStatus {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, GrayText);
+}
+.taskStatus[data-status="completed"] {
+  color: var(--ant-color-success-text, #33804b);
+}
+.taskStatus[data-status="failed"] {
+  color: var(--ant-color-error-text, #b33c38);
+}
+.taskAnswer:focus {
+  outline: 2px solid var(--ant-color-primary, #725696);
+  outline-offset: -2px;
+}

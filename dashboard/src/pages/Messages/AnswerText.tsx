@@ -18,6 +18,7 @@ import Markdown from "../../components/Markdown/LazyMarkdown";
 import { apiErrorMessage } from "../../utils/apiError";
 import { isImeComposing } from "../../utils/ime";
 import { type AnswerTarget, useAnswerQuestions } from "./AnswerQuestions";
+import { revealAnswer } from "./taskNavigation";
 import TaskConversation from "./TaskConversation";
 import styles from "./AnswerText.module.less";
 
@@ -94,6 +95,13 @@ function SelectableAnswer({
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const tooLong = !!menu && Array.from(menu.quote).length > 8000;
   const rows = actions.replies.filter((r) => r.answer_id === id);
+  const focused = useRef<HTMLDivElement>(null);
+  const hasFocused =
+    !!actions.focusTask &&
+    rows.some((row) => row.task_id === actions.focusTask?.task_id);
+  useLayoutEffect(() => {
+    if (hasFocused) revealAnswer(focused.current);
+  }, [hasFocused, actions.focusTask]);
   useEffect(() => {
     if (!menu) return;
     popup.current?.focus({ preventScroll: true });
@@ -261,12 +269,16 @@ function SelectableAnswer({
           {orderedReplies(rows).map((row) => (
             <div
               key={row.task_id}
+              tabIndex={-1}
+              ref={
+                actions.focusTask?.task_id === row.task_id ? focused : undefined
+              }
               className={styles.reply}
               data-continuation={row.parent_task_id ? true : undefined}
             >
               <strong className={styles.recipient}>
                 {row.parent_task_id && "↳ "}
-                {row.recipient}
+                {t("answerAsk.replyContext")} · @{row.recipient}
               </strong>
               {!row.parent_task_id && <blockquote>{row.quote}</blockquote>}
               <p>{row.instruction}</p>

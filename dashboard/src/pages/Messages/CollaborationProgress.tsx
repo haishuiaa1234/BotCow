@@ -1,76 +1,89 @@
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Empty,
-  List,
-  Pagination,
-  Progress,
-  Space,
-  Tag,
-  Typography,
-} from "antd";
+import { Alert, Empty, Pagination, Spin, Typography } from "antd";
 import { ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { imApi } from "../../api/modules/im";
-
-import { useServerTimezone } from "../../hooks/useServerTimezone";
-import { publicUrl } from "../../utils/publicUrl";
-import { formatServerDateTime } from "../../utils/formatMessageTime";
-
-import TaskConversation from "./TaskConversation";
+import {
+  imApi,
+  type ExpertTurn,
+  type ImDiscussion,
+} from "../../api/modules/im";
+import type { GroupAnswerTarget } from "./taskNavigation";
 import styles from "./index.module.less";
 
+const PAGE_SIZE = 10;
+
 export default function CollaborationProgress({
+  nodeId,
   threadId,
-  discussionId,
+  discussion,
+  experts,
+  onExpert,
+  onGroup,
 }: {
+  nodeId: string;
   threadId: string | null;
-  discussionId?: string;
+  discussion?: ImDiscussion;
+  experts: ExpertTurn[][];
+  onExpert: (turn: ExpertTurn) => void;
+  onGroup: (target: GroupAnswerTarget) => void;
 }) {
   const { t } = useTranslation();
-  const timeZone = useServerTimezone();
-  const [snapshot, setSnapshot] = useState<Awaited<
-    ReturnType<typeof imApi.collaborationTasks>
-  > | null>(null);
-  const [room, setRoom] = useState(discussionId);
-  const [failed, setFailed] = useState(false);
-
   const [page, setPage] = useState(1);
+  const privateTurns = [...experts]
+    .reverse()
+    .flatMap((group) =>
+      [...group].sort(
+        (a, b) => b.turn_index - a.turn_index || a.position - b.position,
+      ),
+    );
+  const offset = (page - 1) * PAGE_SIZE;
+  const visible = privateTurns.slice(offset, offset + PAGE_SIZE);
+  const limit = PAGE_SIZE - visible.length;
+  const skip = Math.max(0, offset - privateTurns.length);
+  const [snapshot, setSnapshot] = useState<{
+    key: string;
+    room: ImDiscussion | null;
+    data: Awaited<ReturnType<typeof imApi.collaborationTasks>>;
+  }>();
+  const [failed, setFailed] = useState("");
+  const key = JSON.stringify([
+    nodeId,
+    threadId,
+    discussion?.discussion_id,
+    limit,
+    skip,
+  ]);
   useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
     if (!threadId) return;
     const thread = threadId;
-    let id = discussionId;
+    const controller = new AbortController();
+    let room = discussion ?? null;
+    let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        id ??= (await imApi.findDiscussion("codex_collaboration", thread))
-          ?.discussion_id;
+        room ??= await imApi.findDiscussion("codex_collaboration", thread);
+        if (room?.node_id && room.node_id !== nodeId) room = null;
         if (controller.signal.aborted) return;
-        if (!id) {
-          setSnapshot({ total: 0, completed: 0, tasks: [] });
-          setFailed(false);
-          return;
-        }
-        setRoom(id);
-        const rows = await imApi.collaborationTasks(
-          id,
-          10,
-          (page - 1) * 10,
-          controller.signal,
-        );
+        const data = room
+          ? await imApi.collaborationTasks(
+              room.discussion_id,
+              limit,
+              skip,
+              controller.signal,
+            )
+          : { total: 0, completed: 0, tasks: [] };
         if (!controller.signal.aborted) {
-          setSnapshot(rows);
-          setFailed(false);
+          setSnapshot({ key, room, data });
+          setFailed("");
         }
       } catch {
         if (!controller.signal.aborted) {
-          setSnapshot(null);
-          setFailed(true);
+          setSnapshot(undefined);
+          setFailed(key);
         }
       } finally {
         if (!controller.signal.aborted)
-          timer = setTimeout(refresh, id ? 2500 : 10000);
+          timer = setTimeout(refresh, room ? 2500 : 10000);
       }
     }
     void refresh();
@@ -78,108 +91,83 @@ export default function CollaborationProgress({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [threadId, discussionId, page]);
-
-  const { total = 0, completed = 0, tasks = [] } = snapshot ?? {};
+  }, [nodeId, threadId, discussion, key, limit, skip]);
+  const current = snapshot?.key === key ? snapshot : undefined;
+  const total = privateTurns.length + (current?.data.total ?? 0);
   const title = t("codexHub.collaboration.progress.title");
+  function row(
+    id: string,
+    recipient: string,
+    question: string,
+    status: string,
+    open: () => void,
+    steps?: string,
+  ) {
+    const label = `${recipient} · ${question}`;
+    return (
+      <button
+        key={id}
+        type="button"
+        className={styles.taskRow}
+        onClick={open}
+        title={label}
+      >
+        <span className={styles.taskTitle}>{label}</span>
+        <span className={styles.taskStatus} data-status={status}>
+          {t("codexHub.collaboration.progress." + status)}
+          {steps && " " + steps}
+        </span>
+      </button>
+    );
+  }
   return (
     <aside className={styles.taskPanel} aria-label={title}>
       <div className={styles.dockHead}>
         <ListChecks size={15} />
         <Typography.Text strong>{title}</Typography.Text>
-        {snapshot && (
-          <Typography.Text type="secondary">
-            {completed}/{total}
-          </Typography.Text>
-        )}
       </div>
       <div className={styles.taskList}>
-        {failed ? (
+        {visible.map((turn) =>
+          row(
+            JSON.stringify([turn.question_id, turn.agent_id, turn.turn_index]),
+            turn.name,
+            turn.question,
+            turn.status,
+            () => onExpert(turn),
+          ),
+        )}
+        {current?.data.tasks.map((task) =>
+          row(
+            task.task_id,
+            task.recipient,
+            task.instruction,
+            task.status,
+            () => current.room && onGroup({ task, room: current.room }),
+            task.steps_total
+              ? `${task.steps_done}/${task.steps_total}`
+              : undefined,
+          ),
+        )}
+        {failed === key ? (
           <Alert
             type="warning"
-            showIcon
             message={t("codexHub.collaboration.progress.loadFailed")}
           />
+        ) : !current && threadId ? (
+          <Spin size="small" />
         ) : (
-          <List
-            loading={!!threadId && snapshot === null}
-            dataSource={tasks}
-            pagination={false}
-            locale={{
-              emptyText: (
-                <Empty
-                  image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={t("codexHub.collaboration.progress.empty")}
-                />
-              ),
-            }}
-            renderItem={(task) => (
-              <List.Item key={task.task_id}>
-                <div style={{ width: "100%", overflowWrap: "anywhere" }}>
-                  <Space wrap>
-                    <Typography.Text strong>{task.recipient}</Typography.Text>
-                    <Tag
-                      color={
-                        task.status === "completed"
-                          ? "green"
-                          : task.status === "failed"
-                          ? "red"
-                          : "blue"
-                      }
-                    >
-                      {t(`codexHub.collaboration.progress.${task.status}`)}
-                    </Tag>
-                    <Typography.Text type="secondary">
-                      {formatServerDateTime(task.created_at, timeZone)}
-                    </Typography.Text>
-                  </Space>
-                  <div>{task.instruction}</div>
-                  {task.steps_total > 0 && (
-                    <Progress
-                      size="small"
-                      percent={Math.round(
-                        (task.steps_done / task.steps_total) * 100,
-                      )}
-                      format={() => `${task.steps_done}/${task.steps_total}`}
-                    />
-                  )}
-                  {task.execution && (
-                    <Typography.Link
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      href={publicUrl(
-                        `/workbench/codex?${new URLSearchParams(
-                          task.execution,
-                        )}`,
-                      )}
-                    >
-                      {t("codexHub.collaboration.progress.openExecution")}
-                    </Typography.Link>
-                  )}
-                  {task.result && (
-                    <Typography.Paragraph
-                      type="secondary"
-                      style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}
-                      ellipsis={{
-                        rows: 3,
-                        expandable: true,
-                        symbol: t("codexHub.collaboration.progress.expand"),
-                      }}
-                    >
-                      {task.result}
-                    </Typography.Paragraph>
-                  )}
-                  {room && <TaskConversation discussionId={room} task={task} />}
-                </div>
-              </List.Item>
-            )}
-          />
+          total === 0 && (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={t("codexHub.collaboration.progress.empty")}
+            />
+          )
         )}
-        {total > 10 && (
+        {total > PAGE_SIZE && (
           <Pagination
             size="small"
             current={page}
-            pageSize={10}
+            pageSize={PAGE_SIZE}
             total={total}
             showSizeChanger={false}
             onChange={setPage}

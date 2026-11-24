@@ -82,6 +82,7 @@ export default function DiscussionDock({
       <DiscussionChat
         key={discussion.group_id}
         discussion={discussion}
+        taskAnswer={entry.taskAnswer}
         draft={draft}
         onQuote={onQuote}
         onDocument={onDocument}
@@ -114,10 +115,11 @@ export default function DiscussionDock({
 /** The discussion's group chat, once the IM session is up. */
 function DiscussionChat({
   discussion,
+  taskAnswer,
   draft,
   onQuote,
   onDocument,
-}: Pick<DockEntry, "discussion" | "draft"> & {
+}: Pick<DockEntry, "discussion" | "draft" | "taskAnswer"> & {
   onQuote?: (text: string) => void;
   onDocument?: (ref: MarkdownReference) => void;
 }) {
@@ -170,6 +172,7 @@ function DiscussionChat({
   return (
     <ChatPane
       conversation={conv}
+      taskAnswer={taskAnswer}
       selfID={im.selfID}
       docked
       initialDraft={draft}

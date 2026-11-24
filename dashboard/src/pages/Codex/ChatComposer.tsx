@@ -710,7 +710,12 @@ export default function ChatComposer({
           ))}
         </div>
       )}
-      {consult && <Tag>{t("codexHub.experts.destination")}</Tag>}
+      {!addressed && (
+        <span className={styles.nativeContext}>
+          {t("codexHub.experts.nativeTarget")}
+        </span>
+      )}
+      {consult && <Tag color="purple">{t("codexHub.experts.destination")}</Tag>}
       {!consult && (collaborationOpen || recipients.length > 0) && (
         <Segmented
           aria-label={t("codexHub.collaboration.destination")}

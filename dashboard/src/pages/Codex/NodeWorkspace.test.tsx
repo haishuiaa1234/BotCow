@@ -30,6 +30,7 @@ const im = vi.hoisted(() => ({
   })),
   getGroupMemberList: vi.fn(async () => ({ data: [] })),
   discussionByGroup: vi.fn(async () => null),
+  answerReplies: vi.fn(),
   expertTurns: vi.fn(),
   askExperts: vi.fn(),
   contacts: vi.fn(),
@@ -524,6 +525,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "codex_file_pool",
     ];
     im.expertTurns.mockResolvedValue([]);
+    im.answerReplies.mockResolvedValue([]);
     saveDownload.mockClear();
     calls.length = 0;
     responds.length = 0;
@@ -1555,9 +1557,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         );
         const beta = await screen.findByRole("button", {
           name: /Beta.*completed/,
+          expanded: false,
         });
         const headers = screen.getAllByRole("button", {
           name: /^(?:▸ )?(?:Alpha|Beta|Gamma).*progress/,
+          expanded: false,
         });
         expect(headers.map((h) => h.textContent)).toEqual(
           names.map((name) => expect.stringContaining(name)),
@@ -1568,7 +1572,22 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         expect(im.startDiscussion).not.toHaveBeenCalled();
         expect(calls.some((c) => c.method === "turn/start")).toBe(false);
         const input = typeInBox("my draft");
-        fireEvent.click(beta);
+        const panel = screen.getByRole("complementary", {
+          name: "codexHub.collaboration.progress.title",
+        });
+        expect(within(panel).queryByText("Beta reply")).toBeNull();
+        fireEvent.click(
+          within(panel).getByRole("button", { name: /Beta · review/ }),
+        );
+        await waitFor(() =>
+          expect(beta).toHaveAttribute("aria-expanded", "true"),
+        );
+        await waitFor(() =>
+          expect(beta.closest("article")).toContainElement(
+            document.activeElement as HTMLElement,
+          ),
+        );
+        expect(screen.getByText("codexHub.experts.nativeTarget")).toBeVisible();
         fireEvent.click(
           screen.getByRole("button", { name: "codexHub.experts.follow" }),
         );
@@ -1602,6 +1621,58 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         );
       } finally {
         im.enabled = false;
+      }
+    },
+  );
+
+  it(
+    "opens a quoted task under its original Codex answer even from summary history",
+    { timeout: 60000 },
+    async () => {
+      im.enabled = true;
+      paginatedRead = true;
+      im.findDiscussion.mockResolvedValue({
+        discussion_id: "d1",
+        node_id: "n1",
+        thread_id: "t3",
+        group_id: "g1",
+        kind: "codex_collaboration",
+      });
+      const task = {
+        task_id: "q1",
+        source_answer_id: "a1",
+        instruction: "check passage",
+        status: "completed",
+        recipient: "QA",
+        result: "specific reply",
+        steps_done: 0,
+        steps_total: 0,
+      };
+      im.collaborationTasks.mockResolvedValue({
+        total: 1,
+        completed: 1,
+        tasks: [task],
+      });
+      im.answerReplies.mockResolvedValue([
+        { ...task, answer_id: "a1", quote: "detail" },
+      ]);
+      try {
+        render(<NodeWorkspace node={node} />);
+        fireEvent.click(await screen.findByText("codexHub.project.recent"));
+        fireEvent.click(await screen.findByText("Tune the importer"));
+        await screen.findByText("first page");
+        fireEvent.click(
+          await screen.findByRole("button", { name: /QA · check passage/ }),
+        );
+        const reply = await screen.findByText("specific reply");
+        await waitFor(() =>
+          expect(reply.closest('[tabindex="-1"]')).toHaveFocus(),
+        );
+        expect(screen.getByText("execution detail")).toBeVisible();
+        expect(discussionDock.get()).toBeNull();
+      } finally {
+        im.enabled = false;
+        act(() => discussionDock.close());
       }
     },
   );

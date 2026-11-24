@@ -72,6 +72,7 @@ export interface TaskBranch {
 }
 
 export interface CollaborationTask {
+  source_answer_id?: string | null;
   branch?: TaskBranch | null;
   task_id: string;
   recipient: string;
@@ -302,6 +303,13 @@ export const imApi = {
         task,
       )}/branch`,
       { method: "POST", body: JSON.stringify(body) },
+    ),
+  taskAnswer: (room: string, task: string, signal?: AbortSignal) =>
+    request<CollaborationTask>(
+      `/im/discussions/${encodeURIComponent(room)}/tasks/${encodeURIComponent(
+        task,
+      )}`,
+      { signal },
     ),
   collaborationTasks: (
     id: string,
