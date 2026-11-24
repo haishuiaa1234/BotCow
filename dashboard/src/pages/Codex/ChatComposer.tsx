@@ -696,7 +696,7 @@ export default function ChatComposer({
         </div>
       )}
       {recipients.length > 0 && (
-        <div className={styles.attachRow}>
+        <div className={styles.recipientRow}>
           {recipients.map((r) => (
             <Tag
               key={r.imId}

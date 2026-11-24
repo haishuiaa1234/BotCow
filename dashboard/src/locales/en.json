@@ -8486,7 +8486,7 @@
     "experts": {
       "nativeContext": "Codex · Current chat",
       "nativeTarget": "Send to the current Codex chat",
-      "context": "@ experts · Separate context",
+      "context": "{{recipients}} · Separate context",
       "followTarget": "Follow up with @{{name}}",
       "destination": "Separate expert replies",
       "placeholder": "Ask the selected experts",

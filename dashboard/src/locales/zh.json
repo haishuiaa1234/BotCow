@@ -8486,7 +8486,7 @@
     "experts": {
       "nativeContext": "Codex · 当前会话",
       "nativeTarget": "发送至当前 Codex 会话",
-      "context": "@ 专家 · 独立上下文",
+      "context": "{{recipients}} · 独立上下文",
       "followTarget": "单独追问 @{{name}}",
       "destination": "专家分别回答",
       "placeholder": "向选中的专家提问",

@@ -126,37 +126,57 @@ export function ExpertQuestion({
   ask,
   quote,
 }: { turns: ExpertTurn[] } & CardActions) {
-  const { t } = useTranslation();
   const cards = new Map<string, ExpertTurn[]>();
   for (const turn of turns) {
     const card = cards.get(turn.agent_id);
     if (card) card.push(turn);
     else cards.set(turn.agent_id, [turn]);
   }
+  const orderedCards = Array.from(cards.values()).sort(
+    (a, b) => a[0].position - b[0].position,
+  );
   return (
     <section className={styles.expertQuestion}>
-      <span className={styles.expertContext}>
-        {t("codexHub.experts.context")}
-      </span>
-      <div className={styles.expertPrompt}>{turns[0].question}</div>
-      {Array.from(cards.values())
-        .sort((a, b) => a[0].position - b[0].position)
-        .map((card) => (
-          <ExpertCard
-            key={card[0].agent_id}
-            turns={card}
-            focus={
-              focus?.question_id === card[0].question_id &&
-              focus?.agent_id === card[0].agent_id
-                ? focus
-                : undefined
-            }
-            defaultOpen={cards.size <= 2}
-            ask={ask}
-            quote={quote}
-          />
-        ))}
+      <ExpertPrompt
+        recipients={orderedCards.map((card) => card[0].name)}
+        question={turns[0].question}
+      />
+      {orderedCards.map((card) => (
+        <ExpertCard
+          key={card[0].agent_id}
+          turns={card}
+          focus={
+            focus?.question_id === card[0].question_id &&
+            focus?.agent_id === card[0].agent_id
+              ? focus
+              : undefined
+          }
+          defaultOpen={cards.size <= 2}
+          ask={ask}
+          quote={quote}
+        />
+      ))}
     </section>
+  );
+}
+
+function ExpertPrompt({
+  recipients,
+  question,
+}: {
+  recipients: string[];
+  question: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.expertPrompt}>
+      <span className={styles.expertContext}>
+        {t("codexHub.experts.context", {
+          recipients: recipients.map((name) => `@${name}`).join(" "),
+        })}
+      </span>
+      <span>{question}</span>
+    </div>
   );
 }
 
@@ -226,7 +246,10 @@ function ExpertCard({
               className={styles.taskAnswerTarget}
             >
               {turn.turn_index > 0 && (
-                <div className={styles.expertPrompt}>{turn.question}</div>
+                <ExpertPrompt
+                  recipients={[turn.name]}
+                  question={turn.question}
+                />
               )}
               {turn.status !== "completed" && (
                 <small>
