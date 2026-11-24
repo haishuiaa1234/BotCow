@@ -222,12 +222,14 @@ function SelectableAnswer({
         >
           {rows.map((row) => (
             <div key={row.task_id} className={styles.reply}>
-              <Typography.Text strong>{row.recipient}</Typography.Text>
+              <strong className={styles.recipient}>{row.recipient}</strong>
               <blockquote>{row.quote}</blockquote>
               <p>{row.instruction}</p>
-              {row.result && <Markdown content={row.result} />}
+              {row.result && (
+                <Markdown className={styles.replyBody} content={row.result} />
+              )}
               {row.status !== "completed" && (
-                <Typography.Text type="secondary">
+                <Typography.Text className={styles.status} type="secondary">
                   {t(`codexHub.collaboration.progress.${row.status}`)}
                 </Typography.Text>
               )}
