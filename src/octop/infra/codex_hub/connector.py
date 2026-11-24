@@ -29,6 +29,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
@@ -47,8 +48,11 @@ logger = logging.getLogger(__name__)
 # 6: exact-file read grants for thread citations validated by the hub.
 # 7: remove empty directories from the project folder picker.
 # 8: publish and invoke an explicitly identified loopback tool service.
-CONNECTOR_VERSION = "8"
+# 9: release the local thread writer between mirror turns.
+CONNECTOR_VERSION = "9"
 _INIT_ID = "octop-init"
+_UNSUBSCRIBE_PREFIX = "octop-unsubscribe:"
+_TURN_START_METHODS = {"turn/start", "review/start", "thread/compact/start"}
 # A single thread/read response can include hundreds of turns and exceed the
 # default 64 MiB stream limit. Keep the stdio and hub frame limits aligned.
 _STDIO_LIMIT = 128 * 1024 * 1024
@@ -345,6 +349,13 @@ class AppServerProcess:
             logger.debug("codex: %s", line.decode("utf-8", "replace").rstrip())
 
 
+@dataclass
+class _MirrorTurns:
+    outstanding: int = 0
+    accepted_ids: set[str] = field(default_factory=set)
+    completed: bool = False
+
+
 class CodexConnector:
     def __init__(
         self,
@@ -357,7 +368,7 @@ class CodexConnector:
         self.ws_url = connector_ws_url(server_url)
         self._token = token
         self._bin = resolve_codex_bin(codex_bin)
-        self.argv = [self._bin, "app-server"]
+        self.argv = [self._bin, "app-server", "-c", "thread_unload_delay_secs=0"]
         self._roots = [Path(_local_path(r)).expanduser().resolve() for r in workspace_roots]
         self._thread_dirs: set[Path] = set()
         self._app: AppServerProcess | None = None
@@ -366,6 +377,8 @@ class CodexConnector:
         self._unanswered: dict[str, dict[str, Any]] = {}
         self._init_waiter: asyncio.Future[Any] | None = None
         self._linked = False
+        self._starting: dict[str, str] = {}
+        self._turns: dict[str, _MirrorTurns] = {}
 
     def hello(self) -> dict[str, Any]:
         return {
@@ -408,6 +421,8 @@ class CodexConnector:
 
     async def _start_app_server(self) -> None:
         self._unanswered.clear()
+        self._starting.clear()
+        self._turns.clear()
         self._app = AppServerProcess(self.argv)
         await self._app.start()
         self._init_waiter = asyncio.get_running_loop().create_future()
@@ -456,11 +471,56 @@ class CodexConnector:
                 logger.warning("codex app-server exited; restarting")
                 await self._close_ws()
                 return
+            rpc_id = str(msg.get("id"))
+            if "method" not in msg and rpc_id.startswith(_UNSUBSCRIBE_PREFIX):
+                if msg.get("error"):
+                    logger.warning("Codex could not release %s: %s", rpc_id, msg["error"])
+                continue
+            release = self._finished_thread(msg)
+            if release is not None:
+                # Order unsubscribe before any browser can react to the completion.
+                await self._app.send(
+                    {
+                        "id": _UNSUBSCRIBE_PREFIX + release,
+                        "method": "thread/unsubscribe",
+                        "params": {"threadId": release},
+                    }
+                )
             if "method" in msg and msg.get("id") is not None:
                 self._unanswered[str(msg["id"])] = msg
             if self._roots:
                 self._thread_dirs.update(_thread_dirs(msg))
             await self._to_hub(msg)
+
+    def _finished_thread(self, msg: dict[str, Any]) -> str | None:
+        """Release after the last requested turn, including starts already in flight."""
+        if msg.get("method") == "turn/completed":
+            thread_id = msg["params"]["threadId"]
+            state = self._turns.get(thread_id)
+            if state is None:
+                return None  # An unsolicited turn, e.g. a child agent.
+            state.completed = True
+        elif "method" not in msg:
+            thread_id = self._starting.pop(str(msg.get("id")), None)
+            if thread_id is None:
+                return None
+            state = self._turns.get(thread_id)
+            if state is None:
+                return None
+            if not msg.get("error"):
+                # Concurrent turn/start calls can join the SAME running turn.
+                turn_id = msg["result"].get("turn", {}).get("id")
+                if not turn_id or turn_id not in state.accepted_ids:
+                    if turn_id:
+                        state.accepted_ids.add(turn_id)
+                    return None
+        else:
+            return None
+        state.outstanding -= 1
+        if state.outstanding:
+            return None
+        del self._turns[thread_id]
+        return str(thread_id) if state.completed else None
 
     async def _serve_socket(self) -> None:
         headers = {"Authorization": f"Bearer {self._token}"}
@@ -534,6 +594,11 @@ class CodexConnector:
                 reply["result"] = {}
             await self._to_hub(reply)
             return
+        if msg.get("method") in _TURN_START_METHODS:
+            thread_id = msg["params"].get("threadId")
+            if isinstance(thread_id, str):
+                self._starting[str(msg["id"])] = thread_id
+                self._turns.setdefault(thread_id, _MirrorTurns()).outstanding += 1
         await self._app.send(msg)
 
     def _check_cwd(self, msg: dict[str, Any]) -> dict[str, Any] | None:

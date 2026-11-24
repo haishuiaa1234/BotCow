@@ -1471,6 +1471,33 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
   const key = (el: HTMLElement, k: string) =>
     fireEvent.keyDown(el, { key: k, code: k });
 
+  it("resumes the original thread again after a mirror turn completes", async () => {
+    await openImporter();
+    key(typeInBox("first"), "Enter");
+    await screen.findByPlaceholderText("codexHub.composer.steerPlaceholder");
+    act(() =>
+      emit({
+        op: "event",
+        method: "turn/completed",
+        thread_id: "t3",
+        params: { threadId: "t3", turn: { id: "turn9", status: "completed" } },
+      }),
+    );
+    key(typeInBox("second"), "Enter");
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((c) => ["turn/start", "thread/resume"].includes(c.method))
+          .map((c) => [c.method, c.params.threadId]),
+      ).toEqual([
+        ["thread/resume", "t3"],
+        ["turn/start", "t3"],
+        ["thread/resume", "t3"],
+        ["turn/start", "t3"],
+      ]),
+    );
+  });
+
   it("runs slash commands like the Codex client", async () => {
     await openImporter();
     const box = typeInBox("/re");

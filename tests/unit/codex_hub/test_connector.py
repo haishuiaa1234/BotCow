@@ -6,9 +6,11 @@ import asyncio
 import json
 import os
 import sys
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import websockets
@@ -27,6 +29,62 @@ from octop.infra.codex_hub.connector import (
 )
 
 FAKE = Path(__file__).with_name("fake_app_server.py")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["completed", "failed", "interrupted"])
+async def test_releases_only_the_finished_thread_even_offline(status: str) -> None:
+    connector = CodexConnector(server_url="http://hub", token="test", codex_bin=sys.executable)
+    assert connector.argv[-2:] == ["-c", "thread_unload_delay_secs=0"]
+    app = AsyncMock(spec=AppServerProcess)
+    connector._app = app
+    for rpc_id, thread_id in (("h1", "first"), ("h2", "second"), ("h3", "first")):
+        await connector._from_hub(
+            {"method": "turn/start", "id": rpc_id, "params": {"threadId": thread_id}}
+        )
+    completed = {
+        "method": "turn/completed",
+        "params": {"threadId": "first", "turn": {"id": "t1", "status": status}},
+    }
+
+    # A second start for the same thread is still pending. Even if it fails,
+    # release the completed conversation and leave the other thread running.
+    def replies() -> Iterator[dict[str, Any] | None]:
+        yield {"id": "h1", "result": {"turn": {"id": "t1"}}}
+        yield {"id": "h2", "result": {"turn": {"id": "t2"}}}
+        yield {"method": "item/completed", "params": {"threadId": "second"}}
+        yield completed
+        assert app.send.await_count == 3
+        yield {"id": "h3", "error": {"message": "turn rejected"}}
+        yield None
+
+    app.recv.side_effect = replies()
+    await connector._pump_app_server()
+    releases = [
+        call.args[0]
+        for call in app.send.await_args_list
+        if call.args[0]["method"] == "thread/unsubscribe"
+    ]
+    assert len(releases) == 1
+    assert releases[0]["params"] == {"threadId": "first"}
+
+
+@pytest.mark.asyncio
+async def test_two_starts_joining_one_turn_release_on_its_single_completion() -> None:
+    connector = CodexConnector(server_url="http://hub", token="test", codex_bin=sys.executable)
+    app = AsyncMock(spec=AppServerProcess)
+    connector._app = app
+    for rpc_id in ("h1", "h2"):
+        await connector._from_hub(
+            {"method": "turn/start", "id": rpc_id, "params": {"threadId": "thread"}}
+        )
+        assert connector._finished_thread({"id": rpc_id, "result": {"turn": {"id": "t1"}}}) is None
+    assert (
+        connector._finished_thread(
+            {"method": "turn/completed", "params": {"threadId": "thread", "turn": {"id": "t1"}}}
+        )
+        == "thread"
+    )
 
 
 def test_connector_ws_url() -> None:

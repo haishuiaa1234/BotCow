@@ -488,6 +488,8 @@ export default function NodeWorkspace({
 
   const onFrame = useCallback((frame: CodexSessionFrame) => {
     if (frame.op === "hello" || frame.op === "node") {
+      // A completed turn may have been missed while either socket was offline.
+      resumedRef.current.clear();
       setOnline(frame.online);
       setRequests(frame.requests ?? []);
       setCanDeleteDirectories(Number(frame.info?.connector) >= 7);
@@ -535,6 +537,9 @@ export default function NodeWorkspace({
         );
       }
       return;
+    }
+    if (frame.method === "turn/completed" && frame.thread_id) {
+      resumedRef.current.delete(frame.thread_id);
     }
     if (!frame.thread_id || frame.thread_id !== threadRef.current) return;
     const params = asRecord(frame.params);
@@ -1178,9 +1183,16 @@ export default function NodeWorkspace({
   ): Promise<boolean> => {
     if (resumedRef.current.has(id)) return true;
     try {
-      applyThreadSettings(
-        await session.call("thread/resume", { threadId: id }),
-      );
+      const res = await session.call("thread/resume", {
+        threadId: id,
+        excludeTurns: true,
+      });
+      applyThreadSettings(res);
+      const thread = asRecord(asRecord(res).thread);
+      if (asRecord(thread.status).type === "idle" && threadRef.current === id) {
+        runningTurnRef.current = null;
+        setRunningTurn(null);
+      }
     } catch (err) {
       if (isWriterLock(err)) {
         setLocked(true);
@@ -1300,12 +1312,13 @@ export default function NodeWorkspace({
         ...prev,
         { id: `local-${Date.now()}`, type: "userMessage", content: input },
       ]);
-      if (runningTurn && runningTurn !== "running") {
+      const activeTurn = runningTurnRef.current;
+      if (activeTurn && activeTurn !== "running") {
         // Like the Codex client: add input to the running turn.
         await session.call("turn/steer", {
           threadId: id,
           input,
-          expectedTurnId: runningTurn,
+          expectedTurnId: activeTurn,
         });
         return true;
       }
