@@ -2354,7 +2354,10 @@
     "creatingSession": "Creating session…",
     "resizePopup": "Resize window",
     "unreadMessages": "Unread messages",
-    "navScopeCodex": "Claude & Codex",
+    "navScopeCodex": "Bot",
+    "botCodex": "Codex Bot",
+    "botClaude": "Claude Bot",
+    "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
     "codexAddMachine": "Add a machine in the Workbench"
   },

@@ -2354,7 +2354,10 @@
     "creatingSession": "正在创建会话，请稍候",
     "resizePopup": "调整窗口大小",
     "unreadMessages": "未读消息",
-    "navScopeCodex": "Claude & Codex",
+    "navScopeCodex": "Bot",
+    "botCodex": "Codex Bot",
+    "botClaude": "Claude Bot",
+    "claudeBotEmpty": "Claude Bot 暂未接入",
     "codexEmpty": "还没有你可以查看的 Codex 机器",
     "codexAddMachine": "去工作台添加机器"
   },

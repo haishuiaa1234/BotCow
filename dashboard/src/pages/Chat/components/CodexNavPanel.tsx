@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { Button, Typography } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Button, Segmented, Typography } from "antd";
 import { Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -21,9 +21,9 @@ function matches(text: string | null, query: string): boolean {
 }
 
 /**
- * The Claude & Codex tab of the 对话 page: the Codex mirror machines this
- * account may view. Picking one shows its projects, sessions, chat and task
- * progress in the page's main area.
+ * The Bot tab of the 对话 page. Codex Bot lists the Codex mirror machines
+ * this account may view; picking one shows its projects, sessions, chat and
+ * task progress in the page's main area. Claude Bot is not connected yet.
  */
 export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { t } = useTranslation();
@@ -32,6 +32,7 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { teams, nodes, loading } = useAllCodexNodes();
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
+  const [bot, setBot] = useState<"codex" | "claude">("codex");
 
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
@@ -78,8 +79,39 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
     : usable;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
 
+  const botSwitch = (
+    <Segmented<"codex" | "claude">
+      block
+      size="small"
+      className={codexStyles.chatNavBots}
+      value={bot}
+      onChange={(next) => {
+        setBot(next);
+        if (next === "claude") codexChat.select(null);
+      }}
+      options={[
+        { value: "codex", label: t("chat.botCodex") },
+        { value: "claude", label: t("chat.botClaude") },
+      ]}
+    />
+  );
+
+  if (bot === "claude") {
+    return (
+      <div className={codexStyles.chatNav}>
+        {botSwitch}
+        <div className={styles.sessionEmptyAgents}>
+          <Typography.Text type="secondary">
+            {t("chat.claudeBotEmpty")}
+          </Typography.Text>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={codexStyles.chatNav}>
+      {botSwitch}
       <button
         type="button"
         className={cx(

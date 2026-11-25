@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { CodexNode, CodexTeam } from "../../api/modules/codexHub";
 import type { InitialThread } from "./NodeWorkspace";
 
-/** What the 对话 page's main area shows from its Claude & Codex tab. */
+/** What the 对话 page's main area shows from its Bot tab. */
 export type CodexSelection =
   | { kind: "node"; nodeId: string; thread?: InitialThread | null }
   | { kind: "shared"; focus?: string | null };

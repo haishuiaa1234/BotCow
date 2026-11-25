@@ -19,7 +19,7 @@ function Probe({ codex }: { codex: boolean }) {
 }
 
 describe("useCodexDefaultScope", () => {
-  it("shows Claude & Codex whenever 对话 is opened", () => {
+  it("shows Bot whenever 对话 is opened", () => {
     const { rerender } = render(
       <MemoryRouter initialEntries={["/chat/a1"]}>
         <Probe codex={false} />

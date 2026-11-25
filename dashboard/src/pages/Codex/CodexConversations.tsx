@@ -8,7 +8,7 @@ const NodeWorkspace = lazy(() => import("./NodeWorkspace"));
 const SharedSessions = lazy(() => import("./SharedSessions"));
 
 /**
- * The 对话 page's main area for its Claude & Codex tab: the picked machine's
+ * The 对话 page's main area for its Bot tab: the picked machine's
  * projects, sessions, chat and task progress, or the shared sessions.
  */
 export default function CodexConversations() {

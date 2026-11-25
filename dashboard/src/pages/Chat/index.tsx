@@ -1505,7 +1505,7 @@ function ChatPageInner() {
         >
           {imEnabled && <ImLinkOpener />}
           {/* A colleague chat (opened from a link) or a Codex machine picked
-              in the Claude & Codex tab takes the main area; the expert
+              in the Bot tab takes the main area; the expert
               conversation stays mounted underneath. */}
           {imConversation && imSelfID ? (
             <div className={styles.chatMain}>

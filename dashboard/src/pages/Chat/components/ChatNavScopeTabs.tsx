@@ -13,7 +13,7 @@ const NAV_SCOPE_LABELS: Record<
 > = {
   codex: {
     key: "chat.navScopeCodex",
-    fallback: "Claude & Codex",
+    fallback: "Bot",
     emptyKey: "chat.codexEmpty",
     emptyFallback: "还没有可查看的机器",
   },
@@ -84,13 +84,13 @@ export function ChatNavScopeEmpty({ scope }: { scope: ChatNavScope }) {
   );
 }
 
-/** Whether this account sees the Claude & Codex tab. */
+/** Whether this account sees the Bot tab. */
 export function useCodexNavScope(): boolean {
   return userCan(useCurrentUser(), "codex_hub");
 }
 
 /**
- * Opening 对话 (plain `/chat`, e.g. from the main nav) shows Claude & Codex,
+ * Opening 对话 (plain `/chat`, e.g. from the main nav) shows Bot,
  * also once the signed-in user (and so the permission) has loaded.
  */
 export function useCodexDefaultScope(
@@ -105,7 +105,7 @@ export function useCodexDefaultScope(
   }, [codex, location.key, location.pathname, navigationType, setScope]);
 }
 
-/** Claude & Codex / expert / team / cloud switch under the chat nav search box. */
+/** Bot / expert / team / cloud switch under the chat nav search box. */
 export default function ChatNavScopeTabs({
   value,
   onChange,
