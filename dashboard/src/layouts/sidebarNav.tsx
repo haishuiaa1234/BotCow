@@ -3,7 +3,6 @@ import {
   Monitor,
   MessageSquareText,
   Timer,
-  ListChecks,
   SlidersHorizontal,
   Waypoints,
   Link2,
@@ -74,7 +73,6 @@ export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
   "tasks",
-  "task-center",
   "token-usage",
   "personalization",
   "channels",
@@ -181,14 +179,6 @@ export function buildNavSections(
       path: "/experts",
       icon: <GraduationCap size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.experts",
-    });
-  }
-  if (navAllowed(user, "task-center")) {
-    topItems.push({
-      key: "task-center",
-      path: "/task-center",
-      icon: <ListChecks size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.taskCenter",
     });
   }
   if (navAllowed(user, "tasks")) {

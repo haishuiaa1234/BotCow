@@ -38,7 +38,6 @@ describe("sidebarNav", () => {
     expect(items.map((item) => item.key)).toEqual([
       "chat",
       "experts",
-      "task-center",
       "tasks",
       "token-usage",
     ]);
