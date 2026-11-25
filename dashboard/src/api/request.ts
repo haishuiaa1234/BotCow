@@ -459,7 +459,11 @@ export async function request<T = unknown>(
         new CustomEvent(FORBIDDEN_EVENT, { detail: { path } }),
       );
     }
-    const text = await response.text().catch(() => "");
+    const mediaType = response.headers.get("content-type")?.split(";", 1)[0];
+    const text =
+      mediaType?.trim().toLowerCase() === "text/html"
+        ? ""
+        : await response.text().catch(() => "");
     throw new Error(
       `Request failed: ${response.status} ${response.statusText}${
         text ? ` - ${text}` : ""
