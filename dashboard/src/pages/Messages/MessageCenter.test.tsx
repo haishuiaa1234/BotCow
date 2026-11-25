@@ -1,22 +1,42 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { MessageItem } from "@openim/wasm-client-sdk";
 import { beforeEach, expect, it, vi } from "vitest";
-import MessageCenter, { mentionsMe, useMentions } from "./MessageCenter";
+import {
+  ImMentionsProvider,
+  mentionsMe,
+  useMentions,
+} from "../../context/ImMentionsContext";
+import { buildNavSections } from "../../layouts/sidebarNav";
+import MessageCenter from "./MessageCenter";
 
 const sdk = vi.hoisted(() => ({
   searchLocalMessages: vi.fn(),
   getOneConversation: vi.fn(),
 }));
+const conversations: [] = [];
+let onMessages: ((messages: MessageItem[]) => void) | undefined;
 vi.mock("../../context/imStore", () => ({
   useImSnapshot: () => ({
     phase: "ready",
     selfID: "me",
-    conversations: [],
+    conversations,
+    unread: 12,
   }),
   imStore: {
     sdk: () => sdk,
-    onMessages: () => () => undefined,
     upsertConversation: vi.fn(),
+    onMessages: (listener: typeof onMessages) => {
+      onMessages = listener;
+      return () => {
+        onMessages = undefined;
+      };
+    },
   },
 }));
 vi.mock("./ChatPane", () => ({
@@ -77,7 +97,11 @@ it("lists unread mentions and opens the conversation in a dialog", async () => {
   sdk.getOneConversation.mockResolvedValue({
     data: { conversationID: "sg_g1", showName: "Ops group" },
   });
-  render(<Harness />);
+  render(
+    <ImMentionsProvider>
+      <Harness />
+    </ImMentionsProvider>,
+  );
   const unread = await screen.findByRole("button", { name: /hi @me m1/ });
   expect(unread).toHaveAttribute("data-unread", "true");
   expect(screen.getByRole("button", { name: /hi @me m3/ })).not.toHaveAttribute(
@@ -91,4 +115,44 @@ it("lists unread mentions and opens the conversation in a dialog", async () => {
     sessionType: 3,
   });
   await waitFor(() => expect(unread).not.toHaveAttribute("data-unread"));
+});
+
+function ChatBadge() {
+  const { unread } = useMentions();
+  const chat = buildNavSections(null, { imUnread: unread })[0].items[0];
+  return <output aria-label="Chat badge">{chat.badge ?? "none"}</output>;
+}
+
+it("keeps the chat badge in sync before and after opening the message center", async () => {
+  sdk.searchLocalMessages.mockClear().mockResolvedValue({
+    data: {
+      searchResultItems: [
+        {
+          messageList: [
+            mention("unread", ["me"]),
+            mention("other", ["bob"]),
+            mention("read", ["me"], { isRead: true }),
+          ],
+        },
+      ],
+    },
+  });
+  const view = (open: boolean) => (
+    <ImMentionsProvider>
+      <ChatBadge />
+      {open && <Harness />}
+    </ImMentionsProvider>
+  );
+  const { rerender } = render(view(false));
+  const badge = screen.getByLabelText("Chat badge");
+  await waitFor(() => expect(badge).toHaveTextContent(/^1$/));
+  act(() => onMessages?.([mention("live", ["AtAllTag"])]));
+  expect(badge).toHaveTextContent(/^2$/);
+
+  rerender(view(true));
+  expect(screen.getAllByLabelText("unread")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "markAllRead" }));
+  expect(badge).toHaveTextContent("none");
+  expect(screen.queryByLabelText("unread")).not.toBeInTheDocument();
+  expect(sdk.searchLocalMessages).toHaveBeenCalledTimes(1);
 });

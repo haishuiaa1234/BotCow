@@ -13,7 +13,7 @@ import { useCurrentUser, useSetCurrentUser } from "../hooks/useCurrentUser";
 import { useUpdateStatus } from "../hooks/useUpdateStatus";
 import { prefetchRoute } from "../routes/prefetch";
 import { useServerCapabilities } from "../hooks/useServerCapabilities";
-import { useImSnapshot } from "../context/imStore";
+import { useMentions } from "../context/ImMentionsContext";
 import { EXPAND_CHAT_RAIL_EVENT } from "../pages/Chat/chatRailEvents";
 import {
   CHAT_HISTORY_RAIL_ID,
@@ -426,7 +426,7 @@ export default function Sidebar({
   const setUser = useSetCurrentUser();
   const { hasUpdate } = useUpdateStatus();
   const { mobileEnabled } = useServerCapabilities();
-  const imUnread = useImSnapshot().unread;
+  const imUnread = useMentions().unread;
   const { layoutMode, minimalPane, setMinimalPane } = useLayoutMode();
   const isMinimal = layoutMode === "minimal";
   const onChatPath = isChatPath(location.pathname);

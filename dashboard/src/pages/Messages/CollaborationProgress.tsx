@@ -10,7 +10,8 @@ import {
 } from "../../api/modules/im";
 import { responsibleApi } from "../../api/modules/taskCenter";
 import { AssignedConversation } from "../TaskCenter/Assigned";
-import MessageCenter, { useMentions } from "./MessageCenter";
+import { useMentions } from "../../context/ImMentionsContext";
+import MessageCenter from "./MessageCenter";
 import type { GroupAnswerTarget } from "./taskNavigation";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import {

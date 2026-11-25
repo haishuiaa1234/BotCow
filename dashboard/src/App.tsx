@@ -30,6 +30,7 @@ import { ThemeProvider, useTheme } from "./context/ThemeContext";
 import { AgentProvider } from "./context/AgentContext";
 import { LayoutModeProvider } from "./context/LayoutModeContext";
 import { VoiceOutputProvider } from "./context/VoiceOutputContext";
+import { ImMentionsProvider } from "./context/ImMentionsContext";
 import { useIsMobile } from "./hooks/useIsMobile";
 import { useUnauthorizedRedirect } from "./hooks/useUnauthorizedRedirect";
 import { useBrandFavicon } from "./hooks/useServerBrand";
@@ -152,7 +153,9 @@ function ThemedApp() {
                   <AgentProvider>
                     <LayoutModeProvider>
                       <VoiceOutputProvider>
-                        <MainLayout />
+                        <ImMentionsProvider>
+                          <MainLayout />
+                        </ImMentionsProvider>
                       </VoiceOutputProvider>
                     </LayoutModeProvider>
                   </AgentProvider>

@@ -162,7 +162,7 @@ export function buildNavSections(
   user: OctopUser | null,
   opts?: { mobileEnabled?: boolean; imUnread?: number },
 ): NavSection[] {
-  // Colleague messages live in the chat page's 同事 tab; count them here.
+  // Count the same unread mentions as the message center.
   const unread = opts?.imUnread ?? 0;
   const topItems: NavItem[] = [
     {
