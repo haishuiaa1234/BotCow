@@ -50,6 +50,7 @@ import {
 } from "../utils/chatNavScope";
 import ChatNavScopeTabs, {
   ChatNavScopeEmpty,
+  useCodexDefaultScope,
   useCodexNavScope,
 } from "./ChatNavScopeTabs";
 import CodexNavPanel from "./CodexNavPanel";
@@ -665,6 +666,7 @@ export default function SessionList({
       },
     ),
   );
+  useCodexDefaultScope(codexScope, setNavScope);
   const { filterVisible, pickHidden, hide, unhide, canHide } =
     useHiddenSharedExperts();
   const { pinnedIds, isPinned, togglePin } = usePinnedExperts();

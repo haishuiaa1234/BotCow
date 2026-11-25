@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useEffect } from "react";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import cx from "classnames";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import { userCan } from "../../../utils/permissions";
@@ -86,6 +87,22 @@ export function ChatNavScopeEmpty({ scope }: { scope: ChatNavScope }) {
 /** Whether this account sees the Claude & Codex tab. */
 export function useCodexNavScope(): boolean {
   return userCan(useCurrentUser(), "codex_hub");
+}
+
+/**
+ * Opening 对话 (plain `/chat`, e.g. from the main nav) shows Claude & Codex,
+ * also once the signed-in user (and so the permission) has loaded.
+ */
+export function useCodexDefaultScope(
+  codex: boolean,
+  setScope: (scope: ChatNavScope) => void,
+) {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    if (codex && location.pathname === "/chat" && navigationType !== "REPLACE")
+      setScope("codex");
+  }, [codex, location.key, location.pathname, navigationType, setScope]);
 }
 
 /** Claude & Codex / expert / team / cloud switch under the chat nav search box. */

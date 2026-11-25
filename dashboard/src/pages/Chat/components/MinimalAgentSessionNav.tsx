@@ -43,6 +43,7 @@ import {
 import AgentUnreadBadge from "./AgentUnreadBadge";
 import ChatNavScopeTabs, {
   ChatNavScopeEmpty,
+  useCodexDefaultScope,
   useCodexNavScope,
 } from "./ChatNavScopeTabs";
 import CodexNavPanel from "./CodexNavPanel";
@@ -404,6 +405,7 @@ export default function MinimalAgentSessionNav({
       },
     ),
   );
+  useCodexDefaultScope(codexScope, setNavScope);
   const { pinnedIds, isPinned, togglePin } = usePinnedExperts();
   const { filterVisible, pickHidden, hide, unhide, canHide } =
     useHiddenSharedExperts();
