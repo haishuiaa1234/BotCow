@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
+import { responsibleApi } from "../../api/modules/taskCenter";
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -12,6 +13,9 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("../../api/modules/im", () => ({
   imApi: { findDiscussion: vi.fn(), collaborationTasks: vi.fn() },
+}));
+vi.mock("../../api/modules/taskCenter", () => ({
+  responsibleApi: { tasks: vi.fn(), nodeTasks: vi.fn(), nodeTask: vi.fn() },
 }));
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
@@ -108,4 +112,50 @@ it("counts delivered assignments and opens the progress of each executor", async
       task: expect.objectContaining({ task_id: "1" }),
     }),
   );
+});
+
+it("switches between my, machine and session tasks", async () => {
+  vi.mocked(imApi.findDiscussion).mockResolvedValue(null);
+  const task = {
+    task_id: "w1",
+    source: "workbench" as const,
+    target_kind: "agent" as const,
+    target_id: "a",
+    target_name: "Reviewer",
+    status: "completed",
+    turns: 1,
+    asker_name: "Alice",
+    created_at: 1,
+    updated_at: 1,
+    completed_at: 2,
+  };
+  vi.mocked(responsibleApi.nodeTasks).mockResolvedValue({
+    total: 1,
+    items: [{ ...task, question: "Machine-wide question" }],
+  });
+  vi.mocked(responsibleApi.tasks).mockResolvedValue({
+    total: 1,
+    items: [{ ...task, task_id: "w2", question: "Mine question" }],
+  });
+  render(
+    <CollaborationProgress
+      threadId="thread"
+      nodeId="node-1"
+      experts={[]}
+      onExpert={vi.fn()}
+      onGroup={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByText("node"));
+  expect(
+    await screen.findByRole("button", {
+      name: /Reviewer · Machine-wide question/,
+    }),
+  ).toHaveTextContent("asker: Alice");
+  expect(responsibleApi.nodeTasks).toHaveBeenCalledWith("node-1", 1, 10);
+  fireEvent.click(screen.getByText("mine"));
+  expect(
+    await screen.findByRole("button", { name: /Reviewer · Mine question/ }),
+  ).toBeVisible();
+  expect(responsibleApi.tasks).toHaveBeenCalledWith(1, 10);
 });

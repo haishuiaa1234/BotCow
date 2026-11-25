@@ -118,7 +118,8 @@ export function useExpertQuestions(
 
 type CardActions = {
   focus?: ExpertAnswerTarget;
-  ask: (body: ExpertQuestionBody) => Promise<boolean>;
+  /** Omit for a read-only view (no follow-up). */
+  ask?: (body: ExpertQuestionBody) => Promise<boolean>;
   /** Omit where there is no composer to quote into (the task center). */
   quote?: (text: string) => void;
 };
@@ -209,7 +210,7 @@ function ExpertCard({
   const [sending, setSending] = useState(false);
   const last = turns[turns.length - 1];
   async function send() {
-    if (!draft.trim() || sending || last.status === "running") return;
+    if (!ask || !draft.trim() || sending || last.status === "running") return;
     setSending(true);
     const ok = await ask({
       question_id: last.question_id,
@@ -282,7 +283,8 @@ function ExpertCard({
               )}
             </div>
           ))}
-          {last.status !== "running" &&
+          {ask &&
+            last.status !== "running" &&
             (editing ? (
               <form
                 onSubmit={(e) => {

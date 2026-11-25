@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Empty, Pagination, Spin, Typography } from "antd";
-import { ListChecks } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
+import { useRequest } from "ahooks";
+import { Bell, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   imApi,
   type ExpertTurn,
   type ImDiscussion,
 } from "../../api/modules/im";
+import { responsibleApi } from "../../api/modules/taskCenter";
+import { AssignedConversation } from "../TaskCenter/Assigned";
+import MessageCenter, { useMentions } from "./MessageCenter";
 import type { GroupAnswerTarget } from "./taskNavigation";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import {
@@ -17,20 +21,112 @@ import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
 
-export default function CollaborationProgress({
-  nodeId,
-  threadId,
-  discussion,
-  experts,
-  onExpert,
-  onGroup,
-}: {
+type Props = {
   nodeId: string;
   threadId: string | null;
   discussion?: ImDiscussion;
   experts: ExpertTurn[][];
   onExpert: (turn: ExpertTurn) => void;
   onGroup: (target: GroupAnswerTarget) => void;
+};
+
+/** 我的任务: what I am responsible for; 机器任务: this machine; 会话任务: this chat. */
+type Scope = "mine" | "node" | "session";
+type View = "tasks" | "messages";
+
+/** The right-hand column of a Codex chat: task progress and the message center. */
+export default function CollaborationProgress(props: Props) {
+  const { t } = useTranslation();
+  const [view, setView] = useState<View>("tasks");
+  const [scope, setScope] = useState<Scope>("session");
+  const mentions = useMentions();
+  const title = t("codexHub.collaboration.progress.title");
+  return (
+    <aside className={styles.taskPanel} aria-label={title}>
+      <div className={styles.dockHead}>
+        <Segmented<View>
+          size="small"
+          value={view}
+          onChange={setView}
+          options={[
+            {
+              value: "tasks",
+              label: (
+                <span className={styles.panelTab}>
+                  <ListChecks size={14} />
+                  {title}
+                </span>
+              ),
+            },
+            {
+              value: "messages",
+              label: (
+                <span className={styles.panelTab}>
+                  <Bell size={14} />
+                  {t("messageCenter.title")}
+                  {mentions.unread > 0 && (
+                    <Badge
+                      size="small"
+                      count={mentions.unread}
+                      title={t("messageCenter.unreadCount", {
+                        count: mentions.unread,
+                      })}
+                    />
+                  )}
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
+      {view === "tasks" ? (
+        <>
+          <div className={styles.taskScopes}>
+            <Segmented<Scope>
+              size="small"
+              block
+              value={scope}
+              onChange={setScope}
+              options={(["mine", "node", "session"] as const).map((value) => ({
+                value,
+                label: t("codexHub.collaboration.progress.scope." + value),
+              }))}
+            />
+          </div>
+          <div className={styles.taskList}>
+            {scope === "session" ? (
+              <SessionTasks {...props} />
+            ) : (
+              <ScopedTasks scope={scope} nodeId={props.nodeId} />
+            )}
+          </div>
+        </>
+      ) : (
+        <div className={styles.taskList}>
+          <MessageCenter mentions={mentions} />
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/** One task: recipient · request, status, and when it was asked / completed. */
+function TaskRow({
+  recipient,
+  question,
+  status,
+  times,
+  open,
+  steps,
+  meta,
+}: {
+  recipient: string;
+  question: string;
+  status: string;
+  times: { created_at?: number | null; completed_at?: number | null };
+  open: () => void;
+  steps?: string;
+  meta?: ReactNode;
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -45,6 +141,146 @@ export default function CollaborationProgress({
       }),
     [timeZone],
   );
+  function timestamp(seconds: number) {
+    const date = new Date(seconds * 1000);
+    const full = formatServerDateTime(seconds, timeZone);
+    return (
+      <time dateTime={date.toISOString()} title={full} aria-label={full}>
+        {clock.format(date)}
+      </time>
+    );
+  }
+  const label = `${recipient} · ${question}`;
+  const dates = new Set(
+    [times.created_at, times.completed_at]
+      .filter((value): value is number => value != null)
+      .map((value) => formatServerYmd(value * 1000, timeZone)),
+  );
+  return (
+    <button
+      type="button"
+      className={styles.taskRow}
+      onClick={open}
+      title={label}
+    >
+      <span className={styles.taskTitle}>{label}</span>
+      <span className={styles.taskStatus} data-status={status}>
+        {t("codexHub.collaboration.progress." + status)}
+        {steps && " " + steps}
+      </span>
+      {meta && <span className={styles.taskMeta}>{meta}</span>}
+      <span className={styles.taskTimes}>
+        <span>
+          {t("codexHub.collaboration.progress.askedAt")}{" "}
+          {times.created_at == null
+            ? t("codexHub.collaboration.progress.unrecorded")
+            : timestamp(times.created_at)}
+        </span>
+        <span>
+          {t("codexHub.collaboration.progress.completedAt")}{" "}
+          {times.completed_at != null
+            ? timestamp(times.completed_at)
+            : status === "completed"
+            ? t("codexHub.collaboration.progress.unrecorded")
+            : "—"}
+        </span>
+        {dates.size > 0 && <span>{Array.from(dates).join(" → ")}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** 我的任务 / 机器任务, each opening the task's conversation in a dialog. */
+function ScopedTasks({
+  scope,
+  nodeId,
+}: {
+  scope: Exclude<Scope, "session">;
+  nodeId: string;
+}) {
+  const { t } = useTranslation();
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<string>();
+  const { data, error, refresh } = useRequest(
+    () =>
+      scope === "mine"
+        ? responsibleApi.tasks(page, PAGE_SIZE)
+        : responsibleApi.nodeTasks(nodeId, page, PAGE_SIZE),
+    {
+      refreshDeps: [scope, nodeId, page],
+      pollingInterval: 5000,
+      pollingWhenHidden: false,
+    },
+  );
+  return (
+    <>
+      {data?.items.map((task) => (
+        <TaskRow
+          key={task.task_id}
+          recipient={task.target_name}
+          question={task.question}
+          status={task.status}
+          times={task}
+          open={() => setOpen(task.task_id)}
+          meta={
+            task.asker_name && `${t("taskCenter.asker")}: ${task.asker_name}`
+          }
+        />
+      ))}
+      {error ? (
+        <Alert
+          type="warning"
+          message={t("codexHub.collaboration.progress.loadFailed")}
+        />
+      ) : !data ? (
+        <Spin size="small" />
+      ) : (
+        data.total === 0 && (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t(
+              scope === "mine"
+                ? "taskCenter.noAssigned"
+                : "codexHub.collaboration.progress.empty",
+            )}
+          />
+        )
+      )}
+      {(data?.total ?? 0) > PAGE_SIZE && (
+        <Pagination
+          size="small"
+          current={page}
+          pageSize={PAGE_SIZE}
+          total={data?.total}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      )}
+      {open && (
+        <AssignedConversation
+          key={open}
+          id={open}
+          nodeId={scope === "node" ? nodeId : undefined}
+          close={() => {
+            setOpen(undefined);
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** 会话任务: the private @ cards and group requests of this chat. */
+function SessionTasks({
+  nodeId,
+  threadId,
+  discussion,
+  experts,
+  onExpert,
+  onGroup,
+}: Props) {
+  const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const privateTurns = [...experts]
     .reverse()
@@ -111,120 +347,62 @@ export default function CollaborationProgress({
   }, [nodeId, threadId, discussion, key, limit, skip]);
   const current = snapshot?.key === key ? snapshot : undefined;
   const total = privateTurns.length + (current?.data.total ?? 0);
-  const title = t("codexHub.collaboration.progress.title");
-  function timestamp(seconds: number) {
-    const date = new Date(seconds * 1000);
-    const full = formatServerDateTime(seconds, timeZone);
-    return (
-      <time dateTime={date.toISOString()} title={full} aria-label={full}>
-        {clock.format(date)}
-      </time>
-    );
-  }
-  function row(
-    id: string,
-    recipient: string,
-    question: string,
-    status: string,
-    times: { created_at?: number | null; completed_at?: number | null },
-    open: () => void,
-    steps?: string,
-  ) {
-    const label = `${recipient} · ${question}`;
-    const dates = new Set(
-      [times.created_at, times.completed_at]
-        .filter((value): value is number => value != null)
-        .map((value) => formatServerYmd(value * 1000, timeZone)),
-    );
-    return (
-      <button
-        key={id}
-        type="button"
-        className={styles.taskRow}
-        onClick={open}
-        title={label}
-      >
-        <span className={styles.taskTitle}>{label}</span>
-        <span className={styles.taskStatus} data-status={status}>
-          {t("codexHub.collaboration.progress." + status)}
-          {steps && " " + steps}
-        </span>
-        <span className={styles.taskTimes}>
-          <span>
-            {t("codexHub.collaboration.progress.askedAt")}{" "}
-            {times.created_at == null
-              ? t("codexHub.collaboration.progress.unrecorded")
-              : timestamp(times.created_at)}
-          </span>
-          <span>
-            {t("codexHub.collaboration.progress.completedAt")}{" "}
-            {times.completed_at != null
-              ? timestamp(times.completed_at)
-              : status === "completed"
-              ? t("codexHub.collaboration.progress.unrecorded")
-              : "—"}
-          </span>
-          {dates.size > 0 && <span>{Array.from(dates).join(" → ")}</span>}
-        </span>
-      </button>
-    );
-  }
   return (
-    <aside className={styles.taskPanel} aria-label={title}>
-      <div className={styles.dockHead}>
-        <ListChecks size={15} />
-        <Typography.Text strong>{title}</Typography.Text>
-      </div>
-      <div className={styles.taskList}>
-        {visible.map((turn) =>
-          row(
-            JSON.stringify([turn.question_id, turn.agent_id, turn.turn_index]),
-            turn.name,
-            turn.question,
-            turn.status,
-            turn,
-            () => onExpert(turn),
-          ),
-        )}
-        {current?.data.tasks.map((task) =>
-          row(
-            task.task_id,
-            task.recipient,
-            task.instruction,
-            task.status,
-            task,
-            () => current.room && onGroup({ task, room: current.room }),
+    <>
+      {visible.map((turn) => (
+        <TaskRow
+          key={JSON.stringify([
+            turn.question_id,
+            turn.agent_id,
+            turn.turn_index,
+          ])}
+          recipient={turn.name}
+          question={turn.question}
+          status={turn.status}
+          times={turn}
+          open={() => onExpert(turn)}
+        />
+      ))}
+      {current?.data.tasks.map((task) => (
+        <TaskRow
+          key={task.task_id}
+          recipient={task.recipient}
+          question={task.instruction}
+          status={task.status}
+          times={task}
+          open={() => current.room && onGroup({ task, room: current.room })}
+          steps={
             task.steps_total
               ? `${task.steps_done}/${task.steps_total}`
-              : undefined,
-          ),
-        )}
-        {failed === key ? (
-          <Alert
-            type="warning"
-            message={t("codexHub.collaboration.progress.loadFailed")}
+              : undefined
+          }
+        />
+      ))}
+      {failed === key ? (
+        <Alert
+          type="warning"
+          message={t("codexHub.collaboration.progress.loadFailed")}
+        />
+      ) : !current && threadId ? (
+        <Spin size="small" />
+      ) : (
+        total === 0 && (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t("codexHub.collaboration.progress.empty")}
           />
-        ) : !current && threadId ? (
-          <Spin size="small" />
-        ) : (
-          total === 0 && (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("codexHub.collaboration.progress.empty")}
-            />
-          )
-        )}
-        {total > PAGE_SIZE && (
-          <Pagination
-            size="small"
-            current={page}
-            pageSize={PAGE_SIZE}
-            total={total}
-            showSizeChanger={false}
-            onChange={setPage}
-          />
-        )}
-      </div>
-    </aside>
+        )
+      )}
+      {total > PAGE_SIZE && (
+        <Pagination
+          size="small"
+          current={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      )}
+    </>
   );
 }

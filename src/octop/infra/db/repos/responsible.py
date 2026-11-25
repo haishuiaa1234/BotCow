@@ -57,10 +57,7 @@ class ResponsibleRepo:
             ).fetchall()
         return [str(r["node_id"]) for r in rows]
 
-    def expert_cards(self, card_ids: list[str]) -> list[dict[str, Any]]:
-        """One summary per workbench card (asker, chat, question, recipient)."""
-        if not card_ids:
-            return []
+    def _expert_cards(self, where: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT g.first_id, g.turns, g.created_at, f.agent_id, f.name, f.question, "
@@ -68,13 +65,23 @@ class ResponsibleRepo:
                 f"{_NAME} AS asker_name "
                 "FROM (SELECT MIN(id) AS first_id, MAX(id) AS last_id, COUNT(*) AS turns, "
                 "MIN(created_at) AS created_at FROM codex_expert_turns "
-                f"WHERE agent_id IN ({_marks(card_ids)}) GROUP BY {_EXPERT_CARD}) g "
+                f"WHERE {where} GROUP BY {_EXPERT_CARD}) g "
                 "JOIN codex_expert_turns f ON f.id = g.first_id "
                 "JOIN codex_expert_turns l ON l.id = g.last_id "
                 "LEFT JOIN users u ON u.id = f.user_id",
-                tuple(card_ids),
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def expert_cards(self, card_ids: list[str]) -> list[dict[str, Any]]:
+        """One summary per workbench card (asker, chat, question, recipient)."""
+        if not card_ids:
+            return []
+        return self._expert_cards(f"agent_id IN ({_marks(card_ids)})", tuple(card_ids))
+
+    def node_expert_cards(self, node_id: str) -> list[dict[str, Any]]:
+        """Every workbench card asked in any chat on this Codex machine."""
+        return self._expert_cards("node_id = ?", (node_id,))
 
     def expert_card(self, first_id: int) -> list[dict[str, Any]]:
         with self._db.read() as conn:
@@ -92,10 +99,7 @@ class ResponsibleRepo:
                 ).fetchall()
             ]
 
-    def collaboration_cards(self, bot_ids: list[str]) -> list[dict[str, Any]]:
-        """One summary per (collaboration group, recipient)."""
-        if not bot_ids:
-            return []
+    def _collaboration_cards(self, where: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT g.first_id, g.turns, g.created_at, f.bot_id AS agent_id, "
@@ -103,13 +107,26 @@ class ResponsibleRepo:
                 f"l.status, l.completed_at, l.created_at AS updated_at, {_NAME} AS asker_name "
                 "FROM (SELECT MIN(id) AS first_id, MAX(id) AS last_id, COUNT(*) AS turns, "
                 "MIN(created_at) AS created_at FROM im_collaboration_tasks "
-                f"WHERE bot_id IN ({_marks(bot_ids)}) GROUP BY discussion_id, bot_id) g "
+                f"WHERE {where} GROUP BY discussion_id, bot_id) g "
                 "JOIN im_collaboration_tasks f ON f.id = g.first_id "
                 "JOIN im_collaboration_tasks l ON l.id = g.last_id "
                 "LEFT JOIN users u ON u.id = f.asker_user_id",
-                tuple(bot_ids),
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def collaboration_cards(self, bot_ids: list[str]) -> list[dict[str, Any]]:
+        """One summary per (collaboration group, recipient)."""
+        if not bot_ids:
+            return []
+        return self._collaboration_cards(f"bot_id IN ({_marks(bot_ids)})", tuple(bot_ids))
+
+    def node_collaboration_cards(self, node_id: str) -> list[dict[str, Any]]:
+        """Collaboration-group requests in the groups of this Codex machine's chats."""
+        return self._collaboration_cards(
+            "discussion_id IN (SELECT discussion_id FROM im_discussions WHERE node_id = ?)",
+            (node_id,),
+        )
 
     def collaboration_card(self, first_id: int) -> list[dict[str, Any]]:
         with self._db.read() as conn:

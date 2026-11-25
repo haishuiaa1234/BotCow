@@ -40,17 +40,23 @@ function TaskStatus({ status }: { status: string }) {
   );
 }
 
-/** The task's conversation, shown with the same card as in the workbench. */
-function AssignedConversation({
+/**
+ * The task's conversation, shown with the same card as in the workbench.
+ * With `nodeId` it is a read-only view of a task on that Codex machine.
+ */
+export function AssignedConversation({
   id,
+  nodeId,
   close,
 }: {
   id: string;
+  nodeId?: string;
   close: () => void;
 }) {
   const { t } = useTranslation();
   const [running, setRunning] = useState(true);
-  const { data, error, refresh } = useRequest(() => api.task(id), {
+  const load = () => (nodeId ? api.nodeTask(nodeId, id) : api.task(id));
+  const { data, error, refresh } = useRequest(load, {
     pollingInterval: running ? 2000 : 0,
     pollingWhenHidden: false,
     onSuccess: (task) =>
@@ -104,7 +110,10 @@ function AssignedConversation({
             />
           )}
           {data.history.length > 0 && (
-            <ExpertQuestion turns={data.history} ask={ask} />
+            <ExpertQuestion
+              turns={data.history}
+              ask={nodeId ? undefined : ask}
+            />
           )}
         </Space>
       )}

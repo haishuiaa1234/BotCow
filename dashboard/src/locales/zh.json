@@ -8542,7 +8542,12 @@
         "failed": "失败",
         "interrupted": "已中断",
         "openExecution": "打开执行会话",
-        "expand": "展开结果"
+        "expand": "展开结果",
+        "scope": {
+          "mine": "我的任务",
+          "node": "机器任务",
+          "session": "会话任务"
+        }
       },
       "title": "协作",
       "confirm": "确认协作参与者",
@@ -8700,5 +8705,13 @@
     "help": "负责人会在我的任务「我负责的」看到工作台中 @ 它的任务，并可以继续回复。未设置时由创建者负责。",
     "saved": "负责人已更新",
     "failed": "负责人操作失败"
+  },
+  "messageCenter": {
+    "title": "消息中心",
+    "empty": "还没有人 @ 你",
+    "unread": "未读",
+    "unreadCount": "{{count}} 条未读",
+    "markAllRead": "全部已读",
+    "unavailable": "消息服务暂不可用"
   }
 }

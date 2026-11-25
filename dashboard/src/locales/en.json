@@ -8542,7 +8542,12 @@
         "failed": "Failed",
         "interrupted": "Interrupted",
         "openExecution": "Open execution session",
-        "expand": "Show result"
+        "expand": "Show result",
+        "scope": {
+          "mine": "My tasks",
+          "node": "Machine",
+          "session": "Session"
+        }
       },
       "title": "Collaborate",
       "confirm": "Confirm participants",
@@ -8700,5 +8705,13 @@
     "help": "The responsible person sees workbench @ tasks for this in My tasks → Assigned to me, and can continue them. The creator is responsible until you choose someone.",
     "saved": "Responsible person updated",
     "failed": "Responsible person request failed"
+  },
+  "messageCenter": {
+    "title": "Messages",
+    "empty": "No one has @-mentioned you yet",
+    "unread": "Unread",
+    "unreadCount": "{{count}} unread",
+    "markAllRead": "Mark all read",
+    "unavailable": "Messaging is unavailable"
   }
 }

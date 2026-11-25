@@ -112,3 +112,37 @@ async def test_responsible_reply_continues_askers_card(
     assert prompts and "more" in prompts[0]
     detail = (await client.get(f"{ROOT}/assigned/{task}", headers=auth)).json()
     assert [h["author_name"] for h in detail["history"]] == ["carol", "admin"]
+
+
+@pytest.mark.asyncio
+async def test_machine_tasks_include_others_responsibility(
+    env_with_agent: tuple[httpx.AsyncClient, OctopServer, dict[str, str], str],
+) -> None:
+    client, server, auth, agent = env_with_agent
+    admin = await resolve_user_id(client, auth, "admin")
+    bob_auth = await create_user(client, auth, username="bob", permissions=["task_center"])
+    bob = await resolve_user_id(client, auth, "bob")
+    node = await _node(client, auth)
+    other = await _node(client, auth)
+    _, agent_task = _card(server, admin, node, agent, "Agent", "agent question")
+    _, node_task = _card(server, admin, node, bot_user_id("codex", node), "Build host", "build?")
+    _card(server, admin, other, agent, "Agent", "elsewhere")
+    assigned = await client.put(
+        f"{ROOT}/responsible/agent/{agent}", headers=auth, json={"user_id": bob}
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    page = (await client.get(f"{ROOT}/nodes/{node}/tasks", headers=auth)).json()
+    assert page["total"] == 2
+    assert {(t["task_id"], t["target_kind"]) for t in page["items"]} == {
+        (agent_task, "agent"),
+        (node_task, "codex"),
+    }
+    detail = (await client.get(f"{ROOT}/nodes/{node}/tasks/{agent_task}", headers=auth)).json()
+    assert [h["answer"] for h in detail["history"]] == ["answer to agent question"]
+    # A task from another machine is not readable through this one.
+    wrong = await client.get(f"{ROOT}/nodes/{other}/tasks/{agent_task}", headers=auth)
+    assert wrong.status_code == 404
+    # Without access to the machine there is nothing to list.
+    denied = await client.get(f"{ROOT}/nodes/{node}/tasks", headers=bob_auth)
+    assert denied.status_code == 404

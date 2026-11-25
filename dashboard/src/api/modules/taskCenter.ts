@@ -114,6 +114,19 @@ export const responsibleApi = {
       `${base}/assigned?limit=${size}&offset=${(page - 1) * size}`,
     ),
   task: (id: string) => request<AssignedTaskDetail>(assignedPath(id)),
+  /** Every task asked on a Codex machine, whoever is responsible for it. */
+  nodeTasks: (nodeId: string, page: number, size: number) =>
+    request<{ items: AssignedTask[]; total: number }>(
+      `${base}/nodes/${encodeURIComponent(nodeId)}/tasks?limit=${size}&offset=${
+        (page - 1) * size
+      }`,
+    ),
+  nodeTask: (nodeId: string, id: string) =>
+    request<AssignedTaskDetail>(
+      `${base}/nodes/${encodeURIComponent(nodeId)}/tasks/${encodeURIComponent(
+        id,
+      )}`,
+    ),
   reply: (id: string, text: string) =>
     request<{ accepted: boolean }>(assignedPath(id) + "/reply", {
       method: "POST",

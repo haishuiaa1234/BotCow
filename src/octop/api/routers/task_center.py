@@ -155,6 +155,33 @@ async def reply_assigned(
 
 
 @router.get(
+    "/nodes/{node_id}/tasks",
+    summary="List workbench tasks on a Codex machine",
+    description="Every @ asked in any chat on this machine, whoever is responsible for "
+    "the recipient. Needs view access to the machine. Most recently active first.",
+)
+def node_tasks(
+    node_id: str,
+    owners: Owners,
+    user: User = Depends(current_user),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> AssignedPage:
+    return owners.node_tasks(user, node_id, limit, offset)
+
+
+@router.get(
+    "/nodes/{node_id}/tasks/{task_id}",
+    summary="Read one task on a Codex machine",
+    description="Read-only; turns use the same shape as workbench expert cards.",
+)
+def node_task(
+    node_id: str, task_id: str, owners: Owners, user: User = Depends(current_user)
+) -> AssignedTaskDetail:
+    return owners.detail(user, task_id, node_id)
+
+
+@router.get(
     "/responsible/{kind}/{target_id}",
     summary="Read who is responsible for an agent, team or Codex machine",
     description="kind=agent covers experts and teams. Defaults to the creator.",

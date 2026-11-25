@@ -18,7 +18,7 @@ from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
-from octop.infra.openim.bots import bot_user_id
+from octop.infra.openim.bots import bot_user_id, parse_bot
 from octop.infra.openim.service import clip
 from octop.infra.openim.task_progress import live_tasks
 from octop.infra.users.identity import User
@@ -188,19 +188,71 @@ class ResponsibleTasks:
         items.sort(key=lambda t: (t.updated_at or t.created_at or 0, t.task_id), reverse=True)
         return AssignedPage(total=len(items), items=items[offset : offset + limit])
 
-    def _card(self, user: User, task_id: str) -> tuple[Source, list[dict[str, Any]], AssignedTask]:
+    def _target_of(self, key: str | None) -> tuple[TargetKind, str] | None:
+        """Recipient of a workbench card key or collaboration bot id."""
+        if not key:
+            return None
+        bot = parse_bot(key)
+        if bot and bot[0] == "codex":
+            return "codex", bot[1]
+        agent_id = bot[1] if bot else key
+        row = self._services.agent_repo.get(agent_id)
+        if row is None:
+            return None
+        return ("team" if row.kind == "team" else "agent"), agent_id
+
+    def node_tasks(self, user: User, node_id: str, limit: int, offset: int) -> AssignedPage:
+        """Every workbench task asked in any chat on a Codex machine the user may view."""
+        CodexHubService(self._services).node_context(user, node_id)
+        targets: dict[str, tuple[TargetKind, str] | None] = {}
+
+        def target(key: str | None) -> tuple[TargetKind, str] | None:
+            if key not in targets:
+                targets[str(key)] = self._target_of(key)
+            return targets[str(key)]
+
+        items: list[AssignedTask] = []
+        for row in self._repo.node_expert_cards(node_id):
+            if found := target(row["agent_id"]):
+                items.append(self._task("workbench", row, found, turn_status(row)))
+        for row in self._repo.node_collaboration_cards(node_id):
+            if found := target(row["agent_id"]):
+                items.append(self._task("collaboration", row, found, _collaboration_status(row)))
+        items.sort(key=lambda t: (t.updated_at or t.created_at or 0, t.task_id), reverse=True)
+        return AssignedPage(total=len(items), items=items[offset : offset + limit])
+
+    def _card(
+        self, user: User, task_id: str, node_id: str | None = None
+    ) -> tuple[Source, list[dict[str, Any]], AssignedTask]:
+        """Load a task the user is responsible for, or (with ``node_id``) one asked
+        on that Codex machine, which needs view access to it."""
         prefix, raw = task_id[:1], task_id[1:]
         if prefix not in (_WORKBENCH, _COLLABORATION) or not raw.isdigit():
             raise OctopError(ErrorCode.NOT_FOUND, "task not found")
-        cards, bots = self._targets(user)
+        if node_id is None:
+            cards, bots = self._targets(user)
+        else:
+            CodexHubService(self._services).node_context(user, node_id)
         source: Source
         if prefix == _WORKBENCH:
-            source, rows, targets = "workbench", self._repo.expert_card(int(raw)), cards
+            source, rows = "workbench", self._repo.expert_card(int(raw))
             key = rows[0]["agent_id"] if rows else None
+            on_node = bool(rows) and rows[0]["node_id"] == node_id
         else:
-            source, rows, targets = "collaboration", self._repo.collaboration_card(int(raw)), bots
+            source, rows = "collaboration", self._repo.collaboration_card(int(raw))
             key = rows[0]["bot_id"] if rows else None
-        if not rows or key not in targets or rows[0]["id"] != int(raw):
+            room = (
+                self._services.im_discussion_repo.get(str(rows[0]["discussion_id"]))
+                if rows and node_id is not None
+                else None
+            )
+            on_node = room is not None and room.node_id == node_id
+        if node_id is None:
+            targets = cards if source == "workbench" else bots
+            found = targets.get(key) if key else None
+        else:
+            found = self._target_of(key) if on_node else None
+        if not rows or found is None or rows[0]["id"] != int(raw):
             raise OctopError(ErrorCode.NOT_FOUND, "task not found")
         first, last = rows[0], rows[-1]
         status = turn_status(last) if source == "workbench" else _collaboration_status(dict(last))
@@ -216,13 +268,13 @@ class ResponsibleTasks:
                 "updated_at": last["created_at"],
                 "completed_at": last["completed_at"],
             },
-            targets[key],
+            found,
             status,
         )
         return source, rows, summary
 
-    def detail(self, user: User, task_id: str) -> AssignedTaskDetail:
-        source, rows, summary = self._card(user, task_id)
+    def detail(self, user: User, task_id: str, node_id: str | None = None) -> AssignedTaskDetail:
+        source, rows, summary = self._card(user, task_id, node_id)
         if source == "workbench":
             history = [
                 AssignedTurn(
