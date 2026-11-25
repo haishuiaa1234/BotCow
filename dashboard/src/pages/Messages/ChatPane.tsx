@@ -135,6 +135,7 @@ function imageSize(file: File): Promise<{ width: number; height: number }> {
 
 interface Props {
   taskAnswer?: GroupAnswerTarget;
+  focusMessageId?: string;
   conversation: ConversationItem;
   selfID: string;
   /** Docked beside the conversation itself: no link back to it. */
@@ -155,6 +156,7 @@ interface Participant {
 export default function ChatPane({
   conversation,
   taskAnswer,
+  focusMessageId,
   selfID,
   docked,
   initialDraft,
@@ -365,11 +367,47 @@ export default function ChatPane({
   };
 
   const focusedRef = useRef<HTMLDivElement>(null);
+  const focusMessageRef = useRef<HTMLDivElement>(null);
   const matchingId =
     taskAnswer &&
     messages.find((msg) => botMetadata(msg).taskId === taskAnswer.task.task_id)
       ?.clientMsgID;
   const cursor = messages[0]?.clientMsgID;
+  const focusedMessage = focusMessageId
+    ? messages.find((msg) => msg.clientMsgID === focusMessageId)
+    : undefined;
+  useEffect(() => {
+    if (!focusMessageId || loading || !focusedMessage) return;
+    stickToBottom.current = false;
+    revealAnswer(focusMessageRef.current);
+  }, [focusMessageId, focusedMessage, loading]);
+  useEffect(() => {
+    if (!focusMessageId || loading || focusedMessage || !hasMore || !cursor)
+      return;
+    let cancelled = false;
+    imStore
+      .sdk()
+      .getAdvancedHistoryMessageList({
+        conversationID: convId,
+        count: PAGE,
+        startClientMsgID: cursor,
+        viewType: HISTORY_VIEW,
+      })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setHasMore(
+          !data.isEnd &&
+            !!data.messageList.length &&
+            data.messageList[0].clientMsgID !== cursor,
+        );
+        if (data.messageList.length)
+          setMessages((prev) => appendMessages(data.messageList, prev));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [focusMessageId, focusedMessage, loading, hasMore, cursor, convId]);
   useEffect(() => {
     if (!taskAnswer || loading) return;
     stickToBottom.current = false;
@@ -790,6 +828,15 @@ export default function ChatPane({
                       discussionId={taskAnswer.room.discussion_id}
                       task={taskAnswer.task}
                     />
+                  </div>
+                ) : focusMessageId === m.clientMsgID ? (
+                  <div
+                    key={m.clientMsgID}
+                    ref={focusMessageRef}
+                    tabIndex={-1}
+                    className={styles.taskAnswer}
+                  >
+                    {row}
                   </div>
                 ) : (
                   row

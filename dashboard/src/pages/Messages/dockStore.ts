@@ -14,6 +14,7 @@ export interface DiscussionTarget {
 
 export interface DockEntry {
   taskAnswer?: GroupAnswerTarget;
+  focusMessageId?: string;
   discussion: ImDiscussion;
   target: DiscussionTarget;
   draft?: { text: string; mentions: Map<string, string> };

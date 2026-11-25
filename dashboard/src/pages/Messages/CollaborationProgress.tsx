@@ -31,7 +31,7 @@ type Props = {
   onGroup: (target: GroupAnswerTarget) => void;
 };
 
-/** 我的任务: what I am responsible for; 机器任务: this machine; 会话任务: this chat. */
+/** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
 type Scope = "mine" | "node" | "session";
 type View = "tasks" | "messages";
 
@@ -191,7 +191,7 @@ function TaskRow({
   );
 }
 
-/** 我的任务 / 机器任务, each opening the task's conversation in a dialog. */
+/** 我的任务 / Agent任务, each opening the task's conversation in a dialog. */
 function ScopedTasks({
   scope,
   nodeId,

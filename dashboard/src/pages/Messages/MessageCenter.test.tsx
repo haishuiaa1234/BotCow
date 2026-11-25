@@ -17,8 +17,10 @@ import MessageCenter from "./MessageCenter";
 
 const sdk = vi.hoisted(() => ({
   searchLocalMessages: vi.fn(),
-  getOneConversation: vi.fn(),
 }));
+const navigate = vi.hoisted(() => vi.fn());
+const discussionDock = vi.hoisted(() => ({ open: vi.fn() }));
+const imApi = vi.hoisted(() => ({ discussionByGroup: vi.fn() }));
 const conversations: [] = [];
 let onMessages: ((messages: MessageItem[]) => void) | undefined;
 vi.mock("../../context/imStore", () => ({
@@ -30,7 +32,6 @@ vi.mock("../../context/imStore", () => ({
   }),
   imStore: {
     sdk: () => sdk,
-    upsertConversation: vi.fn(),
     onMessages: (listener: typeof onMessages) => {
       onMessages = listener;
       return () => {
@@ -39,10 +40,18 @@ vi.mock("../../context/imStore", () => ({
     },
   },
 }));
-vi.mock("./ChatPane", () => ({
-  default: ({ conversation }: { conversation: { showName: string } }) => (
-    <div>chat with {conversation.showName}</div>
-  ),
+vi.mock("../../api/modules/im", () => ({
+  imApi,
+}));
+vi.mock("./dockStore", () => ({
+  discussionDock,
+}));
+vi.mock("../Codex/codexChat", () => ({
+  codexChatPath: (node: string, thread: string) =>
+    `/chat?codex_node=${node}&codex_thread=${thread}`,
+}));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => navigate,
 }));
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -79,7 +88,7 @@ it("recognises mentions of me or everyone from someone else", () => {
   expect(mentionsMe(mention("d", ["me"], { sendID: "me" }), "me")).toBe(false);
 });
 
-it("lists unread mentions and opens the conversation in a dialog", async () => {
+it("lists unread mentions and navigates to the colleague conversation", async () => {
   sdk.searchLocalMessages.mockResolvedValue({
     data: {
       totalCount: 3,
@@ -94,9 +103,6 @@ it("lists unread mentions and opens the conversation in a dialog", async () => {
       ],
     },
   });
-  sdk.getOneConversation.mockResolvedValue({
-    data: { conversationID: "sg_g1", showName: "Ops group" },
-  });
   render(
     <ImMentionsProvider>
       <Harness />
@@ -109,12 +115,47 @@ it("lists unread mentions and opens the conversation in a dialog", async () => {
   );
   expect(screen.queryByText(/hi @me m2/)).toBeNull();
   fireEvent.click(unread);
-  expect(await screen.findByText("chat with Ops group")).toBeInTheDocument();
-  expect(sdk.getOneConversation).toHaveBeenCalledWith({
-    sourceID: "g1",
-    sessionType: 3,
-  });
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith("/chat?im=group%3Ag1"),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(unread).not.toHaveAttribute("data-unread"));
+});
+
+it("opens a Codex collaboration message in its discussion dock", async () => {
+  sdk.searchLocalMessages.mockResolvedValue({
+    data: { searchResultItems: [{ messageList: [mention("m1", ["me"])] }] },
+  });
+  imApi.discussionByGroup.mockResolvedValue({
+    kind: "codex_collaboration",
+    node_id: "node-1",
+    thread_id: "thread-1",
+    group_id: "g1",
+    title: "Review",
+  });
+  render(
+    <ImMentionsProvider>
+      <Harness />
+    </ImMentionsProvider>,
+  );
+  const row = await screen.findByRole("button", { name: /hi @me m1/ });
+  fireEvent.click(row);
+  await waitFor(() =>
+    expect(discussionDock.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        focusMessageId: "m1",
+        discussion: expect.objectContaining({ group_id: "g1" }),
+        target: expect.objectContaining({
+          kind: "codex_collaboration",
+          nodeId: "node-1",
+          threadId: "thread-1",
+        }),
+      }),
+    ),
+  );
+  expect(navigate).toHaveBeenCalledWith(
+    "/chat?codex_node=node-1&codex_thread=thread-1",
+  );
 });
 
 function ChatBadge() {

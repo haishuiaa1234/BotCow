@@ -83,6 +83,7 @@ export default function DiscussionDock({
         key={discussion.group_id}
         discussion={discussion}
         taskAnswer={entry.taskAnswer}
+        focusMessageId={entry.focusMessageId}
         draft={draft}
         onQuote={onQuote}
         onDocument={onDocument}
@@ -116,10 +117,11 @@ export default function DiscussionDock({
 function DiscussionChat({
   discussion,
   taskAnswer,
+  focusMessageId,
   draft,
   onQuote,
   onDocument,
-}: Pick<DockEntry, "discussion" | "draft" | "taskAnswer"> & {
+}: Pick<DockEntry, "discussion" | "draft" | "taskAnswer" | "focusMessageId"> & {
   onQuote?: (text: string) => void;
   onDocument?: (ref: MarkdownReference) => void;
 }) {
@@ -175,6 +177,7 @@ function DiscussionChat({
       taskAnswer={taskAnswer}
       selfID={im.selfID}
       docked
+      focusMessageId={focusMessageId}
       initialDraft={draft}
       collaboration={discussion.kind === "codex_collaboration"}
       externalComposer={onQuote}

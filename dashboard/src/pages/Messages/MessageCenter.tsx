@@ -1,37 +1,53 @@
-import { useState } from "react";
-import { Button, Empty, Modal, Spin } from "antd";
-import type { ConversationItem, MessageItem } from "@openim/wasm-client-sdk";
+import { Button, Empty, Spin } from "antd";
+import type { MessageItem } from "@openim/wasm-client-sdk";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { imApi } from "../../api/modules/im";
+import { useImSnapshot } from "../../context/imStore";
 import type { Mentions } from "../../context/ImMentionsContext";
-import { imStore, useImSnapshot } from "../../context/imStore";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "@/utils/antdMessage";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
-import {
-  SESSION_GROUP,
-  SESSION_SINGLE,
-  displayText,
-} from "../../utils/imMessages";
-import ChatPane from "./ChatPane";
+import { SESSION_GROUP, displayText } from "../../utils/imMessages";
+import { codexChatPath } from "../Codex/codexChat";
+import { discussionDock } from "./dockStore";
 import styles from "./index.module.less";
 
-/** The 消息中心 list: click a mention to open its conversation in a dialog. */
+/** The 消息中心 list: click a mention to open its conversation in the chat page. */
 export default function MessageCenter({ mentions }: { mentions: Mentions }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
-  const { selfID, phase } = useImSnapshot();
-  const [open, setOpen] = useState<ConversationItem | null>(null);
+  const { phase } = useImSnapshot();
+  const navigate = useNavigate();
   const everyone = t("messages.everyone");
   async function openConversation(msg: MessageItem) {
     mentions.markRead([msg.clientMsgID]);
     const group = msg.sessionType === SESSION_GROUP;
     try {
-      const { data } = await imStore.sdk().getOneConversation({
-        sourceID: (group ? msg.groupID : msg.sendID) ?? "",
-        sessionType: group ? SESSION_GROUP : SESSION_SINGLE,
-      });
-      imStore.upsertConversation(data);
-      setOpen(data);
+      if (group && msg.groupID) {
+        const discussion = await imApi.discussionByGroup(msg.groupID);
+        if (
+          discussion?.kind === "codex_collaboration" &&
+          discussion.node_id &&
+          discussion.thread_id
+        ) {
+          discussionDock.open({
+            focusMessageId: msg.clientMsgID,
+            discussion,
+            target: {
+              kind: discussion.kind,
+              threadId: discussion.thread_id,
+              nodeId: discussion.node_id,
+              title: discussion.title,
+            },
+          });
+          navigate(codexChatPath(discussion.node_id, discussion.thread_id));
+          return;
+        }
+      }
+      const kind = group ? "group" : "user";
+      const id = (group ? msg.groupID : msg.sendID) ?? "";
+      navigate(`/chat?im=${encodeURIComponent(`${kind}:${id}`)}`);
     } catch {
       message.error(t("messages.loadFailed"));
     }
@@ -91,17 +107,6 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           );
         })
       )}
-      <Modal
-        open={open !== null}
-        onCancel={() => setOpen(null)}
-        footer={null}
-        width={760}
-        destroyOnClose
-        title={open?.showName}
-        styles={{ body: { height: "70vh", display: "flex", padding: 0 } }}
-      >
-        {open && selfID && <ChatPane conversation={open} selfID={selfID} />}
-      </Modal>
     </>
   );
 }

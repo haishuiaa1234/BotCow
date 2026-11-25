@@ -374,6 +374,40 @@ describe("ChatPane transcript link", () => {
     expect(screen.queryByText("saved result")).toBeNull();
   });
 
+  it("locates an older mention and opens its source conversation", async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    sdk.getAdvancedHistoryMessageList.mockImplementation(
+      async ({ startClientMsgID }) => ({
+        data: startClientMsgID
+          ? {
+              isEnd: true,
+              messageList: [
+                {
+                  ...kickoff,
+                  clientMsgID: "mention",
+                  contentType: 106,
+                  atTextElem: {
+                    text: "Please review @octop_2",
+                    atUserList: ["octop_2"],
+                  },
+                },
+              ],
+            }
+          : { isEnd: false, messageList: [kickoff] },
+      }),
+    );
+    render(
+      <ChatPane
+        conversation={conversation}
+        selfID="octop_2"
+        docked
+        focusMessageId="mention"
+      />,
+    );
+    const mention = await screen.findByText(/Please review/);
+    expect(mention.closest('[tabindex="-1"]')).toHaveFocus();
+  });
+
   it("opens a bot result with the group-scoped preview reader", async () => {
     const id = "a".repeat(32);
     api.groupArtifact.mockResolvedValue({
