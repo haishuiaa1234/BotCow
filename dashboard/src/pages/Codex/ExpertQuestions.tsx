@@ -119,7 +119,8 @@ export function useExpertQuestions(
 type CardActions = {
   focus?: ExpertAnswerTarget;
   ask: (body: ExpertQuestionBody) => Promise<boolean>;
-  quote: (text: string) => void;
+  /** Omit where there is no composer to quote into (the task center). */
+  quote?: (text: string) => void;
 };
 
 export function ExpertQuestion({
@@ -165,14 +166,17 @@ export function ExpertQuestion({
 function ExpertPrompt({
   recipients,
   question,
+  author,
 }: {
   recipients: string[];
   question: string;
+  author?: string | null;
 }) {
   const { t } = useTranslation();
   return (
     <div className={styles.expertPrompt}>
       <span className={styles.expertContext}>
+        {author && t("codexHub.experts.askedBy", { name: author }) + " · "}
         {t("codexHub.experts.context", {
           recipients: recipients.map((name) => `@${name}`).join(" "),
         })}
@@ -258,6 +262,7 @@ function ExpertCard({
                 <ExpertPrompt
                   recipients={[turn.name]}
                   question={turn.question}
+                  author={turn.author_name}
                 />
               )}
               {turn.status !== "completed" && (
@@ -266,7 +271,7 @@ function ExpertCard({
                 </small>
               )}
               {turn.answer && <Markdown content={turn.answer} />}
-              {turn.status === "completed" && turn.answer && (
+              {quote && turn.status === "completed" && turn.answer && (
                 <Button
                   size="small"
                   type="link"

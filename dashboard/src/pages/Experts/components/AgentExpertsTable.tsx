@@ -540,6 +540,7 @@ export default function AgentExpertsTable({
                   onMbti={() => openMbtiCatalog(row.agent_id)}
                   onMemory={() => setMemoryCatalogAgentId(row.agent_id)}
                   onChannels={() => setChannelCatalogAgentId(row.agent_id)}
+                  responsible={{ agentId: row.agent_id, name: row.name }}
                 />
               </>
             )}

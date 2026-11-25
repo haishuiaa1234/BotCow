@@ -566,7 +566,10 @@ class CodexHubRepo:
     def expert_turns(self, scope: tuple[int, str, str]) -> list[dict[str, Any]]:
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT * FROM codex_expert_turns WHERE user_id=? AND node_id=? AND thread_id=? ORDER BY id",
+                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name "
+                "FROM codex_expert_turns t LEFT JOIN users u "
+                "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
+                "WHERE t.user_id=? AND t.node_id=? AND t.thread_id=? ORDER BY t.id",
                 scope,
             ).fetchall()
         return [dict(r) for r in rows]
@@ -581,14 +584,16 @@ class CodexHubRepo:
         question: str,
         owner: str,
         created_at: int,
+        author: int | None = None,
     ) -> list[tuple[int, str]]:
         claimed: list[tuple[int, str]] = []
         with self._db.transaction() as conn:
             for agent_id, name, position in experts:
                 row = conn.execute(
                     "INSERT INTO codex_expert_turns(user_id,node_id,thread_id,question_id,anchor,"
-                    "agent_id,name,position,turn_index,question,status,run_owner,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,'running',?,?) ON CONFLICT DO NOTHING RETURNING id",
+                    "agent_id,name,position,turn_index,question,status,run_owner,created_at,"
+                    "author_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,'running',?,?,?) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
                     (
                         *scope,
                         question_id,
@@ -600,6 +605,7 @@ class CodexHubRepo:
                         question,
                         owner,
                         created_at,
+                        author,
                     ),
                 ).fetchone()
                 if row is not None:

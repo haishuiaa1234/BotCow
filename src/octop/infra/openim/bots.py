@@ -774,6 +774,7 @@ class GroupBotService:
                 parent_task_id=answer_quote.parent_task_id if answer_quote else None,
                 asker_id=user.id if answer_quote else None,
                 bot_id=bot_id,
+                requester_id=user.id,
             )
             if not created:
                 return asyncio.create_task(asyncio.sleep(0))

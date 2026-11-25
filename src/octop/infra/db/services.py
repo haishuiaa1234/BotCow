@@ -35,6 +35,7 @@ from octop.infra.db.repos.providers import ProviderRepo
 from octop.infra.db.repos.published_experts import PublishedExpertRepo
 from octop.infra.db.repos.published_tools import PublishedToolRepo
 from octop.infra.db.repos.resource_group_grants import ResourceGroupGrantRepo
+from octop.infra.db.repos.responsible import ResponsibleRepo
 from octop.infra.db.repos.secrets import SecretRepo
 from octop.infra.db.repos.sessions import SessionRepo
 from octop.infra.db.repos.settings import SettingsRepo
@@ -103,6 +104,7 @@ class RepoBundle:
     control_file_repo: ControlFileRepo
     published_tool_repo: PublishedToolRepo
     task_center_repo: TaskCenterRepo
+    responsible_repo: ResponsibleRepo
     tool_executor_repo: ToolExecutorRepo
 
     @classmethod
@@ -151,6 +153,7 @@ class RepoBundle:
             control_file_repo=ControlFileRepo(db),
             published_tool_repo=PublishedToolRepo(db),
             task_center_repo=TaskCenterRepo(db),
+            responsible_repo=ResponsibleRepo(db),
             tool_executor_repo=ToolExecutorRepo(db),
         )
 

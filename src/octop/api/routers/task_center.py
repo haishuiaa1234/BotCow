@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
-from octop.api.deps import get_server, require_permission
+from octop.api.deps import current_user, get_server, require_permission
+from octop.api.routers.im import _bots, _discussions
+from octop.infra.responsible_tasks import (
+    AssignedPage,
+    AssignedTaskDetail,
+    OwnerKind,
+    ReplyBody,
+    Responsible,
+    ResponsibleBody,
+    ResponsibleTasks,
+)
 from octop.infra.server import OctopServer
 from octop.infra.task_center import (
     Dispatch,
@@ -80,3 +90,91 @@ def runs(
 @router.get("/runs/{run_id}", summary="Read the task status, step inputs and results")
 def run(run_id: str, user: Member, center: Center) -> Run:
     return center.run(user, run_id)
+
+
+# ── tasks for the agents, teams and Codex machines you are responsible for ──
+
+
+def _responsible(server: OctopServer = Depends(get_server)) -> ResponsibleTasks:
+    assert server.services is not None
+    return ResponsibleTasks(server.services)
+
+
+Owners = Annotated[ResponsibleTasks, Depends(_responsible)]
+_REPLIES: set[asyncio.Task[None]] = set()
+
+
+@router.get(
+    "/assigned",
+    summary="List workbench tasks for what you are responsible for",
+    description="Each @ of an agent, team or Codex machine in the workbench is a task. "
+    "Lists those whose recipient you are responsible for, most recently active first.",
+)
+def assigned(
+    user: Member, owners: Owners, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
+) -> AssignedPage:
+    return owners.tasks(user, limit, offset)
+
+
+@router.get(
+    "/assigned/{task_id}",
+    summary="Read one assigned task's conversation",
+    description="Turns use the same shape as workbench expert cards.",
+)
+def assigned_task(task_id: str, user: Member, owners: Owners) -> AssignedTaskDetail:
+    return owners.detail(user, task_id)
+
+
+@router.post(
+    "/assigned/{task_id}/reply",
+    summary="Continue an assigned task",
+    description="Runs the next turn with the same recipient. The asker sees it in their "
+    "workbench. Collaboration replies go to the group and need group membership.",
+    status_code=202,
+)
+async def reply_assigned(
+    task_id: str,
+    body: ReplyBody,
+    request: Request,
+    user: Member,
+    owners: Owners,
+    server: Any = Depends(get_server),
+) -> dict[str, bool]:
+    task = await owners.reply(
+        user,
+        task_id,
+        body.text.strip(),
+        bots=_bots(server),
+        discussions=_discussions(server),
+        locale=resolve_request_locale(request),
+    )
+    if task is not None:
+        _REPLIES.add(task)
+        task.add_done_callback(_REPLIES.discard)
+    return {"accepted": True}
+
+
+@router.get(
+    "/responsible/{kind}/{target_id}",
+    summary="Read who is responsible for an agent, team or Codex machine",
+    description="kind=agent covers experts and teams. Defaults to the creator.",
+)
+def responsible(
+    kind: OwnerKind, target_id: str, owners: Owners, user: User = Depends(current_user)
+) -> Responsible:
+    return owners.responsible(user, kind, target_id)
+
+
+@router.put(
+    "/responsible/{kind}/{target_id}",
+    summary="Assign the responsible person",
+    description="Agent owners, Codex machine owners and team managers, or admins.",
+)
+def assign_responsible(
+    kind: OwnerKind,
+    target_id: str,
+    body: ResponsibleBody,
+    owners: Owners,
+    user: User = Depends(current_user),
+) -> Responsible:
+    return owners.assign(user, kind, target_id, body.user_id)

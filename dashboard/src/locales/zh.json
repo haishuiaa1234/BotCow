@@ -50,7 +50,26 @@
       "failed": "失败",
       "interrupted": "已中断",
       "skipped": "已跳过"
-    }
+    },
+    "assigned": "我负责的",
+    "assignedTask": "请求内容",
+    "assignedTarget": "执行对象",
+    "asker": "发起人",
+    "lastActive": "最近活动",
+    "turns": "轮次",
+    "noAssigned": "你负责的 Agent、团队和 Codex 还没有收到工作台 @ 任务",
+    "assignedHelp": "工作台里 @ 你负责的 Agent、团队或 Codex 时，会在这里生成任务。打开后可以像在工作台一样继续追问，发起人也能看到。",
+    "source": {
+      "workbench": "工作台",
+      "collaboration": "协作群"
+    },
+    "targetKind": {
+      "agent": "Agent",
+      "team": "团队",
+      "codex": "Codex"
+    },
+    "collaborationHint": "回复会发到对应协作群，需要你是该群成员。",
+    "replyFailed": "发送失败"
   },
   "toolCenter": {
     "add": "添加工具",
@@ -8493,7 +8512,8 @@
       "placeholder": "向选中的专家或 Codex 提问",
       "follow": "继续追问",
       "quote": "引用给 Codex",
-      "loadFailed": "暂时无法读取回答，正在重试。"
+      "loadFailed": "暂时无法读取回答，正在重试。",
+      "askedBy": "{{name}} 追问"
     },
     "collaboration": {
       "source": "Codex 原会话",
@@ -8653,5 +8673,13 @@
       "forkedFromHint": "Codex 已带上共享会话的内容作为上下文，这里不会以消息形式显示。",
       "viewOriginal": "查看原对话"
     }
+  },
+  "responsible": {
+    "menu": "负责人",
+    "title": "设置负责人 · {{name}}",
+    "label": "负责人",
+    "help": "负责人会在任务中心「我负责的」看到工作台中 @ 它的任务，并可以继续回复。未设置时由创建者负责。",
+    "saved": "负责人已更新",
+    "failed": "负责人操作失败"
   }
 }

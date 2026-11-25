@@ -2175,6 +2175,34 @@ def _ensure_workbench_task_times(db: DatabasePool) -> None:
         _ensure_column(db, "im_collaboration_tasks", "completed_at", stamp)
 
 
+def _ensure_responsible_owners(db: DatabasePool) -> None:
+    stamp = "BIGINT" if db.dialect == "postgresql" else "INTEGER"
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS responsible_owners ("
+            "target_kind TEXT NOT NULL, target_id TEXT NOT NULL, "
+            "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            f"updated_at {stamp} NOT NULL, PRIMARY KEY (target_kind, target_id))"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_responsible_owners_user ON responsible_owners(user_id)"
+        )
+    if _table_exists(db, "codex_expert_turns"):
+        _ensure_column(db, "codex_expert_turns", "author_user_id", "INTEGER")
+        with db.connect() as conn:
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_codex_expert_turns_agent "
+                "ON codex_expert_turns(agent_id)"
+            )
+    if _table_exists(db, "im_collaboration_tasks"):
+        _ensure_column(db, "im_collaboration_tasks", "bot_id", "TEXT")
+        _ensure_column(db, "im_collaboration_tasks", "asker_user_id", "INTEGER")
+        with db.connect() as conn:
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_im_tasks_bot ON im_collaboration_tasks(bot_id)"
+            )
+
+
 def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
     """Apply one SQLite migration.
 
@@ -2359,6 +2387,11 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         return
     if version == 41:
         _ensure_workbench_task_times(db)
+        with db.connect() as conn:
+            conn.execute("UPDATE _schema_version SET version = ?", (version,))
+        return
+    if version == 42:
+        _ensure_responsible_owners(db)
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
@@ -2626,6 +2659,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_thread_contributed_schema(db)
     _ensure_codex_requirements_schema(db)
     _ensure_workbench_task_times(db)
+    _ensure_responsible_owners(db)
     # Existing v36 installations already applied the original migration.
     if _table_exists(db, "published_tools") and not _table_exists(db, "published_tool_services"):
         with db.transaction() as conn:

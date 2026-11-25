@@ -8,7 +8,9 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import {
+  responsibleApi,
   taskCenterApi as api,
+  type AssignedTaskDetail,
   type Workflow,
 } from "../../api/modules/taskCenter";
 import PageShell from "../../layouts/PageShell";
@@ -23,6 +25,7 @@ vi.mock("../../api/modules/taskCenter", () => ({
     dispatch: vi.fn(),
     run: vi.fn(),
   },
+  responsibleApi: { tasks: vi.fn(), task: vi.fn(), reply: vi.fn() },
 }));
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -123,4 +126,61 @@ describe("task center", () => {
     await screen.findByText("verified result");
     expect(api.dispatch).toHaveBeenCalledWith("flow", "", "order-1");
   }, 30000);
+
+  it("continues an assigned workbench task in the workbench card", async () => {
+    const task: AssignedTaskDetail = {
+      task_id: "w1",
+      source: "workbench",
+      target_kind: "agent",
+      target_id: "a1",
+      target_name: "Reviewer",
+      question: "Check the order",
+      status: "completed",
+      turns: 1,
+      asker_name: "Alice",
+      created_at: 1,
+      updated_at: 1,
+      completed_at: 2,
+      history: [
+        {
+          question_id: "q",
+          anchor: "",
+          agent_id: "a1",
+          name: "Reviewer",
+          position: 0,
+          turn_index: 0,
+          question: "Check the order",
+          answer: "Looks fine",
+          status: "completed",
+          author_name: "Alice",
+        },
+      ],
+    };
+    vi.mocked(api.runs).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(responsibleApi.tasks).mockResolvedValue({
+      items: [task],
+      total: 1,
+    });
+    vi.mocked(responsibleApi.task).mockResolvedValue(task);
+    vi.mocked(responsibleApi.reply).mockResolvedValue({ accepted: true });
+    render(
+      <MemoryRouter initialEntries={["/task-center?tab=assigned"]}>
+        <TaskCenterPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("Check the order"));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Looks fine")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("codexHub.experts.follow"));
+    fireEvent.change(within(dialog).getByLabelText("codexHub.experts.follow"), {
+      target: { value: "Also check stock" },
+    });
+    fireEvent.click(within(dialog).getByText("codexHub.composer.send"));
+    await waitFor(() =>
+      expect(responsibleApi.reply).toHaveBeenCalledWith(
+        "w1",
+        "Also check stock",
+      ),
+    );
+  });
 });

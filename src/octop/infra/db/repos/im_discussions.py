@@ -122,13 +122,23 @@ class ImDiscussionRepo:
         parent_task_id: str | None = None,
         bot_id: str = "",
         asker_id: int | None = None,
+        requester_id: int | None = None,
     ) -> bool:
         with self._db.transaction() as conn:
             inserted = conn.execute(
                 "INSERT INTO im_collaboration_tasks "
-                "(task_id, discussion_id, recipient, instruction, status, created_at) "
-                "VALUES (?, ?, ?, ?, 'queued', ?) ON CONFLICT (task_id) DO NOTHING",
-                (task_id, discussion_id, recipient, instruction, now_ts()),
+                "(task_id, discussion_id, recipient, instruction, status, created_at, bot_id, "
+                "asker_user_id) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?) "
+                "ON CONFLICT (task_id) DO NOTHING",
+                (
+                    task_id,
+                    discussion_id,
+                    recipient,
+                    instruction,
+                    now_ts(),
+                    bot_id or None,
+                    requester_id,
+                ),
             )
             if not inserted.rowcount:
                 return False

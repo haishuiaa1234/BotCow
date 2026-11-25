@@ -892,6 +892,10 @@ class ExpertTurnOut(BaseModel):
     question: str
     status: str
     answer: str
+    author_name: str | None = Field(
+        default=None,
+        description="Set when someone other than the asker (the recipient's responsible person) sent this follow-up.",
+    )
 
 
 class ExpertQuestionBody(BaseModel):

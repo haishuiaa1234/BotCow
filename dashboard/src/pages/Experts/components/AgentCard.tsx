@@ -524,6 +524,7 @@ export const AgentCard = memo(function AgentCard({
                 onMbti={() => setMbtiCatalogOpen(true)}
                 onMemory={() => setMemoryCatalogOpen(true)}
                 onChannels={() => setChannelCatalogOpen(true)}
+                responsible={{ agentId: agent.agent_id, name: agent.name }}
               />
             </>
           )}

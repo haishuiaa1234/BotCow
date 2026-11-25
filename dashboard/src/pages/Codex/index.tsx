@@ -41,6 +41,7 @@ import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import { discussionDock } from "../Messages/dockStore";
+import ResponsibleModal from "../../components/ResponsibleModal";
 import ConnectGuide from "./ConnectGuide";
 import MachineSwitcher from "./MachineSwitcher";
 import type { InitialThread } from "./NodeWorkspace";
@@ -105,6 +106,7 @@ export default function CodexHubPage({
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
+  const [assigning, setAssigning] = useState<CodexNode | null>(null);
   const [view, setView] = useState<View>("machines");
   const [focusShare, setFocusShare] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<PendingOpen | null>(null);
@@ -248,6 +250,7 @@ export default function CodexHubPage({
           ? t("codexHub.node.makePrivate")
           : t("codexHub.node.makeShared"),
       },
+      { key: "responsible", label: t("responsible.menu") },
       { key: "token", label: t("codexHub.node.rotateToken") },
       { key: "delete", danger: true, label: t("codexHub.node.delete") },
     ],
@@ -261,6 +264,8 @@ export default function CodexHubPage({
       domEvent.stopPropagation();
       if (key === "rename") {
         setRenaming(n);
+      } else if (key === "responsible") {
+        setAssigning(n);
       } else if (key === "share") {
         void codexHubApi
           .updateNode(n.node_id, { name: n.name, shared: !n.shared })
@@ -473,6 +478,14 @@ export default function CodexHubPage({
         }}
         onError={fail}
       />
+      {assigning && (
+        <ResponsibleModal
+          kind="codex"
+          targetId={assigning.node_id}
+          targetName={assigning.name}
+          onClose={() => setAssigning(null)}
+        />
+      )}
       <Modal
         open={issuedToken !== null}
         title={t("codexHub.node.tokenTitle")}

@@ -50,7 +50,26 @@
       "failed": "Failed",
       "interrupted": "Interrupted",
       "skipped": "Skipped"
-    }
+    },
+    "assigned": "Assigned to me",
+    "assignedTask": "Request",
+    "assignedTarget": "Recipient",
+    "asker": "Asked by",
+    "lastActive": "Last activity",
+    "turns": "Turns",
+    "noAssigned": "No workbench @ tasks yet for the agents, teams and Codex machines you are responsible for",
+    "assignedHelp": "Each workbench @ of an agent, team or Codex machine you are responsible for shows up here. Open one to continue it as in the workbench; the asker sees your follow-ups.",
+    "source": {
+      "workbench": "Workbench",
+      "collaboration": "Group"
+    },
+    "targetKind": {
+      "agent": "Agent",
+      "team": "Team",
+      "codex": "Codex"
+    },
+    "collaborationHint": "Replies go to the collaboration group; you must be a member.",
+    "replyFailed": "Could not send"
   },
   "toolCenter": {
     "add": "Add tool",
@@ -8493,7 +8512,8 @@
       "placeholder": "Ask the selected experts or Codex machines",
       "follow": "Ask a follow-up",
       "quote": "Quote in Codex",
-      "loadFailed": "Could not load replies. Retrying…"
+      "loadFailed": "Could not load replies. Retrying…",
+      "askedBy": "Follow-up from {{name}}"
     },
     "collaboration": {
       "source": "Codex session",
@@ -8653,5 +8673,13 @@
       "forkedFromHint": "Codex has the shared conversation as context; it is not shown as messages here.",
       "viewOriginal": "View original"
     }
+  },
+  "responsible": {
+    "menu": "Responsible person",
+    "title": "Responsible person · {{name}}",
+    "label": "Responsible person",
+    "help": "The responsible person sees workbench @ tasks for this in Task center → Assigned to me, and can continue them. The creator is responsible until you choose someone.",
+    "saved": "Responsible person updated",
+    "failed": "Responsible person request failed"
   }
 }

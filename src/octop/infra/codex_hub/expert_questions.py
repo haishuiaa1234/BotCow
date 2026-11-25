@@ -24,6 +24,13 @@ _jobs: set[asyncio.Task[None]] = set()
 Scope = tuple[int, str, str]
 
 
+def turn_status(row: dict[str, Any]) -> str:
+    """A turn left running by another process will never finish."""
+    if row["status"] == "running" and row["run_owner"] != _run_owner:
+        return "interrupted"
+    return str(row["status"])
+
+
 def _recipient(card_id: str) -> tuple[BotKind, str]:
     # Preserve existing expert keys. Machine cards use their OpenIM candidate ID.
     target = parse_bot(card_id)
@@ -104,7 +111,14 @@ class ExpertQuestions:
         include_source: bool,
         summarize: bool,
         locale: str,
+        author: int | None = None,
     ) -> None:
+        """Dispatch one turn per recipient.
+
+        ``scope`` names the asker's chat. ``user`` runs the turn; for a follow-up
+        from a responsible person it differs from the asker and is recorded as
+        ``author``.
+        """
         created_at = now_ts()
         history = await self.history(scope)
         rows = [r for r in history if r["question_id"] == question_id]
@@ -151,6 +165,7 @@ class ExpertQuestions:
             question,
             _run_owner,
             created_at,
+            author,
         )
         # All recipients of this question see the same snapshot, including older cards.
         # A resumed expert already has its own card's turns in its session.

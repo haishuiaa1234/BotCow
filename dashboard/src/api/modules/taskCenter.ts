@@ -1,4 +1,5 @@
 import { request } from "../request";
+import type { ExpertTurn } from "./im";
 
 export type Kind = "agent" | "codex" | "tool";
 export interface Target {
@@ -68,4 +69,54 @@ export const taskCenterApi = {
       base + "/runs?limit=" + size + "&offset=" + (page - 1) * size,
     ),
   run: (id: string) => request<Run>(base + "/runs/" + encodeURIComponent(id)),
+};
+
+export type OwnerKind = "agent" | "codex";
+export interface Responsible {
+  user_id: number;
+  name: string;
+  /** False while the creator is responsible by default. */
+  assigned: boolean;
+}
+export interface AssignedTask {
+  task_id: string;
+  source: "workbench" | "collaboration";
+  target_kind: "agent" | "team" | "codex";
+  target_id: string;
+  target_name: string;
+  question: string;
+  status: string;
+  turns: number;
+  asker_name: string | null;
+  created_at: number | null;
+  updated_at: number | null;
+  completed_at: number | null;
+}
+export interface AssignedTaskDetail extends AssignedTask {
+  history: ExpertTurn[];
+}
+
+const responsiblePath = (kind: OwnerKind, id: string) =>
+  `${base}/responsible/${kind}/${encodeURIComponent(id)}`;
+const assignedPath = (id: string) =>
+  `${base}/assigned/${encodeURIComponent(id)}`;
+
+export const responsibleApi = {
+  get: (kind: OwnerKind, id: string) =>
+    request<Responsible>(responsiblePath(kind, id)),
+  set: (kind: OwnerKind, id: string, user_id: number) =>
+    request<Responsible>(responsiblePath(kind, id), {
+      method: "PUT",
+      body: JSON.stringify({ user_id }),
+    }),
+  tasks: (page: number, size: number) =>
+    request<{ items: AssignedTask[]; total: number }>(
+      `${base}/assigned?limit=${size}&offset=${(page - 1) * size}`,
+    ),
+  task: (id: string) => request<AssignedTaskDetail>(assignedPath(id)),
+  reply: (id: string, text: string) =>
+    request<{ accepted: boolean }>(assignedPath(id) + "/reply", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
 };

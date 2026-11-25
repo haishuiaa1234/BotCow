@@ -233,6 +233,8 @@ export interface ExpertTurn {
   question: string;
   answer: string;
   status: "running" | "completed" | "failed" | "needs_input" | "interrupted";
+  /** Who sent this follow-up, when not the asker (the recipient's responsible person). */
+  author_name?: string | null;
 }
 
 export interface ExpertQuestionBody {

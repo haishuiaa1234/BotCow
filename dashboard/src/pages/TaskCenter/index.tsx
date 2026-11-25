@@ -15,7 +15,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { GitPullRequestArrow, ListChecks, Plus } from "lucide-react";
+import { GitPullRequestArrow, ListChecks, Plus, UserCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -27,6 +27,7 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
+import AssignedTasks from "./Assigned";
 import WorkflowEditor from "./WorkflowEditor";
 
 function StatusTag({ status }: { status: Status }) {
@@ -374,7 +375,9 @@ function Workflows({ sent }: { sent: (id: string) => void }) {
 export default function TaskCenterPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "workflows" ? "workflows" : "runs";
+  const requested = params.get("tab");
+  const tab =
+    requested === "workflows" || requested === "assigned" ? requested : "runs";
   const run = params.get("run");
   const show = (id: string) => setParams({ run: id });
   return (
@@ -383,7 +386,7 @@ export default function TaskCenterPage() {
       pathTabs={{
         value: tab,
         onChange: (value) =>
-          setParams(value === "workflows" ? { tab: "workflows" } : {}),
+          setParams(value === "runs" ? {} : { tab: String(value) }),
         options: [
           {
             value: "runs",
@@ -395,10 +398,17 @@ export default function TaskCenterPage() {
             label: t("taskCenter.workflows"),
             icon: <GitPullRequestArrow size={15} />,
           },
+          {
+            value: "assigned",
+            label: t("taskCenter.assigned"),
+            icon: <UserCheck size={15} />,
+          },
         ],
       }}
     >
-      {tab === "runs" ? <Runs show={show} /> : <Workflows sent={show} />}
+      {tab === "runs" && <Runs show={show} />}
+      {tab === "workflows" && <Workflows sent={show} />}
+      {tab === "assigned" && <AssignedTasks />}
       {tab === "runs" && run && (
         <RunDetails key={run} id={run} close={() => setParams({})} />
       )}

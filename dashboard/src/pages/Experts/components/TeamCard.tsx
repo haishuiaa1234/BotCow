@@ -15,6 +15,7 @@ import {
   Pencil,
   RefreshCw,
   Trash2,
+  UserCheck,
   Users,
   Waypoints,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import cx from "classnames";
 import WorkspaceDrawer from "../../Agent/Workspace/components/WorkspaceDrawer";
 import ChannelCatalogDrawer from "./ChannelCatalogDrawer";
 import MemoryCatalogDrawer from "./MemoryCatalogDrawer";
+import ResponsibleModal from "../../../components/ResponsibleModal";
 import { teamsApi } from "../../../api/modules/teams";
 import { request } from "../../../api/request";
 import type { OctopAgent } from "../../../context/AgentContext";
@@ -120,6 +122,7 @@ export const TeamCard = memo(function TeamCard({
   const [workspaceDrawerOpen, setWorkspaceDrawerOpen] = useState(false);
   const [channelCatalogOpen, setChannelCatalogOpen] = useState(false);
   const [memoryCatalogOpen, setMemoryCatalogOpen] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const members = useMemo(
@@ -457,6 +460,12 @@ export const TeamCard = memo(function TeamCard({
                     label: t("experts.channelsBtn"),
                     onClick: () => setChannelCatalogOpen(true),
                   },
+                  {
+                    key: "responsible",
+                    icon: <UserCheck size={14} />,
+                    label: t("responsible.menu"),
+                    onClick: () => setAssigning(true),
+                  },
                 ] satisfies MenuProps["items"],
               }}
               trigger={["click"]}
@@ -517,6 +526,14 @@ export const TeamCard = memo(function TeamCard({
         onClose={() => setMemoryCatalogOpen(false)}
         title={t("experts.teams.memoryTitle")}
       />
+      {assigning && (
+        <ResponsibleModal
+          kind="agent"
+          targetId={agent.agent_id}
+          targetName={agent.name}
+          onClose={() => setAssigning(false)}
+        />
+      )}
     </>
   );
 });
