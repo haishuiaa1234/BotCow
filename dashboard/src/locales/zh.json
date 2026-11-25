@@ -573,7 +573,7 @@
     "terminal": "终端 AI+",
     "remoteBrowser": "浏览器 AI+",
     "workbench": "工作台",
-    "taskCenter": "任务中心",
+    "taskCenter": "我的任务",
     "toolCenter": "工具中心",
     "toolExecutors": "机器管理",
     "remoteDesktop": "远程桌面",
@@ -8694,7 +8694,7 @@
     "menu": "负责人",
     "title": "设置负责人 · {{name}}",
     "label": "负责人",
-    "help": "负责人会在任务中心「我负责的」看到工作台中 @ 它的任务，并可以继续回复。未设置时由创建者负责。",
+    "help": "负责人会在我的任务「我负责的」看到工作台中 @ 它的任务，并可以继续回复。未设置时由创建者负责。",
     "saved": "负责人已更新",
     "failed": "负责人操作失败"
   }

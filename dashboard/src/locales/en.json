@@ -573,7 +573,7 @@
     "terminal": "Terminal AI+",
     "remoteBrowser": "Browser AI+",
     "workbench": "Workbench",
-    "taskCenter": "Task center",
+    "taskCenter": "My tasks",
     "toolCenter": "Tool Center",
     "toolExecutors": "Machine Management",
     "remoteDesktop": "Remote Desktop",
@@ -8694,7 +8694,7 @@
     "menu": "Responsible person",
     "title": "Responsible person · {{name}}",
     "label": "Responsible person",
-    "help": "The responsible person sees workbench @ tasks for this in Task center → Assigned to me, and can continue them. The creator is responsible until you choose someone.",
+    "help": "The responsible person sees workbench @ tasks for this in My tasks → Assigned to me, and can continue them. The creator is responsible until you choose someone.",
     "saved": "Responsible person updated",
     "failed": "Responsible person request failed"
   }
