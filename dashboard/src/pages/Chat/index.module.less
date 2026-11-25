@@ -41,6 +41,24 @@
 }
 
 /* ---------- Main chat area ---------- */
+.chatPageWithProgress {
+  > .chatMain {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  @media (max-width: 767px) {
+    flex-direction: column;
+  }
+}
+
+.chatPageWithProgress.chatPageWithBottomDock > aside {
+  flex: 0 1 auto;
+  max-height: min(20dvh, 180px);
+  border-left: 0;
+  border-top: 1px solid var(--fn-border-secondary);
+}
+
 .chatMain {
   flex: 1;
   display: flex;

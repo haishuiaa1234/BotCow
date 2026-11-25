@@ -159,3 +159,31 @@ it("switches between my, machine and session tasks", async () => {
   ).toBeVisible();
   expect(responsibleApi.tasks).toHaveBeenCalledWith(1, 10);
 });
+
+it("uses only the chat session scope for expert conversations", async () => {
+  vi.mocked(imApi.findDiscussion).mockResolvedValue({
+    discussion_id: "chat-room",
+    kind: "chat_collaboration",
+  } as Awaited<ReturnType<typeof imApi.findDiscussion>>);
+  vi.mocked(imApi.collaborationTasks).mockResolvedValue({
+    total: 0,
+    completed: 0,
+    tasks: [],
+  });
+  render(
+    <CollaborationProgress mode="chat" threadId="chat-thread" experts={[]} />,
+  );
+  expect(screen.queryByText("node")).toBeNull();
+  expect(screen.queryByText("mine")).toBeNull();
+  expect(await screen.findByText("empty")).toBeVisible();
+  expect(imApi.findDiscussion).toHaveBeenCalledWith(
+    "chat_collaboration",
+    "chat-thread",
+  );
+  expect(imApi.collaborationTasks).toHaveBeenCalledWith(
+    "chat-room",
+    10,
+    0,
+    expect.any(AbortSignal),
+  );
+});

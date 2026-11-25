@@ -23,21 +23,23 @@ import styles from "./index.module.less";
 const PAGE_SIZE = 10;
 
 type Props = {
-  nodeId: string;
+  mode?: "codex" | "chat";
+  nodeId?: string;
   threadId: string | null;
   discussion?: ImDiscussion;
   experts: ExpertTurn[][];
-  onExpert: (turn: ExpertTurn) => void;
-  onGroup: (target: GroupAnswerTarget) => void;
+  onExpert?: (turn: ExpertTurn) => void;
+  onGroup?: (target: GroupAnswerTarget) => void;
 };
 
 /** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
 type Scope = "mine" | "node" | "session";
 type View = "tasks" | "messages";
 
-/** The right-hand column of a Codex chat: task progress and the message center. */
+/** Task progress and the message center beside a conversation. */
 export default function CollaborationProgress(props: Props) {
   const { t } = useTranslation();
+  const mode = props.mode ?? "codex";
   const [view, setView] = useState<View>("tasks");
   const [scope, setScope] = useState<Scope>("session");
   const mentions = useMentions();
@@ -82,23 +84,27 @@ export default function CollaborationProgress(props: Props) {
       </div>
       {view === "tasks" ? (
         <>
-          <div className={styles.taskScopes}>
-            <Segmented<Scope>
-              size="small"
-              block
-              value={scope}
-              onChange={setScope}
-              options={(["mine", "node", "session"] as const).map((value) => ({
-                value,
-                label: t("codexHub.collaboration.progress.scope." + value),
-              }))}
-            />
-          </div>
+          {mode === "codex" && (
+            <div className={styles.taskScopes}>
+              <Segmented<Scope>
+                size="small"
+                block
+                value={scope}
+                onChange={setScope}
+                options={(["mine", "node", "session"] as const).map(
+                  (value) => ({
+                    value,
+                    label: t("codexHub.collaboration.progress.scope." + value),
+                  }),
+                )}
+              />
+            </div>
+          )}
           <div className={styles.taskList}>
-            {scope === "session" ? (
-              <SessionTasks {...props} />
-            ) : (
+            {scope !== "session" && mode === "codex" && props.nodeId ? (
               <ScopedTasks scope={scope} nodeId={props.nodeId} />
+            ) : (
+              <SessionTasks {...props} />
             )}
           </div>
         </>
@@ -277,6 +283,7 @@ function SessionTasks({
   nodeId,
   threadId,
   discussion,
+  mode,
   experts,
   onExpert,
   onGroup,
@@ -300,7 +307,10 @@ function SessionTasks({
     data: Awaited<ReturnType<typeof imApi.collaborationTasks>>;
   }>();
   const [failed, setFailed] = useState("");
+  const discussionKind =
+    mode === "chat" ? "chat_collaboration" : "codex_collaboration";
   const key = JSON.stringify([
+    discussionKind,
     nodeId,
     threadId,
     discussion?.discussion_id,
@@ -315,8 +325,8 @@ function SessionTasks({
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        room ??= await imApi.findDiscussion("codex_collaboration", thread);
-        if (room?.node_id && room.node_id !== nodeId) room = null;
+        room ??= await imApi.findDiscussion(discussionKind, thread);
+        if (nodeId && room?.node_id && room.node_id !== nodeId) room = null;
         if (controller.signal.aborted) return;
         const data = room
           ? await imApi.collaborationTasks(
@@ -336,8 +346,9 @@ function SessionTasks({
           setFailed(key);
         }
       } finally {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           timer = setTimeout(refresh, room ? 2500 : 10000);
+        }
       }
     }
     void refresh();
@@ -345,7 +356,7 @@ function SessionTasks({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [nodeId, threadId, discussion, key, limit, skip]);
+  }, [nodeId, threadId, discussion, discussionKind, key, limit, skip]);
   const current = snapshot?.key === key ? snapshot : undefined;
   const total = privateTurns.length + (current?.data.total ?? 0);
   return (
@@ -361,7 +372,7 @@ function SessionTasks({
           question={turn.question}
           status={turn.status}
           times={turn}
-          open={() => onExpert(turn)}
+          open={() => onExpert?.(turn)}
         />
       ))}
       {current?.data.tasks.map((task) => (
@@ -371,7 +382,7 @@ function SessionTasks({
           question={task.instruction}
           status={task.status}
           times={task}
-          open={() => current.room && onGroup({ task, room: current.room })}
+          open={() => current.room && onGroup?.({ task, room: current.room })}
           steps={
             task.steps_total
               ? `${task.steps_done}/${task.steps_total}`

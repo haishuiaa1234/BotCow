@@ -51,14 +51,17 @@ export function useDiscussionDock(): DockEntry | null {
  * 同事 tab), in place of the expert conversation.
  */
 let view: ConversationItem | null = null;
+let viewFocusMessageId: string | undefined;
 const viewListeners = new Set<() => void>();
 
 export const imView = {
-  show(conv: ConversationItem | null) {
+  show(conv: ConversationItem | null, focusMessageId?: string) {
     view = conv;
+    viewFocusMessageId = focusMessageId;
     viewListeners.forEach((l) => l());
   },
   get: (): ConversationItem | null => view,
+  getFocusMessageId: (): string | undefined => viewFocusMessageId,
   subscribe(fn: () => void): () => void {
     viewListeners.add(fn);
     return () => viewListeners.delete(fn);
@@ -67,4 +70,8 @@ export const imView = {
 
 export function useImView(): ConversationItem | null {
   return useSyncExternalStore(imView.subscribe, imView.get);
+}
+
+export function useImViewFocusMessageId(): string | undefined {
+  return useSyncExternalStore(imView.subscribe, imView.getFocusMessageId);
 }

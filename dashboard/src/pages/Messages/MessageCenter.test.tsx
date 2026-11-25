@@ -116,7 +116,7 @@ it("lists unread mentions and navigates to the colleague conversation", async ()
   expect(screen.queryByText(/hi @me m2/)).toBeNull();
   fireEvent.click(unread);
   await waitFor(() =>
-    expect(navigate).toHaveBeenCalledWith("/chat?im=group%3Ag1"),
+    expect(navigate).toHaveBeenCalledWith("/chat?im=group%3Ag1&im_msg=m1"),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(unread).not.toHaveAttribute("data-unread"));
@@ -155,6 +155,78 @@ it("opens a Codex collaboration message in its discussion dock", async () => {
   );
   expect(navigate).toHaveBeenCalledWith(
     "/chat?codex_node=node-1&codex_thread=thread-1",
+  );
+});
+
+it("opens an expert collaboration message in its discussion dock", async () => {
+  sdk.searchLocalMessages.mockResolvedValue({
+    data: { searchResultItems: [{ messageList: [mention("m1", ["me"])] }] },
+  });
+  imApi.discussionByGroup.mockResolvedValue({
+    kind: "chat_collaboration",
+    agent_id: "expert-1",
+    thread_id: "thread-1",
+    group_id: "g1",
+    title: "Expert chat",
+  });
+  render(
+    <ImMentionsProvider>
+      <Harness />
+    </ImMentionsProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /hi @me m1/ }));
+  await waitFor(() =>
+    expect(discussionDock.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        discussion: expect.objectContaining({ kind: "chat_collaboration" }),
+        target: expect.objectContaining({
+          kind: "chat_collaboration",
+          agentId: "expert-1",
+          threadId: "thread-1",
+        }),
+      }),
+    ),
+  );
+  expect(navigate).toHaveBeenCalledWith("/chat/expert-1/thread-1");
+});
+
+it("focuses the quoted source message when an @ message replies to context", async () => {
+  sdk.searchLocalMessages.mockResolvedValue({
+    data: {
+      searchResultItems: [
+        {
+          messageList: [
+            mention("mention-1", ["me"], {
+              atTextElem: {
+                text: "@me please check this",
+                atUserList: ["me"],
+                quoteMessage: { clientMsgID: "source-1" },
+              },
+            }),
+          ],
+        },
+      ],
+    },
+  });
+  imApi.discussionByGroup.mockResolvedValue({
+    kind: "codex_collaboration",
+    node_id: "node-1",
+    thread_id: "thread-1",
+    group_id: "g1",
+    title: "Review",
+  });
+  render(
+    <ImMentionsProvider>
+      <Harness />
+    </ImMentionsProvider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: /please check this/ }),
+  );
+  await waitFor(() =>
+    expect(discussionDock.open).toHaveBeenCalledWith(
+      expect.objectContaining({ focusMessageId: "source-1" }),
+    ),
   );
 });
 

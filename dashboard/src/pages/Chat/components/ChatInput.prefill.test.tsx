@@ -193,6 +193,31 @@ describe("ChatInput prefill clear-on-send", () => {
     expect(textarea.value).toBe("unfinished draft");
   });
 
+  it("passes mentioned team members as target agent ids", () => {
+    const onSend = vi.fn();
+    render(
+      <ChatInput
+        onSend={onSend}
+        onCancel={vi.fn()}
+        onNewChat={vi.fn()}
+        isStreaming={false}
+        isTeam
+        agentId="team-1"
+        availableExperts={[{ agent_id: "member-1", name: "Researcher" }]}
+      />,
+    );
+
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(textarea, {
+      target: { value: "@Researcher inspect this" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    expect(onSend).toHaveBeenCalledWith("@Researcher inspect this", undefined, {
+      selectedTargetAgents: ["member-1"],
+    });
+  });
+
   it("does not render an action row when no actions are configured", () => {
     render(
       <ChatInput

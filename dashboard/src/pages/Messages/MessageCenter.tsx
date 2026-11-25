@@ -22,6 +22,10 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
   const everyone = t("messages.everyone");
   async function openConversation(msg: MessageItem) {
     mentions.markRead([msg.clientMsgID]);
+    const focusMessageId =
+      msg.atTextElem?.quoteMessage?.clientMsgID ??
+      msg.quoteElem?.quoteMessage?.clientMsgID ??
+      msg.clientMsgID;
     const group = msg.sessionType === SESSION_GROUP;
     try {
       if (group && msg.groupID) {
@@ -32,7 +36,7 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           discussion.thread_id
         ) {
           discussionDock.open({
-            focusMessageId: msg.clientMsgID,
+            focusMessageId,
             discussion,
             target: {
               kind: discussion.kind,
@@ -44,10 +48,36 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           navigate(codexChatPath(discussion.node_id, discussion.thread_id));
           return;
         }
+        if (
+          discussion?.kind === "chat_collaboration" &&
+          discussion.agent_id &&
+          discussion.thread_id
+        ) {
+          discussionDock.open({
+            focusMessageId,
+            discussion,
+            target: {
+              kind: discussion.kind,
+              threadId: discussion.thread_id,
+              agentId: discussion.agent_id,
+              title: discussion.title,
+            },
+          });
+          navigate(
+            `/chat/${encodeURIComponent(
+              discussion.agent_id,
+            )}/${encodeURIComponent(discussion.thread_id)}`,
+          );
+          return;
+        }
       }
       const kind = group ? "group" : "user";
       const id = (group ? msg.groupID : msg.sendID) ?? "";
-      navigate(`/chat?im=${encodeURIComponent(`${kind}:${id}`)}`);
+      const params = new URLSearchParams({
+        im: `${kind}:${id}`,
+        im_msg: focusMessageId,
+      });
+      navigate(`/chat?${params.toString()}`);
     } catch {
       message.error(t("messages.loadFailed"));
     }

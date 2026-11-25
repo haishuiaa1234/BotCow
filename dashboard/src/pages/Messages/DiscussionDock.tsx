@@ -179,7 +179,10 @@ function DiscussionChat({
       docked
       focusMessageId={focusMessageId}
       initialDraft={draft}
-      collaboration={discussion.kind === "codex_collaboration"}
+      collaboration={
+        discussion.kind === "codex_collaboration" ||
+        discussion.kind === "chat_collaboration"
+      }
       externalComposer={onQuote}
       onDocument={onDocument}
     />

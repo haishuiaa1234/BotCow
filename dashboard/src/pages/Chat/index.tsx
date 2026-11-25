@@ -99,8 +99,16 @@ import ChatSidebarPanel from "./components/ChatSidebarPanel";
 import ChatTitleBar from "./components/ChatTitleBar";
 import DiscussionButton from "../Messages/DiscussionButton";
 import DiscussionDock from "../Messages/DiscussionDock";
+import CollaborationProgress from "../Messages/CollaborationProgress";
+import type { GroupAnswerTarget } from "../Messages/taskNavigation";
 import ChatPane from "../Messages/ChatPane";
-import { imView, useImView } from "../Messages/dockStore";
+import {
+  discussionDock,
+  imView,
+  useDiscussionDock,
+  useImView,
+  useImViewFocusMessageId,
+} from "../Messages/dockStore";
 import ImLinkOpener from "../Messages/ImLinkOpener";
 import CodexConversations from "../Codex/CodexConversations";
 import { useCodexChat } from "../Codex/codexChat";
@@ -219,9 +227,17 @@ function ChatPageInner() {
   } = useAgent();
   const resolvedAgentId = routeAgentId || activeAgentId;
   const imConversation = useImView();
+  const imFocusMessageId = useImViewFocusMessageId();
   const codexSelection = useCodexChat().selection;
   const imSelfID = useImSnapshot().selfID;
   const imEnabled = useImEnabled();
+  const discussion = useDiscussionDock();
+  const activeChatDiscussion =
+    discussion?.target.threadId === activeThreadId &&
+    discussion.target.agentId === resolvedAgentId &&
+    discussion.target.kind === "chat_collaboration"
+      ? discussion.discussion
+      : undefined;
   // Colleague messages: connect up front so unread counts show in the nav.
   useEffect(() => {
     if (imEnabled && user) void imStore.start(user.id);
@@ -728,9 +744,7 @@ function ChatPageInner() {
   // Bridge sessions: only peers on the same connection (local ask_agent
   // cannot reach them; peer ask_agent cannot reach local experts).
   const chatAgentOptionsPickable = useMemo(() => {
-    let list = selectEnabledExperts(agents, null, { pinActive: false }).filter(
-      (item) => !isTeamAgent(item),
-    );
+    let list = selectEnabledExperts(agents, null, { pinActive: false });
     if (activeAgent?.bridge && activeAgent.bridge_connection_id) {
       const cid = activeAgent.bridge_connection_id;
       list = list.filter(
@@ -743,13 +757,17 @@ function ChatPageInner() {
   }, [agents, activeAgent?.bridge, activeAgent?.bridge_connection_id]);
   const teamExpertOptions = useMemo(() => {
     if (!isTeamChat) return chatAgentOptionsPickable;
-    const ids = new Set(activeAgent?.member_ids ?? []);
+    const ids = new Set([
+      ...(activeAgent?.member_ids ?? []),
+      ...sharedTeamMembers.map((member) => member.agent_id),
+    ]);
     return chatAgentOptions.filter((item) => ids.has(item.agent_id));
   }, [
     isTeamChat,
     activeAgent?.member_ids,
     chatAgentOptions,
     chatAgentOptionsPickable,
+    sharedTeamMembers,
   ]);
 
   const composerLookups = useMemo(
@@ -1435,6 +1453,33 @@ function ChatPageInner() {
     return name;
   }, [activeSession, t]);
 
+  const showChatProgress =
+    imEnabled &&
+    resolvedAgentId &&
+    !imConversation &&
+    !codexSelection &&
+    !(
+      discussion?.target.kind === "chat" &&
+      discussion.target.threadId === activeThreadId
+    ) &&
+    !(dockOpen && dockMode === "right");
+  const openChatCollaborationTask = useCallback(
+    ({ room, task }: GroupAnswerTarget) => {
+      if (!activeThreadId || !resolvedAgentId) return;
+      discussionDock.open({
+        discussion: room,
+        taskAnswer: { room, task },
+        target: {
+          kind: "chat_collaboration",
+          threadId: activeThreadId,
+          agentId: resolvedAgentId,
+          title: room.title,
+        },
+      });
+    },
+    [activeThreadId, resolvedAgentId],
+  );
+
   const chatSidebarPanel = (
     <ChatSidebarPanel
       isMobile={isMobile}
@@ -1501,6 +1546,7 @@ function ChatPageInner() {
             styles.chatPage,
             dockIsResizing && styles.panelResizeActive,
             dockOpen && dockMode === "bottom" && styles.chatPageWithBottomDock,
+            showChatProgress && styles.chatPageWithProgress,
           )}
         >
           {imEnabled && <ImLinkOpener />}
@@ -1520,7 +1566,11 @@ function ChatPageInner() {
                   </button>
                 </div>
               )}
-              <ChatPane conversation={imConversation} selfID={imSelfID} />
+              <ChatPane
+                conversation={imConversation}
+                selfID={imSelfID}
+                focusMessageId={imFocusMessageId}
+              />
             </div>
           ) : codexSelection ? (
             <div className={styles.chatMain}>
@@ -2105,7 +2155,27 @@ function ChatPageInner() {
             />
           </div>
 
-          {!imConversation && !codexSelection && <DiscussionDock kind="chat" />}
+          {!imConversation && !codexSelection && (
+            <>
+              <DiscussionDock kind="chat" />
+              {activeChatDiscussion && (
+                <DiscussionDock kind="chat_collaboration" />
+              )}
+              {showChatProgress && (
+                <CollaborationProgress
+                  key={JSON.stringify([
+                    user?.id,
+                    resolvedAgentId,
+                    activeThreadId,
+                  ])}
+                  mode="chat"
+                  threadId={activeThreadId}
+                  experts={[]}
+                  onGroup={openChatCollaborationTask}
+                />
+              )}
+            </>
+          )}
 
           <ChatDockPanels
             isMobile={isMobile}

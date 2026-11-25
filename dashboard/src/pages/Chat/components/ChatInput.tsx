@@ -40,6 +40,7 @@ import { stripThinkingTags } from "../utils/chatAttachments";
 import { isSlashCommandText } from "../utils/slashText";
 import {
   ensureExpertMentions,
+  mentionedExpertIds,
   toggleExpertMention,
 } from "../utils/expertMention";
 import {
@@ -63,6 +64,7 @@ import type {
   QueuedChatItem,
 } from "../hooks/useChatMessageQueue";
 import type { HitlSessionPolicy } from "../utils/hitlSessionPolicy";
+import type { ChatSendOverrides } from "../hooks/useChatSend";
 import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
@@ -73,7 +75,11 @@ export interface ChatInputHandle {
 }
 
 interface ChatInputProps {
-  onSend: (text: string, attachments?: ChatAttachment[]) => void;
+  onSend: (
+    text: string,
+    attachments?: ChatAttachment[],
+    overrides?: ChatSendOverrides,
+  ) => void;
   /** Queue a message while the current turn is still streaming. */
   onQueue?: (item: EnqueueChatItemInput) => "ok" | "empty" | "full";
   queuedItems?: QueuedChatItem[];
@@ -650,6 +656,12 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               skills: selectedSkillSlugs,
               connectors: selectedConnectors,
               knowledgeBaseIds: selectedKnowledgeBaseIds,
+              targetAgents: mentionedExpertIds(
+                wireText,
+                (availableExperts ?? []).filter(
+                  (agent) => agent.agent_id !== agentId,
+                ),
+              ),
               selectedModel,
               reasoningMode,
               reasoningEffort,
@@ -665,10 +677,21 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           return;
         }
 
-        onSend(
+        const targetAgents = mentionedExpertIds(
           wireText,
-          submittedAttachments.length > 0 ? submittedAttachments : undefined,
+          (availableExperts ?? []).filter(
+            (agent) => agent.agent_id !== agentId,
+          ),
         );
+        const sentAttachments =
+          submittedAttachments.length > 0 ? submittedAttachments : undefined;
+        if (targetAgents.length > 0) {
+          onSend(wireText, sentAttachments, {
+            selectedTargetAgents: targetAgents,
+          });
+        } else {
+          onSend(wireText, sentAttachments);
+        }
         if (!actionSend) resetComposerAfterSubmit(prevHeight, trimmed);
       },
       [
@@ -691,6 +714,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         reasoningMode,
         reasoningEffort,
         defaultModel,
+        availableExperts,
+        agentId,
         t,
       ],
     );

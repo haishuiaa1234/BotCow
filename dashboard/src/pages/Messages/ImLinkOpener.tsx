@@ -15,6 +15,7 @@ export default function ImLinkOpener() {
   const im = useImSnapshot();
   const [params, setParams] = useSearchParams();
   const want = params.get("im");
+  const focusMessageId = params.get("im_msg") || undefined;
   useEffect(() => {
     if (im.phase !== "ready" || !want) return;
     const [kind, id] = want.split(":");
@@ -27,13 +28,14 @@ export default function ImLinkOpener() {
         })
         .then(({ data }) => {
           imStore.upsertConversation(data);
-          imView.show(data);
+          imView.show(data, focusMessageId);
         })
         .catch(() => message.error(t("messages.loadFailed")));
     }
     const next = new URLSearchParams(params);
     next.delete("im");
+    next.delete("im_msg");
     setParams(next, { replace: true });
-  }, [im.phase, want, params, setParams, t]);
+  }, [focusMessageId, im.phase, want, params, setParams, t]);
   return null;
 }
