@@ -1,6 +1,8 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import {
   imApi,
@@ -228,9 +230,16 @@ function ExpertCard({
         <span aria-hidden>{open ? "▾" : "▸"}</span>
         <strong>{last.name}</strong>
         <span>{t("codexHub.collaboration.progress." + last.status)}</span>
-        {!open && (
+        {!open && last.answer && (
           <span className={styles.expertSnippet}>
-            {last.answer.slice(0, 160)}
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              allowedElements={["strong", "em", "code", "del"]}
+              unwrapDisallowed
+              skipHtml
+            >
+              {last.answer}
+            </ReactMarkdown>
           </span>
         )}
       </button>

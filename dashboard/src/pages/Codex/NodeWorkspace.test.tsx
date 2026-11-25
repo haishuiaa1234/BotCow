@@ -1539,6 +1539,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       im.contacts.mockResolvedValue([]);
       const names = ["Alpha", "Beta", "Gamma"];
       const expertCount = names.length - machineCount;
+      const betaReply =
+        "## Beta reply\n\n- **Next step**: [review](https://example.com)";
       const recipientIds = names.map((name, i) =>
         i < expertCount ? name : "octop_codex_" + name,
       );
@@ -1572,7 +1574,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
               agent_id: body.agent_ids[position],
               anchor: body.anchor,
               status: position === 0 ? "running" : "completed",
-              answer: position === 0 ? "" : name + " reply",
+              answer:
+                position === 0
+                  ? ""
+                  : name === "Beta"
+                  ? betaReply
+                  : name + " reply",
               turn_index: 0,
             })),
           );
@@ -1594,6 +1601,10 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
           name: /Beta.*completed/,
           expanded: false,
         });
+        expect(beta).toHaveTextContent("Beta reply Next step: review");
+        expect(beta).not.toHaveTextContent(/##|\*\*|https:\/\//);
+        expect(within(beta).queryByRole("heading")).not.toBeInTheDocument();
+        expect(within(beta).queryByRole("link")).not.toBeInTheDocument();
         expect(im.askExperts).toHaveBeenCalledWith(
           "n1",
           "t3",
@@ -1622,6 +1633,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         await waitFor(() =>
           expect(beta).toHaveAttribute("aria-expanded", "true"),
         );
+        expect(
+          await within(beta.closest("article")!).findByRole("heading", {
+            name: "Beta reply",
+          }),
+        ).toBeVisible();
         await waitFor(() =>
           expect(beta.closest("article")).toContainElement(
             document.activeElement as HTMLElement,
@@ -1653,7 +1669,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         fireEvent.click(
           screen.getByRole("button", { name: "codexHub.experts.quote" }),
         );
-        expect(input.value).toBe("my draft\n\n@Beta\nBeta reply");
+        expect(input.value).toBe("my draft\n\n@Beta\n" + betaReply);
         expect(calls.some((c) => c.method === "turn/start")).toBe(false);
         key(input, "Enter");
         await waitFor(() =>

@@ -1640,8 +1640,10 @@
   > strong {
     margin-inline-start: auto;
     max-width: 50%;
-    flex-shrink: 0;
-    overflow-wrap: anywhere;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   > span {
     flex-shrink: 0;
