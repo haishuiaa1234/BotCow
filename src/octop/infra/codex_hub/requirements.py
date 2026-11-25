@@ -359,6 +359,7 @@ class RequirementService:
             logger.warning("requirement %s summary errors node=%s: %s", name, node_id, ai.errors)
             out["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
         out["candidates"] = ai.values
+        out["model_ref"] = ai.model_ref
         return out
 
     async def suggestions_all(
@@ -402,12 +403,14 @@ class RequirementService:
                     continue
                 total_calls += ai.calls
                 field_out["candidates"] = ai.values
+                field_out["model_ref"] = ai.model_ref
                 field_out["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
         for name in AI_FIELDS:
             if name in fallback_names:
                 continue
             ai = getattr(batch, name)
             out[name]["candidates"] = ai.values
+            out[name]["model_ref"] = ai.model_ref
             out[name]["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
         logger.info(
             "requirement summary batch node=%s calls=%d fallback=%d read=%.2fs model=%.2fs",

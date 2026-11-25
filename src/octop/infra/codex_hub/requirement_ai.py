@@ -119,6 +119,7 @@ class FieldSuggestions:
     # One reason per failed call ("TimeoutError: …"); empty when all succeeded.
     errors: list[str] = field(default_factory=list)
     calls: int = 0
+    model_ref: str = ""
 
     @property
     def failed(self) -> bool:
@@ -262,7 +263,7 @@ async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSu
         *(_ask(access, instruction, conversation) for instruction in _instructions_for(name)),
         return_exceptions=True,
     )
-    out = FieldSuggestions(calls=len(answers))
+    out = FieldSuggestions(calls=len(answers), model_ref=access.model_ref)
     for answer in answers:
         if isinstance(answer, BaseException):
             out.errors.append(_reason(answer))
@@ -281,8 +282,10 @@ async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
     if not conversation:
         return BatchSuggestions()
     errors: list[str] = []
+    model_ref = ""
     try:
         access = models.get(None)
+        model_ref = access.model_ref
         async with asyncio.timeout(TIMEOUT):
             try:
                 answer = await _ask(
@@ -308,11 +311,16 @@ async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
         errors.append(_reason(exc))
         out = BatchSuggestions()
         for name in AI_FIELDS:
-            setattr(out, name, FieldSuggestions(errors=errors.copy(), calls=len(errors)))
+            setattr(
+                out,
+                name,
+                FieldSuggestions(errors=errors.copy(), calls=len(errors), model_ref=model_ref),
+            )
         return out
     out, missing = parse_batch(str(answer or ""))
     for name in AI_FIELDS:
         getattr(out, name).calls = 1 + len(errors)
+        getattr(out, name).model_ref = model_ref
     out.missing = missing
     return out
 

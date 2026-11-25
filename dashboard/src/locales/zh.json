@@ -8293,6 +8293,7 @@
         "tooMany": "最多 {{count}} 张截图"
       },
       "aiPartial": "部分 AI 总结失败（{{reason}}），已显示成功的部分。",
+      "aiModel": "AI 汇总模型：{{model}}",
       "aiLoading": "AI 正在总结，可先手动填写"
     },
     "failed": "操作失败",

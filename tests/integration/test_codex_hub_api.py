@@ -707,6 +707,8 @@ async def test_requirement_batch_reads_once(
     reads: list[str] = []
 
     class Models:
+        model_ref = "test/summary"
+
         def get(self, _spec: str | None) -> Models:
             return self
 
@@ -733,6 +735,7 @@ async def test_requirement_batch_reads_once(
     response = await client.get(path, headers=ctx["bob"])
     assert response.status_code == 200, response.text
     result = response.json()
+    assert all(field["model_ref"] == "test/summary" for field in result.values())
     assert result["title"]["candidates"] == ["Title"]
     assert result["description"]["candidates"] == ["Description"]
     assert result["acceptance_criteria"]["candidates"] == ["Criteria"]

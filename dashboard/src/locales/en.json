@@ -8293,6 +8293,7 @@
         "tooMany": "At most {{count}} screenshots"
       },
       "aiPartial": "Part of the AI summary failed ({{reason}}); the parts that worked are shown.",
+      "aiModel": "AI summary model: {{model}}",
       "aiLoading": "AI is summarizing — you can type meanwhile"
     },
     "failed": "Something went wrong",

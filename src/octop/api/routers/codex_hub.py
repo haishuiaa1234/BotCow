@@ -249,6 +249,9 @@ class RequirementDraftOut(BaseModel):
 
 
 class RequirementSuggestionsOut(BaseModel):
+    model_ref: str = Field(
+        default="", description="Resolved provider/model used to generate these candidates"
+    )
     field: Literal["title", "description", "acceptance_criteria"]
     candidates: list[str] = Field(description="AI-summarized candidates, about three")
     available: bool = Field(description="False when no host model is configured")

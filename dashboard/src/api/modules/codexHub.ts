@@ -168,6 +168,7 @@ export type CodexAiField = "title" | "description" | "acceptance_criteria";
 
 /** AI candidates for one field (`/suggestions/{field}`). */
 export interface CodexRequirementSuggestions {
+  model_ref?: string;
   field: CodexAiField;
   candidates: string[];
   /** False when no host model is configured. */

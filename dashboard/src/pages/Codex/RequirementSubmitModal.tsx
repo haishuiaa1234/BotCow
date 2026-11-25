@@ -60,6 +60,7 @@ const isAiField = (f: CodexRequirementField): f is CodexAiField =>
 
 /** One field's AI summary as it arrives. */
 interface AiState {
+  modelRef?: string;
   status: "loading" | "done" | "unavailable";
   candidates: string[];
   error: string;
@@ -328,6 +329,7 @@ export default function RequirementSubmitModal({
             next[field] = {
               status: res.available ? "done" : "unavailable",
               candidates: res.candidates,
+              modelRef: res.model_ref,
               error: res.error,
             };
           }
@@ -950,6 +952,11 @@ export default function RequirementSubmitModal({
             style={{ marginBottom: 12 }}
             message={t("codexHub.requirement.extracting")}
           />
+        )}
+        {!review && ai.title.modelRef && (
+          <Text type="secondary">
+            {t("codexHub.requirement.aiModel", { model: ai.title.modelRef })}
+          </Text>
         )}
         {draftError != null && !review && (
           <Alert

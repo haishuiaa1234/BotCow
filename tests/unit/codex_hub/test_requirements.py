@@ -367,6 +367,8 @@ def test_parse_batch_reports_missing_sections_for_fallback() -> None:
 
 
 class _Models:
+    model_ref = "test/summary"
+
     """Host model stub: answers by prompt kind, records prompts and overlap."""
 
     def __init__(self, fail_detail: bool = False, fail_all: bool = False) -> None:
@@ -424,6 +426,8 @@ async def test_suggest_field_keeps_answers_when_some_calls_fail() -> None:
 
 
 class _BatchModels:
+    model_ref = "test/summary"
+
     def __init__(self) -> None:
         self.calls = 0
 
