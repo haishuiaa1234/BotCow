@@ -213,6 +213,8 @@ export default function ChatPane({
   const stickToBottom = useRef(true);
   const imageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Keeps the @-mention list inside this pane (docks, dialogs). */
+  const composerRef = useRef<HTMLDivElement>(null);
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [preview, setPreview] = useState<
@@ -808,6 +810,7 @@ export default function ChatPane({
         </div>
         {!externalComposer && (
           <div
+            ref={composerRef}
             className={styles.composer}
             onPaste={(e) => {
               const files = e.clipboardData?.files;
@@ -884,6 +887,8 @@ export default function ChatPane({
               value={draft}
               readOnly={sending}
               autoSize={{ minRows: 2, maxRows: 8 }}
+              placement="top"
+              getPopupContainer={() => composerRef.current ?? document.body}
               placeholder={
                 isGroup
                   ? t("messages.inputPlaceholderGroup")
