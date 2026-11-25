@@ -477,9 +477,14 @@ async def test_suggest_all_uses_one_model_call_for_all_fields() -> None:
 @pytest.mark.parametrize("retry_times_out", [False, True])
 async def test_batch_timeout_retries_once_with_a_smaller_request(retry_times_out: bool) -> None:
     requests: list[tuple[int, int, float]] = []
+    specs: list[str | None] = []
 
     class SlowModel(_BatchModels):
         chat_model = SimpleNamespace(profile={"context_window": 64000})
+
+        def get(self, spec: str | None) -> _BatchModels:
+            specs.append(spec)
+            return self
 
         async def ainvoke_text(
             self, prompt: str, *, system: str, timeout_s: float, max_tokens: int
@@ -493,13 +498,15 @@ async def test_batch_timeout_retries_once_with_a_smaller_request(retry_times_out
             )
 
     turns = _turns(("user", "J147 " + "报告内容" * 10000), ("user", "最新验收条件"))
-    result = await suggest_all(SlowModel(), turns)
+    result = await suggest_all(SlowModel(), turns, "test/summary")
+    assert specs == ["test/summary"]
     first, retry = requests
     assert retry[0] < first[0] and retry[1] < first[1]
     assert first[2] + retry[2] <= 90
     assert result.missing == ()
     for field in (result.title, result.description, result.acceptance_criteria):
         assert field.calls == 2
+        assert field.model_ref == "test/summary"
         assert field.failed == retry_times_out
         assert bool(field.values) != retry_times_out
 

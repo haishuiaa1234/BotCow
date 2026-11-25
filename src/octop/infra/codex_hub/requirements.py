@@ -33,6 +33,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from octop.config import RequirementPlatformConfig
+from octop.infra.agents.providers import ProviderStore
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.requirement_ai import AI_FIELDS, AiField, suggest_all, suggest_field
@@ -324,6 +325,14 @@ class RequirementService:
         out["files"] = thread_files(meta, turns)
         return out
 
+    def _priority_model_ref(self) -> str | None:
+        provider, model = self._services.settings_repo.get_active_model()
+        if not provider or not model:
+            return None
+        ref = f"{provider}/{model}"
+        providers = ProviderStore(provider_repo=self._services.provider_repo)
+        return ref if providers.is_model_ref_usable(ref) else None
+
     async def suggestions(
         self,
         user: User,
@@ -342,15 +351,19 @@ class RequirementService:
         thread, turns = await read_thread(relay, node_id, thread_id)
         started = time.monotonic()
         try:
-            ai = await suggest_field(models, turns, name)
+            model_ref = await asyncio.get_running_loop().run_in_executor(
+                None, self._priority_model_ref
+            )
+            ai = await suggest_field(models, turns, name, model_ref)
         except Exception as exc:
             logger.warning("requirement %s summary failed node=%s", name, node_id, exc_info=True)
             out["error"] = f"{type(exc).__name__}: {exc}"[:300]
             return out
         logger.info(
-            "requirement %s summary node=%s calls=%d failed=%d took=%.1fs",
+            "requirement %s summary node=%s model_ref=%s calls=%d failed=%d took=%.1fs",
             name,
             node_id,
+            ai.model_ref,
             ai.calls,
             len(ai.errors),
             time.monotonic() - started,
@@ -386,12 +399,13 @@ class RequirementService:
         started = time.monotonic()
         _thread, turns = await read_thread(relay, node_id, thread_id)
         read_time = time.monotonic() - started
-        batch = await suggest_all(models, turns)
+        model_ref = await asyncio.get_running_loop().run_in_executor(None, self._priority_model_ref)
+        batch = await suggest_all(models, turns, model_ref)
         fallback_names = batch.missing
         total_calls = batch.title.calls
         if fallback_names:
             fallback = await asyncio.gather(
-                *(suggest_field(models, turns, name) for name in fallback_names),
+                *(suggest_field(models, turns, name, model_ref) for name in fallback_names),
                 return_exceptions=True,
             )
             for name, ai in zip(fallback_names, fallback, strict=True):
@@ -413,8 +427,9 @@ class RequirementService:
             out[name]["model_ref"] = ai.model_ref
             out[name]["error"] = "; ".join(dict.fromkeys(ai.errors))[:300]
         logger.info(
-            "requirement summary batch node=%s calls=%d fallback=%d read=%.2fs model=%.2fs",
+            "requirement summary batch node=%s model_ref=%s calls=%d fallback=%d read=%.2fs model=%.2fs",
             node_id,
+            batch.title.model_ref,
             total_calls,
             len(fallback_names),
             read_time,

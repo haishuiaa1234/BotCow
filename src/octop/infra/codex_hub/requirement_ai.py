@@ -252,12 +252,14 @@ async def _ask(
             return await invoke(smaller, retry_output)
 
 
-async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSuggestions:
+async def suggest_field(
+    models: Any, turns: list[Any], name: AiField, model_ref: str | None = None
+) -> FieldSuggestions:
     """Ask the host model for one field's candidates (its calls in parallel)."""
     conversation = conversation_text(turns, _CONTEXT_CHARS)
     if not conversation:
         return FieldSuggestions()
-    access = models.get(None)
+    access = models.get(model_ref)
 
     answers = await asyncio.gather(
         *(_ask(access, instruction, conversation) for instruction in _instructions_for(name)),
@@ -276,7 +278,9 @@ async def suggest_field(models: Any, turns: list[Any], name: AiField) -> FieldSu
     return out
 
 
-async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
+async def suggest_all(
+    models: Any, turns: list[Any], requested_model: str | None = None
+) -> BatchSuggestions:
     """Generate all fields together, retrying a timed-out batch in compact form."""
     conversation = conversation_text(turns, _CONTEXT_CHARS)
     if not conversation:
@@ -284,7 +288,7 @@ async def suggest_all(models: Any, turns: list[Any]) -> BatchSuggestions:
     errors: list[str] = []
     model_ref = ""
     try:
-        access = models.get(None)
+        access = models.get(requested_model)
         model_ref = access.model_ref
         async with asyncio.timeout(TIMEOUT):
             try:

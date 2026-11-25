@@ -697,19 +697,34 @@ async def test_thread_requirement_submit_update_and_view(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing_criteria", [False, True])
-async def test_requirement_batch_reads_once(
-    env: Env, monkeypatch: pytest.MonkeyPatch, missing_criteria: bool
+@pytest.mark.parametrize("priority", [None, "gpt-6-sol", "disabled"])
+async def test_requirement_batch_reads_once_and_uses_priority(
+    env: Env, monkeypatch: pytest.MonkeyPatch, missing_criteria: bool, priority: str | None
 ) -> None:
-    client, _srv, admin = env
+    client, srv, admin = env
+    assert srv.services is not None
+    srv.services.provider_repo.create(
+        name="openai",
+        kind="openai",
+        api_key="sk-test",
+        base_url="https://api.example.com/v1",
+        models_json='[{"id":"gpt-6-sol","enabled":true},{"id":"disabled","enabled":false}]',
+    )
+    if priority is not None:
+        srv.services.settings_repo.set_active_model("openai", priority)
+    expected_ref = "openai/gpt-6-sol" if priority == "gpt-6-sol" else None
     ctx = await _team_with_node(client, admin)
     path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement/suggestions"
     prompts: list[str] = []
     reads: list[str] = []
+    specs: list[str | None] = []
 
     class Models:
-        model_ref = "test/summary"
+        model_ref = ""
 
-        def get(self, _spec: str | None) -> Models:
+        def get(self, spec: str | None) -> Models:
+            specs.append(spec)
+            self.model_ref = spec or "local-193/summary"
             return self
 
         async def ainvoke_text(self, prompt: str, **_kwargs: Any) -> str:
@@ -735,12 +750,20 @@ async def test_requirement_batch_reads_once(
     response = await client.get(path, headers=ctx["bob"])
     assert response.status_code == 200, response.text
     result = response.json()
-    assert all(field["model_ref"] == "test/summary" for field in result.values())
+    assert specs == [expected_ref] * (2 if missing_criteria else 1)
+    assert all(
+        field["model_ref"] == (expected_ref or "local-193/summary") for field in result.values()
+    )
     assert result["title"]["candidates"] == ["Title"]
     assert result["description"]["candidates"] == ["Description"]
     assert result["acceptance_criteria"]["candidates"] == ["Criteria"]
     assert reads == ["t1"]
     assert len(prompts) == (4 if missing_criteria else 1)
+
+    response = await client.get(f"{path}/acceptance_criteria", headers=ctx["bob"])
+    assert response.status_code == 200, response.text
+    assert response.json()["model_ref"] == (expected_ref or "local-193/summary")
+    assert specs[-1] == expected_ref
 
 
 @pytest.mark.asyncio
