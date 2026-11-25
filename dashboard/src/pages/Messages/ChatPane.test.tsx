@@ -434,7 +434,7 @@ describe("ChatPane transcript link", () => {
           name: "codexHub.collaboration.execution",
         })
       ).getAttribute("href"),
-    ).toBe("/workbench/codex?team=team-1&node=n1&thread=job-1");
+    ).toBe("/chat?codex_node=n1&codex_thread=job-1");
     fireEvent.click(
       screen.getByRole("button", { name: "codexHub.collaboration.quote" }),
     );

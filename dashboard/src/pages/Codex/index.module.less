@@ -1800,3 +1800,58 @@
   outline: 2px solid var(--expert-accent);
   outline-offset: -2px;
 }
+
+/* 对话 page → Claude & Codex tab. */
+.chatNav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  .sideSection {
+    padding-inline: 4px;
+    border-bottom: 0;
+  }
+  .machineList {
+    max-height: none;
+  }
+}
+
+.chatNavShared {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 4px 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--fn-radius-md, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fn-bg-hover, rgba(0, 0, 0, 0.04));
+  }
+}
+
+.chatEmbed {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+
+  .app {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+/* Workbench → Codex mirror: machine status. */
+.statusName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

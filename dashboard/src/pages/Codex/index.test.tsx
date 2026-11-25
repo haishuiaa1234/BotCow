@@ -1,34 +1,23 @@
-import type { ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodexNode } from "../../api/modules/codexHub";
-import { discussionDock } from "../Messages/dockStore";
 import CodexHubPage from "./index";
 
 const api = vi.hoisted(() => ({ listTeams: vi.fn(), listNodes: vi.fn() }));
 const t = (key: string) => key;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
-vi.mock("../../api/modules/codexHub", () => ({ codexHubApi: api }));
+vi.mock("../../api/modules/codexHub", () => ({
+  codexHubApi: api,
+  detectCodexOs: () => "linux",
+}));
 vi.mock("../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: 1, username: "alice" }),
 }));
-vi.mock("../../layouts/PageShell", () => ({ default: () => null }));
-vi.mock("./ConnectGuide", () => ({ default: () => null }));
-vi.mock("./SharedSessions", () => ({ default: () => null }));
-vi.mock("./NodeWorkspace", () => ({
-  default: ({
-    node,
-    sidebarTop,
-  }: {
-    node: CodexNode;
-    sidebarTop: ReactNode;
-  }) => (
-    <>
-      {sidebarTop}
-      <div data-testid="workspace">{node.node_id}</div>
-    </>
-  ),
+vi.mock("../../hooks/useServerTimezone", () => ({
+  useServerTimezone: () => "UTC",
 }));
+vi.mock("./ConnectGuide", () => ({ default: () => null }));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -37,9 +26,9 @@ const node: CodexNode = {
   shared: true,
   owner_user_id: 1,
   owner_username: "alice",
-  hostname: null,
-  platform: null,
-  codex_version: null,
+  hostname: "build-01",
+  platform: "linux",
+  codex_version: "0.50",
   last_seen_at: null,
   access: "operate",
   created_at: 0,
@@ -47,56 +36,73 @@ const node: CodexNode = {
   viewers: [],
 };
 
-describe("CodexHubPage machine selection", () => {
+function Location() {
+  const location = useLocation();
+  return (
+    <div data-testid="location">{location.pathname + location.search}</div>
+  );
+}
+
+describe("CodexHubPage machine status", () => {
   beforeEach(() => {
     localStorage.clear();
-    discussionDock.close();
+    window.history.replaceState(null, "", "/workbench/codex");
     api.listTeams.mockResolvedValue([
       { team_id: "team", name: "Team", owner_user_id: 1, my_role: "owner" },
+      { team_id: "other", name: "Other", owner_user_id: 2, my_role: "member" },
     ]);
-    api.listNodes.mockResolvedValue([
-      node,
-      { ...node, node_id: "n2", name: "Second machine" },
-    ]);
+    api.listNodes.mockImplementation(async (team: string) =>
+      team === "team"
+        ? [node]
+        : [
+            {
+              ...node,
+              node_id: "n2",
+              team_id: "other",
+              name: "Second machine",
+              online: false,
+            },
+          ],
+    );
   });
 
-  it.each([
-    ["First machine", "n1", "click"],
-    ["Second machine", "n2", "click"],
-    ["Second machine", "n2", "Enter"],
-    ["Second machine", "n2", " "],
-  ])(
-    "closes the discussion when selecting %s (%s) via %s",
-    async (name, id, input) => {
-      render(<CodexHubPage embedded />);
-      await waitFor(() =>
-        expect(screen.getByTestId("workspace")).toHaveTextContent("n1"),
-      );
-      discussionDock.open({
-        discussion: {
-          discussion_id: "discussion",
-          kind: "codex",
-          agent_id: null,
-          node_id: "n1",
-          thread_id: "thread",
-          group_id: "group",
-          conversation_id: "conversation",
-          title: "Existing discussion",
-          owner_user_id: 1,
-          is_owner: true,
-        },
-        target: {
-          kind: "codex",
-          nodeId: "n1",
-          threadId: "thread",
-          title: "Existing discussion",
-        },
-      });
-      const machine = screen.getByRole("button", { name: new RegExp(name) });
-      if (input === "click") fireEvent.click(machine);
-      else fireEvent.keyDown(machine, { key: input });
-      expect(discussionDock.get()).toBeNull();
-      expect(screen.getByTestId("workspace")).toHaveTextContent(id);
-    },
-  );
+  it("lists every machine across teams with its status", async () => {
+    render(
+      <MemoryRouter>
+        <CodexHubPage embedded />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Second machine")).toBeInTheDocument();
+    expect(screen.getByText("First machine")).toBeInTheDocument();
+    expect(
+      screen.getByText("codexHub.machineStatus.online"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("codexHub.machineStatus.offline"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("codexHub.node.add")).toBeInTheDocument();
+    // Conversations moved to the 对话 page.
+    expect(screen.queryByText("codexHub.view.shared")).toBeNull();
+  });
+
+  it("sends old conversation links to the 对话 page", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/workbench/codex?team=team&node=n1&thread=t1",
+    );
+    render(
+      <MemoryRouter initialEntries={["/workbench/codex"]}>
+        <Routes>
+          <Route path="/workbench/codex" element={<CodexHubPage embedded />} />
+          <Route path="/chat" element={<Location />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/chat?codex_node=n1&codex_thread=t1",
+      ),
+    );
+  });
 });

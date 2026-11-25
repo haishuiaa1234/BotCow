@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { imApi, type CollaborationTaskStatus } from "../../api/modules/im";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { publicUrl } from "../../utils/publicUrl";
+import { codexChatPath } from "../Codex/codexChat";
 import TaskConversation from "./TaskConversation";
 import type { GroupAnswerTarget } from "./taskNavigation";
 
@@ -67,7 +68,7 @@ export function FocusedTaskAnswer({ target }: { target: GroupAnswerTarget }) {
           {task.execution && (
             <a
               href={publicUrl(
-                `/workbench/codex?${new URLSearchParams(task.execution)}`,
+                codexChatPath(task.execution.node, task.execution.thread),
               )}
               target="_blank"
               rel="noreferrer"

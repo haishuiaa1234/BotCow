@@ -39,6 +39,7 @@ import { apiErrorMessage, parseApiError } from "../../utils/apiError";
 import { message } from "@/utils/antdMessage";
 import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
 import { useRequirementPool } from "./requirementPool";
+import { codexChatPath } from "./codexChat";
 import styles from "./index.module.less";
 
 const { Paragraph, Text, Link } = Typography;
@@ -127,7 +128,6 @@ interface Props {
   open: boolean;
   /** Existing ticket when editing; the same form and review steps are reused. */
   requirement?: CodexRequirement | null;
-  teamId?: string;
   nodeId: string;
   threadId: string;
   /** Title fallback when the conversation yields none (the thread name). */
@@ -149,16 +149,8 @@ const base64Bytes = (b64: string) =>
   Math.floor((b64.length * 3) / 4) - (b64.match(/=+$/)?.[0].length ?? 0);
 
 /** Dashboard link that opens this conversation (the requirement's 需求原文). */
-export function conversationUrl(
-  teamId: string | undefined,
-  nodeId: string,
-  threadId: string,
-): string {
-  const q = new URLSearchParams();
-  if (teamId) q.set("team", teamId);
-  q.set("node", nodeId);
-  q.set("thread", threadId);
-  return `${window.location.origin}/workbench/codex?${q.toString()}`;
+export function conversationUrl(nodeId: string, threadId: string): string {
+  return `${window.location.origin}${codexChatPath(nodeId, threadId)}`;
 }
 
 const imageTag = (shot: Screenshot) =>
@@ -179,7 +171,6 @@ const citedShots = (shots: Screenshot[], ...texts: string[]) =>
 export default function RequirementSubmitModal({
   open,
   requirement,
-  teamId,
   nodeId,
   threadId,
   defaultTitle,
@@ -222,7 +213,7 @@ export default function RequirementSubmitModal({
   const imageTarget = useRef<ImageField>("description");
   const [review, setReview] = useState<Review | null>(null);
   const [saving, setSaving] = useState(false);
-  const sourceUrl = conversationUrl(teamId, nodeId, threadId);
+  const sourceUrl = conversationUrl(nodeId, threadId);
 
   useEffect(() => {
     if (!open || requirement) return;

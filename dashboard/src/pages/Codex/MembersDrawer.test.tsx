@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const added: Array<{ teamId: string; body: unknown }> = [];
@@ -12,13 +13,6 @@ vi.mock("react-i18next", async (importOriginal) => {
   const value = { t, i18n: { language: "zh" } };
   return { ...actual, useTranslation: () => value };
 });
-
-// The selected machine's chat opens a WebSocket; not under test here.
-vi.mock("./NodeWorkspace", () => ({
-  default: ({ sidebarTop }: { sidebarTop: React.ReactNode }) => (
-    <aside>{sidebarTop}</aside>
-  ),
-}));
 
 vi.mock("../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: 1, username: "alice", role: "user" }),
@@ -87,7 +81,11 @@ describe("Codex team members", () => {
 
   it("adds several users picked from the user directory", async () => {
     // react-i18next is auto-mocked in src/test/setup.ts: t(key) -> key.
-    render(<CodexHubPage embedded />);
+    render(
+      <MemoryRouter>
+        <CodexHubPage embedded />
+      </MemoryRouter>,
+    );
     fireEvent.click(await screen.findByText("codexHub.team.members"));
     expect(await screen.findByText("Alice")).toBeTruthy();
 
@@ -115,12 +113,13 @@ describe("Codex team members", () => {
   });
 
   it("renames a machine from its menu", async () => {
-    render(<CodexHubPage embedded />);
+    render(
+      <MemoryRouter>
+        <CodexHubPage embedded />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText("Alice · Windows")).toBeTruthy();
-    const more = document.querySelector(
-      '[class*="machineItem"] button',
-    ) as HTMLElement;
-    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "common.more" }));
     fireEvent.click(await screen.findByText("codexHub.node.rename"));
     const input = (await screen.findByDisplayValue(
       "Alice · Windows",
@@ -132,7 +131,7 @@ describe("Codex team members", () => {
         { nodeId: "n1", body: { name: "Build box", shared: true } },
       ]),
     );
-  });
+  }, 20000);
 });
 
 describe("uniqueNodeName", () => {

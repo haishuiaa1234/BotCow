@@ -71,6 +71,7 @@ import {
   messageText,
 } from "../../utils/imMessages";
 import { message as toast } from "@/utils/antdMessage";
+import { codexChatPath } from "../Codex/codexChat";
 import styles from "./index.module.less";
 
 // Pulls in the Codex thread renderer; load it only when opened.
@@ -1011,9 +1012,7 @@ function botMetadata(msg: MessageItem): {
     const execution =
       kind === "codex" &&
       [team, node, thread].every((value) => typeof value === "string" && value)
-        ? publicUrl(
-            `/workbench/codex?${new URLSearchParams({ team, node, thread })}`,
-          )
+        ? publicUrl(codexChatPath(node, thread))
         : undefined;
     const rawFiles: unknown[] = Array.isArray(data?.group_artifacts)
       ? data.group_artifacts

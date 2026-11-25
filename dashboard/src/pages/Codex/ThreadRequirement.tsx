@@ -39,8 +39,6 @@ const FLOW: CodexRequirementStatus[] = [
 ];
 
 interface Props {
-  /** Team of the machine; lets the requirement link back to this conversation. */
-  teamId?: string;
   nodeId: string;
   threadId: string;
   canOperate: boolean;
@@ -61,7 +59,6 @@ interface Props {
  * Sits after the composer's model picker.
  */
 export default function ThreadRequirement({
-  teamId,
   nodeId,
   threadId,
   canOperate,
@@ -149,7 +146,6 @@ export default function ThreadRequirement({
       <RequirementSubmitModal
         open={mode !== null}
         requirement={mode === "update" ? req : null}
-        teamId={teamId}
         nodeId={nodeId}
         threadId={threadId}
         defaultTitle={defaultTitle}

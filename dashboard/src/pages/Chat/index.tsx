@@ -101,6 +101,9 @@ import DiscussionButton from "../Messages/DiscussionButton";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ChatPane from "../Messages/ChatPane";
 import { imView, useImView } from "../Messages/dockStore";
+import ImLinkOpener from "../Messages/ImLinkOpener";
+import CodexConversations from "../Codex/CodexConversations";
+import { useCodexChat } from "../Codex/codexChat";
 import { AnswerQuestions } from "../Messages/AnswerQuestions";
 import { imStore, useImEnabled, useImSnapshot } from "../../context/imStore";
 import SessionShareMark from "./components/SessionShareMark";
@@ -216,6 +219,7 @@ function ChatPageInner() {
   } = useAgent();
   const resolvedAgentId = routeAgentId || activeAgentId;
   const imConversation = useImView();
+  const codexSelection = useCodexChat().selection;
   const imSelfID = useImSnapshot().selfID;
   const imEnabled = useImEnabled();
   // Colleague messages: connect up front so unread counts show in the nav.
@@ -224,8 +228,8 @@ function ChatPageInner() {
   }, [imEnabled, user]);
   // Phones: the nav is a drawer; close it once a colleague chat is picked.
   useEffect(() => {
-    if (imConversation && isMobile) setSidebarOpen(false);
-  }, [imConversation, isMobile, setSidebarOpen]);
+    if ((imConversation || codexSelection) && isMobile) setSidebarOpen(false);
+  }, [imConversation, codexSelection, isMobile, setSidebarOpen]);
   // Opening an expert conversation gives the main area back to it.
   useEffect(() => {
     imView.show(null);
@@ -1499,8 +1503,10 @@ function ChatPageInner() {
             dockOpen && dockMode === "bottom" && styles.chatPageWithBottomDock,
           )}
         >
-          {/* A colleague chat picked in the 同事 tab takes the main area;
-              the expert conversation stays mounted underneath. */}
+          {imEnabled && <ImLinkOpener />}
+          {/* A colleague chat (opened from a link) or a Codex machine picked
+              in the Claude & Codex tab takes the main area; the expert
+              conversation stays mounted underneath. */}
           {imConversation && imSelfID ? (
             <div className={styles.chatMain}>
               {isMobile && (
@@ -1516,6 +1522,21 @@ function ChatPageInner() {
               )}
               <ChatPane conversation={imConversation} selfID={imSelfID} />
             </div>
+          ) : codexSelection ? (
+            <div className={styles.chatMain}>
+              {isMobile && (
+                <div className={styles.mobileToolbar}>
+                  <button
+                    className={styles.menuBtn}
+                    onClick={() => setSidebarOpen(true)}
+                    aria-label={t("chat.navScopeCodex")}
+                  >
+                    <PanelLeftOpen size={18} strokeWidth={1.8} />
+                  </button>
+                </div>
+              )}
+              <CodexConversations />
+            </div>
           ) : null}
           {/* Main chat area */}
           <div
@@ -1523,7 +1544,9 @@ function ChatPageInner() {
               styles.chatMain,
               turnRailVisible && styles.chatMainWithTurnRail,
             )}
-            style={imConversation ? { display: "none" } : undefined}
+            style={
+              imConversation || codexSelection ? { display: "none" } : undefined
+            }
           >
             {/* Mobile toolbar — session list + optional title + agent profile */}
             {isMobile && (
@@ -2082,7 +2105,7 @@ function ChatPageInner() {
             />
           </div>
 
-          {!imConversation && <DiscussionDock kind="chat" />}
+          {!imConversation && !codexSelection && <DiscussionDock kind="chat" />}
 
           <ChatDockPanels
             isMobile={isMobile}

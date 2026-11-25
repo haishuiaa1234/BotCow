@@ -2077,7 +2077,6 @@ export default function NodeWorkspace({
           threadId ? (
             <>
               <ThreadRequirement
-                teamId={node.team_id}
                 nodeId={node.node_id}
                 threadId={threadId}
                 canOperate={userCan(user, "codex_requirement")}

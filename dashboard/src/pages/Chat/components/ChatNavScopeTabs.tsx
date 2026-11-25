@@ -1,8 +1,8 @@
-import { Badge } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import cx from "classnames";
-import { useImEnabled, useImSnapshot } from "../../../context/imStore";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import { userCan } from "../../../utils/permissions";
 import { CHAT_NAV_SCOPES, type ChatNavScope } from "../utils/chatNavScope";
 import styles from "../index.module.less";
 
@@ -10,6 +10,12 @@ const NAV_SCOPE_LABELS: Record<
   ChatNavScope,
   { key: string; fallback: string; emptyKey: string; emptyFallback: string }
 > = {
+  codex: {
+    key: "chat.navScopeCodex",
+    fallback: "Claude & Codex",
+    emptyKey: "chat.codexEmpty",
+    emptyFallback: "还没有可查看的机器",
+  },
   experts: {
     key: "chat.navScopeExperts",
     fallback: "专家",
@@ -27,12 +33,6 @@ const NAV_SCOPE_LABELS: Record<
     fallback: "云端",
     emptyKey: "chat.navScopeEmptyCloud",
     emptyFallback: "还没有云端协同",
-  },
-  colleagues: {
-    key: "chat.navScopeColleagues",
-    fallback: "同事",
-    emptyKey: "messages.noColleagues",
-    emptyFallback: "还没有其他同事",
   },
 };
 
@@ -83,7 +83,12 @@ export function ChatNavScopeEmpty({ scope }: { scope: ChatNavScope }) {
   );
 }
 
-/** Expert / team / cloud switch under the chat nav search box. */
+/** Whether this account sees the Claude & Codex tab. */
+export function useCodexNavScope(): boolean {
+  return userCan(useCurrentUser(), "codex_hub");
+}
+
+/** Claude & Codex / expert / team / cloud switch under the chat nav search box. */
 export default function ChatNavScopeTabs({
   value,
   onChange,
@@ -92,12 +97,8 @@ export default function ChatNavScopeTabs({
   onChange: (scope: ChatNavScope) => void;
 }) {
   const { t } = useTranslation();
-  // Colleagues (workspace messaging) only once an OpenIM server is configured.
-  const imEnabled = useImEnabled();
-  const unread = useImSnapshot().unread;
-  const scopes: ChatNavScope[] = imEnabled
-    ? [...CHAT_NAV_SCOPES, "colleagues"]
-    : [...CHAT_NAV_SCOPES];
+  const codex = useCodexNavScope();
+  const scopes = CHAT_NAV_SCOPES.filter((scope) => codex || scope !== "codex");
   return (
     <div className={styles.sessionScopeTabs} role="tablist">
       {scopes.map((scope) => {
@@ -116,14 +117,6 @@ export default function ChatNavScopeTabs({
             onClick={() => onChange(scope)}
           >
             {t(meta.key, meta.fallback)}
-            {scope === "colleagues" && unread > 0 ? (
-              <Badge
-                count={unread}
-                size="small"
-                overflowCount={99}
-                style={{ marginInlineStart: 4 }}
-              />
-            ) : null}
           </button>
         );
       })}

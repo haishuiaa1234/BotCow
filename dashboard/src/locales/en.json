@@ -2353,7 +2353,10 @@
     "historyRetry": "Retry",
     "creatingSession": "Creating session…",
     "resizePopup": "Resize window",
-    "unreadMessages": "Unread messages"
+    "unreadMessages": "Unread messages",
+    "navScopeCodex": "Claude & Codex",
+    "codexEmpty": "No Codex machines you can view yet",
+    "codexAddMachine": "Add a machine in the Workbench"
   },
   "tools": {
     "unknown": "Unknown tool",
@@ -8672,6 +8675,19 @@
       "forkedFrom": "Forked from \"{{title}}\" shared by {{author}}",
       "forkedFromHint": "Codex has the shared conversation as context; it is not shown as messages here.",
       "viewOriginal": "View original"
+    },
+    "machineStatus": {
+      "summary": "{{online}} of {{total}} machines online",
+      "state": "Status",
+      "online": "Online",
+      "offline": "Offline",
+      "team": "Team",
+      "owner": "Owner",
+      "host": "Host",
+      "version": "Codex version",
+      "lastSeen": "Last seen",
+      "now": "Now",
+      "viewers": "Viewing now"
     }
   },
   "responsible": {

@@ -2353,7 +2353,10 @@
     "historyRetry": "重试",
     "creatingSession": "正在创建会话，请稍候",
     "resizePopup": "调整窗口大小",
-    "unreadMessages": "未读消息"
+    "unreadMessages": "未读消息",
+    "navScopeCodex": "Claude & Codex",
+    "codexEmpty": "还没有你可以查看的 Codex 机器",
+    "codexAddMachine": "去工作台添加机器"
   },
   "tools": {
     "unknown": "未知工具",
@@ -8672,6 +8675,19 @@
       "forkedFrom": "fork 自 {{author}} 共享的「{{title}}」",
       "forkedFromHint": "Codex 已带上共享会话的内容作为上下文，这里不会以消息形式显示。",
       "viewOriginal": "查看原对话"
+    },
+    "machineStatus": {
+      "summary": "共 {{total}} 台机器，{{online}} 台在线",
+      "state": "状态",
+      "online": "在线",
+      "offline": "离线",
+      "team": "团队",
+      "owner": "所有者",
+      "host": "主机",
+      "version": "Codex 版本",
+      "lastSeen": "最后在线",
+      "now": "现在",
+      "viewers": "正在查看"
     }
   },
   "responsible": {

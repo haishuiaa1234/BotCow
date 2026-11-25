@@ -48,9 +48,11 @@ import {
   matchesChatNavScope,
   type ChatNavScope,
 } from "../utils/chatNavScope";
-import ChatNavScopeTabs, { ChatNavScopeEmpty } from "./ChatNavScopeTabs";
-import ColleaguesPanel from "../../Messages/ColleaguesPanel";
-import { useImEnabled } from "../../../context/imStore";
+import ChatNavScopeTabs, {
+  ChatNavScopeEmpty,
+  useCodexNavScope,
+} from "./ChatNavScopeTabs";
+import CodexNavPanel from "./CodexNavPanel";
 import AgentUnreadBadge from "./AgentUnreadBadge";
 import ExpertNameLabel from "./ExpertNameLabel";
 import ExpertNavActions, { ExpertPinMark } from "./ExpertNavActions";
@@ -652,11 +654,15 @@ export default function SessionList({
   const liveWorkingIds = useSessionWorkIds();
   const [searchQuery, setSearchQuery] = useState("");
   const [showingHidden, setShowingHidden] = useState(false);
-  const imEnabled = useImEnabled();
   const [editAgent, setEditAgent] = useState<OctopAgent | null>(null);
+  const codexScope = useCodexNavScope();
   const [navScope, setNavScope] = useState<ChatNavScope>(() =>
     initialChatNavScope(
       agents.find((agent) => agent.agent_id === activeAgentId),
+      {
+        routed: /^\/chat\/[^/]+/.test(window.location.pathname),
+        codex: codexScope,
+      },
     ),
   );
   const { filterVisible, pickHidden, hide, unhide, canHide } =
@@ -892,7 +898,7 @@ export default function SessionList({
         agent={editAgent}
         onClose={() => setEditAgent(null)}
       />
-      {agents.length > 0 ? (
+      {agents.length > 0 || codexScope ? (
         <div className={styles.sessionHeaderRow}>
           <div className={styles.sessionSearchWrap} data-octop-no-drag>
             <Search
@@ -912,13 +918,13 @@ export default function SessionList({
         </div>
       ) : null}
 
-      {agents.length > 0 || imEnabled ? (
+      {agents.length > 0 || codexScope ? (
         <ChatNavScopeTabs value={navScope} onChange={setNavScope} />
       ) : null}
 
-      {navScope === "colleagues" ? (
+      {navScope === "codex" ? (
         <div className={styles.sessionItems}>
-          <ColleaguesPanel query={searchQuery} />
+          <CodexNavPanel query={searchQuery} />
         </div>
       ) : agents.length === 0 ? (
         <div className={styles.sessionEmptyAgents}>

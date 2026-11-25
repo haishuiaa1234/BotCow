@@ -324,7 +324,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
             title: "J147 小结填充",
             description: "把小结填进报告",
             acceptance_criteria: "为空时隐藏标题",
-            source_url: `${window.location.origin}/workbench/codex?node=n1&thread=t1`,
+            source_url: `${window.location.origin}/chat?codex_node=n1&codex_thread=t1`,
             images: [],
             document: null,
             report_templates: [],
@@ -390,7 +390,6 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     currentDraft = aiDraft;
     render(
       <ThreadRequirement
-        teamId="tm1"
         nodeId="n1"
         threadId="t1"
         canOperate
@@ -484,7 +483,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
             title: "AI 标题二",
             description: "我自己写的说明![截图]({{image:fig1}})",
             acceptance_criteria: "空值时隐藏![位置]({{image:fig2}})",
-            source_url: `${window.location.origin}/workbench/codex?team=tm1&node=n1&thread=t1`,
+            source_url: `${window.location.origin}/chat?codex_node=n1&codex_thread=t1`,
             images: [
               { ref: "fig1", name: "截图.png", content: "cG5n" },
               { ref: "fig2", path: "d:/shots/位置.png" },
@@ -538,7 +537,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
           title: "Platform title",
           description: "New details",
           acceptance_criteria: "Platform criteria",
-          source_url: `${window.location.origin}/workbench/codex?node=n1&thread=t1`,
+          source_url: `${window.location.origin}/chat?codex_node=n1&codex_thread=t1`,
           images: [],
           document: null,
           report_templates: [],

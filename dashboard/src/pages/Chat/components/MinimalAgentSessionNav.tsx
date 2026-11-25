@@ -41,8 +41,11 @@ import {
   type ChatNavScope,
 } from "../utils/chatNavScope";
 import AgentUnreadBadge from "./AgentUnreadBadge";
-import ChatNavScopeTabs, { ChatNavScopeEmpty } from "./ChatNavScopeTabs";
-import ColleaguesPanel from "../../Messages/ColleaguesPanel";
+import ChatNavScopeTabs, {
+  ChatNavScopeEmpty,
+  useCodexNavScope,
+} from "./ChatNavScopeTabs";
+import CodexNavPanel from "./CodexNavPanel";
 import {
   expertVisibleInNavSearch,
   matchesNavQuery,
@@ -391,9 +394,14 @@ export default function MinimalAgentSessionNav({
   const [searchQuery, setSearchQuery] = useState("");
   const [editAgent, setEditAgent] = useState<OctopAgent | null>(null);
   const [showingHidden, setShowingHidden] = useState(false);
+  const codexScope = useCodexNavScope();
   const [navScope, setNavScope] = useState<ChatNavScope>(() =>
     initialChatNavScope(
       agents.find((agent) => agent.agent_id === activeAgentId),
+      {
+        routed: /^\/chat\/[^/]+/.test(window.location.pathname),
+        codex: codexScope,
+      },
     ),
   );
   const { pinnedIds, isPinned, togglePin } = usePinnedExperts();
@@ -754,8 +762,8 @@ export default function MinimalAgentSessionNav({
         />
       </div>
       <ChatNavScopeTabs value={navScope} onChange={setNavScope} />
-      {navScope === "colleagues" ? (
-        <ColleaguesPanel query={searchQuery} />
+      {navScope === "codex" ? (
+        <CodexNavPanel query={searchQuery} />
       ) : visibleAgents.length === 0 &&
         (searching || loading || hiddenAgents.length === 0) ? (
         searching ? (
