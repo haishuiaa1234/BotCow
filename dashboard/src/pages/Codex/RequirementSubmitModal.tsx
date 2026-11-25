@@ -641,23 +641,23 @@ export default function RequirementSubmitModal({
     if (list.length < 2 && !list.some((c) => c.source === "ai")) return status;
     const short = field === "hospital_project_id";
     return (
-      <div style={{ marginBottom: 8 }}>
+      <div className={styles.requirementChoices}>
         {status}
         <Text type="warning">
           {t("codexHub.requirement.chooseCandidates", { count: list.length })}
         </Text>
         <Radio.Group
-          style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}
+          className={
+            short
+              ? styles.requirementShortChoices
+              : styles.requirementTextChoices
+          }
           value={picked[field]}
           onChange={(e) => pick(field, e.target.value as string)}
           optionType={short ? "button" : "default"}
         >
           {list.map((c, i) => (
-            <Radio
-              key={i}
-              value={c.value}
-              style={short ? undefined : { width: "100%", alignItems: "start" }}
-            >
+            <Radio key={i} value={c.value}>
               {short ? (
                 c.value
               ) : (
@@ -671,7 +671,7 @@ export default function RequirementSubmitModal({
                     })}
                   </Tag>
                   <Paragraph
-                    ellipsis={{ rows: 3, expandable: true, symbol: "…" }}
+                    ellipsis={{ rows: 2, expandable: true, symbol: "…" }}
                     style={{
                       display: "inline",
                       margin: 0,
@@ -747,6 +747,7 @@ export default function RequirementSubmitModal({
     return (
       <Form.Item
         key={slot}
+        className={styles.requirementAttachment}
         label={`${slotLabel(slot)}${t(
           "codexHub.requirement.attachments.optional",
         )}`}
@@ -770,7 +771,7 @@ export default function RequirementSubmitModal({
                   <Text
                     type="secondary"
                     ellipsis
-                    style={{ display: "block", fontSize: 12, maxWidth: 560 }}
+                    className={styles.requirementFilePath}
                   >
                     {f.path}
                   </Text>
@@ -849,7 +850,11 @@ export default function RequirementSubmitModal({
   );
 
   const textArea = (field: ImageField, rows: number, max: number) => (
-    <Form.Item label={imageLabel(field)} required>
+    <Form.Item
+      label={imageLabel(field)}
+      required
+      className={styles.requirementTextField}
+    >
       {choices(field)}
       <Form.Item noStyle name={field} rules={required}>
         <Input.TextArea
@@ -872,7 +877,9 @@ export default function RequirementSubmitModal({
   return (
     <Modal
       open={open}
-      width={760}
+      width={1160}
+      centered
+      classNames={{ body: styles.requirementModalBody }}
       title={
         requirement
           ? t("codexHub.requirement.updateTitle", {
@@ -954,7 +961,7 @@ export default function RequirementSubmitModal({
           />
         )}
         {!review && ai.title.modelRef && (
-          <Text type="secondary">
+          <Text type="secondary" className={styles.requirementAi}>
             {t("codexHub.requirement.aiModel", { model: ai.title.modelRef })}
           </Text>
         )}
@@ -989,6 +996,7 @@ export default function RequirementSubmitModal({
           {!requirement && hospitals !== null ? (
             <Form.Item
               name="hospital_id"
+              className={styles.requirementHospital}
               label={label("hospital_project_id")}
               rules={required}
               extra={
@@ -1024,7 +1032,11 @@ export default function RequirementSubmitModal({
               />
             </Form.Item>
           ) : (
-            <Form.Item label={label("hospital_project_id")} required>
+            <Form.Item
+              label={label("hospital_project_id")}
+              required
+              className={styles.requirementHospital}
+            >
               {choices("hospital_project_id")}
               <Form.Item noStyle name="hospital_project_id" rules={required}>
                 <Input
@@ -1043,18 +1055,23 @@ export default function RequirementSubmitModal({
               )}
             </Form.Item>
           )}
-          <Form.Item label={label("title")} required>
+          <Form.Item
+            label={label("title")}
+            required
+            className={styles.requirementTitle}
+          >
             {choices("title")}
             <Form.Item noStyle name="title" rules={required}>
               <Input maxLength={200} />
             </Form.Item>
           </Form.Item>
-          {textArea("description", 6, 10000)}
+          {textArea("description", 4, 10000)}
           {textArea("acceptance_criteria", 4, 5000)}
           {!!editing?.existing_attachments.length && (
             <Form.Item
               label={t("codexHub.requirement.existingAttachments")}
               extra={t("codexHub.requirement.keepAttachmentsHint")}
+              className={styles.requirementFullRow}
             >
               {editing.existing_attachments.map((name, index) => (
                 <Tag key={index}>{name}</Tag>
@@ -1062,12 +1079,11 @@ export default function RequirementSubmitModal({
             </Form.Item>
           )}
           {SLOTS.map(({ slot }) => attachmentField(slot))}
-          <Form.Item
-            label={t("codexHub.requirement.source")}
-            extra={t("codexHub.requirement.sourceHint")}
-          >
+          <div className={styles.requirementSource}>
+            <Text strong>{t("codexHub.requirement.source")}</Text>
             {sourceLink}
-          </Form.Item>
+            <Text type="secondary">{t("codexHub.requirement.sourceHint")}</Text>
+          </div>
         </Form>
         {review && (
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -1080,10 +1096,15 @@ export default function RequirementSubmitModal({
                   : "codexHub.requirement.confirmHint",
               )}
             />
-            <Descriptions column={1} size="small" bordered>
+            <Descriptions
+              column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }}
+              size="small"
+              bordered
+            >
               {!!editing?.existing_attachments.length && (
                 <Descriptions.Item
                   label={t("codexHub.requirement.existingAttachments")}
+                  span="filled"
                 >
                   {editing.existing_attachments.map((name, index) => (
                     <Tag key={index}>{name}</Tag>
@@ -1096,7 +1117,7 @@ export default function RequirementSubmitModal({
               {FIELDS.map((field) => (
                 <Descriptions.Item key={field} label={label(field)}>
                   {review[field] ? (
-                    <Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+                    <Paragraph className={styles.requirementReviewText}>
                       {field === "hospital_project_id" && review.hospitalName
                         ? `${review.hospitalName} · ${review[field]}`
                         : review[field]}
@@ -1134,7 +1155,10 @@ export default function RequirementSubmitModal({
                   )}
                 </Descriptions.Item>
               ))}
-              <Descriptions.Item label={t("codexHub.requirement.source")}>
+              <Descriptions.Item
+                label={t("codexHub.requirement.source")}
+                span="filled"
+              >
                 {sourceLink}
               </Descriptions.Item>
             </Descriptions>

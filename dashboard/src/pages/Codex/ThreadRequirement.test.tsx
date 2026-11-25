@@ -275,10 +275,15 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     // Draft text prefills, but the platform hospital must be selected.
     expect(await screen.findByDisplayValue("J147 小结填充")).toBeTruthy();
     expect(screen.getByDisplayValue("把小结填进报告")).toBeTruthy();
+    await waitFor(() =>
+      expect(button("codexHub.requirement.next")).toBeEnabled(),
+    );
     fireEvent.click(button("codexHub.requirement.next"));
     expect(
-      await screen.findByText("codexHub.requirement.required"),
-    ).toBeTruthy();
+      await screen.findAllByText("codexHub.requirement.required", undefined, {
+        timeout: 4_000,
+      }),
+    ).not.toHaveLength(0);
     const hospitalInput = screen.getByRole("combobox");
     fireEvent.mouseDown(hospitalInput);
     fireEvent.change(hospitalInput, { target: { value: "医院" } });
