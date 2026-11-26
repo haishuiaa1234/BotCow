@@ -2357,6 +2357,8 @@
     "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
+    "botOwner": "负责人：{{name}}",
+    "botOwnerUnset": "未设置",
     "claudeBotEmpty": "Claude Bot 暂未接入",
     "codexEmpty": "还没有你可以查看的 Codex 机器",
     "codexAddMachine": "去工作台添加机器"

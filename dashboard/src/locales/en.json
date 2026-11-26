@@ -2357,6 +2357,8 @@
     "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
+    "botOwner": "Owner: {{name}}",
+    "botOwnerUnset": "Not set",
     "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
     "codexAddMachine": "Add a machine in the Workbench"

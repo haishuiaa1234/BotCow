@@ -6,11 +6,21 @@ import { codexChat } from "../../Codex/codexChat";
 import { discussionDock } from "../../Messages/dockStore";
 import CodexNavPanel from "./CodexNavPanel";
 
-const api = vi.hoisted(() => ({ listTeams: vi.fn(), listNodes: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listTeams: vi.fn(),
+  listNodes: vi.fn(),
+  getResponsible: vi.fn(),
+}));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name ? `${key}:${options.name}` : key,
+  }),
 }));
 vi.mock("../../../api/modules/codexHub", () => ({ codexHubApi: api }));
+vi.mock("../../../api/modules/taskCenter", () => ({
+  responsibleApi: { get: api.getResponsible },
+}));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -41,6 +51,10 @@ describe("CodexNavPanel", () => {
       { ...node, node_id: "n2", name: "Second machine", online: true },
       { ...node, node_id: "n3", name: "Hidden machine", access: "none" },
     ]);
+    api.getResponsible.mockReset();
+    api.getResponsible
+      .mockResolvedValueOnce({ user_id: 2, name: "Bob", assigned: true })
+      .mockResolvedValueOnce({ user_id: 1, name: "Alice", assigned: false });
   });
 
   it("opens the first online machine and switches machines", async () => {
@@ -96,5 +110,30 @@ describe("CodexNavPanel", () => {
         thread: { id: "t1", name: null, cwd: null, existing: true },
       }),
     );
+  });
+
+  it("lists both bot types with their owners without a bot switcher", async () => {
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: /First machine.*chat.botCodex.*chat.botOwner:Bob/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /Second machine.*chat.botCodex.*chat.botOwner:Alice/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("chat.botClaude")).toBeInTheDocument();
+    expect(
+      screen.getByText(/chat.botOwner:chat.botOwnerUnset.*chat.claudeBotEmpty/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(api.getResponsible).not.toHaveBeenCalledWith("codex", "n3");
   });
 });

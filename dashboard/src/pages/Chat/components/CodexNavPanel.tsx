@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { Button, Segmented, Typography } from "antd";
-import { Share2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import cx from "classnames";
+import { responsibleApi } from "../../../api/modules/taskCenter";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NODE_PARAM,
@@ -21,9 +20,8 @@ function matches(text: string | null, query: string): boolean {
 }
 
 /**
- * The Bot tab of the 对话 page. Codex Bot lists the Codex mirror machines
- * this account may view; picking one shows its projects, sessions, chat and
- * task progress in the page's main area. Claude Bot is not connected yet.
+ * The Bot tab of the 对话 page. Codex and Claude are listed together; picking
+ * a Codex machine shows its projects, sessions, chat and task progress.
  */
 export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { t } = useTranslation();
@@ -32,8 +30,9 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { teams, nodes, loading } = useAllCodexNodes();
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
-  const [bot, setBot] = useState<"codex" | "claude">("codex");
-
+  const [responsibleByNode, setResponsibleByNode] = useState<
+    Record<string, string>
+  >({});
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
   }, [teams, nodes]);
@@ -60,7 +59,29 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
     setParams(next, { replace: true });
   }, [linkedNode, linkedThread, params, setParams]);
 
-  const usable = nodes.filter((n) => n.access !== "none");
+  const usable = useMemo(
+    () => nodes.filter((n) => n.access !== "none"),
+    [nodes],
+  );
+  useEffect(() => {
+    if (usable.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      usable.map(async (node) => {
+        try {
+          const responsible = await responsibleApi.get("codex", node.node_id);
+          return [node.node_id, responsible.name] as const;
+        } catch {
+          return [node.node_id, ""] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) setResponsibleByNode(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [usable]);
   // Open a machine right away, like the workbench used to.
   useEffect(() => {
     if (autoPicked.current || selection || usable.length === 0) return;
@@ -74,59 +95,23 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
         (n) =>
           matches(n.name, query) ||
           matches(n.hostname, query) ||
-          matches(n.owner_username, query),
+          matches(n.owner_username, query) ||
+          matches(responsibleByNode[n.node_id] ?? null, query),
       )
     : usable;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
 
-  const botSwitch = (
-    <Segmented<"codex" | "claude">
-      block
-      size="small"
-      className={codexStyles.chatNavBots}
-      value={bot}
-      onChange={(next) => {
-        setBot(next);
-        if (next === "claude") codexChat.select(null);
-      }}
-      options={[
-        { value: "codex", label: t("chat.botCodex") },
-        { value: "claude", label: t("chat.botClaude") },
-      ]}
-    />
-  );
-
-  if (bot === "claude") {
-    return (
-      <div className={codexStyles.chatNav}>
-        {botSwitch}
-        <div className={styles.sessionEmptyAgents}>
-          <Typography.Text type="secondary">
-            {t("chat.claudeBotEmpty")}
-          </Typography.Text>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={codexStyles.chatNav}>
-      {botSwitch}
-      <button
-        type="button"
-        className={cx(
-          codexStyles.chatNavShared,
-          selection?.kind === "shared" && codexStyles.machineActive,
-        )}
-        onClick={() => codexChat.select({ kind: "shared" })}
-      >
-        <Share2 size={14} />
-        <span>{t("codexHub.view.shared")}</span>
-      </button>
       {usable.length > 0 && (
         <MachineSwitcher
           nodes={listed}
           nodeId={nodeId}
+          botMeta={(node) =>
+            `${t("chat.botCodex")} · ${t("chat.botOwner", {
+              name: responsibleByNode[node.node_id] || "-",
+            })}`
+          }
           onSelect={(next) => {
             if (discussionDock.get()?.target.kind === "codex")
               discussionDock.close();
@@ -148,6 +133,13 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           </Button>
         </div>
       )}
+      <div className={codexStyles.chatBotPlaceholder}>
+        <Typography.Text strong>{t("chat.botClaude")}</Typography.Text>
+        <Typography.Text type="secondary" className={codexStyles.machineMeta}>
+          {t("chat.botOwner", { name: t("chat.botOwnerUnset") })} ·{" "}
+          {t("chat.claudeBotEmpty")}
+        </Typography.Text>
+      </div>
     </div>
   );
 }

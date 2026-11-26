@@ -36,6 +36,7 @@ export function ShareBadge({ shared }: { shared: boolean }) {
 export default function MachineSwitcher({
   nodes,
   nodeId,
+  botMeta,
   onSelect,
   menuFor,
   canConnect,
@@ -44,6 +45,7 @@ export default function MachineSwitcher({
 }: {
   nodes: CodexNode[];
   nodeId: string | null;
+  botMeta?: (node: CodexNode) => string;
   onSelect: (nodeId: string) => void;
   menuFor: (node: CodexNode) => MenuProps | null;
   canConnect: boolean;
@@ -112,9 +114,16 @@ export default function MachineSwitcher({
                   </Text>
                   <ShareBadge shared={n.shared} />
                 </span>
-                <Text type="secondary" ellipsis className={styles.machineMeta}>
-                  {n.owner_username}
-                  {n.hostname ? ` · ${n.hostname}` : ""}
+                <Text
+                  type="secondary"
+                  ellipsis={{ tooltip: botMeta?.(n) }}
+                  className={styles.machineMeta}
+                >
+                  {botMeta
+                    ? botMeta(n)
+                    : [n.owner_username, n.hostname]
+                        .filter(Boolean)
+                        .join(" · ")}
                 </Text>
               </div>
               {n.viewers.length > 0 && (
