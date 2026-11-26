@@ -312,6 +312,7 @@ class GroupBotService:
                 "name": row.name,
                 "kind": agent_kind(row),
                 "im_user_id": bot_user_id("agent", row.agent_id),
+                **self._responsible_candidate("agent", row.agent_id, row.user_id, user.id),
             }
             for row in rows
             if agent_kind(row) == "expert" or row.user_id == user.id
@@ -330,9 +331,29 @@ class GroupBotService:
                         "name": node["name"],
                         "online": self._relay.is_online(node["node_id"]),
                         "im_user_id": bot_user_id("codex", node["node_id"]),
+                        **self._responsible_candidate(
+                            "codex", node["node_id"], node["owner_user_id"], user.id
+                        ),
                     }
                 )
         return {"agents": agents, "codex": nodes}
+
+    def _responsible_candidate(
+        self, kind: str, target_id: str, fallback_user_id: int | None, user_id: int
+    ) -> dict[str, Any]:
+        responsible_id = (
+            self._services.repos.responsible_repo.get(kind, target_id) or fallback_user_id
+        )
+        responsible = (
+            self._services.user_repo.get(responsible_id) if responsible_id is not None else None
+        )
+        return {
+            "responsible_user_id": responsible_id,
+            "responsible_name": (
+                (responsible.display_name or responsible.username) if responsible else None
+            ),
+            "mine": responsible_id == user_id,
+        }
 
     async def candidates(
         self, user: User, *, collaboration: bool = False

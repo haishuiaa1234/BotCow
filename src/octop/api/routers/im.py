@@ -517,6 +517,9 @@ class BotAgentOut(BaseModel):
     name: str
     kind: Literal["expert", "team"]
     im_user_id: str = Field(description="OpenIM user id the expert or team chats as")
+    responsible_user_id: int | None = None
+    responsible_name: str | None = None
+    mine: bool = False
 
 
 class BotNodeOut(BaseModel):
@@ -524,6 +527,9 @@ class BotNodeOut(BaseModel):
     name: str
     online: bool
     im_user_id: str = Field(description="OpenIM user id the machine chats as")
+    responsible_user_id: int | None = None
+    responsible_name: str | None = None
+    mine: bool = False
 
 
 class BotCandidatesOut(BaseModel):
