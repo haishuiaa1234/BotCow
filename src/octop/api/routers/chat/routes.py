@@ -233,9 +233,13 @@ async def resume_hitl(
     server: Any = Depends(get_server),
 ) -> StreamingResponse:
     """Resume a paused human-in-the-loop tool approval and stream subsequent chunks."""
-    from octop.api.routers.chat.history import _require_thread  # noqa: PLC0415
+    from octop.api.routers.chat.history import (  # noqa: PLC0415
+        _require_chat_thread,
+        _require_thread,
+    )
 
     thread_row = _require_thread(server, agent_id, body.thread_id, user, None)
+    _require_chat_thread(server, thread_row, user.id)
     processor = server.app_runtime.gateway.processor
     hitl_coordinator = processor.hitl_coordinator
     requested_id = (body.pending_id or "").strip()

@@ -1,0 +1,293 @@
+"""Session-level sharing and access-request HTTP APIs."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, Field
+
+from octop.api.deps import current_user, get_server
+from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.session_sharing import SessionRef, SessionSharingService, ShareSubject
+
+router = APIRouter()
+
+
+class SubjectBody(BaseModel):
+    type: Literal["user", "agent", "codex_node", "claude_node"]
+    id: str = Field(min_length=1, max_length=200)
+
+
+class GrantBody(BaseModel):
+    subjects: list[SubjectBody] = Field(min_length=1, max_length=100)
+    permission: Literal["read", "chat"] = "chat"
+
+
+class RequestBody(BaseModel):
+    session_kind: Literal["agent", "codex", "claude"]
+    session_id: str = Field(min_length=1, max_length=200)
+    resource_id: str = Field(default="", max_length=200)
+    subject_type: Literal["user", "agent", "codex_node", "claude_node"]
+    subject_id: str = Field(min_length=1, max_length=200)
+    permission: Literal["read", "chat"] = "chat"
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class ApproveBody(BaseModel):
+    permission: Literal["read", "chat"] | None = None
+
+
+def _service(server: Any) -> SessionSharingService:
+    return SessionSharingService(server.services.session_share_repo)
+
+
+def _ref(
+    kind: Literal["agent", "codex", "claude"],
+    session_id: str,
+    resource_id: str = "",
+) -> SessionRef:
+    return SessionRef(kind=kind, session_id=session_id, resource_id=resource_id)
+
+
+def _subject_payload(server: Any, subject_type: str, subject_id: str) -> dict[str, Any]:
+    label = subject_id
+    online: bool | None = None
+    owner_username: str | None = None
+    if subject_type == "user":
+        row = server.services.user_repo.get(int(subject_id)) if subject_id.isdigit() else None
+        if row is not None:
+            label = row.display_name or row.username
+    elif subject_type == "agent":
+        row = server.services.agent_repo.get(subject_id)
+        if row is not None:
+            label = row.name
+            checker = getattr(server.app_runtime.agent_registry, "is_agent_active", None)
+            online = bool(checker(subject_id)) if callable(checker) else None
+    elif subject_type in {"codex_node", "claude_node"}:
+        row = server.services.codex_hub_repo.get_node(subject_id)
+        if row is not None:
+            label = row.name
+            owner = server.services.user_repo.get(row.owner_user_id)
+            owner_username = owner.username if owner else None
+            relay = getattr(server, "codex_relay", None)
+            checker = getattr(relay, "is_online", None)
+            online = bool(checker(subject_id)) if callable(checker) else None
+    out: dict[str, Any] = {"type": subject_type, "id": subject_id, "label": label}
+    if online is not None:
+        out["online"] = online
+    if owner_username is not None:
+        out["owner_username"] = owner_username
+    return out
+
+
+def _share_payload(server: Any, row: Any) -> dict[str, Any]:
+    return {
+        "share_id": row.share_id,
+        "subject": _subject_payload(server, row.subject_type, row.subject_id),
+        "permission": row.permission,
+        "status": row.status,
+        "requested_by": row.requested_by,
+        "reviewed_by": row.reviewed_by,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _request_payload(server: Any, row: Any) -> dict[str, Any]:
+    return {
+        "request_id": row.request_id,
+        "share_id": row.share_id,
+        "session_kind": row.session_kind,
+        "resource_id": row.resource_id,
+        "session_id": row.session_id,
+        "owner_user_id": row.owner_user_id,
+        "requester_user_id": row.requester_user_id,
+        "subject": _subject_payload(server, row.subject_type, row.subject_id),
+        "requested_permission": row.requested_permission,
+        "status": row.status,
+        "reason": row.reason,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _state(server: Any, user: Any, ref: SessionRef, *, owner_user_id: int) -> dict[str, Any]:
+    svc = _service(server)
+    access = svc.access(ref, user_id=user.id, owner_user_id=owner_user_id)
+    rows = svc.list_shares(ref, include_inactive=True) if user.id == owner_user_id else (
+        [access.share] if access.share is not None else []
+    )
+    return {
+        "session_kind": ref.kind,
+        "resource_id": ref.resource_id,
+        "session_id": ref.session_id,
+        "permission": access.level if access.level in {"owner", "read", "chat"} else None,
+        "status": "active" if access.can_view else ("revoked" if access.level == "revoked" else "private"),
+        "can_request_again": access.level in {"none", "revoked"},
+        "shares": [_share_payload(server, row) for row in rows],
+    }
+
+
+def _validate_subject(server: Any, subject: ShareSubject) -> None:
+    if subject.type == "user":
+        if not subject.id.isdigit() or server.services.user_repo.get(int(subject.id)) is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "sharing subject not found")
+        return
+    if subject.type == "agent":
+        if server.services.agent_repo.get(subject.id) is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "sharing subject not found")
+        return
+    if server.services.codex_hub_repo.get_node(subject.id) is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "sharing subject not found")
+
+
+def _owner_for_ref(server: Any, ref: SessionRef) -> int:
+    if ref.kind == "agent":
+        row = server.services.thread_repo.get(ref.session_id)
+        if row is None or (ref.resource_id and row.agent_id != ref.resource_id):
+            raise OctopError(ErrorCode.NOT_FOUND, "session not found")
+        return int(row.user_id)
+    if not ref.resource_id:
+        raise OctopError(ErrorCode.NOT_FOUND, "session resource not found")
+    row = server.services.codex_hub_repo.get_node(ref.resource_id)
+    if row is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "session resource not found")
+    return int(row.owner_user_id)
+
+
+@router.get("/session-share/subjects", summary="List session sharing subjects")
+async def list_subjects(
+    user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in server.services.user_repo.list():
+        out.append(_subject_payload(server, "user", str(row.id)))
+    for row in server.services.agent_repo.list_all(include_disabled=False):
+        out.append(_subject_payload(server, "agent", row.agent_id))
+    seen: set[str] = set()
+    for team in server.services.codex_hub_repo.list_teams_for_user(user.id):
+        for row in server.services.codex_hub_repo.list_nodes(team.team_id):
+            subject_type = (
+                "claude_node"
+                if str(getattr(row, "platform", "")).lower() == "claude"
+                else "codex_node"
+            )
+            if row.node_id in seen:
+                continue
+            seen.add(row.node_id)
+            out.append(_subject_payload(server, subject_type, row.node_id))
+    return out
+
+
+@router.get("/session-share/requests", summary="List session sharing requests")
+async def list_requests(
+    scope: Literal["owner", "mine"] = Query(default="owner"),
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[dict[str, Any]]:
+    svc = _service(server)
+    rows = (
+        svc.list_requests_for_user(user.id)
+        if scope == "mine"
+        else svc.list_requests_for_owner(user.id)
+    )
+    return [_request_payload(server, row) for row in rows]
+
+
+@router.get("/session-share/{session_kind}/{session_id}", summary="Get session sharing state")
+async def get_state(
+    session_kind: Literal["agent", "codex", "claude"],
+    session_id: str,
+    resource_id: str = "",
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    ref = _ref(session_kind, session_id, resource_id)
+    return _state(server, user, ref, owner_user_id=_owner_for_ref(server, ref))
+
+
+@router.post("/session-share/{session_kind}/{session_id}/grants", summary="Grant session access")
+async def grant(
+    session_kind: Literal["agent", "codex", "claude"],
+    session_id: str,
+    body: GrantBody,
+    resource_id: str = "",
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    ref = _ref(session_kind, session_id, resource_id)
+    owner = _owner_for_ref(server, ref)
+    if owner != user.id and not user.is_admin:
+        raise OctopError(ErrorCode.FORBIDDEN, "session not owned by user")
+    svc = _service(server)
+    for subject in body.subjects:
+        svc.share(ref, owner_user_id=owner, subject=ShareSubject(subject.type, subject.id), permission=body.permission, actor_user_id=user.id)
+    return _state(server, user, ref, owner_user_id=owner)
+
+
+@router.post("/session-share/{session_kind}/{session_id}/close", summary="Close session sharing")
+async def close(
+    session_kind: Literal["agent", "codex", "claude"],
+    session_id: str,
+    resource_id: str = "",
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    ref = _ref(session_kind, session_id, resource_id)
+    owner = _owner_for_ref(server, ref)
+    if owner != user.id and not user.is_admin:
+        raise OctopError(ErrorCode.FORBIDDEN, "session not owned by user")
+    _service(server).close(ref, owner_user_id=owner)
+    return _state(server, user, ref, owner_user_id=owner)
+
+
+@router.delete("/session-share/{share_id}", status_code=204, summary="Revoke session access")
+async def revoke(
+    share_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> Response:
+    row = server.services.session_share_repo.get_by_id(share_id)
+    if row is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "share not found")
+    if row.owner_user_id != user.id and not user.is_admin:
+        raise OctopError(ErrorCode.FORBIDDEN, "share not owned by user")
+    _service(server).revoke(share_id, owner_user_id=row.owner_user_id)
+    return Response(status_code=204)
+
+
+@router.post("/session-share/requests", summary="Request session access")
+async def request_share(
+    body: RequestBody, user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> dict[str, Any]:
+    ref = _ref(body.session_kind, body.session_id, body.resource_id)
+    owner = _owner_for_ref(server, ref)
+    subject = ShareSubject(body.subject_type, body.subject_id)
+    _validate_subject(server, subject)
+    row = _service(server).request(
+        ref,
+        owner_user_id=owner,
+        requester_user_id=user.id,
+        subject=subject,
+        permission=body.permission,
+        reason=body.reason,
+    )
+    return _request_payload(server, row)
+
+
+@router.post("/session-share/requests/{request_id}/approve", summary="Approve session access request")
+async def approve_request(
+    request_id: str,
+    body: ApproveBody,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    share, request = _service(server).approve(request_id, owner_user_id=user.id, permission=body.permission)
+    return {"share": _share_payload(server, share), "request": _request_payload(server, request)}
+
+
+@router.post("/session-share/requests/{request_id}/reject", summary="Reject session access request")
+async def reject_request(
+    request_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> dict[str, Any]:
+    row = _service(server).reject(request_id, owner_user_id=user.id)
+    return _request_payload(server, row)

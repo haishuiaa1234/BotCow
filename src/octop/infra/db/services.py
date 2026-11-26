@@ -37,6 +37,7 @@ from octop.infra.db.repos.published_tools import PublishedToolRepo
 from octop.infra.db.repos.resource_group_grants import ResourceGroupGrantRepo
 from octop.infra.db.repos.responsible import ResponsibleRepo
 from octop.infra.db.repos.secrets import SecretRepo
+from octop.infra.db.repos.session_shares import SessionShareRepo
 from octop.infra.db.repos.sessions import SessionRepo
 from octop.infra.db.repos.settings import SettingsRepo
 from octop.infra.db.repos.skill_packages import SkillPackageRepo
@@ -74,6 +75,7 @@ class RepoBundle:
     session_repo: SessionRepo
     thread_repo: ThreadRepo
     thread_message_repo: ThreadMessageRepo
+    session_share_repo: SessionShareRepo
     trajectory_event_repo: TrajectoryEventRepo
     secret_repo: SecretRepo
     audit_repo: AuditRepo
@@ -123,6 +125,7 @@ class RepoBundle:
             session_repo=SessionRepo(db),
             thread_repo=ThreadRepo(db),
             thread_message_repo=ThreadMessageRepo(db),
+            session_share_repo=SessionShareRepo(db),
             trajectory_event_repo=TrajectoryEventRepo(db),
             secret_repo=secret_repo,
             audit_repo=AuditRepo(db),
@@ -219,6 +222,10 @@ class SharedServices:
     @property
     def thread_message_repo(self) -> ThreadMessageRepo:
         return self.repos.thread_message_repo
+
+    @property
+    def session_share_repo(self) -> SessionShareRepo:
+        return self.repos.session_share_repo
 
     @property
     def trajectory_event_repo(self) -> TrajectoryEventRepo:

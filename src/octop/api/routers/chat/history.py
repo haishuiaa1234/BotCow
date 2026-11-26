@@ -26,10 +26,12 @@ from octop.infra.agents.threads.artifact import thread_artifacts_payload
 from octop.infra.agents.threads.context_breakdown import SEGMENT_KEYS, compute_context_breakdown
 from octop.infra.agents.threads.fork import fork_dashboard_thread
 from octop.infra.agents.workspace.dir import agent_facing_workspace_dir_from_config
+from octop.infra.db.repos.session_shares import SessionShareRepo
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.hitl.coordinator import pending_hitl_payload
 from octop.infra.gateway.threads import ThreadRegistry, thread_row_has_messages, thread_visible_to
 from octop.infra.history.trajectory.service import TrajectoryService
+from octop.infra.session_sharing import SessionRef, SessionSharingService
 from octop.infra.utils.locale import resolve_request_locale
 
 router = APIRouter()
@@ -43,6 +45,34 @@ def _agent_is_busy(server: Any, agent_id: str) -> bool:
 
 def _hitl_policy_payload(row: Any) -> dict[str, Any]:
     return parse_hitl_session_policy(getattr(row, "hitl_policy", None)).to_dict()
+
+
+def _session_access(server: Any, row: Any, user_id: int) -> Any:
+    """Return the centralized session ACL decision for an Agent thread."""
+    return SessionSharingService(server.services.session_share_repo).access(
+        SessionRef("agent", row.thread_id, row.agent_id),
+        user_id=user_id,
+        owner_user_id=row.user_id,
+        legacy_contributed=bool(getattr(row, "contributed", False)),
+    )
+
+
+def _require_chat_thread(server: Any, row: Any, user_id: int) -> None:
+    # Keep older unit/in-process callers that provide a lightweight server
+    # double on the legacy path; production services always expose the repo.
+    if not isinstance(getattr(getattr(server, "services", None), "session_share_repo", None), SessionShareRepo):
+        return
+    access = _session_access(server, row, user_id)
+    # ``_require_thread`` performs the visibility check before this helper.
+    # A ``none`` result here is therefore an old/mock caller that already
+    # passed its own visibility gate; only explicit read-only/revoked grants
+    # need a second write-capability check.
+    if access.share is None:
+        return
+    if not access.can_chat:
+        if access.level == "revoked":
+            raise OctopError(ErrorCode.FORBIDDEN, "SHARE_REVOKED")
+        raise OctopError(ErrorCode.FORBIDDEN, "READ_ONLY")
 
 
 def _message_author_profile(server: Any, user_id: int) -> dict[str, Any] | None:
@@ -163,7 +193,11 @@ def _require_thread(
         if row.user_id != effective_uid:
             raise OctopError(ErrorCode.FORBIDDEN, "thread not owned by user")
     elif not thread_visible_to(row, effective_uid):
-        raise OctopError(ErrorCode.FORBIDDEN, "thread not owned by user")
+        access = _session_access(server, row, effective_uid)
+        if not access.can_view:
+            if access.level == "revoked":
+                raise OctopError(ErrorCode.FORBIDDEN, "SHARE_REVOKED")
+            raise OctopError(ErrorCode.FORBIDDEN, "thread not owned by user")
     return row
 
 
@@ -183,9 +217,20 @@ async def list_threads(
     require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     thread_registry = server.app_runtime.gateway.thread_registry
     effective_uid = as_user if as_user is not None else user.id
-    rows = thread_registry.list_visible_threads(
-        agent_id=agent_id, user_id=effective_uid, limit=limit
-    )
+    rows = thread_registry.list_visible_threads(agent_id=agent_id, user_id=effective_uid, limit=limit)
+    # ``contributed`` is the legacy all-users flag. Merge explicit user grants
+    # without exposing threads granted to another Agent/Codex subject.
+    own_ids = {r.thread_id for r in rows}
+    share_repo = server.services.session_share_repo
+    for grant in share_repo.list_for_subject(subject_type="user", subject_id=str(effective_uid), limit=limit):
+        if grant.session_kind != "agent" or grant.resource_id != agent_id or grant.status != "active":
+            continue
+        if grant.session_id in own_ids:
+            continue
+        shared_row = thread_registry.get_thread(grant.session_id)
+        if shared_row is not None and shared_row.agent_id == agent_id:
+            rows.append(shared_row)
+            own_ids.add(shared_row.thread_id)
     bound = thread_registry.get_bound_thread_id(
         ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=effective_uid)
     )
@@ -224,6 +269,7 @@ async def list_threads(
             "unread_count": int(unread.get(r.thread_id, 0)),
             "contributed": bool(r.contributed),
             "owned": r.user_id == effective_uid,
+            "share_permission": _session_access(server, r, effective_uid).level,
             "model_ref": r.model_ref,
             "reasoning_mode": r.reasoning_mode,
             "reasoning_effort": r.reasoning_effort,

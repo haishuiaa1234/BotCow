@@ -33,6 +33,7 @@ from octop.infra.gateway.process.message_keys import (
 from octop.infra.gateway.process.usage_record import extract_usage_from_chunk
 from octop.infra.gateway.threads import ThreadRegistry, thread_visible_to
 from octop.infra.gateway.ws import WS_CHANNEL_ID
+from octop.infra.session_sharing import SessionRef, SessionSharingService
 
 __all__ = [
     "COMPOSER_CTX_KEY",
@@ -63,6 +64,7 @@ async def resolve_thread_id(
     agent_id: str,
     user_id: int,
     thread_registry: Any,
+    sharing: SessionSharingService | None = None,
     thread_id: str | None,
     session_key: str | None,
 ) -> tuple[str, str]:
@@ -72,7 +74,23 @@ async def resolve_thread_id(
         if row is None or row.agent_id != agent_id:
             raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"thread {thread_id!r} not found")
         if not thread_visible_to(row, user_id):
-            raise OctopError(ErrorCode.FORBIDDEN, "thread not owned by user")
+            access = (
+                sharing.access(
+                    SessionRef("agent", row.thread_id, row.agent_id),
+                    user_id=user_id,
+                    owner_user_id=row.user_id,
+                    legacy_contributed=bool(getattr(row, "contributed", False)),
+                )
+                if sharing is not None
+                else None
+            )
+            if access is None or not access.can_view:
+                raise OctopError(
+                    ErrorCode.FORBIDDEN,
+                    "SHARE_REVOKED"
+                    if access is not None and access.level == "revoked"
+                    else "thread not owned by user",
+                )
         await thread_registry.rebind(
             session_key=sk,
             thread_id=thread_id,
@@ -284,10 +302,12 @@ async def prepare_dashboard_turn(
             )
 
     thread_registry = server.app_runtime.gateway.thread_registry
+    sharing = SessionSharingService(server.services.session_share_repo)
     thread_id, session_key = await resolve_thread_id(
         agent_id=agent_id,
         user_id=user.id,
         thread_registry=thread_registry,
+        sharing=sharing,
         thread_id=turn.thread_id,
         session_key=turn.session_key,
     )

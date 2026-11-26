@@ -29,6 +29,7 @@ from octop.infra.gateway.steer import SteerAdmitOk, SteerAdmitReject, SteerCoord
 from octop.infra.gateway.steer.types import preview_text
 from octop.infra.gateway.threads import thread_visible_to
 from octop.infra.gateway.ws import WS_CHANNEL_ID
+from octop.infra.session_sharing import SessionRef, SessionSharingService, ShareSubject
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,15 @@ router = APIRouter()
 
 def _ws_thread_visible(row: Any, agent_id: str, user_id: int) -> bool:
     return row is not None and row.agent_id == agent_id and thread_visible_to(row, user_id)
+
+
+def _ws_thread_access(server: Any, row: Any, user_id: int) -> Any:
+    return SessionSharingService(server.services.session_share_repo).access(
+        SessionRef("agent", row.thread_id, row.agent_id),
+        user_id=user_id,
+        owner_user_id=row.user_id,
+        legacy_contributed=bool(getattr(row, "contributed", False)),
+    )
 
 
 @router.websocket("/agents/{agent_id}/chat/ws")
@@ -113,7 +123,11 @@ async def dashboard_chat_ws(
                     await send_frame({"type": "error", "message": "subscribe requires thread_id"})
                     continue
                 row = gateway.thread_registry.get_thread(thread_id)
-                if not _ws_thread_visible(row, agent_id, user.id):
+                if not _ws_thread_visible(row, agent_id, user.id) and not (
+                    row is not None
+                    and row.agent_id == agent_id
+                    and _ws_thread_access(server, row, user.id).can_view
+                ):
                     await send_frame(
                         {"type": "error", "message": f"thread {thread_id!r} not found"},
                     )
@@ -158,7 +172,11 @@ async def dashboard_chat_ws(
                     await send_frame({"type": "error", "message": "cancel requires thread_id"})
                     continue
                 row = gateway.thread_registry.get_thread(thread_id)
-                if not _ws_thread_visible(row, agent_id, user.id):
+                if not _ws_thread_visible(row, agent_id, user.id) and not (
+                    row is not None
+                    and row.agent_id == agent_id
+                    and _ws_thread_access(server, row, user.id).can_chat
+                ):
                     await send_frame(
                         {"type": "error", "message": f"thread {thread_id!r} not found"},
                     )
@@ -217,13 +235,40 @@ async def dashboard_chat_ws(
                 await send_frame({"type": "done"})
                 continue
 
-            # Subscribe before any further await: steer admission (and any
-            # concurrently running turn on this thread) pushes frames the
-            # moment control yields, and push_to_thread drops frames for
-            # connections that are not subscribed yet.
-            hub.subscribe(prepared_early.thread_id, connection_id)
-
             thread_row = gateway.thread_registry.get_thread(prepared_early.thread_id)
+            if thread_row is not None and not _ws_thread_access(server, thread_row, user.id).can_chat:
+                await send_frame({"type": "error", "message": "READ_ONLY"})
+                await send_frame({"type": "done"})
+                continue
+            if thread_row is not None and turn.target_agent_ids:
+                sharing = SessionSharingService(server.services.session_share_repo)
+                share_error: str | None = None
+                for target_id in dict.fromkeys(str(value) for value in turn.target_agent_ids):
+                    target = server.services.agent_repo.get(target_id)
+                    if target is None or target_id == thread_row.agent_id:
+                        continue
+                    try:
+                        sharing.auto_share(
+                            SessionRef("agent", thread_row.thread_id, thread_row.agent_id),
+                            owner_user_id=thread_row.user_id,
+                            subject=ShareSubject("agent", target_id),
+                            actor_user_id=user.id,
+                        )
+                    except (PermissionError, ValueError):
+                        share_error = "SHARE_TARGET_NOT_ALLOWED"
+                        break
+                if any(
+                    server.services.agent_repo.get(str(value)) is None
+                    for value in turn.target_agent_ids
+                ):
+                    share_error = "SHARE_TARGET_NOT_FOUND"
+                if share_error is not None:
+                    await send_frame({"type": "error", "message": share_error})
+                    await send_frame({"type": "done"})
+                    continue
+            # Subscribe only after the ACL check. A read-only viewer can use
+            # the history endpoint but must not receive live turn frames.
+            hub.subscribe(prepared_early.thread_id, connection_id)
             if gateway.steer.blocks_other_sender(prepared_early.thread_id, user.id) and bool(
                 getattr(thread_row, "contributed", False)
             ):
