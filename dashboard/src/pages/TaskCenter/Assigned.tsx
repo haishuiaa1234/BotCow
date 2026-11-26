@@ -12,6 +12,8 @@ import {
   Typography,
 } from "antd";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { openBotTask } from "../Codex/codexChat";
 import type { ExpertQuestionBody } from "../../api/modules/im";
 import {
   responsibleApi as api,
@@ -123,6 +125,7 @@ export function AssignedConversation({
 
 export default function AssignedTasks() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const timezone = useServerTimezone();
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string>();
@@ -182,13 +185,24 @@ export default function AssignedTasks() {
                   textAlign: "start",
                   whiteSpace: "normal",
                 }}
-                onClick={() => setOpen(r.task_id)}
+                onClick={() => {
+                  if (r.node_id && r.thread_id) {
+                    void openBotTask(
+                      r.node_id,
+                      r.thread_id,
+                      r.source,
+                      navigate,
+                    );
+                  } else setOpen(r.task_id);
+                }}
               >
                 <Typography.Paragraph
                   ellipsis={{ rows: 2 }}
                   style={{ margin: 0, color: "inherit" }}
                 >
-                  {r.question}
+                  {r.source_restricted
+                    ? t("sessionSharing.noAccess")
+                    : r.question}
                 </Typography.Paragraph>
               </Button>
             ),

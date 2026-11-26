@@ -123,6 +123,17 @@ URL.revokeObjectURL = vi.fn();
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
 }));
+vi.mock("../../api/modules/sessionSharing", () => ({
+  sessionSharingApi: {
+    state: async () => ({
+      permission: isOwner ? "owner" : "chat",
+      shares: [],
+      status: "private",
+      can_request_again: false,
+    }),
+    incoming: async () => [],
+  },
+}));
 
 // Shapes follow a real `codex app-server` (codex-cli 0.169).
 vi.mock("../../api/modules/codexHub", async (importOriginal) => {
@@ -883,7 +894,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "f1",
     );
     // The owner can share the open thread.
-    expect(button("codexHub.share.button")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "sessionSharing.share" }),
+    ).toBeVisible();
   });
 
   it("uploads files to the session folder for the machine owner", async () => {
@@ -1863,7 +1876,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ).toBeVisible();
       expect(progress).toBeVisible();
       expect(progress).not.toContainElement(dock);
-      expect(screen.getByText("please fix")).not.toBeVisible();
+      expect(screen.getByText("please fix")).toBeVisible();
       expect(collaboration).toHaveAttribute("aria-pressed", "true");
       expect(im.startDiscussion).toHaveBeenCalledWith({
         kind: "codex_collaboration",

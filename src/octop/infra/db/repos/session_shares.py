@@ -100,7 +100,13 @@ class SessionShareRepo:
         return SessionShareRow.from_row(row) if row else None
 
     def get_for_subject(
-        self, *, session_kind: str, resource_id: str = "", session_id: str, subject_type: str, subject_id: str
+        self,
+        *,
+        session_kind: str,
+        resource_id: str = "",
+        session_id: str,
+        subject_type: str,
+        subject_id: str,
     ) -> SessionShareRow | None:
         with self._db.read() as conn:
             row = conn.execute(
@@ -111,7 +117,12 @@ class SessionShareRepo:
         return SessionShareRow.from_row(row) if row else None
 
     def list_for_session(
-        self, *, session_kind: str, resource_id: str = "", session_id: str, include_inactive: bool = False
+        self,
+        *,
+        session_kind: str,
+        resource_id: str = "",
+        session_id: str,
+        include_inactive: bool = False,
     ) -> list[SessionShareRow]:
         query = "SELECT * FROM session_shares WHERE session_kind = ? AND resource_id = ? AND session_id = ?"
         params: list[Any] = [session_kind, resource_id, session_id]
@@ -130,6 +141,20 @@ class SessionShareRepo:
                 "SELECT * FROM session_shares WHERE subject_type = ? AND subject_id = ? "
                 "AND status = 'active' ORDER BY updated_at DESC LIMIT ?",
                 (subject_type, subject_id, limit),
+            ).fetchall()
+        return map_rows(rows, SessionShareRow)
+
+    def list_node_shares_for_user(self, user_id: int, node_id: str) -> list[SessionShareRow]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT s.* FROM session_shares s WHERE s.session_kind IN ('codex','claude') "
+                "AND s.resource_id = ? AND ((s.subject_type = 'user' AND s.subject_id = ?) "
+                "OR (s.subject_type = 'agent' AND EXISTS (SELECT 1 FROM agents a "
+                "WHERE a.agent_id = s.subject_id AND a.user_id = ?)) "
+                "OR (s.subject_type IN ('codex_node','claude_node') AND EXISTS "
+                "(SELECT 1 FROM codex_nodes n WHERE n.node_id = s.subject_id AND n.owner_user_id = ?))) "
+                "ORDER BY s.updated_at DESC, s.id DESC",
+                (node_id, str(user_id), user_id, user_id),
             ).fetchall()
         return map_rows(rows, SessionShareRow)
 
@@ -193,10 +218,14 @@ class SessionShareRepo:
                 "WHERE share_id = ?",
                 (status, reviewed_by, ts, share_id),
             )
-            row = conn.execute("SELECT * FROM session_shares WHERE share_id = ?", (share_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM session_shares WHERE share_id = ?", (share_id,)
+            ).fetchone()
         return SessionShareRow.from_row(row) if row else None
 
-    def close_session(self, *, session_kind: str, resource_id: str = "", session_id: str, owner_user_id: int) -> int:
+    def close_session(
+        self, *, session_kind: str, resource_id: str = "", session_id: str, owner_user_id: int
+    ) -> int:
         ts = now_ts()
         with self._db.transaction() as conn:
             cur = conn.execute(
@@ -254,7 +283,11 @@ class SessionShareRepo:
         return SessionShareRequestRow.from_row(row)
 
     def list_requests(
-        self, *, owner_user_id: int | None = None, requester_user_id: int | None = None, limit: int = 100
+        self,
+        *,
+        owner_user_id: int | None = None,
+        requester_user_id: int | None = None,
+        limit: int = 100,
     ) -> list[SessionShareRequestRow]:
         if owner_user_id is None and requester_user_id is None:
             raise ValueError("one request owner is required")
@@ -284,7 +317,12 @@ class SessionShareRepo:
         return SessionShareRequestRow.from_row(row) if row else None
 
     def update_request(
-        self, request_id: str, *, status: str, reviewed_by: int | None = None, share_id: str | None = None
+        self,
+        request_id: str,
+        *,
+        status: str,
+        reviewed_by: int | None = None,
+        share_id: str | None = None,
     ) -> SessionShareRequestRow | None:
         ts = now_ts()
         with self._db.transaction() as conn:

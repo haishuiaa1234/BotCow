@@ -9,13 +9,13 @@ from typing import Any
 from uuid import uuid4
 
 from octop.i18n import tr
-from octop.infra.codex_hub.policy import NodeAccess
-from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import BotSessionAccess, share_mentioned
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.bots import CONTEXT_LINES, BotKind, GroupBotService, parse_bot
 from octop.infra.openim.discussions import DiscussionService
+from octop.infra.session_sharing import ShareSubject
 from octop.infra.users.identity import User
 
 logger = logging.getLogger(__name__)
@@ -80,14 +80,32 @@ def _expert_context(
 
 class ExpertQuestions:
     def __init__(self, services: SharedServices) -> None:
-        self._hub = CodexHubService(services)
+        self._services = services
         self._repo = services.codex_hub_repo
 
     async def scope(self, user: User, node_id: str, thread_id: str) -> Scope:
-        ctx = await asyncio.to_thread(self._hub.node_context, user, node_id)
-        if ctx.access < NodeAccess.OPERATE:
+        node = await asyncio.to_thread(self._repo.get_node, node_id)
+        if (
+            node is None
+            or not (
+                await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+            ).all_sessions
+        ):
             raise OctopError(ErrorCode.FORBIDDEN, "operate access required")
         return user.id, node_id, thread_id
+
+    async def visible_history(
+        self, user: User, node_id: str, thread_id: str
+    ) -> list[dict[str, Any]]:
+        node = await asyncio.to_thread(self._repo.get_node, node_id)
+        if node is None or not (
+            await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+        ).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        owner_rows = await self.history((node.owner_user_id, node_id, thread_id))
+        if user.id == node.owner_user_id:
+            return owner_rows
+        return owner_rows + await self.history((user.id, node_id, thread_id))
 
     async def history(self, scope: Scope) -> list[dict[str, Any]]:
         rows = await asyncio.to_thread(self._repo.expert_turns, scope)
@@ -150,6 +168,19 @@ class ExpertQuestions:
             )
             names = {(bot.kind, bot.ref): bot.name for bot in resolved}
             experts = [(key, names[target], i) for i, (key, target) in enumerate(targets.items())]
+            node = await asyncio.to_thread(self._repo.get_node, scope[1])
+            if node is not None:
+                await asyncio.to_thread(
+                    share_mentioned,
+                    self._services,
+                    node,
+                    scope[2],
+                    user.id,
+                    [
+                        ShareSubject("agent" if kind == "agent" else "codex_node", ref)
+                        for kind, ref in targets.values()
+                    ],
+                )
             if include_source:
                 source = await discussions.recent_codex_source(scope[1], scope[2])
                 if source and summarize:

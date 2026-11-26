@@ -32,6 +32,11 @@ export interface CodexMemberCandidate {
 }
 
 export interface CodexNode {
+  kind?: "codex" | "claude";
+  mine?: boolean;
+  responsible_name?: string | null;
+  session_owner?: boolean;
+  visible_thread_ids?: string[] | null;
   node_id: string;
   team_id: string;
   name: string;
@@ -234,6 +239,7 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const codexHubApi = {
+  listBots: () => request<CodexNode[]>("/codex/bots"),
   listTeams: () => request<CodexTeam[]>("/codex/teams"),
   createTeam: (body: { name: string; description?: string | null }) =>
     request<CodexTeam>("/codex/teams", json(body)),

@@ -20,7 +20,13 @@ export function waitingForReply(status: CollaborationTaskStatus) {
 }
 
 /** A pending answer or a saved result from before group replies had task IDs. */
-export function FocusedTaskAnswer({ target }: { target: GroupAnswerTarget }) {
+export function FocusedTaskAnswer({
+  target,
+  readOnly,
+}: {
+  target: GroupAnswerTarget;
+  readOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const [task, setTask] = useState(target.task);
   const [failed, setFailed] = useState(false);
@@ -76,10 +82,12 @@ export function FocusedTaskAnswer({ target }: { target: GroupAnswerTarget }) {
               {t("codexHub.collaboration.progress.openExecution")}
             </a>
           )}
-          <TaskConversation
-            discussionId={target.room.discussion_id}
-            task={task}
-          />
+          {!readOnly && (
+            <TaskConversation
+              discussionId={target.room.discussion_id}
+              task={task}
+            />
+          )}
         </>
       )}
     </section>

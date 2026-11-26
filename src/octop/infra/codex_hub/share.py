@@ -66,7 +66,7 @@ async def fork_share(
 ) -> dict[str, Any]:
     """Start a new thread on one of the caller's machines from a shared session."""
     ctx = await asyncio.to_thread(svc.own_node, user, node_id)
-    row, snapshot = await asyncio.to_thread(svc.share_snapshot, share_id)
+    row, snapshot = await asyncio.to_thread(svc.share_snapshot, user, share_id)
     author = row.owner_display_name or row.owner_username or "a teammate"
     thread = await start_fork(
         relay,

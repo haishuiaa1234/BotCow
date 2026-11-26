@@ -244,7 +244,7 @@ async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
     body = {"member_user_ids": [ids["bob"]], "requirement": {"node_id": node_id, "thread_id": "t1"}}
     # Someone who cannot see the machine cannot open a group about it.
     r = await client.post("/api/im/groups", json=body, headers=outsider)
-    assert r.status_code == 404
+    assert r.status_code == 403
     r = await client.post(
         "/api/im/groups",
         json={**body, "requirement": {"node_id": node_id, "thread_id": "t2"}},
@@ -1020,9 +1020,10 @@ async def test_codex_machine_answers_in_the_group(env: Env) -> None:
     r = await client.get("/api/im/bots", headers=alice)
     assert r.status_code == 200, r.text
     bot_id = f"octop_codex_{node_id}"
-    assert r.json()["codex"] == [
-        {"node_id": node_id, "name": "laptop", "online": False, "im_user_id": bot_id}
-    ]
+    [machine] = r.json()["codex"]
+    assert machine["node_id"] == node_id and machine["name"] == "laptop"
+    assert machine["online"] is False and machine["im_user_id"] == bot_id
+    assert machine["mine"] and machine["responsible_name"] == "alice"
     # Bob operates no machine, so he cannot bring this one in.
     r = await client.post("/api/im/groups", json={"node_ids": [node_id], "name": "x"}, headers=bob)
     assert r.status_code in (403, 404)
@@ -1886,8 +1887,8 @@ async def test_inline_experts_are_private_independent_and_resumable(
     finally:
         gate.set()
     await wait_status(0, "completed")
-    assert (await client.get(path, headers=peer)).json() == []
-    assert (await client.get(path, headers=admin)).status_code == 404
+    assert (await client.get(path, headers=peer)).status_code == 403
+    assert (await client.get(path, headers=admin)).status_code == 403
     assert (await client.get(path.replace("/native/", "/other/"), headers=owner)).json() == []
     follow = {**body, "agent_ids": [b], "turn_index": 1, "question": "explain"}
     for _ in range(2):

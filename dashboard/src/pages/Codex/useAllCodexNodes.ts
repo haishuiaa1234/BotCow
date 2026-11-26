@@ -8,10 +8,9 @@ import {
 const POLL_MS = 15000;
 
 /**
- * Every Codex team of the signed-in user and the machines in them (one entry
- * per machine), refreshed while ``active`` and the page is visible.
+ * Registered Bot machines, refreshed while the page is visible.
  */
-export function useAllCodexNodes(active = true) {
+export function useAllCodexNodes(active = true, catalog = false) {
   const [teams, setTeams] = useState<CodexTeam[]>([]);
   const [nodes, setNodes] = useState<CodexNode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,15 +20,15 @@ export function useAllCodexNodes(active = true) {
   const reload = useCallback(async () => {
     const request = ++latest.current;
     try {
-      const list = await codexHubApi.listTeams();
-      const perTeam = await Promise.all(
-        list.map((team) => codexHubApi.listNodes(team.team_id)),
-      );
+      const list = catalog ? [] : await codexHubApi.listTeams();
+      const next = catalog
+        ? await codexHubApi.listBots()
+        : (
+            await Promise.all(
+              list.map((team) => codexHubApi.listNodes(team.team_id)),
+            )
+          ).flat();
       if (request !== latest.current) return;
-      const seen = new Set<string>();
-      const next = perTeam
-        .flat()
-        .filter((node) => !seen.has(node.node_id) && !!seen.add(node.node_id));
       setTeams(list);
       setNodes((prev) =>
         JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
@@ -40,7 +39,7 @@ export function useAllCodexNodes(active = true) {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, []);
+  }, [catalog]);
 
   useEffect(() => {
     if (!active) return;

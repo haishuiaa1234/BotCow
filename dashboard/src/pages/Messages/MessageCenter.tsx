@@ -1,8 +1,10 @@
 import { Button, Empty, Spin } from "antd";
+import { useRequest } from "ahooks";
 import type { MessageItem } from "@openim/wasm-client-sdk";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { imApi } from "../../api/modules/im";
+import { sessionSharingApi } from "../../api/modules/sessionSharing";
 import { useImSnapshot } from "../../context/imStore";
 import type { Mentions } from "../../context/ImMentionsContext";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
@@ -20,6 +22,10 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
   const { phase } = useImSnapshot();
   const navigate = useNavigate();
   const everyone = t("messages.everyone");
+  const { data: shared } = useRequest(() => sessionSharingApi.incoming(), {
+    pollingInterval: 5000,
+    pollingWhenHidden: false,
+  });
   async function openConversation(msg: MessageItem) {
     mentions.markRead([msg.clientMsgID]);
     const focusMessageId =
@@ -35,16 +41,21 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           discussion.node_id &&
           discussion.thread_id
         ) {
-          discussionDock.open({
-            focusMessageId,
-            discussion,
-            target: {
-              kind: discussion.kind,
-              threadId: discussion.thread_id,
-              nodeId: discussion.node_id,
-              title: discussion.title,
-            },
-          });
+          const sharing = await sessionSharingApi
+            .state("codex", discussion.thread_id, discussion.node_id)
+            .catch(() => null);
+          if (sharing?.permission)
+            discussionDock.open({
+              focusMessageId,
+              discussion,
+              target: {
+                kind: discussion.kind,
+                threadId: discussion.thread_id,
+                nodeId: discussion.node_id,
+                title: discussion.title,
+              },
+            });
+          else discussionDock.close();
           navigate(codexChatPath(discussion.node_id, discussion.thread_id));
           return;
         }
@@ -82,12 +93,35 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
       message.error(t("messages.loadFailed"));
     }
   }
-  if (phase === "error") {
+  if (phase === "error" && !shared?.length) {
     return <Empty description={t("messageCenter.unavailable")} />;
   }
-  if (!mentions.ready) return <Spin size="small" />;
+  if (!mentions.ready && !shared?.length) return <Spin size="small" />;
   return (
     <>
+      {shared?.map((item) => (
+        <button
+          type="button"
+          key={JSON.stringify([item.node_id, item.session_id])}
+          className={styles.mentionRow}
+          onClick={() => {
+            discussionDock.close();
+            navigate(codexChatPath(item.node_id, item.session_id));
+          }}
+        >
+          <span className={styles.mentionHead}>
+            <strong className={styles.taskTitle}>{item.node_name}</strong>
+            <time className={styles.taskStatus}>
+              {formatServerDateTime(item.updated_at, timeZone)}
+            </time>
+          </span>
+          <span className={styles.mentionText}>
+            {t(
+              item.revoked ? "sessionSharing.revoked" : "sessionSharing.active",
+            )}
+          </span>
+        </button>
+      ))}
       {mentions.unread > 0 && (
         <div className={styles.mentionActions}>
           <Button
@@ -101,7 +135,7 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           </Button>
         </div>
       )}
-      {mentions.items.length === 0 ? (
+      {mentions.items.length === 0 && !shared?.length ? (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={t("messageCenter.empty")}

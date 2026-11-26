@@ -35,7 +35,6 @@ from pydantic import BaseModel, Field, ValidationError
 from octop.config import RequirementPlatformConfig
 from octop.infra.agents.providers import ProviderStore
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
-from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.requirement_ai import AI_FIELDS, AiField, suggest_all, suggest_field
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
@@ -46,6 +45,7 @@ from octop.infra.codex_hub.requirement_draft import (
     thread_files,
 )
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.repos.codex_hub import CodexRequirementRow
 from octop.infra.db.services import SharedServices
@@ -297,17 +297,28 @@ class RequirementService:
         self._platform = platform or LocalRequirementPlatform()
 
     def get(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
-        self._hub.node_context(user, node_id)
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(row) if row else None
 
     def list_for_node(self, user: User, node_id: str) -> list[dict[str, Any]]:
         """Every requirement on a machine — the session list shows their progress."""
-        self._hub.node_context(user, node_id)
-        return [self._dict(r) for r in self._services.codex_hub_repo.list_requirements(node_id)]
+        access = self.session_access(user, node_id)
+        return [
+            self._dict(r)
+            for r in self._services.codex_hub_repo.list_requirements(node_id)
+            if access.can_read(r.thread_id)
+        ]
+
+    def session_access(self, user: User, node_id: str) -> BotSessionAccess:
+        node = self._services.codex_hub_repo.get_node(node_id)
+        if node is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "machine not found")
+        return BotSessionAccess(self._services, node, user.id)
 
     def require_operate(self, user: User, node_id: str) -> None:
-        if self._hub.node_context(user, node_id).access < NodeAccess.OPERATE:
+        if not self.session_access(user, node_id).all_sessions:
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
 
     async def hospitals(self, user: User, node_id: str, q: str) -> HospitalDirectory | None:

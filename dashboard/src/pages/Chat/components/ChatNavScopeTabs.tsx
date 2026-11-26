@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import cx from "classnames";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
-import { userCan } from "../../../utils/permissions";
 import { CHAT_NAV_SCOPES, type ChatNavScope } from "../utils/chatNavScope";
 import styles from "../index.module.less";
 
@@ -86,7 +85,7 @@ export function ChatNavScopeEmpty({ scope }: { scope: ChatNavScope }) {
 
 /** Whether this account sees the Bot tab. */
 export function useCodexNavScope(): boolean {
-  return userCan(useCurrentUser(), "codex_hub");
+  return !!useCurrentUser();
 }
 
 /**

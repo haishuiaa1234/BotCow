@@ -37,6 +37,7 @@ export default function MachineSwitcher({
   nodes,
   nodeId,
   botMeta,
+  heading,
   onSelect,
   menuFor,
   canConnect,
@@ -46,6 +47,7 @@ export default function MachineSwitcher({
   nodes: CodexNode[];
   nodeId: string | null;
   botMeta?: (node: CodexNode) => string;
+  heading?: string;
   onSelect: (nodeId: string) => void;
   menuFor: (node: CodexNode) => MenuProps | null;
   canConnect: boolean;
@@ -57,7 +59,7 @@ export default function MachineSwitcher({
     <div className={styles.sideSection}>
       <div className={styles.sideHead}>
         <Text strong>
-          {t("codexHub.node.title")} · {nodes.length}
+          {heading ?? t("codexHub.node.title")} · {nodes.length}
         </Text>
         {canConnect && (
           <Tooltip title={t("codexHub.connect.quickHint")}>
@@ -112,7 +114,7 @@ export default function MachineSwitcher({
                   <Text strong ellipsis>
                     {n.name}
                   </Text>
-                  <ShareBadge shared={n.shared} />
+                  {!botMeta && <ShareBadge shared={n.shared} />}
                 </span>
                 <Text
                   type="secondary"

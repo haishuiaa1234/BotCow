@@ -32,6 +32,7 @@ export interface ShareRequest {
   session_id: string;
   resource_id?: string;
   requester_user_id?: number;
+  requester?: ShareSubject;
   subject: ShareSubject;
   requested_permission: SharePermission;
   status: "pending" | "approved" | "rejected" | "revoked";
@@ -52,6 +53,29 @@ export interface SessionSharingState {
 const encoded = (value: string) => encodeURIComponent(value);
 
 export const sessionSharingApi = {
+  incoming: () =>
+    request<
+      Array<{
+        node_id: string;
+        node_name: string;
+        session_id: string;
+        updated_at: number;
+        revoked: boolean;
+      }>
+    >("/session-share/incoming"),
+  machineGrants: (nodeId: string) =>
+    request<SessionShare[]>(`/session-share/machine/${encoded(nodeId)}/grants`),
+  grantMachine: (
+    nodeId: string,
+    subjects: Array<{ type: ShareSubjectType; id: string }>,
+  ) =>
+    request<SessionShare[]>(
+      `/session-share/machine/${encoded(nodeId)}/grants`,
+      {
+        method: "POST",
+        body: JSON.stringify({ subjects }),
+      },
+    ),
   subjects: (sessionKind: SessionKind, sessionId: string) =>
     request<ShareSubject[]>(
       `/session-share/subjects?session_kind=${encoded(
@@ -107,7 +131,7 @@ export const sessionSharingApi = {
   revoke: (shareId: string) =>
     request<void>(`/session-share/${encoded(shareId)}`, { method: "DELETE" }),
   close: (sessionKind: SessionKind, sessionId: string, resourceId: string) =>
-    request<void>(
+    request<SessionSharingState>(
       `/session-share/${encoded(sessionKind)}/${encoded(
         sessionId,
       )}/close?resource_id=${encoded(resourceId)}`,

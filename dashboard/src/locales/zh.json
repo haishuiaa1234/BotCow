@@ -8708,6 +8708,30 @@
     "saved": "负责人已更新",
     "failed": "负责人操作失败"
   },
+  "sessionSharing": {
+    "title": "会话共享",
+    "mine": "我负责的机器",
+    "others": "其他人负责的机器",
+    "allSessions": "所有会话读写",
+    "private": "未共享",
+    "active": "共享中",
+    "revoked": "共享已关闭",
+    "share": "共享",
+    "close": "关闭共享",
+    "request": "申请共享",
+    "requested": "已提交申请",
+    "subjects": "选择人员、Agent 或机器",
+    "failed": "暂时无法操作共享",
+    "requests": "共享申请",
+    "noRequests": "暂无共享申请",
+    "noAccess": "该会话尚未共享给你",
+    "type": {
+      "user": "人员",
+      "agent": "Agent",
+      "codex_node": "Codex",
+      "claude_node": "Claude"
+    }
+  },
   "messageCenter": {
     "title": "消息中心",
     "empty": "还没有人 @ 你",

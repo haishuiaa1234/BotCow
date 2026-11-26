@@ -7,9 +7,7 @@ import { discussionDock } from "../../Messages/dockStore";
 import CodexNavPanel from "./CodexNavPanel";
 
 const api = vi.hoisted(() => ({
-  listTeams: vi.fn(),
-  listNodes: vi.fn(),
-  getResponsible: vi.fn(),
+  listBots: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -18,9 +16,6 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("../../../api/modules/codexHub", () => ({ codexHubApi: api }));
-vi.mock("../../../api/modules/taskCenter", () => ({
-  responsibleApi: { get: api.getResponsible },
-}));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -43,18 +38,18 @@ describe("CodexNavPanel", () => {
   beforeEach(() => {
     codexChat.select(null);
     discussionDock.close();
-    api.listTeams.mockResolvedValue([
-      { team_id: "team", name: "Team", owner_user_id: 1, my_role: "owner" },
-    ]);
-    api.listNodes.mockResolvedValue([
-      node,
-      { ...node, node_id: "n2", name: "Second machine", online: true },
+    api.listBots.mockResolvedValue([
+      { ...node, responsible_name: "Bob" },
+      {
+        ...node,
+        node_id: "n2",
+        name: "Second machine",
+        online: true,
+        mine: true,
+        responsible_name: "Alice",
+      },
       { ...node, node_id: "n3", name: "Hidden machine", access: "none" },
     ]);
-    api.getResponsible.mockReset();
-    api.getResponsible
-      .mockResolvedValueOnce({ user_id: 2, name: "Bob", assigned: true })
-      .mockResolvedValueOnce({ user_id: 1, name: "Alice", assigned: false });
   });
 
   it("opens the first online machine and switches machines", async () => {
@@ -69,7 +64,9 @@ describe("CodexNavPanel", () => {
         nodeId: "n2",
       }),
     );
-    expect(screen.queryByText("Hidden machine")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Hidden machine/ }),
+    ).toHaveAttribute("aria-disabled", "true");
     discussionDock.open({
       discussion: {
         discussion_id: "discussion",
@@ -106,6 +103,7 @@ describe("CodexNavPanel", () => {
       expect(codexChat.get().selection).toEqual({
         kind: "node",
         nodeId: "n1",
+        shareRequestId: null,
         thread: { id: "t1", name: null, cwd: null, existing: true },
       }),
     );
@@ -129,6 +127,7 @@ describe("CodexNavPanel", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
-    expect(api.getResponsible).not.toHaveBeenCalledWith("codex", "n3");
+    expect(screen.getByText(/sessionSharing.mine/)).toBeVisible();
+    expect(screen.getByText(/sessionSharing.others/)).toBeVisible();
   });
 });

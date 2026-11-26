@@ -337,6 +337,11 @@ class CodexHubRepo:
             ).fetchall()
         return map_rows(rows, CodexNodeRow)
 
+    def list_all_nodes(self) -> list[CodexNodeRow]:
+        with self._db.read() as conn:
+            rows = conn.execute("SELECT * FROM codex_nodes ORDER BY name, id").fetchall()
+        return map_rows(rows, CodexNodeRow)
+
     def update_node(self, node_id: str, *, name: str, shared: bool) -> None:
         with self._db.transaction() as conn:
             conn.execute(

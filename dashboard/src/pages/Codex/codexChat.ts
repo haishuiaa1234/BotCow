@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from "react";
 import type { CodexNode, CodexTeam } from "../../api/modules/codexHub";
 import type { InitialThread } from "./NodeWorkspace";
+import { imApi } from "../../api/modules/im";
+import { discussionDock } from "../Messages/dockStore";
 
 /** What the 对话 page's main area shows from its Bot tab. */
-export type CodexSelection =
-  | { kind: "node"; nodeId: string; thread?: InitialThread | null }
-  | { kind: "shared"; focus?: string | null };
+export type CodexSelection = {
+  kind: "node";
+  nodeId: string;
+  thread?: InitialThread | null;
+  shareRequestId?: string | null;
+};
 
 interface State {
   selection: CodexSelection | null;
@@ -42,10 +47,42 @@ export function useCodexChat(): State {
 
 export const CODEX_NODE_PARAM = "codex_node";
 export const CODEX_THREAD_PARAM = "codex_thread";
+export const CODEX_SHARE_REQUEST_PARAM = "codex_share_request";
 
 /** 对话 page link that opens a Codex conversation. */
-export function codexChatPath(nodeId: string, threadId?: string): string {
+export function codexChatPath(
+  nodeId: string,
+  threadId?: string,
+  shareRequestId?: string,
+): string {
   const q = new URLSearchParams({ [CODEX_NODE_PARAM]: nodeId });
   if (threadId) q.set(CODEX_THREAD_PARAM, threadId);
+  if (shareRequestId) q.set(CODEX_SHARE_REQUEST_PARAM, shareRequestId);
   return `/chat?${q.toString()}`;
+}
+
+/** Open the live conversation, including its discussion for a group task. */
+export async function openBotTask(
+  nodeId: string,
+  threadId: string,
+  source: "workbench" | "collaboration",
+  navigate: (path: string) => void,
+) {
+  discussionDock.close();
+  if (source === "collaboration") {
+    const room = await imApi
+      .findDiscussion("codex_collaboration", threadId)
+      .catch(() => null);
+    if (room?.node_id === nodeId)
+      discussionDock.open({
+        discussion: room,
+        target: {
+          kind: "codex_collaboration",
+          nodeId,
+          threadId,
+          title: room.title,
+        },
+      });
+  }
+  navigate(codexChatPath(nodeId, threadId));
 }

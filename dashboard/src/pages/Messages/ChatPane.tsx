@@ -140,6 +140,7 @@ interface Props {
   selfID: string;
   /** Docked beside the conversation itself: no link back to it. */
   docked?: boolean;
+  readOnly?: boolean;
   initialDraft?: { text: string; mentions: ReadonlyMap<string, string> };
   collaboration?: boolean;
   externalComposer?: (quote: string) => void;
@@ -159,6 +160,7 @@ export default function ChatPane({
   focusMessageId,
   selfID,
   docked,
+  readOnly,
   initialDraft,
   collaboration,
   externalComposer,
@@ -855,7 +857,7 @@ export default function ChatPane({
             </>
           )}
         </div>
-        {!externalComposer && (
+        {!externalComposer && !readOnly && (
           <div
             ref={composerRef}
             className={styles.composer}
@@ -1025,6 +1027,7 @@ export default function ChatPane({
           discussion.kind === "direct_collaboration")
           ? {
               kind: discussion.kind,
+              readOnly,
               memberIds:
                 discussion.kind === "task_collaboration" ||
                 discussion.kind === "direct_collaboration"

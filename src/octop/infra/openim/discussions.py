@@ -15,11 +15,10 @@ from weakref import WeakValueDictionary
 
 from octop.i18n import tr
 from octop.infra.codex_hub.mentions import read_thread
-from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_draft import thread_messages
 from octop.infra.codex_hub.requirements import RequirementService
-from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.codex_hub.share import snapshot_thread
 from octop.infra.db.repos.im_discussions import ImDiscussionRow
 from octop.infra.db.services import SharedServices
@@ -36,7 +35,6 @@ from octop.infra.openim.service import (
 )
 from octop.infra.openim.task_progress import live_tasks
 from octop.infra.users.identity import User
-from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
 
 COLLABORATION_KINDS = {
@@ -75,7 +73,12 @@ class DiscussionService:
         row = await asyncio.to_thread(self._repo.find, kind, thread_id)
         if row is None:
             return None
-        if not await self._may_open(user, row):
+        if row.kind == "codex_collaboration":
+            try:
+                await self.require_source_access(user, row)
+            except OctopError:
+                return None
+        elif not await self._may_open(user, row):
             return None
         return await self._dict(user, row)
 
@@ -137,6 +140,12 @@ class DiscussionService:
     ) -> dict[str, Any]:
         row = await asyncio.to_thread(self._repo.find, kind, thread_id)
         if row is not None:
+            if kind == "codex_collaboration":
+                if row.node_id != node_id:
+                    raise OctopError(ErrorCode.NOT_FOUND, "discussion not found")
+                await self._authorize_start(
+                    user, kind=kind, thread_id=thread_id, agent_id=agent_id, node_id=node_id
+                )
             if not (await self._may_manage(user, row) or await self._is_member(user, row)):
                 raise OctopError(ErrorCode.FORBIDDEN, "not part of this discussion")
             im_ids = (await self._im.ensure_users(others) if others else []) + bot_ids
@@ -234,12 +243,23 @@ class DiscussionService:
         present = await self._im.client.group_member_ids(row.group_id, sorted(required))
         if not required.issubset(present):
             raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
+        if row.kind == "codex_collaboration":
+            await self.require_source_access(user, row)
+            if recipients and row.node_id:
+                node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, row.node_id)
+                if (
+                    node is None
+                    or not (
+                        await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+                    ).all_sessions
+                ):
+                    raise OctopError(ErrorCode.FORBIDDEN, "read-only source session")
         return row
 
     async def collaboration_tasks(
         self, user: User, discussion_id: str, limit: int, offset: int
     ) -> tuple[int, int, list[dict[str, object]]]:
-        await self.collaboration_dispatch(user, discussion_id, [])
+        await self._require_collaboration_read(user, discussion_id)
         total, completed, rows = await asyncio.to_thread(
             self._repo.list_tasks, discussion_id, limit, offset
         )
@@ -248,7 +268,7 @@ class DiscussionService:
         return total, completed, rows
 
     async def task_answer(self, user: User, discussion_id: str, task_id: str) -> dict[str, object]:
-        await self.collaboration_dispatch(user, discussion_id, [])
+        await self._require_collaboration_read(user, discussion_id)
         row = await asyncio.to_thread(self._repo.task_answer, discussion_id, task_id)
         if row is None:
             raise OctopError(ErrorCode.NOT_FOUND, "task not found in discussion")
@@ -274,13 +294,22 @@ class DiscussionService:
     async def answer_questions(
         self, user: User, discussion_id: str, origin: str, answer_ids: list[str]
     ) -> list[dict[str, object]]:
-        await self.collaboration_dispatch(user, discussion_id, [])
+        await self._require_collaboration_read(user, discussion_id)
         rows = await asyncio.to_thread(
             self._repo.answer_questions, discussion_id, origin, answer_ids
         )
         self._apply_task_progress(rows)
         await self._branch_updates(user, rows)
         return rows
+
+    async def _require_collaboration_read(self, user: User, discussion_id: str) -> None:
+        row = await asyncio.to_thread(self._repo.get, discussion_id)
+        if row is None or row.kind not in COLLABORATION_KINDS:
+            raise OctopError(ErrorCode.NOT_FOUND, "collaboration not found")
+        if row.kind == "codex_collaboration":
+            await self.require_source_access(user, row)
+        elif not await self._may_open(user, row):
+            raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
 
     async def _branch_updates(self, user: User, rows: list[dict[str, object]]) -> None:
         for row in rows:
@@ -322,12 +351,10 @@ class DiscussionService:
 
     async def require_source_access(self, user: User, row: ImDiscussionRow) -> None:
         assert row.node_id is not None
-        if not user_has_permission(user, "codex_hub"):
-            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
-        ctx = await asyncio.to_thread(
-            CodexHubService(self._services).node_context, user, row.node_id
-        )
-        if ctx.access < NodeAccess.VIEW:
+        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, row.node_id)
+        if node is None or not (
+            await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+        ).can_read(row.thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
 
     async def collaboration_source(self, user: User, row: ImDiscussionRow) -> str:
@@ -405,8 +432,13 @@ class DiscussionService:
             return thread.title or ""
         if not node_id:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "node_id is required")
-        ctx = await asyncio.to_thread(CodexHubService(self._services).node_context, user, node_id)
-        if ctx.access < NodeAccess.OPERATE:
+        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
+        if (
+            node is None
+            or not (
+                await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+            ).all_sessions
+        ):
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
         return ""
 

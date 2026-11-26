@@ -19,7 +19,7 @@ const sdk = vi.hoisted(() => ({
   searchLocalMessages: vi.fn(),
 }));
 const navigate = vi.hoisted(() => vi.fn());
-const discussionDock = vi.hoisted(() => ({ open: vi.fn() }));
+const discussionDock = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn() }));
 const imApi = vi.hoisted(() => ({ discussionByGroup: vi.fn() }));
 const conversations: [] = [];
 let onMessages: ((messages: MessageItem[]) => void) | undefined;
@@ -42,6 +42,12 @@ vi.mock("../../context/imStore", () => ({
 }));
 vi.mock("../../api/modules/im", () => ({
   imApi,
+}));
+vi.mock("../../api/modules/sessionSharing", () => ({
+  sessionSharingApi: {
+    incoming: async () => [],
+    state: async () => ({ permission: "read" }),
+  },
 }));
 vi.mock("./dockStore", () => ({
   discussionDock,

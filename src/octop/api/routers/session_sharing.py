@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
+from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind, machine_scope
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.session_sharing import SessionRef, SessionSharingService, ShareSubject
 
@@ -28,8 +29,8 @@ class RequestBody(BaseModel):
     session_kind: Literal["agent", "codex", "claude"]
     session_id: str = Field(min_length=1, max_length=200)
     resource_id: str = Field(default="", max_length=200)
-    subject_type: Literal["user", "agent", "codex_node", "claude_node"]
-    subject_id: str = Field(min_length=1, max_length=200)
+    subject_type: Literal["user", "agent", "codex_node", "claude_node"] = "user"
+    subject_id: str | None = Field(default=None, min_length=1, max_length=200)
     permission: Literal["read", "chat"] = "chat"
     reason: str | None = Field(default=None, max_length=1000)
 
@@ -103,6 +104,7 @@ def _request_payload(server: Any, row: Any) -> dict[str, Any]:
         "session_id": row.session_id,
         "owner_user_id": row.owner_user_id,
         "requester_user_id": row.requester_user_id,
+        "requester": _subject_payload(server, "user", str(row.requester_user_id)),
         "subject": _subject_payload(server, row.subject_type, row.subject_id),
         "requested_permission": row.requested_permission,
         "status": row.status,
@@ -115,16 +117,19 @@ def _request_payload(server: Any, row: Any) -> dict[str, Any]:
 def _state(server: Any, user: Any, ref: SessionRef, *, owner_user_id: int) -> dict[str, Any]:
     svc = _service(server)
     access = svc.access(ref, user_id=user.id, owner_user_id=owner_user_id)
-    rows = svc.list_shares(ref, include_inactive=True) if user.id == owner_user_id else (
-        [access.share] if access.share is not None else []
-    )
+    level = access.level
+    if ref.kind != "agent":
+        node = server.services.codex_hub_repo.get_node(ref.resource_id)
+        level = BotSessionAccess(server.services, node, user.id).level(ref.session_id)
+    can_view = level in {"owner", "read", "chat"}
+    rows = svc.list_shares(ref, include_inactive=False) if can_view else []
     return {
         "session_kind": ref.kind,
         "resource_id": ref.resource_id,
         "session_id": ref.session_id,
-        "permission": access.level if access.level in {"owner", "read", "chat"} else None,
-        "status": "active" if access.can_view else ("revoked" if access.level == "revoked" else "private"),
-        "can_request_again": access.level in {"none", "revoked"},
+        "permission": level if can_view else None,
+        "status": "active" if rows else ("revoked" if level == "revoked" else "private"),
+        "can_request_again": level == "revoked",
         "shares": [_share_payload(server, row) for row in rows],
     }
 
@@ -151,13 +156,13 @@ def _owner_for_ref(server: Any, ref: SessionRef) -> int:
     if not ref.resource_id:
         raise OctopError(ErrorCode.NOT_FOUND, "session resource not found")
     row = server.services.codex_hub_repo.get_node(ref.resource_id)
-    if row is None:
+    if row is None or machine_kind(row) != ref.kind:
         raise OctopError(ErrorCode.NOT_FOUND, "session resource not found")
     return int(row.owner_user_id)
 
 
 @router.get("/session-share/subjects", summary="List session sharing subjects")
-async def list_subjects(
+def list_subjects(
     user: Any = Depends(current_user), server: Any = Depends(get_server)
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
@@ -165,23 +170,53 @@ async def list_subjects(
         out.append(_subject_payload(server, "user", str(row.id)))
     for row in server.services.agent_repo.list_all(include_disabled=False):
         out.append(_subject_payload(server, "agent", row.agent_id))
-    seen: set[str] = set()
-    for team in server.services.codex_hub_repo.list_teams_for_user(user.id):
-        for row in server.services.codex_hub_repo.list_nodes(team.team_id):
-            subject_type = (
-                "claude_node"
-                if str(getattr(row, "platform", "")).lower() == "claude"
-                else "codex_node"
-            )
-            if row.node_id in seen:
-                continue
-            seen.add(row.node_id)
-            out.append(_subject_payload(server, subject_type, row.node_id))
+    for row in server.services.codex_hub_repo.list_all_nodes():
+        out.append(_subject_payload(server, f"{machine_kind(row)}_node", row.node_id))
     return out
 
 
+@router.get(
+    "/session-share/machine/{node_id}/grants", summary="List all-session permissions for a Bot"
+)
+def machine_grants(
+    node_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> list[dict[str, Any]]:
+    node = server.services.codex_hub_repo.get_node(node_id)
+    if node is None or node.owner_user_id != user.id:
+        raise OctopError(ErrorCode.FORBIDDEN, "machine not owned by user")
+    return [
+        _share_payload(server, row)
+        for row in _service(server).list_shares(machine_scope(node), include_inactive=False)
+    ]
+
+
+@router.post(
+    "/session-share/machine/{node_id}/grants",
+    summary="Give users read and write access to all Bot sessions",
+)
+def grant_machine(
+    node_id: str,
+    body: GrantBody,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[dict[str, Any]]:
+    node = server.services.codex_hub_repo.get_node(node_id)
+    if node is None or node.owner_user_id != user.id:
+        raise OctopError(ErrorCode.FORBIDDEN, "machine not owned by user")
+    if any(subject.type != "user" or subject.id == str(user.id) for subject in body.subjects):
+        raise OctopError(ErrorCode.FORBIDDEN, "select another user")
+    subjects = [ShareSubject(s.type, s.id) for s in body.subjects]
+    for subject in subjects:
+        _validate_subject(server, subject)
+    for subject in subjects:
+        _service(server).share(
+            machine_scope(node), owner_user_id=user.id, subject=subject, permission="chat"
+        )
+    return machine_grants(node_id, user, server)
+
+
 @router.get("/session-share/requests", summary="List session sharing requests")
-async def list_requests(
+def list_requests(
     scope: Literal["owner", "mine"] = Query(default="owner"),
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
@@ -192,11 +227,35 @@ async def list_requests(
         if scope == "mine"
         else svc.list_requests_for_owner(user.id)
     )
-    return [_request_payload(server, row) for row in rows]
+    return [
+        _request_payload(server, row) for row in rows if scope == "mine" or row.status == "pending"
+    ]
+
+
+@router.get("/session-share/incoming", summary="List Bot sessions shared with the current user")
+def incoming_bot_shares(
+    user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> list[dict[str, Any]]:
+    available = []
+    for node in server.services.codex_hub_repo.list_all_nodes():
+        access = BotSessionAccess(server.services, node, user.id)
+        for thread_id, rows in access.grants.items():
+            if not thread_id or access.level(thread_id) not in {"read", "chat", "revoked"}:
+                continue
+            available.append(
+                {
+                    "node_id": node.node_id,
+                    "node_name": node.name,
+                    "session_id": thread_id,
+                    "updated_at": rows[0].updated_at,
+                    "revoked": not access.can_read(thread_id),
+                }
+            )
+    return sorted(available, key=lambda item: item["updated_at"], reverse=True)
 
 
 @router.get("/session-share/{session_kind}/{session_id}", summary="Get session sharing state")
-async def get_state(
+def get_state(
     session_kind: Literal["agent", "codex", "claude"],
     session_id: str,
     resource_id: str = "",
@@ -208,7 +267,7 @@ async def get_state(
 
 
 @router.post("/session-share/{session_kind}/{session_id}/grants", summary="Grant session access")
-async def grant(
+def grant(
     session_kind: Literal["agent", "codex", "claude"],
     session_id: str,
     body: GrantBody,
@@ -218,16 +277,21 @@ async def grant(
 ) -> dict[str, Any]:
     ref = _ref(session_kind, session_id, resource_id)
     owner = _owner_for_ref(server, ref)
-    if owner != user.id and not user.is_admin:
+    if owner != user.id:
         raise OctopError(ErrorCode.FORBIDDEN, "session not owned by user")
     svc = _service(server)
-    for subject in body.subjects:
-        svc.share(ref, owner_user_id=owner, subject=ShareSubject(subject.type, subject.id), permission=body.permission, actor_user_id=user.id)
+    subjects = [ShareSubject(s.type, s.id) for s in body.subjects]
+    for subject in subjects:
+        if subject.type == "user" and subject.id == str(user.id):
+            raise OctopError(ErrorCode.FORBIDDEN, "select another user")
+        _validate_subject(server, subject)
+    for subject in subjects:
+        svc.share(ref, owner_user_id=owner, subject=subject, permission=body.permission)
     return _state(server, user, ref, owner_user_id=owner)
 
 
 @router.post("/session-share/{session_kind}/{session_id}/close", summary="Close session sharing")
-async def close(
+def close(
     session_kind: Literal["agent", "codex", "claude"],
     session_id: str,
     resource_id: str = "",
@@ -243,7 +307,7 @@ async def close(
 
 
 @router.delete("/session-share/{share_id}", status_code=204, summary="Revoke session access")
-async def revoke(
+def revoke(
     share_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
 ) -> Response:
     row = server.services.session_share_repo.get_by_id(share_id)
@@ -256,14 +320,38 @@ async def revoke(
 
 
 @router.post("/session-share/requests", summary="Request session access")
-async def request_share(
+def request_share(
     body: RequestBody, user: Any = Depends(current_user), server: Any = Depends(get_server)
 ) -> dict[str, Any]:
     ref = _ref(body.session_kind, body.session_id, body.resource_id)
     owner = _owner_for_ref(server, ref)
-    subject = ShareSubject(body.subject_type, body.subject_id)
+    subject = ShareSubject(body.subject_type, body.subject_id or str(user.id))
+    if body.subject_id is None and ref.kind != "agent":
+        node = server.services.codex_hub_repo.get_node(ref.resource_id)
+        access = BotSessionAccess(server.services, node, user.id)
+        prior = next(
+            (r for r in access.grants.get(ref.session_id, ()) if r.status == "revoked"),
+            None,
+        )
+        if prior is not None:
+            subject = ShareSubject(
+                cast(Literal["user", "agent", "codex_node", "claude_node"], prior.subject_type),
+                prior.subject_id,
+            )
     _validate_subject(server, subject)
-    row = _service(server).request(
+    if subject.type == "user":
+        owned = subject.id == str(user.id)
+    elif subject.type == "agent":
+        owned = server.services.agent_repo.get(subject.id).user_id == user.id
+    else:
+        owned = server.services.codex_hub_repo.get_node(subject.id).owner_user_id == user.id
+    if not owned or owner == user.id:
+        raise OctopError(ErrorCode.FORBIDDEN, "sharing subject not owned by requester")
+    svc = _service(server)
+    existing = svc.access(ref, user_id=user.id, subject=subject, owner_user_id=owner)
+    if existing.level != "revoked":
+        raise OctopError(ErrorCode.FORBIDDEN, "no prior share for this subject")
+    row = svc.request(
         ref,
         owner_user_id=owner,
         requester_user_id=user.id,
@@ -274,19 +362,23 @@ async def request_share(
     return _request_payload(server, row)
 
 
-@router.post("/session-share/requests/{request_id}/approve", summary="Approve session access request")
-async def approve_request(
+@router.post(
+    "/session-share/requests/{request_id}/approve", summary="Approve session access request"
+)
+def approve_request(
     request_id: str,
     body: ApproveBody,
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
-    share, request = _service(server).approve(request_id, owner_user_id=user.id, permission=body.permission)
+    share, request = _service(server).approve(
+        request_id, owner_user_id=user.id, permission=body.permission
+    )
     return {"share": _share_payload(server, share), "request": _request_payload(server, request)}
 
 
 @router.post("/session-share/requests/{request_id}/reject", summary="Reject session access request")
-async def reject_request(
+def reject_request(
     request_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
 ) -> dict[str, Any]:
     row = _service(server).reject(request_id, owner_user_id=user.id)

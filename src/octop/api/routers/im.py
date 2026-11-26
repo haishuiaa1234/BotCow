@@ -17,12 +17,14 @@ from pydantic import BaseModel, Field, StringConstraints
 from octop.api.deps import current_user, get_server, require_permission
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
 from octop.infra.codex_hub.expert_questions import ExpertQuestions
+from octop.infra.codex_hub.session_access import share_mentioned
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService, collaboration_task_id
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.documents import MAX_TEXT, Document, Proposal, Selection
 from octop.infra.openim.task_progress import AnswerQuote
+from octop.infra.session_sharing import ShareSubject
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.locale import resolve_request_locale
@@ -276,7 +278,7 @@ async def discussion_by_group(
     summary="Pull colleagues into a conversation",
     description="First call creates a group bound to the conversation (owner of a chat "
     "thread, or an operator of the Codex machine); later calls by the owner or any "
-    "member add people. Codex collaboration does not share the original conversation.",
+    "member add people. When the Codex session owner mentions recipients, they receive read access to the session.",
     response_model=DiscussionOut,
 )
 async def start_discussion(
@@ -312,6 +314,20 @@ async def start_discussion(
     )
     await bots_svc.bind(user, out["group_id"], bots)
     if body.kind == "codex_collaboration":
+        node = await asyncio.to_thread(server.services.codex_hub_repo.get_node, body.node_id)
+        if node is not None:
+            await asyncio.to_thread(
+                share_mentioned,
+                server.services,
+                node,
+                body.thread_id,
+                user.id,
+                [ShareSubject("user", str(uid)) for uid in body.member_user_ids]
+                + [
+                    ShareSubject("agent" if bot.kind == "agent" else "codex_node", bot.ref)
+                    for bot in bots
+                ],
+            )
         out["continuing_agent_ids"] = await asyncio.to_thread(
             bots_svc.continuing_agents, out["discussion_id"], user.id, bots
         )
@@ -336,6 +352,7 @@ async def discussion_transcript(
     svc = _discussions(server)
     row = await svc.require_reader(user, discussion_id)
     if row.kind == "codex":
+        await svc.require_source_access(user, row)
         snapshot = await svc.codex_transcript(row)
         return TranscriptOut(kind=row.kind, title=row.title, snapshot=snapshot)
     repo = server.services.thread_message_repo
@@ -932,7 +949,6 @@ _expert_permissions = [
 @router.get(
     _expert_path,
     summary="Read your inline expert and Codex answers",
-    dependencies=_expert_permissions,
     response_model=list[ExpertTurnOut],
 )
 async def expert_questions(
@@ -942,8 +958,7 @@ async def expert_questions(
     server: Any = Depends(get_server),
 ) -> list[ExpertTurnOut]:
     svc = ExpertQuestions(server.services)
-    scope = await svc.scope(user, node_id, thread_id)
-    return [ExpertTurnOut(**row) for row in await svc.history(scope)]
+    return [ExpertTurnOut(**row) for row in await svc.visible_history(user, node_id, thread_id)]
 
 
 @router.post(

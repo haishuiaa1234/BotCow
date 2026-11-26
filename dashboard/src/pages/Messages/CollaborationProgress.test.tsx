@@ -17,6 +17,7 @@ vi.mock("../../api/modules/im", () => ({
 vi.mock("../../api/modules/taskCenter", () => ({
   responsibleApi: { tasks: vi.fn(), nodeTasks: vi.fn(), nodeTask: vi.fn() },
 }));
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
   const base = {
