@@ -43,7 +43,7 @@ from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_draft import FILE_EXTENSIONS, thread_files
 from octop.infra.codex_hub.service import CodexHubService
-from octop.infra.codex_hub.session_access import share_mentioned
+from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind, share_mentioned
 from octop.infra.codex_hub.workspace import is_sensitive, normalize_path, readable, usable_root
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -319,25 +319,32 @@ class GroupBotService:
             for row in rows
             if agent_kind(row) == "expert" or row.user_id == user.id
         ]
-        hub = CodexHubService(self._services)
-        nodes: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for team in hub.list_teams(user):
-            for node in hub.list_nodes(user, team["team_id"]):
-                if node["access"] != NodeAccess.OPERATE.name.lower() or node["node_id"] in seen:
-                    continue
-                seen.add(node["node_id"])
-                nodes.append(
-                    {
-                        "node_id": node["node_id"],
-                        "name": node["name"],
-                        "online": self._relay.is_online(node["node_id"]),
-                        "im_user_id": bot_user_id("codex", node["node_id"]),
-                        **self._responsible_candidate(
-                            "codex", node["node_id"], node["owner_user_id"], user.id
-                        ),
-                    }
+        if collaboration:
+            candidates = [
+                (node.node_id, node.name, node.owner_user_id)
+                for node in self._services.codex_hub_repo.list_all_nodes()
+                if machine_kind(node) == "codex" and self._relay.is_online(node.node_id)
+            ]
+        else:
+            hub = CodexHubService(self._services)
+            candidates = list(
+                dict.fromkeys(
+                    (row["node_id"], row["name"], row["owner_user_id"])
+                    for team in hub.list_teams(user)
+                    for row in hub.list_nodes(user, team["team_id"])
+                    if row["access"] == NodeAccess.OPERATE.name.lower()
                 )
+            )
+        nodes = [
+            {
+                "node_id": node_id,
+                "name": name,
+                "online": self._relay.is_online(node_id),
+                "im_user_id": bot_user_id("codex", node_id),
+                **self._responsible_candidate("codex", node_id, owner_id, user.id),
+            }
+            for node_id, name, owner_id in candidates
+        ]
         return {"agents": agents, "codex": nodes}
 
     def _responsible_candidate(
@@ -419,6 +426,17 @@ class GroupBotService:
             bots.append(Bot("agent", agent_id, row.name))
         hub = CodexHubService(self._services)
         for node_id in dict.fromkeys(node_ids):
+            if collaboration:
+                node = self._services.codex_hub_repo.get_node(node_id)
+                if node is None or machine_kind(node) != "codex":
+                    raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "Codex not found")
+                if (
+                    not self._relay.is_online(node_id)
+                    and not BotSessionAccess(self._services, node, user.id).all_sessions
+                ):
+                    raise OctopError(ErrorCode.CODEX_NODE_OFFLINE, "Codex offline")
+                bots.append(Bot("codex", node_id, node.name))
+                continue
             ctx = hub.node_context(user, node_id)
             if ctx.access < NodeAccess.OPERATE:
                 raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
@@ -515,11 +533,14 @@ class GroupBotService:
     async def project_directories(self, user: User, node_id: str) -> list[str]:
         if not user_has_permission(user, "codex_hub"):
             raise OctopError(ErrorCode.FORBIDDEN, "Codex access required")
-        ctx = await asyncio.to_thread(CodexHubService(self._services).node_context, user, node_id)
-        if ctx.access < NodeAccess.OPERATE:
-            raise OctopError(ErrorCode.FORBIDDEN, "Machine access required")
+        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
+        if node is None or machine_kind(node) != "codex":
+            raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "Codex not found")
         if not self._relay.is_online(node_id):
             raise OctopError(ErrorCode.NOT_FOUND, "Machine offline")
+        access = await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+        if not access.all_sessions:
+            return []
         return await self._relay.workspaces.roots(self._relay, node_id)
 
     async def branch_task(
@@ -923,6 +944,7 @@ class GroupBotService:
                             or answer_quote is not None,
                             cwd=selection.cwd if selection else None,
                             review_document=selection is not None or answer_quote is not None,
+                            collaboration=collaboration,
                         )
                     if answer_quote and task_id and answer.session_key:
                         await asyncio.to_thread(
@@ -1015,7 +1037,14 @@ class GroupBotService:
         kind, recipient_id = target
         if kind == "codex":
             return await self._answer_codex(
-                user, recipient_id, "", {}, question.prompt(), locale, private=True
+                user,
+                recipient_id,
+                "",
+                {},
+                question.prompt(),
+                locale,
+                private=True,
+                collaboration=True,
             )
         if ref := parse_bridge_agent_id(recipient_id):
             return await self._answer_cloud(
@@ -1395,16 +1424,45 @@ class GroupBotService:
         private: bool = False,
         cwd: str | None = None,
         review_document: bool = False,
+        collaboration: bool = False,
     ) -> BotAnswer:
         hub = CodexHubService(self._services)
-        try:
-            ctx = await asyncio.to_thread(hub.node_context, user, node_id)
-        except OctopError:
-            return BotAnswer(tr("im.bot_no_access", locale), status="failed")
-        if ctx.access < NodeAccess.OPERATE:
-            return BotAnswer(tr("im.bot_no_access", locale), status="failed")
+        answer_only = False
+        if collaboration:
+            node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
+            if node is None or machine_kind(node) != "codex":
+                return BotAnswer(tr("im.bot_no_access", locale), status="failed")
+            access = await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
+            answer_only = not access.all_sessions
+        else:
+            try:
+                ctx = await asyncio.to_thread(hub.node_context, user, node_id)
+            except OctopError:
+                return BotAnswer(tr("im.bot_no_access", locale), status="failed")
+            if ctx.access < NodeAccess.OPERATE:
+                return BotAnswer(tr("im.bot_no_access", locale), status="failed")
+            node = ctx.node
         if not self._relay.is_online(node_id):
             return BotAnswer(tr("im.bot_offline", locale), status="failed")
+        restricted_config: dict[str, Any] = {}
+        if answer_only:
+            private, cwd = True, None
+            roots = (self._relay.link_info(node_id) or {}).get("workspace_roots") or []
+            settings = await self._relay.call(
+                node_id, "config/read", {"cwd": roots[0]} if roots else {}
+            )
+            configs = settings["config"].get("mcp_servers") or {}
+            restricted_config = {
+                "features.shell_tool": False,
+                "features.unified_exec": False,
+                "features.multi_agent": False,
+                "features.multi_agent_v2": False,
+                "features.apps": False,
+                "features.plugins": False,
+                "mcp_servers": {name: {"enabled": False} for name in configs},
+                "project_doc_max_bytes": 0,
+                "web_search": "disabled",
+            }
 
         thread: dict[str, Any] = {}
         thread_id = None if private else meta.get("thread_id")
@@ -1423,7 +1481,8 @@ class GroupBotService:
                 {
                     **({"ephemeral": True} if private else {}),
                     **({"cwd": cwd} if cwd else {}),
-                    **({"sandbox": "read-only"} if review_document else {}),
+                    **({"sandbox": "read-only"} if review_document or answer_only else {}),
+                    **({"config": restricted_config} if answer_only else {}),
                 },
             )
             thread = _result_thread(res)
@@ -1446,8 +1505,17 @@ class GroupBotService:
                     group_id, bot_user_id("codex", node_id), {**meta, "thread_id": thread_id}
                 )
 
+        if answer_only:
+            inventory = await self._relay.call(
+                node_id, "mcpServerStatus/list", {"threadId": thread_id, "limit": 100}
+            )
+            if inventory.get("nextCursor") or any(
+                row.get("runtimeStatus") != "disabled" for row in inventory["data"]
+            ):
+                return BotAnswer(tr("im.bot_unavailable", locale), status="failed")
+
         execution = (
-            None if private else {"team": ctx.node.team_id, "node": node_id, "thread": thread_id}
+            None if private else {"team": node.team_id, "node": node_id, "thread": thread_id}
         )
         answers: list[str] = []
         changes: list[dict[str, Any]] = []
@@ -1482,6 +1550,11 @@ class GroupBotService:
                     "input": [{"type": "text", "text": prompt}],
                     # Nobody watches this turn to approve commands.
                     "approvalPolicy": "never",
+                    **(
+                        {"sandboxPolicy": {"type": "readOnly", "networkAccess": False}}
+                        if answer_only
+                        else {}
+                    ),
                 },
             )
             await asyncio.to_thread(hub.audit_rpc, user, node_id, "turn/start", thread_id)
@@ -1504,7 +1577,7 @@ class GroupBotService:
             return BotAnswer(
                 answer or tr("im.bot_empty", locale), execution=execution, status="interrupted"
             )
-        if not group_id:
+        if not group_id or answer_only:
             return BotAnswer(answer or tr("im.bot_empty", locale))
         paths = _result_paths(thread.get("cwd"), answer, changes)
         refs = await self._artifacts.capture(

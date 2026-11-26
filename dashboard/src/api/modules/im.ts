@@ -37,6 +37,7 @@ export interface ImBotNode {
   name: string;
   online: boolean;
   im_user_id: string;
+  responsible_name?: string | null;
 }
 
 export interface ImBotCandidates {

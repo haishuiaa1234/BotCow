@@ -1886,11 +1886,24 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         },
       ],
       codex: [
+        ...Array.from({ length: 4 }, (_, i) => ({
+          node_id: `pool-${i}`,
+          name: `Pool machine ${i}`,
+          im_user_id: `octop_codex_pool-${i}`,
+          online: true,
+        })),
         {
           node_id: "n2",
           name: "Build server",
           online: true,
           im_user_id: "octop_codex_n2",
+          responsible_name: "Remote owner",
+        },
+        {
+          node_id: "offline-node",
+          name: "Offline machine",
+          online: false,
+          im_user_id: "octop_codex_offline-node",
         },
       ],
     });
@@ -1932,8 +1945,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(im.bots).toHaveBeenCalledWith(true);
       expect(screen.getByText("Visible specialist 11")).toBeVisible();
       expect(
-        await screen.findByRole("option", { name: /Build server/ }),
+        await screen.findByRole("option", {
+          name: /Build server.*Remote owner/,
+        }),
       ).toBeVisible();
+      expect(
+        screen.queryByRole("option", { name: /Offline machine/ }),
+      ).toBeNull();
       expect(
         await screen.findByRole("option", {
           name: /QA squad.*messages.pickTeams/,

@@ -819,14 +819,14 @@ async def dispatch_collaboration(
 @router.get(
     "/im/bots",
     summary="Experts, teams and Codex machines you can add to a group",
-    description="Your own experts and teams, and the Codex machines you may operate.",
+    description="For collaboration, includes every online Codex and visible experts.",
     response_model=BotCandidatesOut,
 )
 async def bot_candidates(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
     collaboration: bool = Query(
-        default=False, description="Include experts visible to the caller in Codex collaboration"
+        default=False, description="List the recipients available for collaboration"
     ),
 ) -> BotCandidatesOut:
     out = await _bots(server).candidates(user, collaboration=collaboration)

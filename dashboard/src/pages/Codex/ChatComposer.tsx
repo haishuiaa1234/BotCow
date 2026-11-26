@@ -121,7 +121,7 @@ export type CollaborationRecipient = {
 } & (
   | { kind: "person"; id: number }
   | { kind: "agent" | "team"; id: string }
-  | { kind: "machine"; id: string; online: boolean }
+  | { kind: "machine"; id: string; responsibleName?: string | null }
 );
 
 const recipientLabels: Record<CollaborationRecipient["kind"], string> = {
@@ -337,13 +337,15 @@ export default function ChatComposer({
             imId: a.im_user_id,
             name: a.name,
           })),
-          ...bots.codex.map((n) => ({
-            kind: "machine" as const,
-            id: n.node_id,
-            imId: n.im_user_id,
-            name: n.name,
-            online: n.online,
-          })),
+          ...bots.codex
+            .filter((n) => n.online)
+            .map((n) => ({
+              kind: "machine" as const,
+              id: n.node_id,
+              imId: n.im_user_id,
+              name: n.name,
+              responsibleName: n.responsible_name,
+            })),
         ].filter((r) => {
           if (
             markdownRef &&
@@ -353,6 +355,8 @@ export default function ChatComposer({
           const query = mention.query.toLowerCase();
           return (
             (r.name.toLowerCase().includes(query) ||
+              (r.kind === "machine" &&
+                r.responsibleName?.toLowerCase().includes(query)) ||
               t(recipientLabels[r.kind]).toLowerCase().includes(query)) &&
             !recipients.some((picked) => picked.imId === r.imId)
           );
@@ -364,7 +368,9 @@ export default function ChatComposer({
     const matches = filteredRecipients.filter(
       (recipient) => recipient.kind === kind,
     );
-    return kind === "agent" ? matches : matches.slice(0, 4);
+    return kind === "agent" || kind === "machine"
+      ? matches
+      : matches.slice(0, 4);
   });
 
   useEffect(() => {
@@ -673,8 +679,9 @@ export default function ChatComposer({
                   <span>{s.recipient.name}</span>
                   <span className={styles.suggestionHint}>
                     {t(recipientLabels[s.recipient.kind])}
-                    {s.recipient.kind === "machine" && !s.recipient.online
-                      ? ` · ${t("messages.offline")}`
+                    {s.recipient.kind === "machine" &&
+                    s.recipient.responsibleName
+                      ? ` · ${s.recipient.responsibleName}`
                       : ""}
                   </span>
                 </>

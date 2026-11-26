@@ -838,6 +838,7 @@ async def _attach_fake_codex(
     release: asyncio.Event | None = None,
     answer: str = "Fixed the export.",
     roots: list[str] | None = None,
+    mcp_server: str | None = None,
 ) -> list[dict[str, Any]]:
     """A connected machine whose every turn answers the same."""
     calls: list[dict[str, Any]] = []
@@ -850,7 +851,13 @@ async def _attach_fake_codex(
         method = m["method"]
         result: Any = {}
         notes: list[dict[str, Any]] = []
-        if method == "thread/start":
+        if method == "config/read":
+            result = {"config": {"mcp_servers": {mcp_server: {}} if mcp_server else {}}}
+        elif method == "mcpServerStatus/list":
+            result = {
+                "data": [{"name": mcp_server, "runtimeStatus": "disabled"}] if mcp_server else []
+            }
+        elif method == "thread/start":
             result = {"thread": {"id": "ct1", "ephemeral": bool(m["params"].get("ephemeral"))}}
             if report is not None:
                 result["thread"]["cwd"] = "D:/work/project"
@@ -1955,12 +1962,15 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     )
     expert, _ = await _chat_thread(client, srv, owner)
     node = await _codex_node(client, owner)
-    team = (await client.get("/api/codex/teams", headers=owner)).json()[0]["team_id"]
-    remote = (
-        await client.post(f"/api/codex/teams/{team}/nodes", headers=owner, json={"name": "remote"})
-    ).json()["node"]["node_id"]
+    other = await create_user(
+        client, admin, username="other_machine_owner", permissions=["codex_hub"]
+    )
+    remote = await _codex_node(client, other)
+    offline = await _codex_node(client, other)
     gate = asyncio.Event()
-    slow = await _attach_fake_codex(srv, remote, release=gate, answer="Remote result")
+    slow = await _attach_fake_codex(
+        srv, remote, release=gate, answer="Remote result", mcp_server="local-tools"
+    )
     fast = await _attach_fake_codex(srv, node, answer="Second result")
 
     async def stream(_: Any) -> Any:
@@ -1987,6 +1997,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
                 await asyncio.sleep(0.02)
 
     try:
+        candidates = (await client.get("/api/im/bots?collaboration=true", headers=owner)).json()
+        assert {row["node_id"] for row in candidates["codex"]} == {node, remote}
+        assert all(row["online"] for row in candidates["codex"])
+        catalog = (await client.get("/api/codex/bots", headers=owner)).json()
+        assert next(row for row in catalog if row["node_id"] == remote)["access"] == "none"
+        assert next(row for row in catalog if row["node_id"] == offline)["online"] is False
         for _ in range(2):
             response = await client.post(path, headers=owner, json=body)
             assert response.status_code == 202, response.text
@@ -2015,6 +2031,14 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     assert len([m for m in fast if m["method"] == "turn/start"]) == 1
     remote_turns = [m["params"] for m in slow if m["method"] == "turn/start"]
     assert len(remote_turns) == 2 and "Remote result" in remote_turns[1]["input"][0]["text"]
+    remote_start = next(m["params"] for m in slow if m["method"] == "thread/start")
+    assert remote_start["sandbox"] == "read-only"
+    assert remote_start["config"]["features.shell_tool"] is False
+    assert remote_start["config"]["mcp_servers"] == {"local-tools": {"enabled": False}}
+    assert all(
+        turn["sandboxPolicy"] == {"type": "readOnly", "networkAccess": False}
+        for turn in remote_turns
+    )
     assert all(m["params"]["ephemeral"] for m in slow + fast if m["method"] == "thread/start")
     assert all(m["params"].get("threadId") != "native" for m in slow + fast)
     assert not im.groups and not im.messages
