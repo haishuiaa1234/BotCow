@@ -133,13 +133,6 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           </Button>
         </div>
       )}
-      <div className={codexStyles.chatBotPlaceholder}>
-        <Typography.Text strong>{t("chat.botClaude")}</Typography.Text>
-        <Typography.Text type="secondary" className={codexStyles.machineMeta}>
-          {t("chat.botOwner", { name: t("chat.botOwnerUnset") })} ·{" "}
-          {t("chat.claudeBotEmpty")}
-        </Typography.Text>
-      </div>
     </div>
   );
 }

@@ -93,8 +93,7 @@ describe("CodexNavPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /First machine/ }));
     expect(discussionDock.get()).toBeNull();
     expect(codexChat.get().selection).toEqual({ kind: "node", nodeId: "n1" });
-    fireEvent.click(screen.getByText("codexHub.view.shared"));
-    expect(codexChat.get().selection).toEqual({ kind: "shared" });
+    expect(screen.queryByText("codexHub.view.shared")).toBeNull();
   });
 
   it("opens a linked conversation", async () => {
@@ -112,7 +111,7 @@ describe("CodexNavPanel", () => {
     );
   });
 
-  it("lists both bot types with their owners without a bot switcher", async () => {
+  it("lists Codex machines with their owners without a bot switcher", async () => {
     render(
       <MemoryRouter>
         <CodexNavPanel />
@@ -128,10 +127,6 @@ describe("CodexNavPanel", () => {
       screen.getByRole("button", {
         name: /Second machine.*chat.botCodex.*chat.botOwner:Alice/,
       }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("chat.botClaude")).toBeInTheDocument();
-    expect(
-      screen.getByText(/chat.botOwner:chat.botOwnerUnset.*chat.claudeBotEmpty/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(api.getResponsible).not.toHaveBeenCalledWith("codex", "n3");
