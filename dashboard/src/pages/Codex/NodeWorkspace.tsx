@@ -1692,6 +1692,7 @@ export default function NodeWorkspace({
     includeSource: boolean,
     summarizeSource: boolean,
     selection?: MarkdownSelection,
+    openDock = true,
   ) => {
     if (!threadId || !canOperate || !imEnabled || !user) return false;
     const target = {
@@ -1807,7 +1808,8 @@ export default function NodeWorkspace({
         }
       }
       if (threadId !== threadRef.current) return false;
-      if (!collaborationOpen) discussionDock.open({ discussion, target });
+      if (openDock && !collaborationOpen)
+        discussionDock.open({ discussion, target });
       return true;
     } catch (err) {
       message.error(apiErrorMessage(err, t("messages.createFailed"), t));
@@ -2001,10 +2003,18 @@ export default function NodeWorkspace({
                 : "";
               const card = (
                 <ExpertQuestion
-                  key={group[0].question_id}
+                  key={JSON.stringify([
+                    group[0].asker_user_id,
+                    group[0].question_id,
+                  ])}
                   turns={group}
                   focus={expertFocus}
-                  ask={canOperate ? experts.ask : undefined}
+                  ask={
+                    canOperate &&
+                    (group[0].asker_user_id ?? user?.id) === user?.id
+                      ? experts.ask
+                      : undefined
+                  }
                   quote={(text) =>
                     setPrefill({ text, seq: Date.now(), append: true })
                   }

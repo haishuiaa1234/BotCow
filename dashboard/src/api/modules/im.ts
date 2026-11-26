@@ -223,6 +223,7 @@ export interface ImTranscript {
 }
 
 export interface ExpertTurn {
+  asker_user_id?: number;
   created_at?: number | null;
   completed_at?: number | null;
   question_id: string;

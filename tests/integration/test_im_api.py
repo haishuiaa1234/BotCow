@@ -1965,8 +1965,24 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     other = await create_user(
         client, admin, username="other_machine_owner", permissions=["codex_hub"]
     )
+    private_agent, _ = await _chat_thread(client, srv, other, name="Private reviewer")
     remote = await _codex_node(client, other)
     offline = await _codex_node(client, other)
+    assert (
+        await client.patch(
+            f"/api/codex/nodes/{remote}",
+            headers=other,
+            json={"name": "Private remote", "shared": False},
+        )
+    ).status_code == 200
+    responsible = await create_user(client, admin, username="machine_responsible")
+    responsible_id = (await _ids(client, owner))["machine_responsible"]
+    srv.services.repos.responsible_repo.set("codex", remote, responsible_id)
+    share_path = "/api/session-share/codex/native"
+    share_query = {"resource_id": node}
+    assert (await client.get(share_path, params=share_query, headers=responsible)).json()[
+        "permission"
+    ] is None
     gate = asyncio.Event()
     slow = await _attach_fake_codex(
         srv, remote, release=gate, answer="Remote result", mcp_server="local-tools"
@@ -1987,12 +2003,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
         "question": "Review this",
     }
 
-    async def wait_for_card(index: int) -> list[dict[str, Any]]:
+    async def wait_for_card(index: int, status: str = "completed") -> list[dict[str, Any]]:
         async with asyncio.timeout(10):
             while True:
                 rows = (await client.get(path, headers=owner)).json()
                 if len(rows) > index and rows[index]["status"] != "running":
-                    assert rows[index]["status"] == "completed", rows[index]
+                    assert rows[index]["status"] == status, rows[index]
                     return rows
                 await asyncio.sleep(0.02)
 
@@ -2007,6 +2023,14 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
             response = await client.post(path, headers=owner, json=body)
             assert response.status_code == 202, response.text
         rows = await wait_for_card(2)
+        shared = (await client.get(share_path, params=share_query, headers=responsible)).json()
+        assert shared["permission"] == "read"
+        assert any(
+            item["subject"]["type"] == "user" and item["subject"]["id"] == str(responsible_id)
+            for item in shared["shares"]
+        )
+        incoming = (await client.get("/api/session-share/incoming", headers=responsible)).json()
+        assert [(item["node_id"], item["session_id"]) for item in incoming] == [(node, "native")]
         assert rows[0]["status"] == "running"
         assert [r["agent_id"] for r in rows] == recipients
         assert all(
@@ -2041,4 +2065,53 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     )
     assert all(m["params"]["ephemeral"] for m in slow + fast if m["method"] == "thread/start")
     assert all(m["params"].get("threadId") != "native" for m in slow + fast)
+
+    unavailable = {
+        **body,
+        "question_id": "91f4e167-3297-4b4a-9957-bb3068442a0d",
+        "agent_ids": [private_agent, bot_user_id("codex", offline), expert],
+    }
+    response = await client.post(path, headers={**owner, "Accept-Language": "en"}, json=unavailable)
+    assert response.status_code == 202, response.text
+    assert (await wait_for_card(4, "failed"))[4]["agent_id"] == private_agent
+    assert (await wait_for_card(5, "failed"))[5]["agent_id"] == bot_user_id("codex", offline)
+    rows = (await wait_for_card(6))[4:]
+    assert [row["agent_id"] for row in rows] == unavailable["agent_ids"]
+    assert rows[0]["name"] != "Private reviewer" and rows[0]["answer"]
+    assert "offline" in rows[1]["answer"].lower()
+    assert rows[2]["answer"] == "Expert result"
+    sharing = (await client.get(share_path, params=share_query, headers=owner)).json()
+    assert {item["subject"]["id"] for item in sharing["shares"]}.isdisjoint(
+        {private_agent, offline}
+    )
+    assert (
+        await client.post(share_path + "/close", params=share_query, headers=owner)
+    ).status_code == 200
+    assert (await client.get(share_path, params=share_query, headers=responsible)).json()[
+        "status"
+    ] == "revoked"
+
+    operator = await create_user(
+        client, admin, username="source_operator", permissions=["codex_hub", "codex_discussion"]
+    )
+    operator_id = (await _ids(client, owner))["source_operator"]
+    assert (
+        await client.post(
+            f"/api/session-share/machine/{node}/grants",
+            headers=owner,
+            json={"subjects": [{"type": "user", "id": str(operator_id)}]},
+        )
+    ).status_code == 200
+    delegated = {
+        **body,
+        "question_id": "b81cb20d-1e70-44d9-92be-c40803ab0d86",
+        "agent_ids": [bot_user_id("codex", remote)],
+    }
+    response = await client.post(path, headers=operator, json=delegated)
+    assert response.status_code == 202, response.text
+    await wait_for_card(7)
+    reader_history = (await client.get(path, headers=responsible)).json()
+    assert reader_history[-1]["question_id"] == delegated["question_id"]
+    assert reader_history[-1]["asker_user_id"] == operator_id
+    assert reader_history[-1]["answer"] == "Remote result"
     assert not im.groups and not im.messages

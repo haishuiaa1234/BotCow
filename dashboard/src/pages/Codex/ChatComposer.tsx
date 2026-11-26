@@ -201,6 +201,7 @@ export default function ChatComposer({
     includeSource: boolean,
     summarizeSource: boolean,
     selection?: MarkdownSelection,
+    openDock?: boolean,
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
@@ -227,12 +228,11 @@ export default function ChatComposer({
   const [modelOpen, setModelOpen] = useState(false);
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
   const [opening, setOpening] = useState(false);
-  const consult =
-    !!onConsult &&
-    !collaborationOpen &&
-    !markdownRef &&
-    (recipients.length > 1 || recipients[0]?.kind === "agent") &&
-    recipients.every((r) => r.kind === "agent" || r.kind === "machine");
+  const consultRecipients =
+    onConsult && !collaborationOpen && !markdownRef
+      ? recipients.filter((r) => r.kind === "agent" || r.kind === "machine")
+      : [];
+  const consult = consultRecipients.length > 0;
   const addressed = !!collaborationOpen || recipients.length > 0;
   const [includeSource, setIncludeSource] = useState(true);
   const [summarizeSource, setSummarizeSource] = useState(false);
@@ -509,36 +509,42 @@ export default function ChatComposer({
       }
       setOpening(true);
       try {
-        if (
-          consult && onConsult
-            ? await onConsult(
-                draft.trim(),
-                recipients.map((r) =>
-                  r.kind === "machine" ? r.imId : String(r.id),
-                ),
-                includeSource,
-                includeSource && summarizeSource,
-              )
-            : await onCollaborate(
-                draft.trim(),
-                recipients,
-                recipients.length > 0 && includeSource,
-                recipients.length > 0 && includeSource && summarizeSource,
-                ...(markdownRef
-                  ? [
-                      {
-                        ...markdownRef.range,
-                        ...(project.cwd ? { cwd: project.cwd } : {}),
-                      },
-                    ]
-                  : []),
-              )
-        ) {
-          if (markdownRef) clearMarkdown?.();
-          setDraft("");
-          setRecipients([]);
-          setSummarizeSource(false);
+        const text = draft.trim();
+        const groupRecipients = consult
+          ? recipients.filter((r) => r.kind === "person" || r.kind === "team")
+          : recipients;
+        if (consult && onConsult) {
+          const accepted = await onConsult(
+            text,
+            consultRecipients.map((r) =>
+              r.kind === "machine" ? r.imId : String(r.id),
+            ),
+            includeSource,
+            includeSource && summarizeSource,
+          );
+          if (!accepted) return;
+          setRecipients(groupRecipients);
         }
+        if (!consult || groupRecipients.length) {
+          const sent = await onCollaborate(
+            text,
+            groupRecipients,
+            groupRecipients.length > 0 && includeSource,
+            groupRecipients.length > 0 && includeSource && summarizeSource,
+            markdownRef
+              ? {
+                  ...markdownRef.range,
+                  ...(project.cwd ? { cwd: project.cwd } : {}),
+                }
+              : undefined,
+            !consult,
+          );
+          if (!sent) return;
+        }
+        if (markdownRef) clearMarkdown?.();
+        setDraft("");
+        setRecipients([]);
+        setSummarizeSource(false);
       } finally {
         setOpening(false);
       }

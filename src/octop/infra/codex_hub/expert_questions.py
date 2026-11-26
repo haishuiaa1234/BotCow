@@ -102,17 +102,38 @@ class ExpertQuestions:
             await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
         ).can_read(thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
-        owner_rows = await self.history((node.owner_user_id, node_id, thread_id))
-        if user.id == node.owner_user_id:
-            return owner_rows
-        return owner_rows + await self.history((user.id, node_id, thread_id))
+        return await self.history((None, node_id, thread_id))
 
-    async def history(self, scope: Scope) -> list[dict[str, Any]]:
+    async def history(self, scope: tuple[int | None, str, str]) -> list[dict[str, Any]]:
         rows = await asyncio.to_thread(self._repo.expert_turns, scope)
         for row in rows:
             if row["status"] == "running" and row["run_owner"] != _run_owner:
                 row["status"] = "interrupted"
         return rows
+
+    async def _resolve_recipient(
+        self, user: User, bots: GroupBotService, target: tuple[BotKind, str], locale: str
+    ) -> tuple[str, str | None]:
+        kind, ref = target
+        try:
+            (bot,) = await bots.resolve(
+                user,
+                [ref] if kind == "agent" else [],
+                [ref] if kind == "codex" else [],
+                collaboration=True,
+            )
+        except OctopError as exc:
+            if exc.code not in {
+                ErrorCode.FORBIDDEN,
+                ErrorCode.CODEX_NODE_NOT_FOUND,
+                ErrorCode.CODEX_NODE_OFFLINE,
+            }:
+                raise
+            if kind == "codex":
+                node = await asyncio.to_thread(self._repo.get_node, ref)
+                return node.name if node else ref, exc.localized_message(locale)
+            return ref, tr("im.bot_expert_no_access", locale)
+        return bot.name, None
 
     async def ask(
         self,
@@ -143,6 +164,7 @@ class ExpertQuestions:
         source = ""
         session_key = None
         targets = {key: _recipient(key) for key in agent_ids}
+        rejected: dict[str, str] = {}
         if turn_index:
             if len(agent_ids) != 1:
                 raise OctopError(ErrorCode.TASK_DISPATCH_CONFLICT, "expert turn changed")
@@ -160,16 +182,20 @@ class ExpertQuestions:
         elif rows:
             return
         else:
-            resolved = await bots.resolve(
-                user,
-                [ref for kind, ref in targets.values() if kind == "agent"],
-                [ref for kind, ref in targets.values() if kind == "codex"],
-                collaboration=True,
+            resolved = await asyncio.gather(
+                *(
+                    self._resolve_recipient(user, bots, target, locale)
+                    for target in targets.values()
+                )
             )
-            names = {(bot.kind, bot.ref): bot.name for bot in resolved}
-            experts = [(key, names[target], i) for i, (key, target) in enumerate(targets.items())]
+            experts = []
+            for i, (key, (name, error)) in enumerate(zip(targets, resolved, strict=True)):
+                experts.append((key, name, i))
+                if error is not None:
+                    rejected[key] = error
+            eligible = [target for key, target in targets.items() if key not in rejected]
             node = await asyncio.to_thread(self._repo.get_node, scope[1])
-            if node is not None:
+            if node is not None and eligible:
                 await asyncio.to_thread(
                     share_mentioned,
                     self._services,
@@ -178,10 +204,10 @@ class ExpertQuestions:
                     user.id,
                     [
                         ShareSubject("agent" if kind == "agent" else "codex_node", ref)
-                        for kind, ref in targets.values()
+                        for kind, ref in eligible
                     ],
                 )
-            if include_source:
+            if include_source and eligible:
                 source = await discussions.recent_codex_source(scope[1], scope[2])
                 if source and summarize:
                     source = await bots.summarize_context(source, locale)
@@ -209,7 +235,16 @@ class ExpertQuestions:
         for pk, agent in claimed:
             task = asyncio.create_task(
                 self._run(
-                    pk, user, bots, targets[agent], question, source, locale, session_key, context
+                    pk,
+                    user,
+                    bots,
+                    targets[agent],
+                    question,
+                    source,
+                    locale,
+                    session_key,
+                    context,
+                    rejected.get(agent),
                 )
             )
             _jobs.add(task)
@@ -236,7 +271,11 @@ class ExpertQuestions:
         locale: str,
         session_key: str | None,
         context: list[str],
+        rejection: str | None,
     ) -> None:
+        if rejection is not None:
+            await asyncio.to_thread(self._repo.finish_expert_turn, pk, "failed", rejection, None)
+            return
         try:
             answer = await bots.consult_recipient(
                 user, target, question, source, locale, session_key, context

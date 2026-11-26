@@ -28,7 +28,17 @@ def share_mentioned(
         return
     sharing = SessionSharingService(services.session_share_repo)
     ref = SessionRef(machine_kind(node), thread_id, node.node_id)
+    recipients = dict.fromkeys(subjects)
     for subject in subjects:
+        if subject.type != "codex_node":
+            continue
+        responsible = services.repos.responsible_repo.get("codex", subject.id)
+        if responsible is not None:
+            target = services.codex_hub_repo.get_node(subject.id)
+            # A machine grant already covers its owner. A delegate needs their own grant.
+            if target is not None and responsible != target.owner_user_id:
+                recipients[ShareSubject("user", str(responsible))] = None
+    for subject in recipients:
         if subject.type == "user" and subject.id in {str(user_id), str(node.owner_user_id)}:
             continue
         existing = sharing.access(ref, user_id=user_id, subject=subject)

@@ -568,14 +568,17 @@ class CodexHubRepo:
             ).fetchone()
         return CodexShareRow.from_row(r) if r else None
 
-    def expert_turns(self, scope: tuple[int, str, str]) -> list[dict[str, Any]]:
+    def expert_turns(self, scope: tuple[int | None, str, str]) -> list[dict[str, Any]]:
+        user_id, node_id, thread_id = scope
+        user_filter = " AND t.user_id=?" if user_id is not None else ""
+        params = (node_id, thread_id, user_id) if user_id is not None else (node_id, thread_id)
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name "
                 "FROM codex_expert_turns t LEFT JOIN users u "
                 "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
-                "WHERE t.user_id=? AND t.node_id=? AND t.thread_id=? ORDER BY t.id",
-                scope,
+                f"WHERE t.node_id=? AND t.thread_id=?{user_filter} ORDER BY t.id",
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
 

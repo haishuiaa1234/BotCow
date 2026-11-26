@@ -885,6 +885,9 @@ _RUNNING: set[asyncio.Task[None]] = set()
 
 
 class ExpertTurnOut(BaseModel):
+    asker_user_id: int = Field(
+        validation_alias="user_id", description="Account that started this question."
+    )
     created_at: int | None = Field(
         default=None, description="Question time in epoch seconds, when recorded."
     )
@@ -933,7 +936,7 @@ _expert_permissions = [
 
 @router.get(
     _expert_path,
-    summary="Read your inline expert and Codex answers",
+    summary="Read inline expert and Codex answers in an accessible chat",
     response_model=list[ExpertTurnOut],
 )
 async def expert_questions(

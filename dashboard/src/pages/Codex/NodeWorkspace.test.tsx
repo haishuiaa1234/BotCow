@@ -1653,6 +1653,87 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
 
+  it.each(["agent", "codex"])(
+    "keeps a single %s reply in a card without opening collaboration",
+    async (kind) => {
+      im.enabled = true;
+      im.startDiscussion.mockClear();
+      im.contacts.mockResolvedValue([]);
+      im.findDiscussion.mockResolvedValue(null);
+      const recipient = "Build reviewer";
+      const id = kind === "agent" ? "reviewer" : "octop_codex_reviewer";
+      im.bots.mockResolvedValue({
+        agents:
+          kind === "agent"
+            ? [
+                {
+                  agent_id: id,
+                  name: recipient,
+                  im_user_id: "octop_agent_reviewer",
+                },
+              ]
+            : [],
+        codex:
+          kind === "codex"
+            ? [
+                {
+                  node_id: "reviewer",
+                  name: recipient,
+                  im_user_id: id,
+                  online: true,
+                },
+              ]
+            : [],
+      });
+      const status = kind === "agent" ? "failed" : "completed";
+      const answer =
+        kind === "agent"
+          ? "This expert is unavailable."
+          : "Reviewed the build.";
+      im.askExperts.mockImplementation(async (_node, _thread, body) => {
+        im.expertTurns.mockResolvedValue([
+          {
+            question_id: body.question_id,
+            anchor: body.anchor,
+            question: body.question,
+            name: recipient,
+            agent_id: id,
+            position: 0,
+            turn_index: 0,
+            status,
+            answer,
+          },
+        ]);
+        return { accepted: true };
+      });
+      try {
+        await openImporter();
+        const box = typeInBox("Check this @reviewer");
+        fireEvent.mouseDown(
+          await screen.findByRole("option", { name: /Build reviewer/ }),
+        );
+        key(box, "Enter");
+        const card = await screen.findByRole("button", {
+          name: new RegExp(`Build reviewer.*progress\\.${status}`),
+          expanded: true,
+        });
+        expect(
+          await within(card.closest("article")!).findByText(answer),
+        ).toBeVisible();
+        expect(im.askExperts).toHaveBeenCalledWith(
+          "n1",
+          "t3",
+          expect.objectContaining({ agent_ids: [id] }),
+        );
+        expect(im.startDiscussion).not.toHaveBeenCalled();
+        expect(discussionDock.get()).toBeNull();
+      } finally {
+        im.enabled = false;
+      }
+    },
+    60_000,
+  );
+
   it.each([0, 2, 3])(
     "keeps multiple replies inline with %i Codex recipients and quotes into the native draft",
     async (machineCount) => {
@@ -1907,7 +1988,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         },
       ],
     });
-    im.findDiscussion.mockResolvedValue(null);
+    const discussion = {
+      discussion_id: "d1",
+      group_id: "g1",
+      kind: "codex_collaboration",
+    };
+    im.findDiscussion.mockImplementation(async (kind) =>
+      kind === "codex_collaboration" ? discussion : null,
+    );
     im.collaborationTasks.mockResolvedValue({
       total: 0,
       completed: 0,
@@ -1916,11 +2004,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     im.createTextAtMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.sendMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.dispatchCollaboration.mockResolvedValue({ accepted: true });
-    im.startDiscussion.mockResolvedValue({
-      discussion_id: "d1",
-      group_id: "g1",
-      kind: "codex_collaboration",
-    });
+    im.startDiscussion.mockResolvedValue(discussion);
+    im.askExperts.mockReset().mockResolvedValue({ accepted: true });
     try {
       await openImporter();
       expect(
@@ -1979,6 +2064,28 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(summary).not.toBeChecked();
       fireEvent.click(summary);
       key(box, "Enter");
+      await waitFor(() =>
+        expect(im.dispatchCollaboration).toHaveBeenCalledWith(
+          "d1",
+          expect.objectContaining({
+            user_ids: [7],
+            bot_user_ids: ["octop_agent_t2"],
+            include_source_context: true,
+            summarize_source_context: true,
+          }),
+        ),
+      );
+      expect(im.askExperts).toHaveBeenCalledWith(
+        "n1",
+        "t3",
+        expect.objectContaining({
+          agent_ids: ["expert11", "octop_codex_n2"],
+          summarize: true,
+        }),
+      );
+      expect(discussionDock.get()).toBeNull();
+      expect(collaboration).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(collaboration);
       const dock = await screen.findByRole("region", {
         name: "codexHub.collaboration.title",
       });
@@ -2010,24 +2117,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         thread_id: "t3",
         node_id: "n1",
         member_user_ids: [7],
-        node_ids: ["n2"],
-        agent_ids: ["expert11", "t2"],
+        node_ids: [],
+        agent_ids: ["t2"],
       });
-      await waitFor(() =>
-        expect(im.dispatchCollaboration).toHaveBeenCalledWith(
-          "d1",
-          expect.objectContaining({
-            user_ids: [7],
-            bot_user_ids: [
-              "octop_agent_expert11",
-              "octop_agent_t2",
-              "octop_codex_n2",
-            ],
-            include_source_context: true,
-            summarize_source_context: true,
-          }),
-        ),
-      );
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       const follow = typeInBox("Any updates?");
       key(follow, "Enter");
