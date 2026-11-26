@@ -62,6 +62,7 @@ export const sessionSharingApi = {
         session_id: string;
         updated_at: number;
         revoked: boolean;
+        question: string | null;
       }>
     >("/session-share/incoming"),
   machineGrants: (nodeId: string) =>

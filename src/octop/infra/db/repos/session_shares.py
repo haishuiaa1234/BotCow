@@ -26,6 +26,7 @@ class SessionShareRow:
     reviewed_by: int | None
     created_at: int
     updated_at: int
+    question: str | None = None
 
     @classmethod
     def from_row(cls, row: DbRow) -> SessionShareRow:
@@ -44,6 +45,7 @@ class SessionShareRow:
             reviewed_by=int(row["reviewed_by"]) if row["reviewed_by"] is not None else None,
             created_at=int(row["created_at"]),
             updated_at=int(row["updated_at"]),
+            question=row["question"],
         )
 
 
@@ -171,18 +173,20 @@ class SessionShareRepo:
         requested_by: int,
         status: str = "active",
         reviewed_by: int | None = None,
+        question: str | None = None,
     ) -> SessionShareRow:
         ts = now_ts()
         share_id = new_ulid()
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO session_shares(share_id, session_kind, resource_id, session_id, owner_user_id, "
-                "subject_type, subject_id, permission, status, requested_by, reviewed_by, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "subject_type, subject_id, permission, status, requested_by, reviewed_by, created_at, updated_at, question) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(session_kind, resource_id, session_id, subject_type, subject_id) DO UPDATE SET "
                 "owner_user_id = excluded.owner_user_id, permission = excluded.permission, "
                 "status = excluded.status, requested_by = excluded.requested_by, "
-                "reviewed_by = excluded.reviewed_by, updated_at = excluded.updated_at",
+                "reviewed_by = excluded.reviewed_by, updated_at = excluded.updated_at, "
+                "question = excluded.question",
                 (
                     share_id,
                     session_kind,
@@ -197,6 +201,7 @@ class SessionShareRepo:
                     reviewed_by,
                     ts,
                     ts,
+                    question,
                 ),
             )
             row = conn.execute(
@@ -207,6 +212,15 @@ class SessionShareRepo:
         if row is None:
             raise RuntimeError("session share upsert returned no row")
         return SessionShareRow.from_row(row)
+
+    def update_question(self, share: SessionShareRow, question: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE session_shares SET question = ?, updated_at = ? "
+                "WHERE id = ? AND owner_user_id = ? AND status = 'active' "
+                "AND (question IS NULL OR question <> ?)",
+                (question, now_ts(), share.id, share.owner_user_id, question),
+            )
 
     def set_status(
         self, share_id: str, *, status: str, reviewed_by: int | None = None

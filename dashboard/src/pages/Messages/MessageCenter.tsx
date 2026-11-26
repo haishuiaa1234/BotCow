@@ -26,12 +26,8 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
     pollingInterval: 5000,
     pollingWhenHidden: false,
   });
-  async function openConversation(msg: MessageItem) {
+  async function openConversation(msg: MessageItem, focusMessageId: string) {
     mentions.markRead([msg.clientMsgID]);
-    const focusMessageId =
-      msg.atTextElem?.quoteMessage?.clientMsgID ??
-      msg.quoteElem?.quoteMessage?.clientMsgID ??
-      msg.clientMsgID;
     const group = msg.sessionType === SESSION_GROUP;
     try {
       if (group && msg.groupID) {
@@ -104,6 +100,7 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           type="button"
           key={JSON.stringify([item.node_id, item.session_id])}
           className={styles.mentionRow}
+          title={item.question ?? undefined}
           onClick={() => {
             discussionDock.close();
             navigate(codexChatPath(item.node_id, item.session_id));
@@ -115,6 +112,9 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
               {formatServerDateTime(item.updated_at, timeZone)}
             </time>
           </span>
+          {item.question && (
+            <span className={styles.mentionText}>{item.question}</span>
+          )}
           <span className={styles.mentionText}>
             {t(
               item.revoked ? "sessionSharing.revoked" : "sessionSharing.active",
@@ -145,14 +145,22 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
           const unread = mentions.isUnread(msg);
           const sender = msg.senderNickname || msg.sendID || "";
           const text = displayText(msg, everyone);
+          const quote =
+            msg.atTextElem?.quoteMessage ?? msg.quoteElem?.quoteMessage;
+          const quotedText = quote ? displayText(quote, everyone) : "";
           return (
             <button
               key={msg.clientMsgID}
               type="button"
               className={styles.mentionRow}
               data-unread={unread || undefined}
-              onClick={() => void openConversation(msg)}
-              title={`${sender}: ${text}`}
+              onClick={() =>
+                void openConversation(
+                  msg,
+                  quote?.clientMsgID ?? msg.clientMsgID,
+                )
+              }
+              title={quotedText ? `${text}\n${quotedText}` : text}
             >
               <span className={styles.mentionHead}>
                 {unread && (
@@ -167,6 +175,9 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
                 </time>
               </span>
               <span className={styles.mentionText}>{text}</span>
+              {quotedText && (
+                <span className={styles.mentionText}>{quotedText}</span>
+              )}
             </button>
           );
         })

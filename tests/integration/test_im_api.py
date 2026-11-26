@@ -563,6 +563,8 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert (await client.get(share_url, params=share_params, headers=bob)).json()[
         "permission"
     ] == "read"
+    [notification] = (await client.get("/api/session-share/incoming", headers=bob)).json()
+    assert notification["question"] == body["text"]
     state = (await client.get(share_url, params=share_params, headers=alice)).json()
     assert {(s["subject"]["type"], s["subject"]["id"]) for s in state["shares"]} == {
         ("user", str(ids["bob"])),
@@ -2039,6 +2041,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     finally:
         gate.set()
     await wait_for_card(1)
+    incoming_path = "/api/session-share/incoming"
+    incoming = await client.get(incoming_path, headers=other)
+    assert incoming.status_code == 200, incoming.text
+    [notification] = incoming.json()
+    assert (notification["node_id"], notification["session_id"]) == (node, "native")
+    assert notification["question"] == body["question"]
     assert [r["answer"] for r in await wait_for_card(0)] == [
         "Remote result",
         "Expert result",
@@ -2052,6 +2060,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     }
     assert (await client.post(path, headers=owner, json=follow)).status_code == 202
     assert (await wait_for_card(3))[3]["agent_id"] == recipients[0]
+    closed = await client.post(
+        "/api/session-share/codex/native/close", headers=owner, params={"resource_id": node}
+    )
+    assert closed.status_code == 200, closed.text
+    [notification] = (await client.get(incoming_path, headers=other)).json()
+    assert notification["revoked"] is True and notification["question"] is None
     assert len([m for m in fast if m["method"] == "turn/start"]) == 1
     remote_turns = [m["params"] for m in slow if m["method"] == "turn/start"]
     assert len(remote_turns) == 2 and "Remote result" in remote_turns[1]["input"][0]["text"]

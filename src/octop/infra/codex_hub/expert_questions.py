@@ -206,6 +206,7 @@ class ExpertQuestions:
                         ShareSubject("agent" if kind == "agent" else "codex_node", ref)
                         for kind, ref in eligible
                     ],
+                    question=question,
                 )
             if include_source and eligible:
                 source = await discussions.recent_codex_source(scope[1], scope[2])

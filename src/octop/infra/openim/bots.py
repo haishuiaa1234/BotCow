@@ -711,6 +711,7 @@ class GroupBotService:
                     room.thread_id,
                     user.id,
                     subjects,
+                    question=text,
                 )
         source_task: asyncio.Task[str] | None = None
 

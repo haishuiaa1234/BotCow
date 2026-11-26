@@ -39,6 +39,15 @@ class ApproveBody(BaseModel):
     permission: Literal["read", "chat"] | None = None
 
 
+class IncomingBotShare(BaseModel):
+    node_id: str
+    node_name: str
+    session_id: str
+    updated_at: int
+    revoked: bool
+    question: str | None = Field(description="Question preview for a readable session.")
+
+
 def _service(server: Any) -> SessionSharingService:
     return SessionSharingService(server.services.session_share_repo)
 
@@ -247,23 +256,32 @@ def list_requests(
 @router.get("/session-share/incoming", summary="List Bot sessions shared with the current user")
 def incoming_bot_shares(
     user: Any = Depends(current_user), server: Any = Depends(get_server)
-) -> list[dict[str, Any]]:
+) -> list[IncomingBotShare]:
     available = []
-    for node in server.services.codex_hub_repo.list_all_nodes():
+    repo = server.services.codex_hub_repo
+    for node in repo.list_all_nodes():
         access = BotSessionAccess(server.services, node, user.id)
         for thread_id, rows in access.grants.items():
             if not thread_id or access.level(thread_id) not in {"read", "chat", "revoked"}:
                 continue
+            revoked = not access.can_read(thread_id)
+            active = next((row for row in rows if row.status == "active"), None)
+            question = None
+            if active is not None:
+                question = active.question or repo.latest_expert_question(
+                    active.requested_by, node.node_id, thread_id
+                )
             available.append(
-                {
-                    "node_id": node.node_id,
-                    "node_name": node.name,
-                    "session_id": thread_id,
-                    "updated_at": rows[0].updated_at,
-                    "revoked": not access.can_read(thread_id),
-                }
+                IncomingBotShare(
+                    node_id=node.node_id,
+                    node_name=node.name,
+                    session_id=thread_id,
+                    updated_at=rows[0].updated_at,
+                    revoked=revoked,
+                    question=question,
+                )
             )
-    return sorted(available, key=lambda item: item["updated_at"], reverse=True)
+    return sorted(available, key=lambda item: item.updated_at, reverse=True)
 
 
 @router.get("/session-share/{session_kind}/{session_id}", summary="Get session sharing state")

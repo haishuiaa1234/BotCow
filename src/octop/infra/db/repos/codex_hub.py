@@ -558,6 +558,15 @@ class CodexHubRepo:
                 (share_id,),
             )
 
+    def latest_expert_question(self, user_id: int, node_id: str, thread_id: str) -> str | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT question FROM codex_expert_turns "
+                "WHERE user_id = ? AND node_id = ? AND thread_id = ? ORDER BY id DESC LIMIT 1",
+                (user_id, node_id, thread_id),
+            ).fetchone()
+        return str(row["question"]) if row else None
+
     def fork_origin(self, node_id: str, thread_id: str) -> CodexShareRow | None:
         """The share a forked thread was started from, if it still exists."""
         with self._db.connect() as conn:
