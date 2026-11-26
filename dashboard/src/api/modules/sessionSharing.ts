@@ -47,6 +47,7 @@ export interface SessionSharingState {
   permission: "owner" | SharePermission | null;
   status: "private" | "active" | "revoked";
   can_request_again: boolean;
+  request_pending?: boolean;
   shares: SessionShare[];
 }
 

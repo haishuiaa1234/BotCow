@@ -43,6 +43,7 @@ from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_draft import FILE_EXTENSIONS, thread_files
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import share_mentioned
 from octop.infra.codex_hub.workspace import is_sensitive, normalize_path, readable, usable_root
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -68,6 +69,7 @@ from octop.infra.openim.task_progress import (
     current_progress,
     live_tasks,
 )
+from octop.infra.session_sharing import ShareSubject
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.llm_text import strip_thinking
@@ -672,6 +674,23 @@ class GroupBotService:
             document = await asyncio.to_thread(
                 self._artifacts.documents.selected, room.group_id, selection
             )
+        if room.kind == "codex_collaboration" and room.node_id:
+            node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, room.node_id)
+            if node:
+                subjects = [ShareSubject("user", str(uid)) for uid in dict.fromkeys(user_ids)]
+                for bot in bots:
+                    recipient = parse_bot(bot)
+                    assert recipient is not None
+                    kind, ref = recipient
+                    subjects.append(ShareSubject("agent" if kind == "agent" else "codex_node", ref))
+                await asyncio.to_thread(
+                    share_mentioned,
+                    self._services,
+                    node,
+                    room.thread_id,
+                    user.id,
+                    subjects,
+                )
         source_task: asyncio.Task[str] | None = None
 
         async def load() -> str:

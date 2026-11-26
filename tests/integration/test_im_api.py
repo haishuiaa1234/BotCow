@@ -500,6 +500,11 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert created.status_code == 200, created.text
     group = created.json()
     report = b"item,total\nexport,42\n"
+    share_url = "/api/session-share/codex/private-thread"
+    share_params = {"resource_id": node_id}
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "permission"
+    ] is None
     release = asyncio.Event()
     calls = await _attach_fake_codex(srv, node_id, report=report, release=release)
     relay = srv.codex_relay
@@ -555,6 +560,14 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert denied.status_code == 403
     assert not im.messages and not prompts
     response = await client.post(path, json=body, headers=alice)
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "permission"
+    ] == "read"
+    state = (await client.get(share_url, params=share_params, headers=alice)).json()
+    assert {(s["subject"]["type"], s["subject"]["id"]) for s in state["shares"]} == {
+        ("user", str(ids["bob"])),
+        ("codex_node", node_id),
+    }
     if mode != "recent":
         assert len(prompts) == 1 and "private answer" in prompts[0]
         assert "tool secret" not in prompts[0] and "unfinished" not in prompts[0]
@@ -629,9 +642,17 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert (await client.get(tasks_url, headers=admin)).status_code == 403
     preview = await client.get(artifact_url, headers=bob)
     assert preview.status_code == 200 and preview.content == report
-    assert (await client.get(artifact_url, headers=admin)).status_code == 404
+    assert (await client.get(artifact_url, headers=admin)).status_code == 403
     im.members[group["group_id"]].remove(f"octop_{ids['bob']}")
     assert (await client.get(artifact_url, headers=bob)).status_code == 404
+    assert (
+        await client.post(share_url + "/close", params=share_params, headers=alice)
+    ).status_code == 200
+    assert (await client.get(exact, headers=bob)).status_code == 403
+    assert (await client.get(artifact_url, headers=bob)).status_code == 403
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "status"
+    ] == "revoked"
     assert [m["content"]["content"] for m in im.messages if m["groupID"]] == [
         "@alice Fixed the export."
     ]

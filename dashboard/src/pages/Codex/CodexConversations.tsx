@@ -18,6 +18,7 @@ export default function CodexConversations() {
           <NodeWorkspace
             key={node.node_id}
             node={node}
+            useCatalogAccess
             initialThread={selection.thread ?? null}
             shareRequestId={selection.shareRequestId}
           />

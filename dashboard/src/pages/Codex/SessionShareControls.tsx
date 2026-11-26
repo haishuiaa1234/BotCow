@@ -12,6 +12,7 @@ import {
 import { message } from "@/utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { codexChat } from "./codexChat";
 
 const keyOf = ({ type, id }: ShareSubject) => JSON.stringify([type, id]);
 
@@ -184,12 +185,18 @@ export function SessionShareControls({
           permission: "read",
         });
       if (approval) await sessionSharingApi.approve(request.request_id, "read");
-      setOpen(false);
-      setRequest(undefined);
+      closeDialog();
     });
   }
 
+  function closeDialog() {
+    if (requestId) codexChat.finishShareRequest(requestId);
+    setOpen(false);
+    setRequest(undefined);
+  }
+
   if (!state) return null;
+  const requestSent = state.request_pending ?? requested;
   return (
     <Space size={4} wrap aria-label={t("sessionSharing.title")}>
       <Tag color={state.status === "active" ? "green" : undefined}>
@@ -202,7 +209,7 @@ export function SessionShareControls({
         <Button
           size="small"
           loading={working}
-          disabled={requested}
+          disabled={requestSent}
           onClick={() =>
             void run(async () => {
               await sessionSharingApi.createRequest({
@@ -215,7 +222,9 @@ export function SessionShareControls({
             })
           }
         >
-          {t(requested ? "sessionSharing.requested" : "sessionSharing.request")}
+          {t(
+            requestSent ? "sessionSharing.requested" : "sessionSharing.request",
+          )}
         </Button>
       )}
       {owner && (
@@ -245,7 +254,7 @@ export function SessionShareControls({
           )}
           <Modal
             open={open}
-            onCancel={() => setOpen(false)}
+            onCancel={closeDialog}
             onOk={() => void grant()}
             okText={t("sessionSharing.share")}
             title={t("sessionSharing.share")}

@@ -31,6 +31,10 @@ export const codexChat = {
   select(selection: CodexSelection | null) {
     update({ selection });
   },
+  finishShareRequest(requestId: string) {
+    if (state.selection?.shareRequestId === requestId)
+      update({ selection: { ...state.selection, shareRequestId: null } });
+  },
   setDirectory(teams: CodexTeam[], nodes: CodexNode[]) {
     update({ teams, nodes });
   },

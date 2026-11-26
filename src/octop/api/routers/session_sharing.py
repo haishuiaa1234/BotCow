@@ -122,14 +122,28 @@ def _state(server: Any, user: Any, ref: SessionRef, *, owner_user_id: int) -> di
         node = server.services.codex_hub_repo.get_node(ref.resource_id)
         level = BotSessionAccess(server.services, node, user.id).level(ref.session_id)
     can_view = level in {"owner", "read", "chat"}
-    rows = svc.list_shares(ref, include_inactive=False) if can_view else []
+    grants = svc.list_shares(ref, include_inactive=level == "owner") if can_view else []
+    rows = [row for row in grants if row.status == "active"]
     return {
         "session_kind": ref.kind,
         "resource_id": ref.resource_id,
         "session_id": ref.session_id,
         "permission": level if can_view else None,
-        "status": "active" if rows else ("revoked" if level == "revoked" else "private"),
+        "status": "active"
+        if rows
+        else (
+            "revoked"
+            if level == "revoked" or any(r.status == "revoked" for r in grants)
+            else "private"
+        ),
         "can_request_again": level == "revoked",
+        "request_pending": level == "revoked"
+        and svc.repo.has_pending_request(
+            session_kind=ref.kind,
+            resource_id=ref.resource_id,
+            session_id=ref.session_id,
+            requester_user_id=user.id,
+        ),
         "shares": [_share_payload(server, row) for row in rows],
     }
 
@@ -225,11 +239,9 @@ def list_requests(
     rows = (
         svc.list_requests_for_user(user.id)
         if scope == "mine"
-        else svc.list_requests_for_owner(user.id)
+        else svc.repo.list_requests(owner_user_id=user.id, status="pending")
     )
-    return [
-        _request_payload(server, row) for row in rows if scope == "mine" or row.status == "pending"
-    ]
+    return [_request_payload(server, row) for row in rows]
 
 
 @router.get("/session-share/incoming", summary="List Bot sessions shared with the current user")

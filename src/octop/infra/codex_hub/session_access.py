@@ -24,16 +24,27 @@ def share_mentioned(
     user_id: int,
     subjects: list[ShareSubject],
 ) -> None:
-    if user_id != node.owner_user_id:
+    if not BotSessionAccess(services, node, user_id).all_sessions:
         return
     sharing = SessionSharingService(services.session_share_repo)
     ref = SessionRef(machine_kind(node), thread_id, node.node_id)
     for subject in subjects:
-        if subject.type == "user" and subject.id == str(user_id):
+        if subject.type == "user" and subject.id in {str(user_id), str(node.owner_user_id)}:
             continue
         existing = sharing.access(ref, user_id=user_id, subject=subject)
         if not existing.can_view:
-            sharing.share(ref, owner_user_id=user_id, subject=subject, permission="read")
+            sharing.repo.upsert_share(
+                session_kind=ref.kind,
+                resource_id=ref.resource_id,
+                session_id=ref.session_id,
+                owner_user_id=node.owner_user_id,
+                subject_type=subject.type,
+                subject_id=subject.id,
+                permission="read",
+                requested_by=user_id,
+                status="active",
+                reviewed_by=user_id,
+            )
 
 
 class BotSessionAccess:

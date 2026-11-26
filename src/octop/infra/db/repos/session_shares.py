@@ -254,6 +254,20 @@ class SessionShareRepo:
         ts = now_ts()
         request_id = new_ulid()
         with self._db.transaction() as conn:
+            if share_id and status == "pending":
+                # Serialize retries against the original grant, including across API workers.
+                if self._db.dialect == "postgresql":
+                    conn.execute(
+                        "SELECT share_id FROM session_shares WHERE share_id = ? FOR UPDATE",
+                        (share_id,),
+                    ).fetchone()
+                pending = conn.execute(
+                    "SELECT * FROM session_share_requests WHERE requester_user_id = ? "
+                    "AND share_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+                    (requester_user_id, share_id),
+                ).fetchone()
+                if pending:
+                    return SessionShareRequestRow.from_row(pending)
             conn.execute(
                 "INSERT INTO session_share_requests(request_id, share_id, session_kind, resource_id, session_id, "
                 "owner_user_id, requester_user_id, subject_type, subject_id, requested_permission, "
@@ -287,6 +301,7 @@ class SessionShareRepo:
         *,
         owner_user_id: int | None = None,
         requester_user_id: int | None = None,
+        status: str | None = None,
         limit: int = 100,
     ) -> list[SessionShareRequestRow]:
         if owner_user_id is None and requester_user_id is None:
@@ -299,6 +314,9 @@ class SessionShareRepo:
         if requester_user_id is not None:
             clauses.append("requester_user_id = ?")
             params.append(requester_user_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
         params.append(limit)
         with self._db.read() as conn:
             rows = conn.execute(
@@ -308,6 +326,18 @@ class SessionShareRepo:
                 params,
             ).fetchall()
         return map_rows(rows, SessionShareRequestRow)
+
+    def has_pending_request(
+        self, *, session_kind: str, resource_id: str, session_id: str, requester_user_id: int
+    ) -> bool:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM session_share_requests WHERE session_kind = ? AND resource_id = ? "
+                "AND session_id = ? AND requester_user_id = ? AND status = 'pending' "
+                "LIMIT 1",
+                (session_kind, resource_id, session_id, requester_user_id),
+            ).fetchone()
+        return row is not None
 
     def get_request(self, request_id: str) -> SessionShareRequestRow | None:
         with self._db.read() as conn:

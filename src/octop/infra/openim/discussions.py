@@ -357,6 +357,11 @@ class DiscussionService:
         ).can_read(row.thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
 
+    async def require_group_source_access(self, user: User, group_id: str) -> None:
+        row = await asyncio.to_thread(self._repo.by_group, group_id)
+        if row is not None and row.kind == "codex_collaboration":
+            await self.require_source_access(user, row)
+
     async def collaboration_source(self, user: User, row: ImDiscussionRow) -> str:
         await self.require_source_access(user, row)
         assert row.node_id is not None

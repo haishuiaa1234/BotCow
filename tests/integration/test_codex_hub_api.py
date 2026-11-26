@@ -175,18 +175,24 @@ async def test_bot_catalog_and_live_session_revocation(env: Env) -> None:
             assert (await _next_op(viewer, "error"))["message"] == "SHARE_REVOKED"
             state = (await client.get(path, headers=dave, params=query)).json()
             assert state["status"] == "revoked" and state["can_request_again"]
-            req = await client.post(
-                "/api/session-share/requests",
-                headers=dave,
-                json={
-                    "session_kind": "codex",
-                    "session_id": "report",
-                    "resource_id": node,
-                    "permission": "read",
-                },
+            body = {
+                "session_kind": "codex",
+                "session_id": "report",
+                "resource_id": node,
+                "permission": "read",
+            }
+            req, repeat = await asyncio.gather(
+                client.post("/api/session-share/requests", headers=dave, json=body),
+                client.post("/api/session-share/requests", headers=dave, json=body),
             )
-            assert req.status_code == 200, req.text
+            assert req.status_code == repeat.status_code == 200, (req.text, repeat.text)
             rid = req.json()["request_id"]
+            assert (await client.get(path, headers=dave, params=query)).json()["request_pending"]
+            assert repeat.json()["request_id"] == rid
+            pending = (await client.get("/api/session-share/requests", headers=alice)).json()
+            assert [(row["request_id"], row["subject"]["id"]) for row in pending] == [
+                (rid, str(dave_id))
+            ]
             assert (
                 await client.post(
                     f"/api/session-share/requests/{rid}/approve",
@@ -197,12 +203,36 @@ async def test_bot_catalog_and_live_session_revocation(env: Env) -> None:
             assert (await client.get(path, headers=dave, params=query)).json()[
                 "permission"
             ] == "read"
+            assert (await client.get("/api/session-share/requests", headers=alice)).json() == []
+            await viewer.send_json(
+                {"op": "call", "id": 5, "method": "thread/read", "params": {"threadId": "report"}}
+            )
+            call = await connector.receive_json()
+            await _reply(connector, call["m"], {"thread": {"id": "report"}})
+            assert (await _next_op(viewer, "result"))["result"]["thread"]["id"] == "report"
 
-    res = await client.post(
-        f"/api/session-share/machine/{node}/grants", headers=alice, json={"subjects": [subject]}
-    )
-    assert res.status_code == 200, res.text
-    assert (await client.get("/api/codex/bots", headers=dave)).json()[0]["access"] == "operate"
+            res = await client.post(
+                f"/api/session-share/machine/{node}/grants",
+                headers=alice,
+                json={"subjects": [subject]},
+            )
+            assert res.status_code == 200, res.text
+            directory = (await client.get("/api/codex/bots", headers=dave)).json()
+            assert directory[0]["access"] == "operate"
+            assert directory[0]["visible_thread_ids"] is None
+            await viewer.send_json(
+                {
+                    "op": "call",
+                    "id": 6,
+                    "method": "turn/start",
+                    "params": {"threadId": "private", "input": [{"type": "text", "text": "hello"}]},
+                }
+            )
+            call = await connector.receive_json()
+            assert call["m"]["method"] == "turn/start"
+            assert call["m"]["params"]["threadId"] == "private"
+            await _reply(connector, call["m"], {"turn": {"id": "new-turn"}})
+            assert (await _next_op(viewer, "result"))["result"]["turn"]["id"] == "new-turn"
 
 
 @pytest.mark.asyncio

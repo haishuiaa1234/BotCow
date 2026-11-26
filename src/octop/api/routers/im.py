@@ -17,14 +17,12 @@ from pydantic import BaseModel, Field, StringConstraints
 from octop.api.deps import current_user, get_server, require_permission
 from octop.api.routers.chat.serialize import _load_projected_thread_messages
 from octop.infra.codex_hub.expert_questions import ExpertQuestions
-from octop.infra.codex_hub.session_access import share_mentioned
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.artifacts import GroupArtifacts
 from octop.infra.openim.bots import GroupBotService, collaboration_task_id
 from octop.infra.openim.discussions import DiscussionService
 from octop.infra.openim.documents import MAX_TEXT, Document, Proposal, Selection
 from octop.infra.openim.task_progress import AnswerQuote
-from octop.infra.session_sharing import ShareSubject
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.locale import resolve_request_locale
@@ -278,7 +276,7 @@ async def discussion_by_group(
     summary="Pull colleagues into a conversation",
     description="First call creates a group bound to the conversation (owner of a chat "
     "thread, or an operator of the Codex machine); later calls by the owner or any "
-    "member add people. When the Codex session owner mentions recipients, they receive read access to the session.",
+    "member add people. An explicit mention grants session access when dispatched.",
     response_model=DiscussionOut,
 )
 async def start_discussion(
@@ -314,20 +312,6 @@ async def start_discussion(
     )
     await bots_svc.bind(user, out["group_id"], bots)
     if body.kind == "codex_collaboration":
-        node = await asyncio.to_thread(server.services.codex_hub_repo.get_node, body.node_id)
-        if node is not None:
-            await asyncio.to_thread(
-                share_mentioned,
-                server.services,
-                node,
-                body.thread_id,
-                user.id,
-                [ShareSubject("user", str(uid)) for uid in body.member_user_ids]
-                + [
-                    ShareSubject("agent" if bot.kind == "agent" else "codex_node", bot.ref)
-                    for bot in bots
-                ],
-            )
         out["continuing_agent_ids"] = await asyncio.to_thread(
             bots_svc.continuing_agents, out["discussion_id"], user.id, bots
         )
@@ -406,6 +390,7 @@ async def group_artifact(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> FileResponse:
+    await _discussions(server).require_group_source_access(user, group_id)
     path = await _artifacts(server).read(user, group_id, file_id)
     return FileResponse(
         path,

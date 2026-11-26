@@ -15,6 +15,10 @@ import {
   type CodexShareLookup,
 } from "../../api/modules/codexHub";
 import type { MessageItem } from "@openim/wasm-client-sdk";
+import {
+  sessionSharingApi,
+  type SessionSharingState,
+} from "../../api/modules/sessionSharing";
 import { discussionDock } from "../Messages/dockStore";
 
 const im = vi.hoisted(() => ({
@@ -112,6 +116,9 @@ const projectThread = (project: number, number: number, updatedAt: number) => ({
 });
 
 let isOwner = false;
+let shareState:
+  | Pick<SessionSharingState, "status" | "permission" | "can_request_again">
+  | undefined;
 let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
@@ -130,8 +137,11 @@ vi.mock("../../api/modules/sessionSharing", () => ({
       shares: [],
       status: "private",
       can_request_again: false,
+      ...shareState,
     }),
     incoming: async () => [],
+    requests: vi.fn(),
+    subjects: vi.fn(),
   },
 }));
 
@@ -550,6 +560,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
+    shareState = undefined;
     workspaceRoots = [];
     shareLookup = { share: null, fork_origin: null };
   });
@@ -1023,6 +1034,104 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(await screen.findByText("Linked thread")).toBeTruthy();
     expect(await screen.findByText("first page")).toBeTruthy();
     expect(calls.some((c) => c.method === "thread/list")).toBe(false);
+  });
+
+  it("hides a revoked conversation and reloads it after approval in the same workspace", async () => {
+    paginatedRead = true;
+    shareState = {
+      status: "active",
+      permission: "read",
+      can_request_again: false,
+    };
+    const initialThread = {
+      id: "unlisted",
+      name: null,
+      cwd: null,
+      existing: true,
+    };
+    const open = (access: CodexNode["access"], visible: string[]) => (
+      <NodeWorkspace
+        node={{ ...node, access, visible_thread_ids: visible }}
+        useCatalogAccess
+        initialThread={initialThread}
+      />
+    );
+    const view = render(open("view", ["unlisted"]));
+    expect(await screen.findByText("first page")).toBeVisible();
+    const reads = () =>
+      calls.filter((c) => c.method === "thread/turns/list").length;
+    const before = reads();
+
+    shareState = {
+      status: "revoked",
+      permission: null,
+      can_request_again: true,
+    };
+    view.rerender(open("none", []));
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "sessionSharing.request" },
+        { timeout: 6000 },
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("first page")).toBeNull();
+
+    shareState = {
+      status: "active",
+      permission: "read",
+      can_request_again: false,
+    };
+    view.rerender(open("view", ["unlisted"]));
+    expect(
+      await screen.findByText("first page", {}, { timeout: 6000 }),
+    ).toBeVisible();
+    expect(reads()).toBeGreaterThan(before);
+    expect(
+      screen.queryByPlaceholderText("codexHub.thread.inputPlaceholder"),
+    ).toBeNull();
+  });
+
+  it("opens the requested session's sharing dialog while its Bot is offline", async () => {
+    isOwner = true;
+    paginatedRead = true;
+    const initial = { id: "t1", name: null, cwd: null, existing: true };
+    const requested = { ...initial, id: "unlisted" };
+    const subject = { type: "user", id: "2", label: "Requester" } as const;
+    vi.mocked(sessionSharingApi.subjects).mockResolvedValue([subject]);
+    vi.mocked(sessionSharingApi.requests).mockResolvedValue([
+      {
+        request_id: "request-1",
+        session_kind: "codex",
+        session_id: requested.id,
+        resource_id: node.node_id,
+        subject,
+        requested_permission: "read",
+        status: "pending",
+      },
+    ]);
+    const view = render(<NodeWorkspace node={node} initialThread={initial} />);
+    expect(await screen.findByText("first page")).toBeVisible();
+    act(() => emit({ op: "node", online: false, info: null, requests: [] }));
+    view.rerender(
+      <NodeWorkspace
+        node={node}
+        initialThread={requested}
+        shareRequestId="request-1"
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog).toHaveTextContent("Requester"));
+    const reads = () =>
+      calls.filter(
+        (c) =>
+          c.method === "thread/turns/list" &&
+          c.params.threadId === requested.id,
+      );
+    expect(reads()).toHaveLength(0);
+
+    act(() => emit({ op: "node", online: true, info: null, requests: [] }));
+    await waitFor(() => expect(reads()).toHaveLength(1));
   });
 
   it("keeps the selected conversation when an earlier request finishes late", async () => {

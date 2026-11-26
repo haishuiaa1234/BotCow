@@ -332,6 +332,7 @@ export default function NodeWorkspace({
   sidebarTop,
   initialThread,
   shareRequestId,
+  useCatalogAccess = false,
   onViewShare,
   isVisible = true,
 }: {
@@ -339,6 +340,7 @@ export default function NodeWorkspace({
   sidebarTop?: ReactNode;
   initialThread?: InitialThread | null;
   shareRequestId?: string | null;
+  useCatalogAccess?: boolean;
   /** Show a shared session in the shared-sessions view. */
   onViewShare?: (shareId: string) => void;
   isVisible?: boolean;
@@ -377,8 +379,11 @@ export default function NodeWorkspace({
   const [canDeleteDirectories, setCanDeleteDirectories] = useState(false);
   const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
   const [session, setSession] = useState<CodexNodeSession | null>(null);
-  const { pages: projectPages, load: loadProjects } =
-    usePagedCodexList<CodexProject>(sessionRef, "project/list");
+  const {
+    pages: projectPages,
+    load: loadProjects,
+    clear: clearProjectPage,
+  } = usePagedCodexList<CodexProject>(sessionRef, "project/list");
   const {
     pages: threadPages,
     load: loadThreads,
@@ -458,7 +463,9 @@ export default function NodeWorkspace({
     append?: boolean;
   } | null>(null);
   const [shareInfo, setShareInfo] = useState<CodexShareLookup | null>(null);
-  const initialRef = useRef<string | null>(null);
+  const initialRef = useRef<InitialThread | null>(null);
+  const deferredHistory = useRef(false);
+  const blockedThread = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   // Auto-refresh bookkeeping: whether the reader follows the bottom, the
@@ -472,12 +479,30 @@ export default function NodeWorkspace({
   itemsRef.current = items;
   const shareThreadId = threadId ?? initialThread?.id ?? null;
   const sharing = useBotShareState(node, shareThreadId);
+  const machineAccess = useCatalogAccess ? node.access : access;
+  const catalogScope = JSON.stringify([
+    node.node_id,
+    node.access,
+    node.visible_thread_ids,
+  ]);
+  const previousCatalogScope = useRef(catalogScope);
+  useLayoutEffect(() => {
+    if (previousCatalogScope.current === catalogScope) return;
+    previousCatalogScope.current = catalogScope;
+    clearProjectPage();
+    clearThreadPage();
+  }, [catalogScope, clearProjectPage, clearThreadPage]);
+  const hasShareState = Boolean(sharing.state);
   const denied =
     !!shareThreadId &&
     !isOwner &&
-    (sharing.state ? !sharing.state.permission : access !== "operate");
+    (sharing.state ? !sharing.state.permission : machineAccess !== "operate");
+  const permission = sharing.state?.permission;
   const canOperate =
-    access === "operate" && !denied && sharing.state?.permission !== "read";
+    !denied &&
+    (sharing.state
+      ? permission === "chat" || permission === "owner"
+      : machineAccess === "operate");
   const messagingEnabled = useImEnabled();
   const imEnabled = messagingEnabled && canDiscuss;
   const experts = useExpertQuestions(
@@ -717,7 +742,7 @@ export default function NodeWorkspace({
       window.clearTimeout(timer);
       clearThreadPage(searchKey);
     };
-  }, [ready, search, searchKey, loadThreads, clearThreadPage]);
+  }, [ready, search, searchKey, catalogScope, loadThreads, clearThreadPage]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -753,7 +778,7 @@ export default function NodeWorkspace({
     setUsage(null);
   };
 
-  const openThread = useCallback(async (id: string) => {
+  const openThread = useCallback(async (id: string, loadHistory = true) => {
     const session = sessionRef.current;
     if (!session) return;
     const request = ++historyRequest.current;
@@ -772,7 +797,8 @@ export default function NodeWorkspace({
     setError(null);
     resetTurnState();
     setLocked(false);
-    setItemsLoading(true);
+    setItemsLoading(loadHistory);
+    if (!loadHistory) return;
     if (!threadsRef.current.some((thread) => thread.id === id)) {
       // A direct link can open a conversation outside the loaded sidebar pages.
       void session
@@ -913,14 +939,22 @@ export default function NodeWorkspace({
   // A thread just forked from a shared session: started by the server, it
   // has no turns yet (so it cannot be read or resumed) and is already loaded.
   useEffect(() => {
-    if (!initialThread || !socketOpen || !online) return;
-    if (initialRef.current === initialThread.id) return;
-    initialRef.current = initialThread.id;
+    if (!initialThread || initialRef.current === initialThread) return;
+    const connected = socketOpen && online;
     if (initialThread.existing) {
       setTab("chat");
-      void openThread(initialThread.id);
+      if (
+        threadRef.current !== initialThread.id ||
+        (connected && deferredHistory.current)
+      ) {
+        deferredHistory.current = !connected;
+        void openThread(initialThread.id, connected);
+      }
+      if (connected) initialRef.current = initialThread;
       return;
     }
+    if (!connected) return;
+    initialRef.current = initialThread;
     const summary: ThreadSummary = {
       id: initialThread.id,
       name: initialThread.name,
@@ -944,6 +978,35 @@ export default function NodeWorkspace({
     setError(null);
     setLocked(false);
   }, [initialThread, socketOpen, online, openThread]);
+
+  useEffect(() => {
+    if (hasShareState && denied) {
+      blockedThread.current = shareThreadId;
+      ++historyRequest.current;
+      setItems([]);
+      setPreview(null);
+      return;
+    }
+    if (
+      permission &&
+      socketOpen &&
+      online &&
+      threadId &&
+      threadId === blockedThread.current
+    ) {
+      blockedThread.current = null;
+      void openThread(threadId);
+    }
+  }, [
+    hasShareState,
+    denied,
+    shareThreadId,
+    permission,
+    threadId,
+    socketOpen,
+    online,
+    openThread,
+  ]);
 
   useEffect(() => {
     setShareInfo(null);
@@ -1722,7 +1785,7 @@ export default function NodeWorkspace({
         message: outgoing,
       });
       imStore.publishMessages([sent]);
-      if (recipients.length && (includeSource || botIds.length)) {
+      if (recipients.length) {
         try {
           await imApi.dispatchCollaboration(discussion.discussion_id, {
             message_id: sent.clientMsgID,
@@ -2735,7 +2798,7 @@ export default function NodeWorkspace({
           )}
         </div>
       </main>
-      {preview && (
+      {preview && !denied && (
         <Suspense fallback={null}>
           <FilePreview
             session={session}

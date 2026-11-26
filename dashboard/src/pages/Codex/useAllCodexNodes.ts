@@ -44,11 +44,14 @@ export function useAllCodexNodes(active = true, catalog = false) {
   useEffect(() => {
     if (!active) return;
     void reload();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void reload();
-    }, POLL_MS);
+    const timer = window.setInterval(
+      () => {
+        if (document.visibilityState !== "hidden") void reload();
+      },
+      catalog ? 5000 : POLL_MS,
+    );
     return () => window.clearInterval(timer);
-  }, [active, reload]);
+  }, [active, catalog, reload]);
 
   return { teams, nodes, loading, error, reload };
 }

@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { CodexNode } from "../../api/modules/codexHub";
 import {
@@ -6,6 +13,7 @@ import {
   type SessionSharingState,
 } from "../../api/modules/sessionSharing";
 import { SessionShareControls } from "./SessionShareControls";
+import { codexChat, useCodexChat } from "./codexChat";
 
 vi.mock("react-i18next", () => {
   const t = (key: string) => key;
@@ -33,7 +41,7 @@ const base: SessionSharingState = {
   can_request_again: false,
 };
 
-it("opens the requested session's top dialog with the requester already selected", async () => {
+it("can reopen a pending request after cancelling and approve the preselected requester", async () => {
   const subject = { type: "user", id: "2", label: "Requester" } as const;
   vi.mocked(sessionSharingApi.subjects).mockResolvedValue([subject]);
   vi.mocked(sessionSharingApi.requests).mockResolvedValue([
@@ -47,21 +55,46 @@ it("opens the requested session's top dialog with the requester already selected
       status: "pending",
     },
   ]);
-  render(
-    <SessionShareControls
-      node={node}
-      thread="thread"
-      state={base}
-      requestId="req"
-      refresh={async () => undefined}
-    />,
-  );
-  const dialog = await screen.findByRole("dialog");
-  await waitFor(() => expect(dialog).toHaveTextContent("Requester"));
-  fireEvent.click(dialog.querySelector<HTMLButtonElement>(".ant-btn-primary")!);
-  await waitFor(() =>
-    expect(sessionSharingApi.approve).toHaveBeenCalledWith("req", "read"),
-  );
+  function Header() {
+    const { selection } = useCodexChat();
+    return (
+      <SessionShareControls
+        node={node}
+        thread="thread"
+        state={base}
+        requestId={selection?.shareRequestId}
+        refresh={async () => undefined}
+      />
+    );
+  }
+  const openRequest = () =>
+    codexChat.select({
+      kind: "node",
+      nodeId: node.node_id,
+      shareRequestId: "req",
+    });
+  openRequest();
+  const view = render(<Header />);
+  try {
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog).toHaveTextContent("Requester"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(codexChat.get().selection?.shareRequestId).toBeNull();
+
+    act(openRequest);
+    const reopened = await screen.findByRole("dialog");
+    await waitFor(() => expect(reopened).toHaveTextContent("Requester"));
+    fireEvent.click(
+      within(reopened).getByRole("button", { name: "sessionSharing.share" }),
+    );
+    await waitFor(() =>
+      expect(sessionSharingApi.approve).toHaveBeenCalledWith("req", "read"),
+    );
+  } finally {
+    view.unmount();
+    codexChat.select(null);
+  }
 });
 
 it("allows a previous participant to request access from the revoked session header", async () => {
