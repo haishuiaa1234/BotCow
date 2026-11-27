@@ -906,7 +906,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
     // The owner can share the open thread.
     expect(
-      await screen.findByRole("button", { name: "sessionSharing.share" }),
+      await screen.findByRole("button", { name: "sessionSharing.private" }),
     ).toBeVisible();
   });
 
@@ -1071,7 +1071,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(
       await screen.findByRole(
         "button",
-        { name: "sessionSharing.request" },
+        { name: "sessionSharing.revoked" },
         { timeout: 6000 },
       ),
     ).toBeVisible();

@@ -8710,6 +8710,12 @@
   },
   "sessionSharing": {
     "title": "Session sharing",
+    "recipient": "Shared with",
+    "responsible": "Responsible person",
+    "self": "Self",
+    "empty": "No shared recipients",
+    "enable": "Enable sharing",
+    "add": "Add recipients",
     "mine": "Machines I manage",
     "others": "Machines managed by others",
     "allSessions": "Read and write all sessions",

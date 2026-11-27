@@ -1322,6 +1322,112 @@
   max-width: 420px;
 }
 
+.shareStatus {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding-inline: 8px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 999px;
+  color: var(--fn-text-secondary);
+  white-space: nowrap;
+}
+
+.shareStatusActive {
+  border-color: color-mix(in srgb, var(--fn-color-success) 24%, transparent);
+  background: color-mix(in srgb, var(--fn-color-success) 8%, transparent);
+  color: color-mix(
+    in srgb,
+    var(--fn-text-primary) 62%,
+    var(--fn-color-success)
+  );
+}
+
+.shareCount {
+  padding-inline: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.shareRoster {
+  max-height: min(280px, 48vh);
+  overflow: auto;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 10px;
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+
+  th,
+  td {
+    padding: 10px 12px;
+    text-align: start;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--fn-bg-elevated);
+    color: var(--fn-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  th:first-child {
+    width: 62%;
+  }
+
+  td {
+    border-top: 1px solid var(--fn-border-secondary);
+  }
+}
+
+.shareRecipient {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  svg {
+    flex: 0 0 auto;
+    color: var(--fn-text-tertiary);
+  }
+
+  small {
+    display: block;
+    margin-top: 2px;
+    color: var(--fn-text-secondary);
+  }
+}
+
+.shareEmpty {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--fn-bg-subtle);
+  color: var(--fn-text-secondary);
+  text-align: center;
+}
+
+.sharePicker {
+  margin-top: 16px;
+}
+
+.shareActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+
+  > button {
+    margin-inline-end: auto;
+  }
+}
+
 .tabLabel {
   display: inline-flex;
   align-items: center;

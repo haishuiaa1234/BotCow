@@ -64,6 +64,7 @@ def _subject_payload(server: Any, subject_type: str, subject_id: str) -> dict[st
     label = subject_id
     online: bool | None = None
     owner_username: str | None = None
+    responsibility: tuple[str, int | None] | None = None
     if subject_type == "user":
         row = server.services.user_repo.get(int(subject_id)) if subject_id.isdigit() else None
         if row is not None:
@@ -72,12 +73,14 @@ def _subject_payload(server: Any, subject_type: str, subject_id: str) -> dict[st
         row = server.services.agent_repo.get(subject_id)
         if row is not None:
             label = row.name
+            responsibility = ("agent", row.user_id)
             checker = getattr(server.app_runtime.agent_registry, "is_agent_active", None)
             online = bool(checker(subject_id)) if callable(checker) else None
     elif subject_type in {"codex_node", "claude_node"}:
         row = server.services.codex_hub_repo.get_node(subject_id)
         if row is not None:
             label = row.name
+            responsibility = ("codex", row.owner_user_id)
             owner = server.services.user_repo.get(row.owner_user_id)
             owner_username = owner.username if owner else None
             relay = getattr(server, "codex_relay", None)
@@ -88,6 +91,14 @@ def _subject_payload(server: Any, subject_type: str, subject_id: str) -> dict[st
         out["online"] = online
     if owner_username is not None:
         out["owner_username"] = owner_username
+    if responsibility is not None:
+        kind, fallback = responsibility
+        responsible_id = server.services.repos.responsible_repo.get(kind, subject_id) or fallback
+        responsible = (
+            server.services.user_repo.get(responsible_id) if responsible_id is not None else None
+        )
+        if responsible is not None:
+            out["responsible_name"] = responsible.display_name or responsible.username
     return out
 
 

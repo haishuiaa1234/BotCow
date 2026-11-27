@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Modal, Select, Space, Tag } from "antd";
+import {
+  Bot,
+  ChevronDown,
+  Share2,
+  TerminalSquare,
+  UserRound,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CodexNode } from "../../api/modules/codexHub";
 import {
@@ -13,8 +20,15 @@ import { message } from "@/utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { codexChat } from "./codexChat";
+import styles from "./index.module.less";
 
 const keyOf = ({ type, id }: ShareSubject) => JSON.stringify([type, id]);
+const subjectIcons = {
+  user: UserRound,
+  agent: Bot,
+  codex_node: TerminalSquare,
+  claude_node: TerminalSquare,
+};
 
 export function useBotShareState(node: CodexNode, thread: string | null) {
   const kind = node.kind ?? "codex";
@@ -74,7 +88,9 @@ function SubjectSelect({
       onChange={onChange}
       options={subjects.map((s) => ({
         value: keyOf(s),
-        label: `${s.label} · ${t("sessionSharing.type." + s.type)}`,
+        label: [s.label, t("sessionSharing.type." + s.type), s.responsible_name]
+          .filter(Boolean)
+          .join(" · "),
       }))}
     />
   );
@@ -133,7 +149,7 @@ export function SessionShareControls({
   }, [owner, requestId, thread, node.node_id, t]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !owner) return;
     let live = true;
     void sessionSharingApi
       .subjects(kind, thread)
@@ -149,7 +165,7 @@ export function SessionShareControls({
     return () => {
       live = false;
     };
-  }, [open, kind, thread, user?.id, t]);
+  }, [open, owner, kind, thread, user?.id, t]);
 
   async function run(action: () => Promise<unknown>) {
     setWorking(true);
@@ -196,80 +212,161 @@ export function SessionShareControls({
   }
 
   if (!state) return null;
+  const active = state.shares.length > 0;
+  const granted = new Set(state.shares.map(({ subject }) => keyOf(subject)));
+  const status = t("sessionSharing." + state.status);
   const requestSent = state.request_pending ?? requested;
   return (
-    <Space size={4} wrap aria-label={t("sessionSharing.title")}>
-      <Tag color={state.status === "active" ? "green" : undefined}>
-        {t("sessionSharing." + state.status)}
-      </Tag>
-      {state.shares.map((item) => (
-        <Tag key={item.share_id}>{item.subject.label}</Tag>
-      ))}
-      {state.can_request_again && (
-        <Button
-          size="small"
-          loading={working}
-          disabled={requestSent}
-          onClick={() =>
-            void run(async () => {
-              await sessionSharingApi.createRequest({
-                session_kind: kind,
-                session_id: thread,
-                resource_id: node.node_id,
-                permission: "read",
-              });
-              setRequested(true);
-            })
-          }
-        >
-          {t(
-            requestSent ? "sessionSharing.requested" : "sessionSharing.request",
-          )}
-        </Button>
-      )}
-      {owner && (
-        <>
-          <Button
-            size="small"
-            onClick={() => {
-              setRequest(undefined);
-              setSelected([]);
-              setOpen(true);
-            }}
-          >
-            {t("sessionSharing.share")}
-          </Button>
-          {state.shares.length > 0 && (
+    <>
+      <Button
+        type="text"
+        size="small"
+        className={
+          active
+            ? `${styles.shareStatus} ${styles.shareStatusActive}`
+            : styles.shareStatus
+        }
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        icon={<Share2 size={13} />}
+        onClick={() => {
+          setRequest(undefined);
+          setSelected([]);
+          setOpen(true);
+        }}
+      >
+        {status}
+        {active && (
+          <span className={styles.shareCount}>{state.shares.length}</span>
+        )}
+        <ChevronDown size={12} aria-hidden />
+      </Button>
+      <Modal
+        open={open}
+        centered
+        width={480}
+        title={t("sessionSharing.title")}
+        onCancel={closeDialog}
+        onOk={() => void grant()}
+        okText={t(
+          request
+            ? "sessionSharing.share"
+            : active
+            ? "sessionSharing.add"
+            : "sessionSharing.enable",
+        )}
+        confirmLoading={working}
+        closable={!working}
+        keyboard={!working}
+        maskClosable={!working}
+        okButtonProps={{ disabled: selected.length === 0 }}
+        cancelButtonProps={{ disabled: working }}
+        footer={
+          owner ? (
+            (_, { OkBtn, CancelBtn }) => (
+              <div className={styles.shareActions}>
+                {active && (
+                  <Button
+                    danger
+                    type="text"
+                    disabled={working}
+                    onClick={() =>
+                      void run(() =>
+                        sessionSharingApi.close(kind, thread, node.node_id),
+                      )
+                    }
+                  >
+                    {t("sessionSharing.close")}
+                  </Button>
+                )}
+                <Space>
+                  <CancelBtn />
+                  <OkBtn />
+                </Space>
+              </div>
+            )
+          ) : state.can_request_again ? (
             <Button
-              size="small"
+              type="primary"
               loading={working}
+              disabled={requestSent}
               onClick={() =>
-                void run(() =>
-                  sessionSharingApi.close(kind, thread, node.node_id),
-                )
+                void run(async () => {
+                  await sessionSharingApi.createRequest({
+                    session_kind: kind,
+                    session_id: thread,
+                    resource_id: node.node_id,
+                    permission: "read",
+                  });
+                  setRequested(true);
+                })
               }
             >
-              {t("sessionSharing.close")}
+              {t(
+                requestSent
+                  ? "sessionSharing.requested"
+                  : "sessionSharing.request",
+              )}
             </Button>
-          )}
-          <Modal
-            open={open}
-            onCancel={closeDialog}
-            onOk={() => void grant()}
-            okText={t("sessionSharing.share")}
-            title={t("sessionSharing.share")}
-            confirmLoading={working}
-            okButtonProps={{ disabled: selected.length === 0 }}
-          >
+          ) : null
+        }
+      >
+        {active ? (
+          <div className={styles.shareRoster}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t("sessionSharing.recipient")}</th>
+                  <th scope="col">{t("sessionSharing.responsible")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.shares.map(({ share_id, subject }) => {
+                  const Icon = subjectIcons[subject.type];
+                  return (
+                    <tr key={share_id}>
+                      <td>
+                        <div className={styles.shareRecipient}>
+                          <Icon size={16} aria-hidden />
+                          <div>
+                            <strong>{subject.label}</strong>
+                            <small>
+                              {t("sessionSharing.type." + subject.type)}
+                            </small>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        {subject.type === "user"
+                          ? t("sessionSharing.self")
+                          : subject.responsible_name ?? "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className={styles.shareEmpty}>
+            {state.status === "revoked" ? status : t("sessionSharing.empty")}
+          </div>
+        )}
+        {owner && (
+          <div className={styles.sharePicker}>
             <SubjectSelect
-              subjects={subjects}
+              subjects={subjects.filter(
+                (subject) =>
+                  !granted.has(keyOf(subject)) ||
+                  selected.includes(keyOf(subject)),
+              )}
               values={selected}
               onChange={setSelected}
             />
-          </Modal>
-        </>
-      )}
-    </Space>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }
 

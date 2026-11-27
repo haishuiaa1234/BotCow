@@ -8710,6 +8710,12 @@
   },
   "sessionSharing": {
     "title": "会话共享",
+    "recipient": "共享对象",
+    "responsible": "负责人",
+    "self": "本人",
+    "empty": "暂无共享对象",
+    "enable": "开启共享",
+    "add": "添加共享对象",
     "mine": "我负责的机器",
     "others": "其他人负责的机器",
     "allSessions": "所有会话读写",

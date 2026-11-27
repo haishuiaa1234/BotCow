@@ -2027,6 +2027,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
         rows = await wait_for_card(2)
         shared = (await client.get(share_path, params=share_query, headers=responsible)).json()
         assert shared["permission"] == "read"
+        subjects = {
+            (item["subject"]["type"], item["subject"]["id"]): item["subject"]
+            for item in shared["shares"]
+        }
+        assert subjects["codex_node", remote]["responsible_name"] == "machine_responsible"
+        assert subjects["agent", expert]["responsible_name"] == "owner"
         assert any(
             item["subject"]["type"] == "user" and item["subject"]["id"] == str(responsible_id)
             for item in shared["shares"]
