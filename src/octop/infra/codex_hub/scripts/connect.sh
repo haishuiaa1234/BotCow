@@ -1,5 +1,5 @@
 #!/bin/sh
-# Octop Codex Hub: connect this machine's Codex CLI (macOS / Linux).
+# Workspace Codex Mirror: connect this machine's Codex CLI (macOS / Linux).
 #
 #   curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=<server> OCTOP_CODEX_TOKEN=<token> sh
 #
@@ -13,9 +13,28 @@ main() {
   set -eu
   server="${OCTOP_CODEX_SERVER:-}"
   token="${OCTOP_CODEX_TOKEN:-}"
-  [ -n "$server" ] && [ -n "$token" ] || die "OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN are required"
+  code="${OCTOP_CODEX_ENROLLMENT:-}"
   server="${server%/}"
+  [ -n "$server" ] && { [ -n "$token" ] || [ -n "$code" ]; } ||
+    die "Workspace server and an enrollment code or connector token are required."
+  if [ -z "$token" ]; then
+    case "$server" in
+      https://*|http://localhost|http://localhost:[0-9]*|http://127.0.0.1|http://127.0.0.1:[0-9]*|http://\[::1\]|http://\[::1\]:[0-9]*) ;;
+      *) die "Workspace enrollment requires HTTPS or a localhost server." ;;
+    esac
+    case "$code" in
+      cxe_*) ;;
+      *) die "Invalid Workspace enrollment code." ;;
+    esac
+    case "$code" in *[!a-zA-Z0-9_-]*) die "Invalid Workspace enrollment code." ;; esac
+    [ "${#code}" -eq 47 ] || die "Invalid Workspace enrollment code."
+  fi
   dir="${OCTOP_CODEX_HOME:-$HOME/.octop-codex}"
+  if [ -z "$token" ] && [ -f "$dir/connector.json" ]; then
+    printf '%s' 'Replace the existing Workspace Codex connection on this computer? [y/N] '
+    IFS= read -r choice </dev/tty || die "Workspace Codex setup cancelled."
+    case "$choice" in [yY]|[yY][eE][sS]) ;; *) die "Workspace Codex setup cancelled." ;; esac
+  fi
   mkdir -p "$dir"
 
   # 1. Codex CLI
@@ -78,14 +97,21 @@ main() {
   log="$dir/connector.log"
   label="com.octop.codex-connector"
   unit="octop-codex.service"
+  if [ -z "$token" ]; then
+    token=$(printf '{"code":"%s"}' "$code" |
+      curl -fsS --max-time 15 --header 'Content-Type: application/json' --data-binary @- \
+        "$server/api/codex/enrollments/redeem" |
+      "$py" -c 'import json, re, sys; t = json.load(sys.stdin)["token"]; print(t) if re.fullmatch(r"cxn_[A-Za-z0-9_-]{43}", t) else sys.exit(1)') ||
+      die "Workspace enrollment failed. Return to the workbench and generate a new setup code."
+  fi
   stop_existing
   curl -fsSL "$server/api/codex/connector.py" -o "$script"
   umask 077
-  "$py" - "$config" "$server" "$token" "$(command -v codex)" <<'PY'
-import json, sys
-path, server, token, codex = sys.argv[1:5]
+  OCTOP_CODEX_TOKEN="$token" "$py" - "$config" "$server" "$(command -v codex)" <<'PY'
+import json, os, sys
+path, server, codex = sys.argv[1:4]
 with open(path, "w", encoding="utf-8") as fh:
-    json.dump({"server": server, "token": token, "codex_bin": codex}, fh)
+    json.dump({"server": server, "token": os.environ["OCTOP_CODEX_TOKEN"], "codex_bin": codex}, fh)
 PY
   chmod 600 "$config"
   : >"$log"

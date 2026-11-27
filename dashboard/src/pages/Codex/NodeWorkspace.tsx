@@ -102,6 +102,7 @@ import {
   type GroupAnswerTarget,
 } from "../Messages/taskNavigation";
 import CollaborationProgress from "../Messages/CollaborationProgress";
+import { codexChat } from "./codexChat";
 import DiscussionDock from "../Messages/DiscussionDock";
 import ThreadRequirement from "./ThreadRequirement";
 import RequirementBadge from "./RequirementBadge";
@@ -2770,7 +2771,6 @@ export default function NodeWorkspace({
               {!collaborationOpen && !denied && <DiscussionDock kind="codex" />}
               {isVisible && tab === "chat" && (
                 <CollaborationProgress
-                  key={JSON.stringify([user?.id, node.node_id, threadId])}
                   threadId={denied ? null : threadId}
                   nodeId={node.node_id}
                   experts={denied ? [] : experts.groups}
@@ -2785,6 +2785,22 @@ export default function NodeWorkspace({
                     });
                   }}
                   onGroup={openGroupAnswer}
+                  onOpenThread={(targetNodeId, targetThreadId) => {
+                    if (targetNodeId === node.node_id) {
+                      void openThread(targetThreadId);
+                    } else {
+                      codexChat.select({
+                        kind: "node",
+                        nodeId: targetNodeId,
+                        thread: {
+                          id: targetThreadId,
+                          name: null,
+                          cwd: null,
+                          existing: true,
+                        },
+                      });
+                    }
+                  }}
                   discussion={
                     collaborationOpen && !denied ? dock.discussion : undefined
                   }

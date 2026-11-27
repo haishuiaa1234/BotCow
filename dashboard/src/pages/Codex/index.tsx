@@ -21,6 +21,8 @@ import { useNavigate } from "react-router-dom";
 import {
   codexHubApi,
   detectCodexOs,
+  supportsCodexEnrollment,
+  type CodexEnrollment,
   type CodexMember,
   type CodexMemberCandidate,
   type CodexNode,
@@ -35,7 +37,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
 import ResponsibleModal from "../../components/ResponsibleModal";
-import ConnectGuide from "./ConnectGuide";
+import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 import { ShareBadge } from "./MachineSwitcher";
 import { codexChatPath } from "./codexChat";
 import { useAllCodexNodes } from "./useAllCodexNodes";
@@ -81,6 +83,8 @@ export default function CodexHubPage({
   const [nodeModal, setNodeModal] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<CodexEnrollment | null>(null);
+  const [enrollmentOpen, setEnrollmentOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
   const [assigning, setAssigning] = useState<CodexNode | null>(null);
@@ -119,22 +123,52 @@ export default function CodexHubPage({
   }, [navigate]);
 
   const canConnect = !!team && team.my_role !== "viewer";
+  const canEnroll = supportsCodexEnrollment();
+  const onEnrollmentOnline = useCallback(() => void reload(), [reload]);
+  const refreshEnrollment = async (nodeId: string) => {
+    setConnecting(true);
+    try {
+      setEnrollment(await codexHubApi.refreshEnrollment(nodeId));
+      setEnrollmentOpen(true);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setConnecting(false);
+    }
+  };
   const connectThisMachine = async () => {
     if (!teamId) return;
+    if (
+      enrollment &&
+      nodes.some(
+        (n) =>
+          n.node_id === enrollment.node_id &&
+          n.team_id === teamId &&
+          !n.last_seen_at,
+      )
+    ) {
+      setEnrollmentOpen(true);
+      return;
+    }
     const os = detectCodexOs();
     const osName =
       os === "windows" ? "Windows" : os === "mac" ? "Mac" : "Linux";
     const who = me?.display_name || me?.username || "";
     setConnecting(true);
     try {
-      const res = await codexHubApi.createNode(teamId, {
+      const body = {
         name: uniqueNodeName(
           who ? `${who} · ${osName}` : osName,
           nodes.filter((n) => n.team_id === teamId).map((n) => n.name),
         ),
-        shared: true,
-      });
-      setIssuedToken(res.token);
+        shared: !canEnroll,
+      };
+      if (canEnroll) {
+        setEnrollment(await codexHubApi.createEnrollment(teamId, body));
+        setEnrollmentOpen(true);
+      } else {
+        setIssuedToken((await codexHubApi.createNode(teamId, body)).token);
+      }
       void reload();
     } catch (err) {
       fail(err);
@@ -148,6 +182,9 @@ export default function CodexHubPage({
     isManager(teams.find((x) => x.team_id === n.team_id)?.my_role);
   const nodeMenu = (n: CodexNode) => ({
     items: [
+      ...(canEnroll && n.can_resume_enrollment
+        ? [{ key: "resume", label: t("codexHub.connect.resumeEnrollment") }]
+        : []),
       { key: "rename", label: t("codexHub.node.rename") },
       {
         key: "share",
@@ -160,7 +197,9 @@ export default function CodexHubPage({
       { key: "delete", danger: true, label: t("codexHub.node.delete") },
     ],
     onClick: ({ key }: { key: string }) => {
-      if (key === "rename") {
+      if (key === "resume") {
+        void refreshEnrollment(n.node_id);
+      } else if (key === "rename") {
         setRenaming(n);
       } else if (key === "responsible") {
         setAssigning(n);
@@ -368,6 +407,27 @@ export default function CodexHubPage({
           onClose={() => setAssigning(null)}
         />
       )}
+      <Modal
+        open={enrollmentOpen}
+        title={t("codexHub.connect.workspaceTitle")}
+        width={600}
+        onCancel={() => setEnrollmentOpen(false)}
+        footer={
+          <Button onClick={() => setEnrollmentOpen(false)}>
+            {t("codexHub.done")}
+          </Button>
+        }
+      >
+        {enrollmentOpen && enrollment && (
+          <EnrollmentGuide
+            key={enrollment.enrollment_id}
+            enrollment={enrollment}
+            onOnline={onEnrollmentOnline}
+            onRefresh={() => void refreshEnrollment(enrollment.node_id)}
+            refreshing={connecting}
+          />
+        )}
+      </Modal>
       <Modal
         open={issuedToken !== null}
         title={t("codexHub.node.tokenTitle")}

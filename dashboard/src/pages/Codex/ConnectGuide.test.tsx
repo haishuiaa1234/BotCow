@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { codexWindowsLauncher } from "../../api/modules/codexHub";
-import ConnectGuide from "./ConnectGuide";
+import { codexHubApi, codexWindowsLauncher } from "../../api/modules/codexHub";
+import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 
 // Vite `define` global; same-origin in tests.
 vi.stubGlobal("BASE_URL", "");
@@ -34,5 +34,44 @@ describe("ConnectGuide", () => {
     // Download then -File: no `irm | iex` cradle on the command line.
     expect(text).not.toContain("| iex");
     expect(text).toContain("-File");
+  });
+
+  it("puts only the short-lived code into the Workspace launcher", () => {
+    const text = codexWindowsLauncher("cxe_test", true);
+    expect(text).toContain('set "OCTOP_CODEX_ENROLLMENT=cxe_test"');
+    expect(text).toContain('set "OCTOP_CODEX_TOKEN="');
+  });
+
+  it("offers a refresh when the code expires and cancels polling on unmount", async () => {
+    const status = vi.spyOn(codexHubApi, "enrollmentStatus").mockResolvedValue({
+      state: "expired",
+      node_id: "node",
+    });
+    const onRefresh = vi.fn();
+    const onOnline = vi.fn();
+    const { unmount } = render(
+      <EnrollmentGuide
+        enrollment={{
+          node_id: "node",
+          enrollment_id: "attempt",
+          code: "cxe_test",
+          expires_at: 1,
+        }}
+        onRefresh={onRefresh}
+        onOnline={onOnline}
+        refreshing={false}
+      />,
+    );
+    await screen.findByText("codexHub.connect.status.expired");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "codexHub.connect.refreshEnrollment",
+      }),
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(onOnline).not.toHaveBeenCalled();
+    unmount();
+    expect(status.mock.calls[0][1].aborted).toBe(true);
+    status.mockRestore();
   });
 });

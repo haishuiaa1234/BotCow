@@ -1,28 +1,142 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Collapse, Segmented, Typography } from "antd";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   codexConnectCommand,
+  codexEnrollmentCommand,
+  codexHubApi,
   codexOneLiner,
   codexWindowsLauncher,
   detectCodexOs,
+  type CodexEnrollment,
+  type CodexEnrollmentState,
   type CodexOs,
 } from "../../api/modules/codexHub";
 import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
 
-function downloadLauncher(token: string): void {
-  const blob = new Blob([codexWindowsLauncher(token)], {
+function downloadLauncher(credential: string, enrollment = false): void {
+  const blob = new Blob([codexWindowsLauncher(credential, enrollment)], {
     type: "application/octet-stream",
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "octop-codex-connect.cmd";
+  a.download = enrollment
+    ? "workspace-codex-connect.cmd"
+    : "octop-codex-connect.cmd";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function EnrollmentGuide({
+  enrollment,
+  onOnline,
+  onRefresh,
+  refreshing,
+}: {
+  enrollment: CodexEnrollment;
+  onOnline: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const { t } = useTranslation();
+  const [os, setOs] = useState<CodexOs>(detectCodexOs);
+  const [state, setState] = useState<CodexEnrollmentState>("pending");
+  const [unreachable, setUnreachable] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const status = await codexHubApi.enrollmentStatus(
+          enrollment,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setUnreachable(false);
+        setState(status.state);
+        if (status.state === "online") {
+          onOnline();
+          return;
+        }
+        if (status.state === "expired") return;
+      } catch {
+        if (controller.signal.aborted) return;
+        if (Date.now() >= enrollment.expires_at * 1000) {
+          setState("expired");
+          return;
+        }
+        setUnreachable(true);
+      }
+      timer = setTimeout(() => void poll(), 2500);
+    }
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [enrollment, onOnline]);
+
+  return (
+    <div className={styles.connectGuide}>
+      <Alert
+        showIcon
+        type={
+          state === "online"
+            ? "success"
+            : state === "expired" || unreachable
+            ? "warning"
+            : "info"
+        }
+        message={t(
+          unreachable && state !== "expired"
+            ? "codexHub.connect.statusUnavailable"
+            : `codexHub.connect.status.${state}`,
+        )}
+      />
+      {state === "pending" && (
+        <>
+          <Segmented<CodexOs>
+            block
+            value={os}
+            onChange={setOs}
+            options={[
+              { value: "windows", label: "Windows" },
+              { value: "mac", label: "macOS" },
+              { value: "linux", label: "Linux" },
+            ]}
+          />
+          {os === "windows" ? (
+            <>
+              <Button
+                type="primary"
+                block
+                icon={<Download size={16} />}
+                onClick={() => downloadLauncher(enrollment.code, true)}
+              >
+                {t("codexHub.connect.downloadWorkspace")}
+              </Button>
+              <Text type="secondary">{t("codexHub.connect.runWorkspace")}</Text>
+            </>
+          ) : (
+            <Command text={codexEnrollmentCommand(enrollment.code)} />
+          )}
+          <Text type="secondary">
+            {t("codexHub.connect.authorizeWorkspace")}
+          </Text>
+        </>
+      )}
+      {state !== "online" && (
+        <Button loading={refreshing} onClick={onRefresh}>
+          {t("codexHub.connect.refreshEnrollment")}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function Command({ text }: { text: string }) {

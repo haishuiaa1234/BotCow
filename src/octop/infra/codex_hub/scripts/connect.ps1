@@ -1,4 +1,4 @@
-# Octop Codex Hub: connect this machine's Codex CLI (Windows PowerShell 5.1+).
+# Workspace Codex Mirror: connect this machine's Codex CLI (Windows PowerShell 5.1+).
 #
 #   $env:OCTOP_CODEX_SERVER='<server>'; $env:OCTOP_CODEX_TOKEN='<token>'; irm <server>/api/codex/connect.ps1 | iex
 #
@@ -12,8 +12,18 @@
 
     $server = $env:OCTOP_CODEX_SERVER
     $token = $env:OCTOP_CODEX_TOKEN
-    if (-not $server -or -not $token) { throw 'OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN are required' }
+    $code = $env:OCTOP_CODEX_ENROLLMENT
+    if (-not $server -or (-not $token -and $code -notmatch '^cxe_[A-Za-z0-9_-]{43}$')) {
+        throw 'Workspace server and a valid enrollment code or connector token are required.'
+    }
     $server = $server.TrimEnd('/')
+    if (-not $token) {
+        $uri = [uri]$server
+        if (-not $uri.IsAbsoluteUri -or $uri.UserInfo -or
+            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
+            throw 'Workspace enrollment requires HTTPS or a localhost server.'
+        }
+    }
     $dir = Join-Path $env:USERPROFILE '.octop-codex'
     New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
     try {
@@ -22,6 +32,10 @@
         throw "Could not lock the Codex connector installation. If another setup is running, wait for it to finish. $_"
     }
     try {
+        if (-not $token -and (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
+            $choice = Read-Host 'Replace the existing Workspace Codex connection on this computer? [y/N]'
+            if ($choice -notmatch '^y(es)?$') { throw 'Workspace Codex setup cancelled.' }
+        }
         & $install
     } finally {
         $installLock.Dispose()
@@ -156,6 +170,18 @@
     $startupDir = [Environment]::GetFolderPath('Startup')
     if (-not $startupDir) { $startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
     $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
+
+    if (-not $token) {
+        try {
+            $credential = Invoke-RestMethod -Method Post -Uri "$server/api/codex/enrollments/redeem" `
+                -ContentType 'application/json' -Body (@{code = $code} | ConvertTo-Json -Compress) `
+                -MaximumRedirection 0 -TimeoutSec 15 -ErrorAction Stop
+            $token = $credential.token
+        } catch {
+            Fail 'Workspace enrollment failed. Return to the workbench and generate a new setup code.'
+        }
+        if ($token -notmatch '^cxn_[A-Za-z0-9_-]{43}$') { Fail 'Invalid Workspace enrollment response.' }
+    }
 
     Stop-Connector $dir $taskName
     Move-Item -LiteralPath $download -Destination $script -Force -ErrorAction Stop

@@ -236,7 +236,10 @@ async def dashboard_chat_ws(
                 continue
 
             thread_row = gateway.thread_registry.get_thread(prepared_early.thread_id)
-            if thread_row is not None and not _ws_thread_access(server, thread_row, user.id).can_chat:
+            if (
+                thread_row is not None
+                and not _ws_thread_access(server, thread_row, user.id).can_chat
+            ):
                 await send_frame({"type": "error", "message": "READ_ONLY"})
                 await send_frame({"type": "done"})
                 continue

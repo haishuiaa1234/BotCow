@@ -1,15 +1,20 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodexNode } from "../../api/modules/codexHub";
 import CodexHubPage from "./index";
 
-const api = vi.hoisted(() => ({ listTeams: vi.fn(), listNodes: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listTeams: vi.fn(),
+  listNodes: vi.fn(),
+  createEnrollment: vi.fn(),
+}));
 const t = (key: string) => key;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 vi.mock("../../api/modules/codexHub", () => ({
   codexHubApi: api,
   detectCodexOs: () => "linux",
+  supportsCodexEnrollment: () => true,
 }));
 vi.mock("../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: 1, username: "alice" }),
@@ -17,7 +22,10 @@ vi.mock("../../hooks/useCurrentUser", () => ({
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
 }));
-vi.mock("./ConnectGuide", () => ({ default: () => null }));
+vi.mock("./ConnectGuide", () => ({
+  default: () => null,
+  EnrollmentGuide: () => <div>setup wizard</div>,
+}));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -67,6 +75,7 @@ describe("CodexHubPage machine status", () => {
   });
 
   it("lists every machine across teams with its status", async () => {
+    localStorage.setItem("octop.codexHub.team", "team");
     render(
       <MemoryRouter>
         <CodexHubPage embedded />
@@ -83,6 +92,27 @@ describe("CodexHubPage machine status", () => {
     expect(screen.getByText("codexHub.node.add")).toBeInTheDocument();
     // Conversations moved to the 对话 page.
     expect(screen.queryByText("codexHub.view.shared")).toBeNull();
+  });
+
+  it("opens the setup wizard for a private local-machine enrollment", async () => {
+    localStorage.setItem("octop.codexHub.team", "team");
+    api.createEnrollment.mockResolvedValue({
+      enrollment_id: "setup",
+      node_id: "new",
+      code: "cxe_test",
+      expires_at: 100,
+    });
+    render(
+      <MemoryRouter>
+        <CodexHubPage embedded />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("codexHub.connect.quick"));
+    expect(await screen.findByText("setup wizard")).toBeInTheDocument();
+    expect(api.createEnrollment).toHaveBeenCalledWith("team", {
+      name: "alice · Linux",
+      shared: false,
+    });
   });
 
   it("sends old conversation links to the 对话 page", async () => {

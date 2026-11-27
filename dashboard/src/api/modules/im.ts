@@ -30,6 +30,9 @@ export interface ImBotAgent {
   name: string;
   kind?: "expert" | "team";
   im_user_id: string;
+  responsible_user_id?: number | null;
+  responsible_name?: string | null;
+  mine?: boolean;
 }
 
 export interface ImBotNode {

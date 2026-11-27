@@ -79,6 +79,7 @@ _JWT_EXEMPT_EXACT = (
     "/api/codex/connect.sh",
     "/api/codex/connect.ps1",
     "/api/codex/connector.py",
+    "/api/codex/enrollments/redeem",
 )
 
 

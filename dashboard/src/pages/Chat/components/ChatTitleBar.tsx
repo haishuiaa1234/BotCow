@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dropdown, Switch } from "antd";
+import { Dropdown, Switch, Tag, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,6 +19,10 @@ import RemoteExpertHint from "./RemoteExpertHint";
 import styles from "../index.module.less";
 import { isImeComposing } from "../../../utils/ime";
 import { useCollapseThinking } from "../hooks/useCollapseThinking";
+import type {
+  SessionShare,
+  SharePermission,
+} from "../../../api/modules/sessionSharing";
 
 interface ChatTitleBarProps {
   session: Session;
@@ -38,6 +42,13 @@ interface ChatTitleBarProps {
     bridge_connection_name?: string | null;
     bridge_connection_icon?: string | null;
   } | null;
+  /** Session-level sharing metadata. Omitted for legacy/local sessions. */
+  sharing?: {
+    shares: SessionShare[];
+    permission?: SharePermission;
+    canClose?: boolean;
+    onClose?: () => void;
+  } | null;
 }
 
 export default function ChatTitleBar({
@@ -51,6 +62,7 @@ export default function ChatTitleBar({
   forkDisabledHint,
   isTeam = false,
   agent = null,
+  sharing = null,
 }: ChatTitleBarProps) {
   const { t } = useTranslation();
   const [collapseThinking, setCollapseThinking] = useCollapseThinking(isTeam);
@@ -171,6 +183,28 @@ export default function ChatTitleBar({
               contributed={session.contributed}
               owned={session.owned}
             />
+            {sharing && sharing.shares.length > 0 && (
+              <Tooltip
+                title={sharing.shares
+                  .map((share) => share.subject.label)
+                  .join(", ")}
+              >
+                <Tag
+                  color={sharing.permission === "chat" ? "green" : "blue"}
+                  closable={sharing.canClose}
+                  onClose={(event) => {
+                    event.preventDefault();
+                    sharing.onClose?.();
+                  }}
+                >
+                  {sharing.permission === "chat"
+                    ? t("chat.sharePermissionChat", "可聊天")
+                    : t("chat.sharePermissionRead", "仅查看")}
+                  {" · "}
+                  {sharing.shares.length}
+                </Tag>
+              </Tooltip>
+            )}
             <TeamChatBadge show={isTeam} />
             <RemoteExpertHint agent={agent} />
             {session.pinned ? (

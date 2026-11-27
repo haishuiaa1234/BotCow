@@ -433,6 +433,111 @@
   overflow-y: auto;
 }
 
+.requirementCard {
+  padding: 12px 4px;
+  border-block-end: 1px solid var(--ant-color-border-secondary, #ddd);
+}
+
+.requirementHead,
+.requirementMeta,
+.requirementActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.requirementHead {
+  justify-content: space-between;
+}
+
+.requirementTitleBlock {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  max-width: 100%;
+}
+
+.requirementTitle {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.requirementTitleBlock:hover .requirementTitle,
+.requirementTitleBlock:focus-visible .requirementTitle {
+  color: var(--ant-color-primary, #725696);
+}
+
+.requirementMeta {
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--fn-text-primary);
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  dt {
+    color: var(--fn-text-secondary);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.requirementActions {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.requirementDetail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-bg-secondary);
+}
+
+.requirementText {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.requirementFiles {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .requirementHead,
+  .requirementTitleBlock {
+    align-items: flex-start;
+  }
+
+  .requirementHead {
+    gap: 6px;
+  }
+
+  .requirementTitleBlock {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
 @media (max-width: 767px) {
   .taskPanel {
     flex: 0 1 auto;
@@ -556,6 +661,16 @@
 .taskRow:hover,
 .taskRow:focus-visible {
   background: var(--ant-control-item-bg-hover, rgb(127 127 127 / 12%));
+}
+
+.taskRowSelected {
+  background: var(--fn-color-brand-bg);
+  box-shadow: inset 3px 0 0 var(--fn-color-brand);
+}
+
+.taskRowSelected:hover,
+.taskRowSelected:focus-visible {
+  background: var(--fn-color-brand-bg);
 }
 .taskTimes {
   grid-column: 1 / -1;

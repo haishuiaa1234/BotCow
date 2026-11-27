@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -49,7 +49,7 @@ from octop.infra.codex_hub.session_access import (
     shared_projects,
     shared_threads,
 )
-from octop.infra.errors import OctopError
+from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.text_assist import require_host_models
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
@@ -145,6 +145,7 @@ class NodeOut(BaseModel):
     access: str = Field(description="Caller's access: operate / view / none")
     created_at: int
     online: bool = False
+    can_resume_enrollment: bool = False
     viewers: list[str] = Field(default_factory=list)
     kind: Literal["codex", "claude"] = "codex"
     responsible_name: str | None = None
@@ -156,6 +157,27 @@ class NodeOut(BaseModel):
 class NodeTokenOut(BaseModel):
     node: NodeOut
     token: str = Field(description="Connector token — shown once; store it on the machine")
+
+
+class EnrollmentOut(BaseModel):
+    enrollment_id: str
+    code: str = Field(description="Short-lived one-time code for the local Workspace client")
+    node_id: str
+    expires_at: int
+
+
+class EnrollmentRedeemIn(BaseModel):
+    code: str = Field(min_length=8, max_length=256)
+
+
+class EnrollmentRedeemOut(BaseModel):
+    node_id: str
+    token: str = Field(description="Connector token; returned once to the local client")
+
+
+class EnrollmentStatusOut(BaseModel):
+    state: Literal["pending", "connecting", "online", "expired"]
+    node_id: str
 
 
 class RequirementFileIn(BaseModel):
@@ -588,6 +610,87 @@ async def create_node(
 ) -> NodeTokenOut:
     node, token = _service(server).create_node(user, team_id, name=body.name, shared=body.shared)
     return NodeTokenOut(node=_node_out(server, node), token=token)
+
+
+@router.post(
+    "/codex/teams/{team_id}/enrollments",
+    status_code=201,
+    summary="Create a one-time local Workspace enrollment",
+    description="Creates a ten-minute enrollment code. The persistent connector token is not returned.",
+    response_model=EnrollmentOut,
+)
+def create_enrollment(
+    team_id: str,
+    body: NodeBody,
+    response: Response,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> EnrollmentOut:
+    intent, code = _service(server).create_enrollment(
+        user, team_id, name=body.name, shared=body.shared
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return EnrollmentOut(
+        enrollment_id=intent.enrollment_id,
+        code=code,
+        node_id=intent.node_id,
+        expires_at=intent.expires_at,
+    )
+
+
+@router.post(
+    "/codex/nodes/{node_id}/enrollment",
+    status_code=201,
+    summary="Replace the code for an unconnected machine",
+    response_model=EnrollmentOut,
+)
+def refresh_enrollment(
+    node_id: str,
+    response: Response,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> EnrollmentOut:
+    intent, code = _service(server).refresh_enrollment(user, node_id)
+    response.headers["Cache-Control"] = "no-store"
+    return EnrollmentOut(
+        enrollment_id=intent.enrollment_id, code=code, node_id=node_id, expires_at=intent.expires_at
+    )
+
+
+@router.post(
+    "/codex/enrollments/redeem",
+    summary="Redeem a one-time local Workspace enrollment",
+    description="Public endpoint used by the local client; the code is single-use and expires quickly.",
+    response_model=EnrollmentRedeemOut,
+)
+def redeem_enrollment(
+    body: EnrollmentRedeemIn, response: Response, server: Any = Depends(get_server)
+) -> EnrollmentRedeemOut:
+    result = _service(server).redeem_enrollment(body.code)
+    if result is None:
+        raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "enrollment not found")
+    node_id, token = result
+    response.headers["Cache-Control"] = "no-store"
+    return EnrollmentRedeemOut(node_id=node_id, token=token)
+
+
+@router.get(
+    "/codex/nodes/{node_id}/enrollment/{enrollment_id}",
+    summary="Read local Workspace enrollment status",
+    response_model=EnrollmentStatusOut,
+)
+def enrollment_status(
+    node_id: str,
+    enrollment_id: str,
+    response: Response,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> EnrollmentStatusOut:
+    state = _service(server).enrollment_state(user, node_id, enrollment_id)
+    response.headers["Cache-Control"] = "no-store"
+    return EnrollmentStatusOut(
+        state="online" if _relay(server).is_online(node_id) else state, node_id=node_id
+    )
 
 
 @router.patch("/codex/nodes/{node_id}", summary="Rename / share a machine", response_model=NodeOut)
