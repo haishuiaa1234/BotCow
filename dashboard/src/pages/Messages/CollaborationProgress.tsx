@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
 import { useRequest } from "ahooks";
-import { Bell, ClipboardList, ListChecks } from "lucide-react";
+import { Bell, ClipboardList, ListChecks, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { openBotTask } from "../Codex/codexChat";
@@ -99,7 +99,12 @@ export default function CollaborationProgress(props: Props) {
               ? [
                   {
                     value: "requests" as const,
-                    label: t("sessionSharing.requests"),
+                    label: (
+                      <span className={styles.panelTab}>
+                        <Share2 size={14} />
+                        {t("sessionSharing.requests")}
+                      </span>
+                    ),
                   },
                 ]
               : []),
