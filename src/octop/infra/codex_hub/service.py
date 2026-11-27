@@ -17,6 +17,7 @@ from octop.infra.codex_hub.policy import (
     is_manager,
     node_access,
 )
+from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.db.repos.codex_hub import (
     CodexHubRepo,
     CodexNodeRow,
@@ -341,7 +342,8 @@ class CodexHubService:
         from octop.infra.agents.experts.published_creation import publish_agent_expert
         from octop.infra.agents.manager import AgentCreateSpec
 
-        _require(self.node_context(user, node_id).access >= NodeAccess.OPERATE)
+        node = self._repo.get_node(node_id)
+        _require(node is not None and BotSessionAccess(self._services, node, user.id).all_sessions)
 
         async def seed_and_publish(row: Any, workspace: Any) -> None:
             await workspace.awrite_text("SOUL.md", instructions, force=True)
@@ -404,24 +406,36 @@ class CodexHubService:
         return self.get_share(user, share_id, with_snapshot=False)
 
     def list_shares(self, user: User) -> list[dict[str, Any]]:
-        return [self._share_dict(user, row) for row in self._repo.list_shares()]
+        return [
+            self._share_dict(user, row)
+            for row in self._repo.list_shares()
+            if self._may_read_share(user, row)
+        ]
 
     def get_share(self, user: User, share_id: str, *, with_snapshot: bool = True) -> dict[str, Any]:
         row = self._require_share(share_id, with_snapshot=with_snapshot)
+        _require(self._may_read_share(user, row))
         out = self._share_dict(user, row)
         if with_snapshot:
             out["snapshot"] = json.loads(row.snapshot or "{}")
         return out
 
-    def share_snapshot(self, share_id: str) -> tuple[CodexShareRow, dict[str, Any]]:
+    def share_snapshot(self, user: User, share_id: str) -> tuple[CodexShareRow, dict[str, Any]]:
         row = self._require_share(share_id, with_snapshot=True)
+        _require(self._may_read_share(user, row))
         return row, json.loads(row.snapshot or "{}")
 
     def find_share(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
         """The share of a thread on a node the caller can see, if any."""
         self.node_context(user, node_id)
         row = self._repo.find_share(node_id, thread_id)
-        return self._share_dict(user, row) if row else None
+        return self._share_dict(user, row) if row and self._may_read_share(user, row) else None
+
+    def _may_read_share(self, user: User, row: CodexShareRow) -> bool:
+        node = self._repo.get_node(row.node_id)
+        return node is not None and BotSessionAccess(self._services, node, user.id).can_read(
+            row.thread_id
+        )
 
     def update_share(
         self, user: User, share_id: str, *, title: str, description: str | None

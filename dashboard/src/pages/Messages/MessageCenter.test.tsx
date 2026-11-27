@@ -19,8 +19,9 @@ const sdk = vi.hoisted(() => ({
   searchLocalMessages: vi.fn(),
 }));
 const navigate = vi.hoisted(() => vi.fn());
-const discussionDock = vi.hoisted(() => ({ open: vi.fn() }));
+const discussionDock = vi.hoisted(() => ({ open: vi.fn(), close: vi.fn() }));
 const imApi = vi.hoisted(() => ({ discussionByGroup: vi.fn() }));
+const incoming = vi.hoisted(() => vi.fn());
 const conversations: [] = [];
 let onMessages: ((messages: MessageItem[]) => void) | undefined;
 vi.mock("../../context/imStore", () => ({
@@ -42,6 +43,12 @@ vi.mock("../../context/imStore", () => ({
 }));
 vi.mock("../../api/modules/im", () => ({
   imApi,
+}));
+vi.mock("../../api/modules/sessionSharing", () => ({
+  sessionSharingApi: {
+    incoming,
+    state: async () => ({ permission: "read" }),
+  },
 }));
 vi.mock("./dockStore", () => ({
   discussionDock,
@@ -79,13 +86,46 @@ function Harness() {
   return <MessageCenter mentions={useMentions()} />;
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  incoming.mockResolvedValue([]);
+});
 
 it("recognises mentions of me or everyone from someone else", () => {
   expect(mentionsMe(mention("a", ["me"]), "me")).toBe(true);
   expect(mentionsMe(mention("b", ["AtAllTag"]), "me")).toBe(true);
   expect(mentionsMe(mention("c", ["bob"]), "me")).toBe(false);
   expect(mentionsMe(mention("d", ["me"], { sendID: "me" }), "me")).toBe(false);
+});
+
+it("shows the question in a shared session row", async () => {
+  incoming.mockResolvedValue([
+    {
+      node_id: "node-1",
+      node_name: "Review Bot",
+      session_id: "thread-1",
+      updated_at: 1795593600,
+      revoked: false,
+      question: "How was the report checked?",
+    },
+  ]);
+  sdk.searchLocalMessages.mockResolvedValue({
+    data: { searchResultItems: [] },
+  });
+  render(
+    <ImMentionsProvider>
+      <Harness />
+    </ImMentionsProvider>,
+  );
+  const row = await screen.findByRole("button", {
+    name: /Review Bot.*How was the report checked\?/,
+  });
+  expect(row).toHaveTextContent("active");
+  expect(row).toHaveAttribute("title", "How was the report checked?");
+  fireEvent.click(row);
+  expect(navigate).toHaveBeenCalledWith(
+    "/chat?codex_node=node-1&codex_thread=thread-1",
+  );
 });
 
 it("lists unread mentions and navigates to the colleague conversation", async () => {
@@ -200,7 +240,11 @@ it("focuses the quoted source message when an @ message replies to context", asy
               atTextElem: {
                 text: "@me please check this",
                 atUserList: ["me"],
-                quoteMessage: { clientMsgID: "source-1" },
+                quoteMessage: {
+                  clientMsgID: "source-1",
+                  contentType: 101,
+                  textElem: { content: "How was the report checked?" },
+                },
               },
             }),
           ],
@@ -221,7 +265,9 @@ it("focuses the quoted source message when an @ message replies to context", asy
     </ImMentionsProvider>,
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: /please check this/ }),
+    await screen.findByRole("button", {
+      name: /please check this.*How was the report checked\?/,
+    }),
   );
   await waitFor(() =>
     expect(discussionDock.open).toHaveBeenCalledWith(

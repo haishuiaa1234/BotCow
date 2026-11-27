@@ -14,6 +14,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { SESSION_GROUP } from "../../utils/imMessages";
 import { message } from "@/utils/antdMessage";
 import ChatPane from "./ChatPane";
+import { FocusedTaskAnswer } from "./FocusedTaskAnswer";
 import { discussionDock, useDiscussionDock, type DockEntry } from "./dockStore";
 import ParticipantPicker, {
   NO_PARTICIPANTS,
@@ -33,8 +34,10 @@ export default function DiscussionDock({
   kind,
   onQuote,
   onDocument,
+  readOnly = false,
 }: {
   kind: ImDiscussionKind;
+  readOnly?: boolean;
   onQuote?: (text: string) => void;
   onDocument?: (ref: MarkdownReference) => void;
 }) {
@@ -61,13 +64,15 @@ export default function DiscussionDock({
         <MessagesSquare size={15} />
         <Text strong>{label}</Text>
         <span className={styles.dockActions}>
-          <Button
-            size="small"
-            icon={<UserPlus size={14} />}
-            onClick={() => setAdding(true)}
-          >
-            {t("messages.addPeople")}
-          </Button>
+          {!readOnly && (
+            <Button
+              size="small"
+              icon={<UserPlus size={14} />}
+              onClick={() => setAdding(true)}
+            >
+              {t("messages.addPeople")}
+            </Button>
+          )}
           <Tooltip title={close}>
             <Button
               size="small"
@@ -87,6 +92,7 @@ export default function DiscussionDock({
         draft={draft}
         onQuote={onQuote}
         onDocument={onDocument}
+        readOnly={readOnly}
       />
       <PickMembersModal
         open={adding}
@@ -121,7 +127,9 @@ function DiscussionChat({
   draft,
   onQuote,
   onDocument,
+  readOnly,
 }: Pick<DockEntry, "discussion" | "draft" | "taskAnswer" | "focusMessageId"> & {
+  readOnly?: boolean;
   onQuote?: (text: string) => void;
   onDocument?: (ref: MarkdownReference) => void;
 }) {
@@ -170,13 +178,19 @@ function DiscussionChat({
       />
     );
   }
-  if (!conv) return <Spin className={styles.centered} />;
+  if (!conv)
+    return taskAnswer ? (
+      <FocusedTaskAnswer target={taskAnswer} readOnly={readOnly} />
+    ) : (
+      <Spin className={styles.centered} />
+    );
   return (
     <ChatPane
       conversation={conv}
       taskAnswer={taskAnswer}
       selfID={im.selfID}
       docked
+      readOnly={readOnly}
       focusMessageId={focusMessageId}
       initialDraft={draft}
       collaboration={

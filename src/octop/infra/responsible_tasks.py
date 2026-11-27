@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from octop.infra.codex_hub.expert_questions import ExpertQuestions, turn_status
 from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.openim.bots import bot_user_id, parse_bot
@@ -53,6 +54,9 @@ class AssignedTask(BaseModel):
     target_kind: TargetKind
     target_id: str
     target_name: str
+    node_id: str | None = None
+    thread_id: str | None = None
+    source_restricted: bool = False
     question: str = Field(description="The first request in this conversation.")
     status: str
     turns: int
@@ -167,6 +171,8 @@ class ResponsibleTasks:
             target_kind=target[0],
             target_id=target[1],
             target_name=str(row["name"]),
+            node_id=row.get("node_id"),
+            thread_id=row.get("thread_id"),
             question=clip(str(row["question"]), 500),
             status=status,
             turns=int(row["turns"]),
@@ -185,6 +191,19 @@ class ResponsibleTasks:
             self._task("collaboration", row, bots[row["agent_id"]], _collaboration_status(row))
             for row in self._repo.collaboration_cards(list(bots))
         ]
+        access_by_node: dict[str, BotSessionAccess | None] = {}
+        for task in items:
+            if not task.node_id or not task.thread_id:
+                continue
+            if task.node_id not in access_by_node:
+                node = self._services.codex_hub_repo.get_node(task.node_id)
+                access_by_node[task.node_id] = (
+                    BotSessionAccess(self._services, node, user.id) if node else None
+                )
+            access = access_by_node[task.node_id]
+            if access is None or not access.can_read(task.thread_id):
+                task.question = ""
+                task.source_restricted = True
         items.sort(key=lambda t: (t.updated_at or t.created_at or 0, t.task_id), reverse=True)
         return AssignedPage(total=len(items), items=items[offset : offset + limit])
 
@@ -203,7 +222,10 @@ class ResponsibleTasks:
 
     def node_tasks(self, user: User, node_id: str, limit: int, offset: int) -> AssignedPage:
         """Every workbench task asked in any chat on a Codex machine the user may view."""
-        CodexHubService(self._services).node_context(user, node_id)
+        node = self._services.codex_hub_repo.get_node(node_id)
+        if node is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "machine not found")
+        access = BotSessionAccess(self._services, node, user.id)
         targets: dict[str, tuple[TargetKind, str] | None] = {}
 
         def target(key: str | None) -> tuple[TargetKind, str] | None:
@@ -213,9 +235,13 @@ class ResponsibleTasks:
 
         items: list[AssignedTask] = []
         for row in self._repo.node_expert_cards(node_id):
+            if not access.can_read(row["thread_id"]):
+                continue
             if found := target(row["agent_id"]):
                 items.append(self._task("workbench", row, found, turn_status(row)))
         for row in self._repo.node_collaboration_cards(node_id):
+            if not access.can_read(row["thread_id"]):
+                continue
             if found := target(row["agent_id"]):
                 items.append(self._task("collaboration", row, found, _collaboration_status(row)))
         items.sort(key=lambda t: (t.updated_at or t.created_at or 0, t.task_id), reverse=True)
@@ -231,35 +257,43 @@ class ResponsibleTasks:
             raise OctopError(ErrorCode.NOT_FOUND, "task not found")
         if node_id is None:
             cards, bots = self._targets(user)
-        else:
-            CodexHubService(self._services).node_context(user, node_id)
         source: Source
         if prefix == _WORKBENCH:
             source, rows = "workbench", self._repo.expert_card(int(raw))
             key = rows[0]["agent_id"] if rows else None
-            on_node = bool(rows) and rows[0]["node_id"] == node_id
+            source_node = rows[0]["node_id"] if rows else None
+            source_thread = rows[0]["thread_id"] if rows else None
         else:
             source, rows = "collaboration", self._repo.collaboration_card(int(raw))
             key = rows[0]["bot_id"] if rows else None
             room = (
                 self._services.im_discussion_repo.get(str(rows[0]["discussion_id"]))
-                if rows and node_id is not None
+                if rows
                 else None
             )
-            on_node = room is not None and room.node_id == node_id
+            source_node = room.node_id if room else None
+            source_thread = room.thread_id if room else None
         if node_id is None:
             targets = cards if source == "workbench" else bots
             found = targets.get(key) if key else None
         else:
-            found = self._target_of(key) if on_node else None
+            found = self._target_of(key) if source_node == node_id else None
         if not rows or found is None or rows[0]["id"] != int(raw):
             raise OctopError(ErrorCode.NOT_FOUND, "task not found")
+        if source_node and source_thread:
+            node = self._services.codex_hub_repo.get_node(source_node)
+            if node is None or not BotSessionAccess(self._services, node, user.id).can_read(
+                source_thread
+            ):
+                raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         first, last = rows[0], rows[-1]
         status = turn_status(last) if source == "workbench" else _collaboration_status(dict(last))
         summary = self._task(
             source,
             {
                 "first_id": raw,
+                "node_id": source_node,
+                "thread_id": source_thread,
                 "name": first["name"] if source == "workbench" else first["recipient"],
                 "question": first["question"] if source == "workbench" else first["instruction"],
                 "turns": len(rows),

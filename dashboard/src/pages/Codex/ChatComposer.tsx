@@ -121,7 +121,7 @@ export type CollaborationRecipient = {
 } & (
   | { kind: "person"; id: number }
   | { kind: "agent" | "team"; id: string }
-  | { kind: "machine"; id: string; online: boolean }
+  | { kind: "machine"; id: string; responsibleName?: string | null }
 );
 
 const recipientLabels: Record<CollaborationRecipient["kind"], string> = {
@@ -201,6 +201,7 @@ export default function ChatComposer({
     includeSource: boolean,
     summarizeSource: boolean,
     selection?: MarkdownSelection,
+    openDock?: boolean,
   ) => Promise<boolean>;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
@@ -227,12 +228,11 @@ export default function ChatComposer({
   const [modelOpen, setModelOpen] = useState(false);
   const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
   const [opening, setOpening] = useState(false);
-  const consult =
-    !!onConsult &&
-    !collaborationOpen &&
-    !markdownRef &&
-    (recipients.length > 1 || recipients[0]?.kind === "agent") &&
-    recipients.every((r) => r.kind === "agent" || r.kind === "machine");
+  const consultRecipients =
+    onConsult && !collaborationOpen && !markdownRef
+      ? recipients.filter((r) => r.kind === "agent" || r.kind === "machine")
+      : [];
+  const consult = consultRecipients.length > 0;
   const addressed = !!collaborationOpen || recipients.length > 0;
   const [includeSource, setIncludeSource] = useState(true);
   const [summarizeSource, setSummarizeSource] = useState(false);
@@ -337,13 +337,15 @@ export default function ChatComposer({
             imId: a.im_user_id,
             name: a.name,
           })),
-          ...bots.codex.map((n) => ({
-            kind: "machine" as const,
-            id: n.node_id,
-            imId: n.im_user_id,
-            name: n.name,
-            online: n.online,
-          })),
+          ...bots.codex
+            .filter((n) => n.online)
+            .map((n) => ({
+              kind: "machine" as const,
+              id: n.node_id,
+              imId: n.im_user_id,
+              name: n.name,
+              responsibleName: n.responsible_name,
+            })),
         ].filter((r) => {
           if (
             markdownRef &&
@@ -353,6 +355,8 @@ export default function ChatComposer({
           const query = mention.query.toLowerCase();
           return (
             (r.name.toLowerCase().includes(query) ||
+              (r.kind === "machine" &&
+                r.responsibleName?.toLowerCase().includes(query)) ||
               t(recipientLabels[r.kind]).toLowerCase().includes(query)) &&
             !recipients.some((picked) => picked.imId === r.imId)
           );
@@ -364,7 +368,9 @@ export default function ChatComposer({
     const matches = filteredRecipients.filter(
       (recipient) => recipient.kind === kind,
     );
-    return kind === "agent" ? matches : matches.slice(0, 4);
+    return kind === "agent" || kind === "machine"
+      ? matches
+      : matches.slice(0, 4);
   });
 
   useEffect(() => {
@@ -503,36 +509,42 @@ export default function ChatComposer({
       }
       setOpening(true);
       try {
-        if (
-          consult && onConsult
-            ? await onConsult(
-                draft.trim(),
-                recipients.map((r) =>
-                  r.kind === "machine" ? r.imId : String(r.id),
-                ),
-                includeSource,
-                includeSource && summarizeSource,
-              )
-            : await onCollaborate(
-                draft.trim(),
-                recipients,
-                recipients.length > 0 && includeSource,
-                recipients.length > 0 && includeSource && summarizeSource,
-                ...(markdownRef
-                  ? [
-                      {
-                        ...markdownRef.range,
-                        ...(project.cwd ? { cwd: project.cwd } : {}),
-                      },
-                    ]
-                  : []),
-              )
-        ) {
-          if (markdownRef) clearMarkdown?.();
-          setDraft("");
-          setRecipients([]);
-          setSummarizeSource(false);
+        const text = draft.trim();
+        const groupRecipients = consult
+          ? recipients.filter((r) => r.kind === "person" || r.kind === "team")
+          : recipients;
+        if (consult && onConsult) {
+          const accepted = await onConsult(
+            text,
+            consultRecipients.map((r) =>
+              r.kind === "machine" ? r.imId : String(r.id),
+            ),
+            includeSource,
+            includeSource && summarizeSource,
+          );
+          if (!accepted) return;
+          setRecipients(groupRecipients);
         }
+        if (!consult || groupRecipients.length) {
+          const sent = await onCollaborate(
+            text,
+            groupRecipients,
+            groupRecipients.length > 0 && includeSource,
+            groupRecipients.length > 0 && includeSource && summarizeSource,
+            markdownRef
+              ? {
+                  ...markdownRef.range,
+                  ...(project.cwd ? { cwd: project.cwd } : {}),
+                }
+              : undefined,
+            !consult,
+          );
+          if (!sent) return;
+        }
+        if (markdownRef) clearMarkdown?.();
+        setDraft("");
+        setRecipients([]);
+        setSummarizeSource(false);
       } finally {
         setOpening(false);
       }
@@ -673,8 +685,9 @@ export default function ChatComposer({
                   <span>{s.recipient.name}</span>
                   <span className={styles.suggestionHint}>
                     {t(recipientLabels[s.recipient.kind])}
-                    {s.recipient.kind === "machine" && !s.recipient.online
-                      ? ` · ${t("messages.offline")}`
+                    {s.recipient.kind === "machine" &&
+                    s.recipient.responsibleName
+                      ? ` · ${s.recipient.responsibleName}`
                       : ""}
                   </span>
                 </>

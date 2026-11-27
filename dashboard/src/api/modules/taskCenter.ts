@@ -79,6 +79,9 @@ export interface Responsible {
   assigned: boolean;
 }
 export interface AssignedTask {
+  node_id?: string | null;
+  thread_id?: string | null;
+  source_restricted?: boolean;
   task_id: string;
   source: "workbench" | "collaboration";
   target_kind: "agent" | "team" | "codex";

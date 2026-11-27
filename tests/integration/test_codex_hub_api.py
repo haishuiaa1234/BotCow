@@ -45,7 +45,7 @@ async def _team_with_node(
     assert r.status_code == 200, r.text
     created = r.json()
     assert created["token"].startswith("cxn_")
-    return {
+    ctx = {
         "team_id": tid,
         "node_id": created["node"]["node_id"],
         "token": created["token"],
@@ -54,10 +54,38 @@ async def _team_with_node(
         "carol": carol,
         "dave": dave,
     }
+    if shared:
+        await _grant(client, client._octop_app.state.octop_server, ctx, "bob")  # type: ignore[attr-defined]
+    return ctx
 
 
 def _connector(client: httpx.AsyncClient, token: str) -> Any:
     return ws_connect(client._octop_app, f"/api/codex/connector/ws?token={token}")  # type: ignore[attr-defined]
+
+
+async def _grant(
+    client: httpx.AsyncClient,
+    server: OctopServer,
+    ctx: dict[str, Any],
+    username: str,
+    thread: str | None = None,
+) -> None:
+    uid = next(row.id for row in server.services.user_repo.list() if row.username == username)
+    node = ctx["node_id"]
+    path = (
+        f"/api/session-share/codex/{thread}/grants?resource_id={node}"
+        if thread
+        else f"/api/session-share/machine/{node}/grants"
+    )
+    res = await client.post(
+        path,
+        headers=ctx["alice"],
+        json={
+            "subjects": [{"type": "user", "id": str(uid)}],
+            "permission": "read" if thread else "chat",
+        },
+    )
+    assert res.status_code == 200, res.text
 
 
 def _browser(client: httpx.AsyncClient, node_id: str, auth: dict[str, str]) -> Any:
@@ -81,6 +109,133 @@ async def _next_op(ws: ASGIWebSocketSession, op: str) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+async def test_bot_catalog_and_live_session_revocation(env: Env) -> None:
+    client, srv, admin = env
+    ctx = await _team_with_node(client, admin, shared=False)
+    node = ctx["node_id"]
+    alice, dave = ctx["alice"], ctx["dave"]
+    dave_id = next(row.id for row in srv.services.user_repo.list() if row.username == "dave")
+    subject = {"type": "user", "id": str(dave_id)}
+    path = "/api/session-share/codex/report"
+    query = {"resource_id": node}
+    directory = (await client.get("/api/codex/bots", headers=dave)).json()
+    assert [(b["node_id"], b["access"]) for b in directory] == [(node, "none")]
+
+    async with _connector(client, ctx["token"]) as connector:
+        await _online(connector)
+        async with _browser(client, node, dave) as viewer:
+            assert (await _next_op(viewer, "hello"))["access"] == "none"
+            await viewer.send_json(
+                {"op": "call", "id": 1, "method": "thread/read", "params": {"threadId": "report"}}
+            )
+            assert (await _next_op(viewer, "error"))["id"] == 1
+            res = await client.post(
+                path + "/grants",
+                headers=alice,
+                params=query,
+                json={"subjects": [subject], "permission": "read"},
+            )
+            assert res.status_code == 200, res.text
+            await viewer.send_json({"op": "call", "id": 2, "method": "thread/list", "params": {}})
+            rpc = await connector.receive_json()
+            assert rpc["m"]["method"] == "thread/read"
+            assert rpc["m"]["params"] == {"threadId": "report", "includeTurns": False}
+            await connector.send_json(
+                {
+                    "t": "rpc",
+                    "m": {
+                        "id": rpc["m"]["id"],
+                        "result": {
+                            "thread": {"id": "report", "turns": [{"text": "not in the directory"}]}
+                        },
+                    },
+                }
+            )
+            assert (await _next_op(viewer, "result"))["result"]["data"] == [{"id": "report"}]
+            for thread in ("private", "report"):
+                await connector.send_json(
+                    {
+                        "t": "rpc",
+                        "m": {
+                            "method": "item/agentMessage/delta",
+                            "params": {"threadId": thread, "delta": thread},
+                        },
+                    }
+                )
+            assert (await _next_op(viewer, "event"))["thread_id"] == "report"
+            await viewer.send_json(
+                {"op": "call", "id": 3, "method": "turn/start", "params": {"threadId": "report"}}
+            )
+            assert (await _next_op(viewer, "error"))["id"] == 3
+            res = await client.post(path + "/close", headers=alice, params=query)
+            assert res.status_code == 200, res.text
+            await viewer.send_json(
+                {"op": "call", "id": 4, "method": "thread/read", "params": {"threadId": "report"}}
+            )
+            assert (await _next_op(viewer, "error"))["message"] == "SHARE_REVOKED"
+            state = (await client.get(path, headers=dave, params=query)).json()
+            assert state["status"] == "revoked" and state["can_request_again"]
+            body = {
+                "session_kind": "codex",
+                "session_id": "report",
+                "resource_id": node,
+                "permission": "read",
+            }
+            req, repeat = await asyncio.gather(
+                client.post("/api/session-share/requests", headers=dave, json=body),
+                client.post("/api/session-share/requests", headers=dave, json=body),
+            )
+            assert req.status_code == repeat.status_code == 200, (req.text, repeat.text)
+            rid = req.json()["request_id"]
+            assert (await client.get(path, headers=dave, params=query)).json()["request_pending"]
+            assert repeat.json()["request_id"] == rid
+            pending = (await client.get("/api/session-share/requests", headers=alice)).json()
+            assert [(row["request_id"], row["subject"]["id"]) for row in pending] == [
+                (rid, str(dave_id))
+            ]
+            assert (
+                await client.post(
+                    f"/api/session-share/requests/{rid}/approve",
+                    headers=alice,
+                    json={"permission": "read"},
+                )
+            ).status_code == 200
+            assert (await client.get(path, headers=dave, params=query)).json()[
+                "permission"
+            ] == "read"
+            assert (await client.get("/api/session-share/requests", headers=alice)).json() == []
+            await viewer.send_json(
+                {"op": "call", "id": 5, "method": "thread/read", "params": {"threadId": "report"}}
+            )
+            call = await connector.receive_json()
+            await _reply(connector, call["m"], {"thread": {"id": "report"}})
+            assert (await _next_op(viewer, "result"))["result"]["thread"]["id"] == "report"
+
+            res = await client.post(
+                f"/api/session-share/machine/{node}/grants",
+                headers=alice,
+                json={"subjects": [subject]},
+            )
+            assert res.status_code == 200, res.text
+            directory = (await client.get("/api/codex/bots", headers=dave)).json()
+            assert directory[0]["access"] == "operate"
+            assert directory[0]["visible_thread_ids"] is None
+            await viewer.send_json(
+                {
+                    "op": "call",
+                    "id": 6,
+                    "method": "turn/start",
+                    "params": {"threadId": "private", "input": [{"type": "text", "text": "hello"}]},
+                }
+            )
+            call = await connector.receive_json()
+            assert call["m"]["method"] == "turn/start"
+            assert call["m"]["params"]["threadId"] == "private"
+            await _reply(connector, call["m"], {"turn": {"id": "new-turn"}})
+            assert (await _next_op(viewer, "result"))["result"]["turn"]["id"] == "new-turn"
+
+
+@pytest.mark.asyncio
 async def test_publish_thread_agent_requires_grant_and_machine_access(env: Env) -> None:
     client, server, admin = env
     ctx = await _team_with_node(client, admin)
@@ -90,7 +245,7 @@ async def test_publish_thread_agent_requires_grant_and_machine_access(env: Env) 
     owner = await create_user(
         client, admin, username="publisher", permissions=["codex_hub", "codex_publish_agent"]
     )
-    assert (await client.post(path, headers=owner, json=body)).status_code == 404
+    assert (await client.post(path, headers=owner, json=body)).status_code == 403
     members = f"/api/codex/teams/{ctx['team_id']}/members"
     response = await client.post(
         members, headers=ctx["alice"], json={"username": "publisher", "role": "viewer"}
@@ -103,6 +258,8 @@ async def test_publish_thread_agent_requires_grant_and_machine_access(env: Env) 
         f"{members}/{member_id}", headers=ctx["alice"], json={"role": "member"}
     )
     assert response.status_code == 200
+    assert (await client.post(path, headers=owner, json=body)).status_code == 403
+    await _grant(client, server, ctx, "publisher")
     response = await client.post(path, headers=owner, json=body)
     assert response.status_code == 201, response.text
     assert server.services is not None
@@ -188,9 +345,8 @@ async def test_module_permission_required(env: Env) -> None:
         headers=ctx["alice"],
     )
     assert r.status_code == 200
-    with pytest.raises(WebSocketDisconnect):
-        async with _browser(client, ctx["node_id"], erin):
-            pass
+    async with _browser(client, ctx["node_id"], erin) as viewer:
+        assert (await viewer.receive_json())["access"] == "none"
 
 
 @pytest.mark.asyncio
@@ -198,6 +354,7 @@ async def test_relay_calls_events_and_approvals(env: Env) -> None:
     client, srv, admin = env
     ctx = await _team_with_node(client, admin)
     nid = ctx["node_id"]
+    await _grant(client, srv, ctx, "carol", "t1")
 
     async with _connector(client, ctx["token"]) as conn:
         await _online(conn)
@@ -259,7 +416,7 @@ async def test_relay_calls_events_and_approvals(env: Env) -> None:
                 assert ev["method"] == "item/agentMessage/delta"
                 assert ev["thread_id"] == "t1"
 
-            # Approvals: viewers see them but cannot answer; first operator wins.
+            # A reader can receive this thread's messages and cannot approve commands.
             await conn.send_json(
                 {
                     "t": "rpc",
@@ -271,7 +428,6 @@ async def test_relay_calls_events_and_approvals(env: Env) -> None:
                 }
             )
             req = await _next_op(bob, "request")
-            assert (await _next_op(carol, "request"))["request_id"] == req["request_id"]
             await carol.send_json(
                 {
                     "op": "respond",
@@ -309,9 +465,8 @@ async def test_private_node_and_token_rotation(env: Env) -> None:
     # Private machine: hidden from members, still listed for the owner.
     r = await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["bob"])
     assert r.json() == []
-    with pytest.raises(WebSocketDisconnect):
-        async with _browser(client, nid, ctx["bob"]):
-            pass
+    async with _browser(client, nid, ctx["bob"]) as viewer:
+        assert (await viewer.receive_json())["access"] == "none"
     with pytest.raises(WebSocketDisconnect):
         async with _connector(client, "cxn_wrong"):
             pass
@@ -356,6 +511,7 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
     client, srv, admin = env
     ctx = await _team_with_node(client, admin)
     nid = ctx["node_id"]
+    await _grant(client, srv, ctx, "carol")
 
     async with _connector(client, ctx["token"]) as conn:
         await conn.send_json({"t": "hello", "hostname": "box", "platform": "Windows AMD64"})
@@ -568,13 +724,14 @@ async def test_thread_requirement_submit_update_and_view(
             return PlatformReceipt(number=number, scoring_passed=True, score=88)
 
     monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: Platform())
-    client, _srv, admin = env
+    client, srv, admin = env
     ctx = await _team_with_node(client, admin)
+    await _grant(client, srv, ctx, "carol", "t1")
     path = f"/api/codex/nodes/{ctx['node_id']}/threads/t1/requirement"
 
     hospitals = f"/api/codex/nodes/{ctx['node_id']}/requirements/hospitals"
     assert (await client.get(hospitals, headers=ctx["carol"])).status_code == 403
-    assert (await client.get(hospitals, headers=ctx["dave"])).status_code == 404
+    assert (await client.get(hospitals, headers=ctx["dave"])).status_code == 403
     r = await client.get(hospitals, params={"q": "医院"}, headers=ctx["bob"])
     assert r.status_code == 200 and r.json()["items"][0]["projectId"] is None
     assert (
@@ -604,7 +761,7 @@ async def test_thread_requirement_submit_update_and_view(
     r = await client.get(f"{path}/suggestions/hospital_project_id", headers=ctx["bob"])
     assert r.status_code == 422
     r = await client.get(path, headers=ctx["dave"])
-    assert r.status_code == 404
+    assert r.status_code == 403
 
     r = await client.post(path, json=body, headers=ctx["bob"])
     assert r.status_code == 200, r.text
@@ -670,7 +827,22 @@ async def test_thread_requirement_submit_update_and_view(
     assert r.status_code == 200, r.text
     assert [(x["thread_id"], x["number"]) for x in r.json()] == [("t1", req["number"])]
     r = await client.get(listing, headers=ctx["dave"])
-    assert r.status_code == 404
+    assert r.status_code == 200 and r.json() == []
+    submitted = "/api/codex/requirements/submitted"
+    r = await client.get(submitted, headers=ctx["bob"])
+    assert r.status_code == 200, r.text
+    assert r.json()["items"] == [
+        {
+            "requirement_id": req["requirement_id"],
+            "number": req["number"],
+            "node_id": ctx["node_id"],
+            "thread_id": "t1",
+            "title": "Export CSV + XLSX",
+            "status": "submitted",
+        }
+    ]
+    r = await client.get(submitted, headers=ctx["alice"])
+    assert r.status_code == 200 and r.json()["items"] == []
     # Another thread on the same machine starts clean.
     r = await client.get(path.replace("/t1/", "/t2/"), headers=ctx["bob"])
     assert r.json() is None
@@ -687,8 +859,16 @@ async def test_thread_requirement_submit_update_and_view(
     assert r.json()["error"]["code"] == "CODEX_REQUIREMENT_NOT_FOUND"
     r = await client.post(path, json=body, headers=ctx["bob"])
     assert r.status_code == 200, r.text
-    assert _srv.services is not None
-    actions = {row.action for row in _srv.services.audit_repo.query(actor="bob", limit=50)}
+    grants = f"/api/session-share/machine/{ctx['node_id']}/grants"
+    r = await client.get(grants, headers=ctx["alice"])
+    assert r.status_code == 200, r.text
+    (grant,) = r.json()
+    r = await client.delete(f"/api/session-share/{grant['share_id']}", headers=ctx["alice"])
+    assert r.status_code == 204, r.text
+    r = await client.get(submitted, headers=ctx["bob"])
+    assert r.status_code == 200 and r.json()["items"] == []
+    assert srv.services is not None
+    actions = {row.action for row in srv.services.audit_repo.query(actor="bob", limit=50)}
     assert "codex_hub.requirement.withdraw" in actions
 
     r = await client.delete(f"/api/codex/nodes/{ctx['node_id']}", headers=ctx["alice"])

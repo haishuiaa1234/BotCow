@@ -44,8 +44,10 @@ export function useExpertQuestions(
         if (disposed) return;
         setLoadFailed("");
         setSnapshot({ scope, rows });
-        if (rows.some((row) => row.status === "running"))
-          timer = setTimeout(read, 1000);
+        timer = setTimeout(
+          read,
+          rows.some((row) => row.status === "running") ? 1000 : 5000,
+        );
       } catch {
         if (!disposed) {
           setLoadFailed(scope);
@@ -107,9 +109,10 @@ export function useExpertQuestions(
     const result = new Map<string, ExpertTurn[]>();
     if (snapshot?.scope === scope)
       for (const turn of snapshot.rows) {
-        const group = result.get(turn.question_id);
+        const key = JSON.stringify([turn.asker_user_id, turn.question_id]);
+        const group = result.get(key);
         if (group) group.push(turn);
-        else result.set(turn.question_id, [turn]);
+        else result.set(key, [turn]);
       }
     return Array.from(result.values());
   }, [snapshot, scope]);

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
 import { useRequest } from "ahooks";
-import { Bell, ListChecks } from "lucide-react";
+import { Bell, ClipboardList, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import { openBotTask } from "../Codex/codexChat";
+import type { AssignedTask } from "../../api/modules/taskCenter";
 import {
   imApi,
   type ExpertTurn,
@@ -12,6 +15,8 @@ import { responsibleApi } from "../../api/modules/taskCenter";
 import { AssignedConversation } from "../TaskCenter/Assigned";
 import { useMentions } from "../../context/ImMentionsContext";
 import MessageCenter from "./MessageCenter";
+import RequirementCenter from "./RequirementCenter";
+import ShareRequestPanel from "./ShareRequestPanel";
 import type { GroupAnswerTarget } from "./taskNavigation";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import {
@@ -34,7 +39,7 @@ type Props = {
 
 /** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
 type Scope = "mine" | "node" | "session";
-type View = "tasks" | "messages";
+type View = "requirements" | "tasks" | "messages" | "requests";
 
 /** Task progress and the message center beside a conversation. */
 export default function CollaborationProgress(props: Props) {
@@ -49,9 +54,20 @@ export default function CollaborationProgress(props: Props) {
       <div className={styles.dockHead}>
         <Segmented<View>
           size="small"
+          block
+          className={styles.panelTabs}
           value={view}
           onChange={setView}
           options={[
+            {
+              value: "requirements",
+              label: (
+                <span className={styles.panelTab}>
+                  <ClipboardList size={14} />
+                  {t("codexHub.requirement.centerTitle")}
+                </span>
+              ),
+            },
             {
               value: "tasks",
               label: (
@@ -79,10 +95,20 @@ export default function CollaborationProgress(props: Props) {
                 </span>
               ),
             },
+            ...(mode === "codex"
+              ? [
+                  {
+                    value: "requests" as const,
+                    label: t("sessionSharing.requests"),
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
-      {view === "tasks" ? (
+      {view === "requirements" ? (
+        <RequirementCenter />
+      ) : view === "tasks" ? (
         <>
           {mode === "codex" && (
             <div className={styles.taskScopes}>
@@ -108,6 +134,8 @@ export default function CollaborationProgress(props: Props) {
             )}
           </div>
         </>
+      ) : view === "requests" ? (
+        <ShareRequestPanel />
       ) : (
         <div className={styles.taskList}>
           <MessageCenter mentions={mentions} />
@@ -206,6 +234,7 @@ function ScopedTasks({
   nodeId: string;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string>();
   const { data, error, refresh } = useRequest(
@@ -219,16 +248,27 @@ function ScopedTasks({
       pollingWhenHidden: false,
     },
   );
+  function openTask(task: AssignedTask) {
+    if (task.node_id && task.thread_id) {
+      void openBotTask(task.node_id, task.thread_id, task.source, navigate);
+    } else {
+      setOpen(task.task_id);
+    }
+  }
   return (
     <>
       {data?.items.map((task) => (
         <TaskRow
           key={task.task_id}
           recipient={task.target_name}
-          question={task.question}
+          question={
+            task.source_restricted
+              ? t("sessionSharing.noAccess")
+              : task.question
+          }
           status={task.status}
           times={task}
-          open={() => setOpen(task.task_id)}
+          open={() => openTask(task)}
           meta={
             task.asker_name && `${t("taskCenter.asker")}: ${task.asker_name}`
           }

@@ -57,7 +57,7 @@ def test_empty_database_migrates_idempotently(history_pool: DatabasePool) -> Non
     migrate.run_migrations(history_pool)
     migrate.run_migrations(history_pool)
     with history_pool.connect() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 43
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 44
         assert conn.execute("SELECT COUNT(*) FROM benchmark_runs").fetchone()[0] == 0
 
 
@@ -87,7 +87,7 @@ def test_upgrade_both_fork_histories(tmp_path: Path, history: str) -> None:
     migrate.run_migrations(pool)
 
     with pool.connect() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 43
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 44
         agent = conn.execute(
             "SELECT name, external_api_json FROM agents WHERE agent_id = 'custom-expert'"
         ).fetchone()
@@ -158,7 +158,7 @@ def test_upgrade_colliding_histories_preserves_rows(
     migrate.run_migrations(pool)
     migrate.run_migrations(pool)
     with pool.connect() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 43
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 44
         assert conn.execute("SELECT name FROM agents").fetchone()[0] == "Local expert"
         if local_version >= 21:
             assert conn.execute("SELECT external_api_json FROM agents").fetchone()[0] == (

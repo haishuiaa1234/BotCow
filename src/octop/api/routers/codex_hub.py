@@ -16,14 +16,16 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from octop.api.deps import get_server, require_permission, resolve_user_from_token
+from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
 from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub import ops, share
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
@@ -41,6 +43,12 @@ from octop.infra.codex_hub.requirements import (
     platform_from_config,
 )
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import (
+    BotSessionAccess,
+    machine_kind,
+    shared_projects,
+    shared_threads,
+)
 from octop.infra.errors import OctopError
 from octop.infra.text_assist import require_host_models
 from octop.infra.users.identity import User
@@ -138,6 +146,11 @@ class NodeOut(BaseModel):
     created_at: int
     online: bool = False
     viewers: list[str] = Field(default_factory=list)
+    kind: Literal["codex", "claude"] = "codex"
+    responsible_name: str | None = None
+    mine: bool = False
+    session_owner: bool = False
+    visible_thread_ids: list[str] | None = None
 
 
 class NodeTokenOut(BaseModel):
@@ -376,6 +389,51 @@ def _node_out(server: Any, payload: dict[str, Any]) -> NodeOut:
     relay = _relay(server)
     node_id = payload["node_id"]
     return NodeOut(**payload, online=relay.is_online(node_id), viewers=relay.viewers(node_id))
+
+
+@router.get(
+    "/codex/bots", summary="List Bot machines and availability", response_model=list[NodeOut]
+)
+def list_bot_machines(
+    user: User = Depends(current_user), server: Any = Depends(get_server)
+) -> list[NodeOut]:
+    results = []
+    services = server.services
+    for node in services.codex_hub_repo.list_all_nodes():
+        access = BotSessionAccess(services, node, user.id)
+        responsible_id = (
+            services.repos.responsible_repo.get("codex", node.node_id) or node.owner_user_id
+        )
+        responsible = services.user_repo.get(responsible_id)
+        results.append(
+            NodeOut(
+                node_id=node.node_id,
+                team_id=node.team_id,
+                name=node.name,
+                shared=bool(access.thread_ids),
+                owner_user_id=node.owner_user_id,
+                owner_username=None,
+                hostname=None,
+                platform=None,
+                codex_version=None,
+                last_seen_at=node.last_seen_at,
+                created_at=node.created_at,
+                access="operate"
+                if access.all_sessions
+                else "view"
+                if access.thread_ids
+                else "none",
+                kind=machine_kind(node),
+                online=_relay(server).is_online(node.node_id),
+                responsible_name=(responsible.display_name or responsible.username)
+                if responsible
+                else None,
+                mine=responsible_id == user.id,
+                session_owner=access.owner,
+                visible_thread_ids=None if access.all_sessions else sorted(access.thread_ids),
+            )
+        )
+    return results
 
 
 # ── teams ────────────────────────────────────────────────────────────────
@@ -648,6 +706,45 @@ async def list_requirements(
         RequirementOut(**r)
         for r in RequirementService(server.services).list_for_node(user, node_id)
     ]
+
+
+class SubmittedRequirementOut(BaseModel):
+    requirement_id: str
+    number: str
+    node_id: str
+    thread_id: str
+    title: str
+    status: str
+
+
+class SubmittedRequirementsOut(BaseModel):
+    items: list[SubmittedRequirementOut]
+    platform_url: str | None = Field(description="ReqFlow web URL, when configured")
+
+
+@router.get(
+    "/codex/requirements/submitted",
+    summary="List the caller's submitted Codex requirements",
+    description="Across source sessions the caller can still view, newest update first. "
+    "Includes Octop submissions only.",
+)
+def list_submitted_requirements(
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> SubmittedRequirementsOut:
+    cfg = server.config.requirement_platform if server.config else None
+    platform_url = None
+    if cfg and cfg.enabled:
+        parts = urlsplit(cfg.url)
+        if parts.scheme in {"http", "https"} and parts.hostname and parts.username is None:
+            platform_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return SubmittedRequirementsOut(
+        items=[
+            SubmittedRequirementOut.model_validate(row, from_attributes=True)
+            for row in RequirementService(server.services).list_submitted(user)
+        ],
+        platform_url=platform_url,
+    )
 
 
 @router.get(
@@ -1093,31 +1190,50 @@ async def node_session_ws(
     server = websocket.app.state.octop_server
     try:
         user = resolve_user_from_token(server, _bearer(websocket, token))
-        if not user_has_permission(user, "codex_hub"):
+        node = await asyncio.to_thread(server.services.codex_hub_repo.get_node, node_id)
+        if node is None:
             await websocket.close(code=4003, reason="FORBIDDEN")
             return
-        ctx = await asyncio.to_thread(_service(server).node_context, user, node_id)
+
+        def access() -> BotSessionAccess:
+            return BotSessionAccess(server.services, node, user.id)
+
+        initial = await asyncio.to_thread(access)
     except OctopError as exc:
         await websocket.close(code=4003, reason=exc.code.value)
         return
     await websocket.accept()
     send = _LockedSender(websocket)
     relay = _relay(server)
+
+    async def send_visible(frame: dict[str, Any]) -> None:
+        if frame.get("op") in {"node", "event", "request", "resolved"}:
+            grants = await asyncio.to_thread(access)
+            if frame["op"] == "node" and not grants.all_sessions:
+                frame = {**frame, "info": None, "requests": []}
+            elif not grants.all_sessions and frame["op"] != "node":
+                thread = frame.get("thread_id")
+                if frame["op"] != "event" or not thread or not grants.can_read(thread):
+                    return
+        await send(frame)
+
     client = BrowserClient(
         node_id=node_id,
         user_id=user.id,
         username=user.username,
-        access=ctx.access,
-        is_node_owner=ctx.is_node_owner,
-        send=send,
+        access=NodeAccess.OPERATE if initial.all_sessions else NodeAccess.VIEW,
+        is_node_owner=initial.owner and user_has_permission(user, "codex_hub"),
+        send=send_visible,
     )
     frame = relay.add_client(client)
     await send(
         {
-            **frame,
+            **(frame if initial.all_sessions else {**frame, "info": None, "requests": []}),
             "op": "hello",
-            "access": ctx.access.name.lower(),
-            "is_node_owner": ctx.is_node_owner,
+            "access": client.access.name.lower()
+            if initial.all_sessions or initial.thread_ids
+            else "none",
+            "is_node_owner": client.is_node_owner,
         }
     )
     tasks: set[asyncio.Task[None]] = set()
@@ -1130,7 +1246,7 @@ async def node_session_ws(
             if not isinstance(msg, dict) or msg.get("op") == "ping":
                 await send({"op": "pong"})
                 continue
-            task = asyncio.create_task(_handle_browser_op(server, user, client, msg))
+            task = asyncio.create_task(_handle_browser_op(server, user, client, msg, access))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
     except (WebSocketDisconnect, RuntimeError):
@@ -1144,17 +1260,93 @@ async def node_session_ws(
 
 
 async def _handle_browser_op(
-    server: Any, user: User, client: BrowserClient, msg: dict[str, Any]
+    server: Any,
+    user: User,
+    client: BrowserClient,
+    msg: dict[str, Any],
+    check_access: Callable[[], BotSessionAccess],
 ) -> None:
     relay = _relay(server)
     req_id = msg.get("id")
     op = msg.get("op")
     try:
+        result: Any
+        grants = await asyncio.to_thread(check_access)
         if op == "call":
             method = str(msg.get("method") or "")
-            if not method_allowed(method, client.access, is_node_owner=client.is_node_owner):
-                raise PermissionError(f"method not allowed: {method}")
             params = sanitize_params(msg.get("params"), is_node_owner=client.is_node_owner)
+            thread = thread_id_of(params)
+            required = NodeAccess.OPERATE if grants.all_sessions else NodeAccess.VIEW
+            if not grants.all_sessions and method in {
+                "project/list",
+                "thread/list",
+                "thread/loaded/list",
+            }:
+                if method == "thread/loaded/list":
+                    result = {"data": [], "nextCursor": None}
+                else:
+                    summaries = []
+                    for thread_id in sorted(grants.thread_ids):
+                        try:
+                            reply = await relay.call(
+                                client.node_id,
+                                "thread/read",
+                                {"threadId": thread_id, "includeTurns": False},
+                            )
+                        except OctopError:
+                            continue
+                        item = reply.get("thread") if isinstance(reply, dict) else None
+                        if isinstance(item, dict) and item.get("id") == thread_id:
+                            summaries.append(
+                                {
+                                    key: item[key]
+                                    for key in (
+                                        "id",
+                                        "name",
+                                        "preview",
+                                        "cwd",
+                                        "updatedAt",
+                                        "createdAt",
+                                    )
+                                    if key in item
+                                }
+                            )
+                    current = await asyncio.to_thread(check_access)
+                    summaries = [item for item in summaries if current.can_read(item["id"])]
+                    result = (
+                        shared_projects(summaries)
+                        if method == "project/list"
+                        else shared_threads(summaries, params)
+                    )
+                await client.send({"op": "result", "id": req_id, "result": result})
+                return
+            if not grants.all_sessions:
+                thread = params.get("threadId")
+                if not isinstance(thread, str):
+                    raise PermissionError("FORBIDDEN")
+                if not thread or not grants.can_read(thread):
+                    raise PermissionError(
+                        "SHARE_REVOKED"
+                        if thread and grants.level(thread) == "revoked"
+                        else "FORBIDDEN"
+                    )
+                if method not in {"thread/read", "thread/turns/list"}:
+                    raise PermissionError("READ_ONLY")
+                params = {
+                    key: val
+                    for key, val in params.items()
+                    if key
+                    in {
+                        "threadId",
+                        "includeTurns",
+                        "cursor",
+                        "limit",
+                        "sortDirection",
+                        "itemsView",
+                    }
+                }
+            if not method_allowed(method, required, is_node_owner=client.is_node_owner):
+                raise PermissionError(f"method not allowed: {method}")
             await ops.guard_paths(relay, client, method, params)
             if method in ops.PROCESS_METHODS:
                 ops.check_process(relay, client, params)
@@ -1168,7 +1360,14 @@ async def _handle_browser_op(
                 result = ops.filter_result(
                     client, method, await relay.call(client.node_id, method, params)
                 )
+                current = await asyncio.to_thread(check_access)
+                if not current.all_sessions and (
+                    grants.all_sessions or not thread or not current.can_read(thread)
+                ):
+                    raise PermissionError("SHARE_REVOKED")
         elif op == "git":
+            if not grants.all_sessions:
+                raise PermissionError("FORBIDDEN")
             action = str(msg.get("action") or "")
             result = await ops.run_git(relay, client, msg)
             if action in GIT_WRITE_ACTIONS:
@@ -1176,7 +1375,7 @@ async def _handle_browser_op(
                     _service(server).audit_rpc, user, client.node_id, f"git.{action}", None
                 )
         elif op == "respond":
-            if client.access < NodeAccess.OPERATE:
+            if not grants.all_sessions:
                 raise PermissionError("view-only access cannot answer requests")
             pending = await relay.respond(
                 client.node_id,

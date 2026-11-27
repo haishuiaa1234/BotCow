@@ -8720,6 +8720,36 @@
     "saved": "Responsible person updated",
     "failed": "Responsible person request failed"
   },
+  "sessionSharing": {
+    "title": "Session sharing",
+    "recipient": "Shared with",
+    "responsible": "Responsible person",
+    "self": "Self",
+    "empty": "No shared recipients",
+    "enable": "Enable sharing",
+    "add": "Add recipients",
+    "mine": "Machines I manage",
+    "others": "Machines managed by others",
+    "allSessions": "Read and write all sessions",
+    "private": "Private",
+    "active": "Shared",
+    "revoked": "Sharing closed",
+    "share": "Share",
+    "close": "Close sharing",
+    "request": "Request access",
+    "requested": "Request sent",
+    "subjects": "Select people, agents, or machines",
+    "failed": "Could not update session sharing",
+    "requests": "Share requests",
+    "noRequests": "No share requests",
+    "noAccess": "This session has not been shared with you",
+    "type": {
+      "user": "Person",
+      "agent": "Agent",
+      "codex_node": "Codex",
+      "claude_node": "Claude"
+    }
+  },
   "messageCenter": {
     "title": "Messages",
     "empty": "No one has @-mentioned you yet",

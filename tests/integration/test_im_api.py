@@ -244,7 +244,7 @@ async def test_requirement_group_uses_the_codex_ticket(env: Env) -> None:
     body = {"member_user_ids": [ids["bob"]], "requirement": {"node_id": node_id, "thread_id": "t1"}}
     # Someone who cannot see the machine cannot open a group about it.
     r = await client.post("/api/im/groups", json=body, headers=outsider)
-    assert r.status_code == 404
+    assert r.status_code == 403
     r = await client.post(
         "/api/im/groups",
         json={**body, "requirement": {"node_id": node_id, "thread_id": "t2"}},
@@ -500,6 +500,11 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert created.status_code == 200, created.text
     group = created.json()
     report = b"item,total\nexport,42\n"
+    share_url = "/api/session-share/codex/private-thread"
+    share_params = {"resource_id": node_id}
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "permission"
+    ] is None
     release = asyncio.Event()
     calls = await _attach_fake_codex(srv, node_id, report=report, release=release)
     relay = srv.codex_relay
@@ -555,6 +560,16 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert denied.status_code == 403
     assert not im.messages and not prompts
     response = await client.post(path, json=body, headers=alice)
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "permission"
+    ] == "read"
+    [notification] = (await client.get("/api/session-share/incoming", headers=bob)).json()
+    assert notification["question"] == body["text"]
+    state = (await client.get(share_url, params=share_params, headers=alice)).json()
+    assert {(s["subject"]["type"], s["subject"]["id"]) for s in state["shares"]} == {
+        ("user", str(ids["bob"])),
+        ("codex_node", node_id),
+    }
     if mode != "recent":
         assert len(prompts) == 1 and "private answer" in prompts[0]
         assert "tool secret" not in prompts[0] and "unfinished" not in prompts[0]
@@ -629,9 +644,17 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     assert (await client.get(tasks_url, headers=admin)).status_code == 403
     preview = await client.get(artifact_url, headers=bob)
     assert preview.status_code == 200 and preview.content == report
-    assert (await client.get(artifact_url, headers=admin)).status_code == 404
+    assert (await client.get(artifact_url, headers=admin)).status_code == 403
     im.members[group["group_id"]].remove(f"octop_{ids['bob']}")
     assert (await client.get(artifact_url, headers=bob)).status_code == 404
+    assert (
+        await client.post(share_url + "/close", params=share_params, headers=alice)
+    ).status_code == 200
+    assert (await client.get(exact, headers=bob)).status_code == 403
+    assert (await client.get(artifact_url, headers=bob)).status_code == 403
+    assert (await client.get(share_url, params=share_params, headers=bob)).json()[
+        "status"
+    ] == "revoked"
     assert [m["content"]["content"] for m in im.messages if m["groupID"]] == [
         "@alice Fixed the export."
     ]
@@ -817,6 +840,7 @@ async def _attach_fake_codex(
     release: asyncio.Event | None = None,
     answer: str = "Fixed the export.",
     roots: list[str] | None = None,
+    mcp_server: str | None = None,
 ) -> list[dict[str, Any]]:
     """A connected machine whose every turn answers the same."""
     calls: list[dict[str, Any]] = []
@@ -829,7 +853,13 @@ async def _attach_fake_codex(
         method = m["method"]
         result: Any = {}
         notes: list[dict[str, Any]] = []
-        if method == "thread/start":
+        if method == "config/read":
+            result = {"config": {"mcp_servers": {mcp_server: {}} if mcp_server else {}}}
+        elif method == "mcpServerStatus/list":
+            result = {
+                "data": [{"name": mcp_server, "runtimeStatus": "disabled"}] if mcp_server else []
+            }
+        elif method == "thread/start":
             result = {"thread": {"id": "ct1", "ephemeral": bool(m["params"].get("ephemeral"))}}
             if report is not None:
                 result["thread"]["cwd"] = "D:/work/project"
@@ -1020,9 +1050,10 @@ async def test_codex_machine_answers_in_the_group(env: Env) -> None:
     r = await client.get("/api/im/bots", headers=alice)
     assert r.status_code == 200, r.text
     bot_id = f"octop_codex_{node_id}"
-    assert r.json()["codex"] == [
-        {"node_id": node_id, "name": "laptop", "online": False, "im_user_id": bot_id}
-    ]
+    [machine] = r.json()["codex"]
+    assert machine["node_id"] == node_id and machine["name"] == "laptop"
+    assert machine["online"] is False and machine["im_user_id"] == bot_id
+    assert machine["mine"] and machine["responsible_name"] == "alice"
     # Bob operates no machine, so he cannot bring this one in.
     r = await client.post("/api/im/groups", json={"node_ids": [node_id], "name": "x"}, headers=bob)
     assert r.status_code in (403, 404)
@@ -1886,8 +1917,8 @@ async def test_inline_experts_are_private_independent_and_resumable(
     finally:
         gate.set()
     await wait_status(0, "completed")
-    assert (await client.get(path, headers=peer)).json() == []
-    assert (await client.get(path, headers=admin)).status_code == 404
+    assert (await client.get(path, headers=peer)).status_code == 403
+    assert (await client.get(path, headers=admin)).status_code == 403
     assert (await client.get(path.replace("/native/", "/other/"), headers=owner)).json() == []
     follow = {**body, "agent_ids": [b], "turn_index": 1, "question": "explain"}
     for _ in range(2):
@@ -1933,12 +1964,31 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     )
     expert, _ = await _chat_thread(client, srv, owner)
     node = await _codex_node(client, owner)
-    team = (await client.get("/api/codex/teams", headers=owner)).json()[0]["team_id"]
-    remote = (
-        await client.post(f"/api/codex/teams/{team}/nodes", headers=owner, json={"name": "remote"})
-    ).json()["node"]["node_id"]
+    other = await create_user(
+        client, admin, username="other_machine_owner", permissions=["codex_hub"]
+    )
+    private_agent, _ = await _chat_thread(client, srv, other, name="Private reviewer")
+    remote = await _codex_node(client, other)
+    offline = await _codex_node(client, other)
+    assert (
+        await client.patch(
+            f"/api/codex/nodes/{remote}",
+            headers=other,
+            json={"name": "Private remote", "shared": False},
+        )
+    ).status_code == 200
+    responsible = await create_user(client, admin, username="machine_responsible")
+    responsible_id = (await _ids(client, owner))["machine_responsible"]
+    srv.services.repos.responsible_repo.set("codex", remote, responsible_id)
+    share_path = "/api/session-share/codex/native"
+    share_query = {"resource_id": node}
+    assert (await client.get(share_path, params=share_query, headers=responsible)).json()[
+        "permission"
+    ] is None
     gate = asyncio.Event()
-    slow = await _attach_fake_codex(srv, remote, release=gate, answer="Remote result")
+    slow = await _attach_fake_codex(
+        srv, remote, release=gate, answer="Remote result", mcp_server="local-tools"
+    )
     fast = await _attach_fake_codex(srv, node, answer="Second result")
 
     async def stream(_: Any) -> Any:
@@ -1955,20 +2005,40 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
         "question": "Review this",
     }
 
-    async def wait_for_card(index: int) -> list[dict[str, Any]]:
+    async def wait_for_card(index: int, status: str = "completed") -> list[dict[str, Any]]:
         async with asyncio.timeout(10):
             while True:
                 rows = (await client.get(path, headers=owner)).json()
                 if len(rows) > index and rows[index]["status"] != "running":
-                    assert rows[index]["status"] == "completed", rows[index]
+                    assert rows[index]["status"] == status, rows[index]
                     return rows
                 await asyncio.sleep(0.02)
 
     try:
+        candidates = (await client.get("/api/im/bots?collaboration=true", headers=owner)).json()
+        assert {row["node_id"] for row in candidates["codex"]} == {node, remote}
+        assert all(row["online"] for row in candidates["codex"])
+        catalog = (await client.get("/api/codex/bots", headers=owner)).json()
+        assert next(row for row in catalog if row["node_id"] == remote)["access"] == "none"
+        assert next(row for row in catalog if row["node_id"] == offline)["online"] is False
         for _ in range(2):
             response = await client.post(path, headers=owner, json=body)
             assert response.status_code == 202, response.text
         rows = await wait_for_card(2)
+        shared = (await client.get(share_path, params=share_query, headers=responsible)).json()
+        assert shared["permission"] == "read"
+        subjects = {
+            (item["subject"]["type"], item["subject"]["id"]): item["subject"]
+            for item in shared["shares"]
+        }
+        assert subjects["codex_node", remote]["responsible_name"] == "machine_responsible"
+        assert subjects["agent", expert]["responsible_name"] == "owner"
+        assert any(
+            item["subject"]["type"] == "user" and item["subject"]["id"] == str(responsible_id)
+            for item in shared["shares"]
+        )
+        incoming = (await client.get("/api/session-share/incoming", headers=responsible)).json()
+        assert [(item["node_id"], item["session_id"]) for item in incoming] == [(node, "native")]
         assert rows[0]["status"] == "running"
         assert [r["agent_id"] for r in rows] == recipients
         assert all(
@@ -1977,6 +2047,12 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     finally:
         gate.set()
     await wait_for_card(1)
+    incoming_path = "/api/session-share/incoming"
+    incoming = await client.get(incoming_path, headers=other)
+    assert incoming.status_code == 200, incoming.text
+    [notification] = incoming.json()
+    assert (notification["node_id"], notification["session_id"]) == (node, "native")
+    assert notification["question"] == body["question"]
     assert [r["answer"] for r in await wait_for_card(0)] == [
         "Remote result",
         "Expert result",
@@ -1990,9 +2066,72 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
     }
     assert (await client.post(path, headers=owner, json=follow)).status_code == 202
     assert (await wait_for_card(3))[3]["agent_id"] == recipients[0]
+    closed = await client.post(
+        "/api/session-share/codex/native/close", headers=owner, params={"resource_id": node}
+    )
+    assert closed.status_code == 200, closed.text
+    [notification] = (await client.get(incoming_path, headers=other)).json()
+    assert notification["revoked"] is True and notification["question"] is None
     assert len([m for m in fast if m["method"] == "turn/start"]) == 1
     remote_turns = [m["params"] for m in slow if m["method"] == "turn/start"]
     assert len(remote_turns) == 2 and "Remote result" in remote_turns[1]["input"][0]["text"]
+    remote_start = next(m["params"] for m in slow if m["method"] == "thread/start")
+    assert remote_start["sandbox"] == "read-only"
+    assert remote_start["config"]["features.shell_tool"] is False
+    assert remote_start["config"]["mcp_servers"] == {"local-tools": {"enabled": False}}
+    assert all(
+        turn["sandboxPolicy"] == {"type": "readOnly", "networkAccess": False}
+        for turn in remote_turns
+    )
     assert all(m["params"]["ephemeral"] for m in slow + fast if m["method"] == "thread/start")
     assert all(m["params"].get("threadId") != "native" for m in slow + fast)
+
+    unavailable = {
+        **body,
+        "question_id": "91f4e167-3297-4b4a-9957-bb3068442a0d",
+        "agent_ids": [private_agent, bot_user_id("codex", offline), expert],
+    }
+    response = await client.post(path, headers={**owner, "Accept-Language": "en"}, json=unavailable)
+    assert response.status_code == 202, response.text
+    assert (await wait_for_card(4, "failed"))[4]["agent_id"] == private_agent
+    assert (await wait_for_card(5, "failed"))[5]["agent_id"] == bot_user_id("codex", offline)
+    rows = (await wait_for_card(6))[4:]
+    assert [row["agent_id"] for row in rows] == unavailable["agent_ids"]
+    assert rows[0]["name"] != "Private reviewer" and rows[0]["answer"]
+    assert "offline" in rows[1]["answer"].lower()
+    assert rows[2]["answer"] == "Expert result"
+    sharing = (await client.get(share_path, params=share_query, headers=owner)).json()
+    assert {item["subject"]["id"] for item in sharing["shares"]}.isdisjoint(
+        {private_agent, offline}
+    )
+    assert (
+        await client.post(share_path + "/close", params=share_query, headers=owner)
+    ).status_code == 200
+    assert (await client.get(share_path, params=share_query, headers=responsible)).json()[
+        "status"
+    ] == "revoked"
+
+    operator = await create_user(
+        client, admin, username="source_operator", permissions=["codex_hub", "codex_discussion"]
+    )
+    operator_id = (await _ids(client, owner))["source_operator"]
+    assert (
+        await client.post(
+            f"/api/session-share/machine/{node}/grants",
+            headers=owner,
+            json={"subjects": [{"type": "user", "id": str(operator_id)}]},
+        )
+    ).status_code == 200
+    delegated = {
+        **body,
+        "question_id": "b81cb20d-1e70-44d9-92be-c40803ab0d86",
+        "agent_ids": [bot_user_id("codex", remote)],
+    }
+    response = await client.post(path, headers=operator, json=delegated)
+    assert response.status_code == 202, response.text
+    await wait_for_card(7)
+    reader_history = (await client.get(path, headers=responsible)).json()
+    assert reader_history[-1]["question_id"] == delegated["question_id"]
+    assert reader_history[-1]["asker_user_id"] == operator_id
+    assert reader_history[-1]["answer"] == "Remote result"
     assert not im.groups and not im.messages

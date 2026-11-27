@@ -60,7 +60,7 @@ class ResponsibleRepo:
     def _expert_cards(self, where: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT g.first_id, g.turns, g.created_at, f.agent_id, f.name, f.question, "
+                "SELECT g.first_id, g.turns, g.created_at, f.agent_id, f.name, f.question, f.node_id, f.thread_id, "
                 "l.status, l.run_owner, l.completed_at, l.created_at AS updated_at, "
                 f"{_NAME} AS asker_name "
                 "FROM (SELECT MIN(id) AS first_id, MAX(id) AS last_id, COUNT(*) AS turns, "
@@ -103,13 +103,14 @@ class ResponsibleRepo:
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT g.first_id, g.turns, g.created_at, f.bot_id AS agent_id, "
-                "f.recipient AS name, f.instruction AS question, l.task_id AS last_task_id, "
+                "f.recipient AS name, f.instruction AS question, l.task_id AS last_task_id, d.node_id, d.thread_id, "
                 f"l.status, l.completed_at, l.created_at AS updated_at, {_NAME} AS asker_name "
                 "FROM (SELECT MIN(id) AS first_id, MAX(id) AS last_id, COUNT(*) AS turns, "
                 "MIN(created_at) AS created_at FROM im_collaboration_tasks "
                 f"WHERE {where} GROUP BY discussion_id, bot_id) g "
                 "JOIN im_collaboration_tasks f ON f.id = g.first_id "
                 "JOIN im_collaboration_tasks l ON l.id = g.last_id "
+                "LEFT JOIN im_discussions d ON d.discussion_id = f.discussion_id "
                 "LEFT JOIN users u ON u.id = f.asker_user_id",
                 params,
             ).fetchall()

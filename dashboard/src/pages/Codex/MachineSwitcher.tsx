@@ -6,7 +6,17 @@ import {
   Typography,
   type MenuProps,
 } from "antd";
-import { Eye, Lock, Monitor, MoreHorizontal, Users, Zap } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  Lock,
+  Monitor,
+  MoreHorizontal,
+  Users,
+  Zap,
+} from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CodexNode } from "../../api/modules/codexHub";
 import styles from "./index.module.less";
@@ -35,9 +45,12 @@ export function ShareBadge({ shared }: { shared: boolean }) {
 /** Sidebar section listing the team's machines (CloudCLI-style project rail). */
 export default function MachineSwitcher({
   nodes,
-  sections,
   nodeId,
+  expandedNodeId,
+  details,
   botMeta,
+  heading,
+  emphasized = false,
   onSelect,
   menuFor,
   canConnect,
@@ -45,14 +58,12 @@ export default function MachineSwitcher({
   onConnect,
 }: {
   nodes: CodexNode[];
-  sections?: Array<{
-    key: string;
-    label: React.ReactNode;
-    nodes: CodexNode[];
-    emphasized?: boolean;
-  }>;
   nodeId: string | null;
+  expandedNodeId?: string | null;
+  details?: ReactNode;
   botMeta?: (node: CodexNode) => string;
+  heading?: string;
+  emphasized?: boolean;
   onSelect: (nodeId: string) => void;
   menuFor: (node: CodexNode) => MenuProps | null;
   canConnect: boolean;
@@ -61,10 +72,16 @@ export default function MachineSwitcher({
 }) {
   const { t } = useTranslation();
   return (
-    <div className={styles.sideSection}>
+    <div
+      className={
+        emphasized
+          ? `${styles.sideSection} ${styles.machineGroupMine}`
+          : styles.sideSection
+      }
+    >
       <div className={styles.sideHead}>
         <Text strong>
-          {t("codexHub.node.title")} · {nodes.length}
+          {heading ?? t("codexHub.node.title")} · {nodes.length}
         </Text>
         {canConnect && (
           <Tooltip title={t("codexHub.connect.quickHint")}>
@@ -81,98 +98,103 @@ export default function MachineSwitcher({
           </Tooltip>
         )}
       </div>
-      <div className={styles.machineGroups}>
-        {(sections ?? [{ key: "all", label: null, nodes }]).map((section) => (
-          <div
-            key={section.key}
-            className={
-              section.emphasized ? styles.machineGroupMine : styles.machineGroup
-            }
-          >
-            {section.label && (
-              <div className={styles.machineGroupTitle}>{section.label}</div>
-            )}
-            <div className={styles.machineList}>
-              {section.nodes.length === 0 && (
-                <Text type="secondary" className={styles.hint}>
-                  {t("codexHub.node.empty")}
+      <div className={styles.machineList}>
+        {nodes.length === 0 && (
+          <Text type="secondary" className={styles.hint}>
+            {t("codexHub.node.empty")}
+          </Text>
+        )}
+        {nodes.map((n) => {
+          const menu = menuFor(n);
+          const usable = n.access !== "none";
+          const expanded = expandedNodeId === n.node_id;
+          const machine = (
+            <div
+              role="button"
+              tabIndex={0}
+              aria-disabled={!usable}
+              aria-expanded={
+                usable && expandedNodeId !== undefined ? expanded : undefined
+              }
+              className={[
+                styles.machineItem,
+                n.node_id === nodeId ? styles.machineActive : "",
+                usable ? "" : styles.machineDisabled,
+              ].join(" ")}
+              onClick={() => usable && onSelect(n.node_id)}
+              onKeyDown={(e) => {
+                if (
+                  usable &&
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
+                  onSelect(n.node_id);
+                }
+              }}
+            >
+              {usable &&
+                expandedNodeId !== undefined &&
+                (expanded ? (
+                  <ChevronDown size={12} />
+                ) : (
+                  <ChevronRight size={12} />
+                ))}
+              <span className={styles.machineIcon}>
+                <Monitor size={16} />
+                <span
+                  className={n.online ? styles.dotOnline : styles.dotOffline}
+                />
+              </span>
+              <div className={styles.machineText}>
+                <span className={styles.machineName}>
+                  <Text strong ellipsis>
+                    {n.name}
+                  </Text>
+                  {!botMeta && <ShareBadge shared={n.shared} />}
+                </span>
+                <Text
+                  type="secondary"
+                  ellipsis={{ tooltip: botMeta?.(n) }}
+                  className={styles.machineMeta}
+                >
+                  {botMeta
+                    ? botMeta(n)
+                    : [n.owner_username, n.hostname]
+                        .filter(Boolean)
+                        .join(" · ")}
                 </Text>
+              </div>
+              {n.viewers.length > 0 && (
+                <Tooltip
+                  title={t("codexHub.node.viewers", {
+                    names: n.viewers.join(", "),
+                  })}
+                >
+                  <span className={styles.machineViewers}>
+                    <Eye size={12} /> {n.viewers.length}
+                  </span>
+                </Tooltip>
               )}
-              {section.nodes.map((n) => {
-                const menu = menuFor(n);
-                const usable = n.access !== "none";
-                return (
-                  <div
-                    key={n.node_id}
-                    role="button"
-                    tabIndex={0}
-                    aria-disabled={!usable}
-                    className={[
-                      styles.machineItem,
-                      n.node_id === nodeId ? styles.machineActive : "",
-                      usable ? "" : styles.machineDisabled,
-                    ].join(" ")}
-                    onClick={() => usable && onSelect(n.node_id)}
-                    onKeyDown={(e) => {
-                      if (usable && (e.key === "Enter" || e.key === " ")) {
-                        onSelect(n.node_id);
-                      }
-                    }}
-                  >
-                    <span className={styles.machineIcon}>
-                      <Monitor size={16} />
-                      <span
-                        className={
-                          n.online ? styles.dotOnline : styles.dotOffline
-                        }
-                      />
-                    </span>
-                    <div className={styles.machineText}>
-                      <span className={styles.machineName}>
-                        <Text strong ellipsis>
-                          {n.name}
-                        </Text>
-                        <ShareBadge shared={n.shared} />
-                      </span>
-                      <Text
-                        type="secondary"
-                        ellipsis={{ tooltip: botMeta?.(n) }}
-                        className={styles.machineMeta}
-                      >
-                        {botMeta
-                          ? botMeta(n)
-                          : [n.owner_username, n.hostname]
-                              .filter(Boolean)
-                              .join(" · ")}
-                      </Text>
-                    </div>
-                    {n.viewers.length > 0 && (
-                      <Tooltip
-                        title={t("codexHub.node.viewers", {
-                          names: n.viewers.join(", "),
-                        })}
-                      >
-                        <span className={styles.machineViewers}>
-                          <Eye size={12} /> {n.viewers.length}
-                        </span>
-                      </Tooltip>
-                    )}
-                    {menu && (
-                      <Dropdown menu={menu} trigger={["click"]}>
-                        <Button
-                          size="small"
-                          type="text"
-                          icon={<MoreHorizontal size={14} />}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </Dropdown>
-                    )}
-                  </div>
-                );
-              })}
+              {menu && (
+                <Dropdown menu={menu} trigger={["click"]}>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<MoreHorizontal size={14} />}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </Dropdown>
+              )}
             </div>
-          </div>
-        ))}
+          );
+          return (
+            <Fragment key={n.node_id}>
+              {machine}
+              {usable && expanded && details}
+            </Fragment>
+          );
+        })}
       </div>
     </div>
   );

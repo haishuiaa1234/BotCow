@@ -276,7 +276,7 @@ async def discussion_by_group(
     summary="Pull colleagues into a conversation",
     description="First call creates a group bound to the conversation (owner of a chat "
     "thread, or an operator of the Codex machine); later calls by the owner or any "
-    "member add people. Codex collaboration does not share the original conversation.",
+    "member add people. An explicit mention grants session access when dispatched.",
     response_model=DiscussionOut,
 )
 async def start_discussion(
@@ -336,6 +336,7 @@ async def discussion_transcript(
     svc = _discussions(server)
     row = await svc.require_reader(user, discussion_id)
     if row.kind == "codex":
+        await svc.require_source_access(user, row)
         snapshot = await svc.codex_transcript(row)
         return TranscriptOut(kind=row.kind, title=row.title, snapshot=snapshot)
     repo = server.services.thread_message_repo
@@ -389,6 +390,7 @@ async def group_artifact(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> FileResponse:
+    await _discussions(server).require_group_source_access(user, group_id)
     path = await _artifacts(server).read(user, group_id, file_id)
     return FileResponse(
         path,
@@ -817,14 +819,14 @@ async def dispatch_collaboration(
 @router.get(
     "/im/bots",
     summary="Experts, teams and Codex machines you can add to a group",
-    description="Your own experts and teams, and the Codex machines you may operate.",
+    description="For collaboration, includes every online Codex and visible experts.",
     response_model=BotCandidatesOut,
 )
 async def bot_candidates(
     user: User = Depends(current_user),
     server: Any = Depends(get_server),
     collaboration: bool = Query(
-        default=False, description="Include experts visible to the caller in Codex collaboration"
+        default=False, description="List the recipients available for collaboration"
     ),
 ) -> BotCandidatesOut:
     out = await _bots(server).candidates(user, collaboration=collaboration)
@@ -883,6 +885,9 @@ _RUNNING: set[asyncio.Task[None]] = set()
 
 
 class ExpertTurnOut(BaseModel):
+    asker_user_id: int = Field(
+        validation_alias="user_id", description="Account that started this question."
+    )
     created_at: int | None = Field(
         default=None, description="Question time in epoch seconds, when recorded."
     )
@@ -931,8 +936,7 @@ _expert_permissions = [
 
 @router.get(
     _expert_path,
-    summary="Read your inline expert and Codex answers",
-    dependencies=_expert_permissions,
+    summary="Read inline expert and Codex answers in an accessible chat",
     response_model=list[ExpertTurnOut],
 )
 async def expert_questions(
@@ -942,8 +946,7 @@ async def expert_questions(
     server: Any = Depends(get_server),
 ) -> list[ExpertTurnOut]:
     svc = ExpertQuestions(server.services)
-    scope = await svc.scope(user, node_id, thread_id)
-    return [ExpertTurnOut(**row) for row in await svc.history(scope)]
+    return [ExpertTurnOut(**row) for row in await svc.visible_history(user, node_id, thread_id)]
 
 
 @router.post(

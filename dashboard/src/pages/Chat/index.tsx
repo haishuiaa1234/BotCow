@@ -242,9 +242,10 @@ function ChatPageInner() {
   useEffect(() => {
     if (imEnabled && user) void imStore.start(user.id);
   }, [imEnabled, user]);
-  // Phones: the nav is a drawer; close it once a colleague chat is picked.
+  // On phones, keep the drawer open while browsing a machine's projects.
   useEffect(() => {
-    if ((imConversation || codexSelection) && isMobile) setSidebarOpen(false);
+    if (isMobile && (imConversation || codexSelection?.thread))
+      setSidebarOpen(false);
   }, [imConversation, codexSelection, isMobile, setSidebarOpen]);
   // Opening an expert conversation gives the main area back to it.
   useEffect(() => {
@@ -1585,7 +1586,11 @@ function ChatPageInner() {
                   </button>
                 </div>
               )}
-              <CodexConversations />
+              <CodexConversations
+                onSidebarChatSelect={() => {
+                  if (isMobile) setSidebarOpen(false);
+                }}
+              />
             </div>
           ) : null}
           {/* Main chat area */}

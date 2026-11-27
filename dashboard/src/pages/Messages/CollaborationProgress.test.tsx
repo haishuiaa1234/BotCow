@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
+import { codexHubApi } from "../../api/modules/codexHub";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
@@ -17,6 +19,59 @@ vi.mock("../../api/modules/im", () => ({
 vi.mock("../../api/modules/taskCenter", () => ({
   responsibleApi: { tasks: vi.fn(), nodeTasks: vi.fn(), nodeTask: vi.fn() },
 }));
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => vi.fn(),
+}));
+vi.mock("../../api/modules/codexHub", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../api/modules/codexHub")
+  >();
+  return {
+    ...actual,
+    codexHubApi: { ...actual.codexHubApi, listSubmittedRequirements: vi.fn() },
+  };
+});
+
+it("opens requirements before task progress and distinguishes unavailable assignments", async () => {
+  vi.mocked(codexHubApi.listSubmittedRequirements).mockResolvedValue({
+    items: [
+      {
+        requirement_id: "req-1",
+        number: "REQ-001",
+        node_id: "node-1",
+        thread_id: "thread-1",
+        title: "Export CSV",
+        status: "submitted",
+      },
+    ],
+    platform_url: "https://requirements.example.test/",
+  });
+  render(
+    <MemoryRouter>
+      <CollaborationProgress mode="chat" threadId={null} experts={[]} />
+    </MemoryRouter>,
+  );
+  const [requirements, tasks] = screen.getAllByRole("radio");
+  expect(requirements).toHaveAccessibleName("centerTitle");
+  expect(tasks).toHaveAccessibleName("title");
+  expect(tasks).toBeChecked();
+  fireEvent.click(requirements);
+  expect(screen.getByRole("radio", { name: "mySubmitted" })).toBeChecked();
+  const item = await screen.findByRole("link", { name: /Export CSV/ });
+  expect(item).toHaveTextContent("REQ-001");
+  expect(item).toHaveAttribute(
+    "href",
+    "/chat?codex_node=node-1&codex_thread=thread-1",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "myAssigned" }));
+  expect(screen.queryByText("Export CSV")).not.toBeInTheDocument();
+  expect(screen.getByText("assignmentsUnavailable")).toBeVisible();
+  expect(screen.getByRole("link", { name: "openReqFlow" })).toHaveAttribute(
+    "href",
+    "https://requirements.example.test/",
+  );
+});
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
   const base = {

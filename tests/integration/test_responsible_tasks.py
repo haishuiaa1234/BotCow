@@ -67,10 +67,10 @@ async def test_responsible_person_sees_and_assigns(
     assert [(t["task_id"], t["target_kind"], t["asker_name"]) for t in mine["items"]] == [
         (agent_task, "agent", "admin")
     ]
+    assert mine["items"][0]["source_restricted"] is True
+    assert mine["items"][0]["question"] == ""
     detail = (await client.get(f"{ROOT}/assigned/{agent_task}", headers=bob_auth)).json()
-    assert [(h["question"], h["answer"]) for h in detail["history"]] == [
-        ("agent question", "answer to agent question")
-    ]
+    assert detail["error"]["code"] == "FORBIDDEN"
     others = (await client.get(ROOT + "/assigned", headers=auth)).json()["items"]
     assert [t["task_id"] for t in others] == [node_task]
     hidden = await client.get(f"{ROOT}/assigned/{node_task}", headers=bob_auth)
@@ -145,4 +145,5 @@ async def test_machine_tasks_include_others_responsibility(
     assert wrong.status_code == 404
     # Without access to the machine there is nothing to list.
     denied = await client.get(f"{ROOT}/nodes/{node}/tasks", headers=bob_auth)
-    assert denied.status_code == 404
+    assert denied.status_code == 200
+    assert denied.json()["items"] == []

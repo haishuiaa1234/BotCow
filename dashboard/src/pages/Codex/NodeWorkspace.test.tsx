@@ -15,6 +15,10 @@ import {
   type CodexShareLookup,
 } from "../../api/modules/codexHub";
 import type { MessageItem } from "@openim/wasm-client-sdk";
+import {
+  sessionSharingApi,
+  type SessionSharingState,
+} from "../../api/modules/sessionSharing";
 import { discussionDock } from "../Messages/dockStore";
 
 const im = vi.hoisted(() => ({
@@ -112,6 +116,9 @@ const projectThread = (project: number, number: number, updatedAt: number) => ({
 });
 
 let isOwner = false;
+let shareState:
+  | Pick<SessionSharingState, "status" | "permission" | "can_request_again">
+  | undefined;
 let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
 // jsdom has no layout; the conversation auto-scrolls on new items.
@@ -122,6 +129,20 @@ URL.revokeObjectURL = vi.fn();
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
+}));
+vi.mock("../../api/modules/sessionSharing", () => ({
+  sessionSharingApi: {
+    state: async () => ({
+      permission: isOwner ? "owner" : "chat",
+      shares: [],
+      status: "private",
+      can_request_again: false,
+      ...shareState,
+    }),
+    incoming: async () => [],
+    requests: vi.fn(),
+    subjects: vi.fn(),
+  },
 }));
 
 // Shapes follow a real `codex app-server` (codex-cli 0.169).
@@ -539,6 +560,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     oldConnector = false;
     desktopChanged = false;
     isOwner = false;
+    shareState = undefined;
     workspaceRoots = [];
     shareLookup = { share: null, fork_origin: null };
   });
@@ -883,7 +905,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       "f1",
     );
     // The owner can share the open thread.
-    expect(button("codexHub.share.button")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "sessionSharing.private" }),
+    ).toBeVisible();
   });
 
   it("uploads files to the session folder for the machine owner", async () => {
@@ -1010,6 +1034,104 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(await screen.findByText("Linked thread")).toBeTruthy();
     expect(await screen.findByText("first page")).toBeTruthy();
     expect(calls.some((c) => c.method === "thread/list")).toBe(false);
+  });
+
+  it("hides a revoked conversation and reloads it after approval in the same workspace", async () => {
+    paginatedRead = true;
+    shareState = {
+      status: "active",
+      permission: "read",
+      can_request_again: false,
+    };
+    const initialThread = {
+      id: "unlisted",
+      name: null,
+      cwd: null,
+      existing: true,
+    };
+    const open = (access: CodexNode["access"], visible: string[]) => (
+      <NodeWorkspace
+        node={{ ...node, access, visible_thread_ids: visible }}
+        useCatalogAccess
+        initialThread={initialThread}
+      />
+    );
+    const view = render(open("view", ["unlisted"]));
+    expect(await screen.findByText("first page")).toBeVisible();
+    const reads = () =>
+      calls.filter((c) => c.method === "thread/turns/list").length;
+    const before = reads();
+
+    shareState = {
+      status: "revoked",
+      permission: null,
+      can_request_again: true,
+    };
+    view.rerender(open("none", []));
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "sessionSharing.revoked" },
+        { timeout: 6000 },
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("first page")).toBeNull();
+
+    shareState = {
+      status: "active",
+      permission: "read",
+      can_request_again: false,
+    };
+    view.rerender(open("view", ["unlisted"]));
+    expect(
+      await screen.findByText("first page", {}, { timeout: 6000 }),
+    ).toBeVisible();
+    expect(reads()).toBeGreaterThan(before);
+    expect(
+      screen.queryByPlaceholderText("codexHub.thread.inputPlaceholder"),
+    ).toBeNull();
+  });
+
+  it("opens the requested session's sharing dialog while its Bot is offline", async () => {
+    isOwner = true;
+    paginatedRead = true;
+    const initial = { id: "t1", name: null, cwd: null, existing: true };
+    const requested = { ...initial, id: "unlisted" };
+    const subject = { type: "user", id: "2", label: "Requester" } as const;
+    vi.mocked(sessionSharingApi.subjects).mockResolvedValue([subject]);
+    vi.mocked(sessionSharingApi.requests).mockResolvedValue([
+      {
+        request_id: "request-1",
+        session_kind: "codex",
+        session_id: requested.id,
+        resource_id: node.node_id,
+        subject,
+        requested_permission: "read",
+        status: "pending",
+      },
+    ]);
+    const view = render(<NodeWorkspace node={node} initialThread={initial} />);
+    expect(await screen.findByText("first page")).toBeVisible();
+    act(() => emit({ op: "node", online: false, info: null, requests: [] }));
+    view.rerender(
+      <NodeWorkspace
+        node={node}
+        initialThread={requested}
+        shareRequestId="request-1"
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog).toHaveTextContent("Requester"));
+    const reads = () =>
+      calls.filter(
+        (c) =>
+          c.method === "thread/turns/list" &&
+          c.params.threadId === requested.id,
+      );
+    expect(reads()).toHaveLength(0);
+
+    act(() => emit({ op: "node", online: true, info: null, requests: [] }));
+    await waitFor(() => expect(reads()).toHaveLength(1));
   });
 
   it("keeps the selected conversation when an earlier request finishes late", async () => {
@@ -1143,6 +1265,37 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toBeNull();
   });
 
+  it("shows projects and sessions in the machine sidebar without remounting the chat", async () => {
+    const { getByTestId } = render(<div data-testid="machine-sidebar" />);
+    const rail = getByTestId("machine-sidebar");
+    const onSidebarChatSelect = vi.fn();
+    const workspace = (sidebarTarget: HTMLElement | null) => (
+      <NodeWorkspace
+        node={node}
+        sidebarTarget={sidebarTarget}
+        onSidebarChatSelect={onSidebarChatSelect}
+      />
+    );
+    const view = render(workspace(null));
+    expect(screen.queryByText("codexHub.project.recent")).toBeNull();
+
+    view.rerender(workspace(rail));
+    fireEvent.click(await within(rail).findByText("Web app"));
+    expect(onSidebarChatSelect).not.toHaveBeenCalled();
+    fireEvent.click(await within(rail).findByText("Fix the login bug"));
+    expect(onSidebarChatSelect).toHaveBeenCalledTimes(1);
+    expect(await within(view.container).findByText("please fix")).toBeVisible();
+
+    view.rerender(workspace(null));
+    expect(rail).toBeEmptyDOMElement();
+    expect(screen.getByText("please fix")).toBeVisible();
+
+    view.rerender(workspace(rail));
+    expect(within(rail).getByText("Fix the login bug")).toBeVisible();
+    fireEvent.click(within(rail).getByText("codexHub.project.recent"));
+    expect(await within(rail).findByText("Tune the importer")).toBeVisible();
+  });
+
   it("lists created projects and recent sessions like the Codex app", async () => {
     render(<NodeWorkspace node={node} sidebarTop={<div>machines-rail</div>} />);
     expect(screen.getByText("machines-rail")).toBeTruthy();
@@ -1187,7 +1340,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     render(<NodeWorkspace node={node} />);
 
-    const sidebar = within(screen.getByRole("complementary"));
+    const sidebar = within(
+      screen.getByPlaceholderText("codexHub.project.search").closest("aside")!,
+    );
     const projectPaths = () =>
       sidebar.getAllByTitle(/^\/code\/project-/).map((row) => row.title);
     const sessionNames = (project: number) =>
@@ -1436,19 +1591,32 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       }),
     );
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "common.download" }),
-    );
-    await waitFor(() => expect(saveDownload).toHaveBeenCalledOnce());
+    const notesLink = { name: "notes" };
+    await screen.findByRole("link", notesLink, { timeout: 15_000 });
+    const readNotes = {
+      method: "fs/readFile",
+      params: { path: "/home/me/etl/docs/notes.md", octopThreadId: "t3" },
+    };
+    const fileReads = () =>
+      calls.filter(({ method }) => method === "fs/readFile");
+    await act(async () => {
+      // Markdown can replace the link between the async query and the click.
+      const notes = screen.getByRole("link", notesLink);
+      fireEvent.click(
+        within(notes.parentElement!).getByRole("button", {
+          name: "common.download",
+        }),
+      );
+    });
+    expect(fileReads()).toEqual([readNotes]);
+    expect(saveDownload).toHaveBeenCalledOnce();
     expect(saveDownload.mock.calls[0][1]).toBe("notes.md");
-    fireEvent.click(await screen.findByText("notes"));
-    await waitFor(() =>
-      expect(calls.find((c) => c.method === "fs/readFile")?.params).toEqual({
-        path: "/home/me/etl/docs/notes.md",
-        octopThreadId: "t3",
-      }),
-    );
-    expect(await screen.findByText("hello notes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("link", notesLink));
+    expect(
+      await screen.findByText("hello notes", {}, { timeout: 15_000 }),
+    ).toBeVisible();
+    expect(fileReads()).toEqual([readNotes, readNotes]);
   });
 
   const openImporter = async () => {
@@ -1530,6 +1698,87 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await waitFor(() => expect(box.value).toBe("look at src/app.ts "));
     expect(calls.some((c) => c.method === "turn/start")).toBe(false);
   });
+
+  it.each(["agent", "codex"])(
+    "keeps a single %s reply in a card without opening collaboration",
+    async (kind) => {
+      im.enabled = true;
+      im.startDiscussion.mockClear();
+      im.contacts.mockResolvedValue([]);
+      im.findDiscussion.mockResolvedValue(null);
+      const recipient = "Build reviewer";
+      const id = kind === "agent" ? "reviewer" : "octop_codex_reviewer";
+      im.bots.mockResolvedValue({
+        agents:
+          kind === "agent"
+            ? [
+                {
+                  agent_id: id,
+                  name: recipient,
+                  im_user_id: "octop_agent_reviewer",
+                },
+              ]
+            : [],
+        codex:
+          kind === "codex"
+            ? [
+                {
+                  node_id: "reviewer",
+                  name: recipient,
+                  im_user_id: id,
+                  online: true,
+                },
+              ]
+            : [],
+      });
+      const status = kind === "agent" ? "failed" : "completed";
+      const answer =
+        kind === "agent"
+          ? "This expert is unavailable."
+          : "Reviewed the build.";
+      im.askExperts.mockImplementation(async (_node, _thread, body) => {
+        im.expertTurns.mockResolvedValue([
+          {
+            question_id: body.question_id,
+            anchor: body.anchor,
+            question: body.question,
+            name: recipient,
+            agent_id: id,
+            position: 0,
+            turn_index: 0,
+            status,
+            answer,
+          },
+        ]);
+        return { accepted: true };
+      });
+      try {
+        await openImporter();
+        const box = typeInBox("Check this @reviewer");
+        fireEvent.mouseDown(
+          await screen.findByRole("option", { name: /Build reviewer/ }),
+        );
+        key(box, "Enter");
+        const card = await screen.findByRole("button", {
+          name: new RegExp(`Build reviewer.*progress\\.${status}`),
+          expanded: true,
+        });
+        expect(
+          await within(card.closest("article")!).findByText(answer),
+        ).toBeVisible();
+        expect(im.askExperts).toHaveBeenCalledWith(
+          "n1",
+          "t3",
+          expect.objectContaining({ agent_ids: [id] }),
+        );
+        expect(im.startDiscussion).not.toHaveBeenCalled();
+        expect(discussionDock.get()).toBeNull();
+      } finally {
+        im.enabled = false;
+      }
+    },
+    60_000,
+  );
 
   it.each([0, 2, 3])(
     "keeps multiple replies inline with %i Codex recipients and quotes into the native draft",
@@ -1764,15 +2013,35 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         },
       ],
       codex: [
+        ...Array.from({ length: 4 }, (_, i) => ({
+          node_id: `pool-${i}`,
+          name: `Pool machine ${i}`,
+          im_user_id: `octop_codex_pool-${i}`,
+          online: true,
+        })),
         {
           node_id: "n2",
           name: "Build server",
           online: true,
           im_user_id: "octop_codex_n2",
+          responsible_name: "Remote owner",
+        },
+        {
+          node_id: "offline-node",
+          name: "Offline machine",
+          online: false,
+          im_user_id: "octop_codex_offline-node",
         },
       ],
     });
-    im.findDiscussion.mockResolvedValue(null);
+    const discussion = {
+      discussion_id: "d1",
+      group_id: "g1",
+      kind: "codex_collaboration",
+    };
+    im.findDiscussion.mockImplementation(async (kind) =>
+      kind === "codex_collaboration" ? discussion : null,
+    );
     im.collaborationTasks.mockResolvedValue({
       total: 0,
       completed: 0,
@@ -1781,11 +2050,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     im.createTextAtMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.sendMessage.mockResolvedValue({ data: { clientMsgID: "m1" } });
     im.dispatchCollaboration.mockResolvedValue({ accepted: true });
-    im.startDiscussion.mockResolvedValue({
-      discussion_id: "d1",
-      group_id: "g1",
-      kind: "codex_collaboration",
-    });
+    im.startDiscussion.mockResolvedValue(discussion);
+    im.askExperts.mockReset().mockResolvedValue({ accepted: true });
     try {
       await openImporter();
       expect(
@@ -1810,8 +2076,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(im.bots).toHaveBeenCalledWith(true);
       expect(screen.getByText("Visible specialist 11")).toBeVisible();
       expect(
-        await screen.findByRole("option", { name: /Build server/ }),
+        await screen.findByRole("option", {
+          name: /Build server.*Remote owner/,
+        }),
       ).toBeVisible();
+      expect(
+        screen.queryByRole("option", { name: /Offline machine/ }),
+      ).toBeNull();
       expect(
         await screen.findByRole("option", {
           name: /QA squad.*messages.pickTeams/,
@@ -1839,6 +2110,28 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(summary).not.toBeChecked();
       fireEvent.click(summary);
       key(box, "Enter");
+      await waitFor(() =>
+        expect(im.dispatchCollaboration).toHaveBeenCalledWith(
+          "d1",
+          expect.objectContaining({
+            user_ids: [7],
+            bot_user_ids: ["octop_agent_t2"],
+            include_source_context: true,
+            summarize_source_context: true,
+          }),
+        ),
+      );
+      expect(im.askExperts).toHaveBeenCalledWith(
+        "n1",
+        "t3",
+        expect.objectContaining({
+          agent_ids: ["expert11", "octop_codex_n2"],
+          summarize: true,
+        }),
+      );
+      expect(discussionDock.get()).toBeNull();
+      expect(collaboration).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(collaboration);
       const dock = await screen.findByRole("region", {
         name: "codexHub.collaboration.title",
       });
@@ -1863,31 +2156,16 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ).toBeVisible();
       expect(progress).toBeVisible();
       expect(progress).not.toContainElement(dock);
-      expect(screen.getByText("please fix")).not.toBeVisible();
+      expect(screen.getByText("please fix")).toBeVisible();
       expect(collaboration).toHaveAttribute("aria-pressed", "true");
       expect(im.startDiscussion).toHaveBeenCalledWith({
         kind: "codex_collaboration",
         thread_id: "t3",
         node_id: "n1",
         member_user_ids: [7],
-        node_ids: ["n2"],
-        agent_ids: ["expert11", "t2"],
+        node_ids: [],
+        agent_ids: ["t2"],
       });
-      await waitFor(() =>
-        expect(im.dispatchCollaboration).toHaveBeenCalledWith(
-          "d1",
-          expect.objectContaining({
-            user_ids: [7],
-            bot_user_ids: [
-              "octop_agent_expert11",
-              "octop_agent_t2",
-              "octop_codex_n2",
-            ],
-            include_source_context: true,
-            summarize_source_context: true,
-          }),
-        ),
-      );
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       const follow = typeInBox("Any updates?");
       key(follow, "Enter");

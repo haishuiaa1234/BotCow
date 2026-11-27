@@ -14,6 +14,7 @@ import {
 } from "../../api/modules/im";
 
 export interface AnswerSurface {
+  readOnly?: boolean;
   kind:
     | "codex_collaboration"
     | "chat_collaboration"
@@ -34,6 +35,7 @@ export interface AnswerTarget {
   machine: boolean;
 }
 interface AnswerActions {
+  readOnly?: boolean;
   focusTask?: { task_id: string };
   replies: AnswerReply[];
   discussionId?: string;
@@ -293,6 +295,7 @@ function BoundQuestions({
     <Context.Provider
       value={{
         replies,
+        readOnly: surface.readOnly,
         focusTask,
         ask,
         discussionId: knownRoom,

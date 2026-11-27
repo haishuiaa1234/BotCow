@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   Alert,
   Badge,
@@ -35,7 +36,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Share2,
   SquareTerminal,
   Upload,
 } from "lucide-react";
@@ -82,7 +82,7 @@ import ChatComposer, {
 import { downloadCodexFile } from "./downloadFile";
 import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
-import { ShareThreadModal } from "./ShareDialogs";
+import { SessionShareControls, useBotShareState } from "./SessionShareControls";
 import ThreadItemView, {
   TURN_ID,
   str,
@@ -328,16 +328,37 @@ export interface InitialThread {
   existing?: boolean;
 }
 
+function WorkspaceSidebar({
+  target,
+  children,
+}: {
+  target?: HTMLElement | null;
+  children: ReactNode;
+}) {
+  if (target === undefined)
+    return <aside className={styles.sidebar}>{children}</aside>;
+  return target ? createPortal(children, target) : null;
+}
+
 export default function NodeWorkspace({
   node,
   sidebarTop,
+  sidebarTarget,
+  onSidebarChatSelect,
   initialThread,
+  shareRequestId,
+  useCatalogAccess = false,
   onViewShare,
   isVisible = true,
 }: {
   node: CodexNode;
   sidebarTop?: ReactNode;
+  /** Omit for the standalone rail, or pass null while the machine is collapsed. */
+  sidebarTarget?: HTMLElement | null;
+  onSidebarChatSelect?: () => void;
   initialThread?: InitialThread | null;
+  shareRequestId?: string | null;
+  useCatalogAccess?: boolean;
   /** Show a shared session in the shared-sessions view. */
   onViewShare?: (shareId: string) => void;
   isVisible?: boolean;
@@ -376,8 +397,11 @@ export default function NodeWorkspace({
   const [canDeleteDirectories, setCanDeleteDirectories] = useState(false);
   const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
   const [session, setSession] = useState<CodexNodeSession | null>(null);
-  const { pages: projectPages, load: loadProjects } =
-    usePagedCodexList<CodexProject>(sessionRef, "project/list");
+  const {
+    pages: projectPages,
+    load: loadProjects,
+    clear: clearProjectPage,
+  } = usePagedCodexList<CodexProject>(sessionRef, "project/list");
   const {
     pages: threadPages,
     load: loadThreads,
@@ -408,6 +432,11 @@ export default function NodeWorkspace({
       const page = threadPages[projectKey(id)];
       return page && !page.loading;
     });
+  const isListed = useCallback(
+    (thread: ThreadSummary) =>
+      !node.visible_thread_ids || node.visible_thread_ids.includes(thread.id),
+    [node.visible_thread_ids],
+  );
   const threads = useMemo(() => {
     const summaries = Object.values(threadPages).flatMap(({ items }) => items);
     return Array.from(
@@ -416,8 +445,8 @@ export default function NodeWorkspace({
           (thread) => [thread.id, thread],
         ),
       ).values(),
-    );
-  }, [localThreads, threadPages, recentPage]);
+    ).filter(isListed);
+  }, [localThreads, threadPages, recentPage, isListed]);
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -452,8 +481,9 @@ export default function NodeWorkspace({
     append?: boolean;
   } | null>(null);
   const [shareInfo, setShareInfo] = useState<CodexShareLookup | null>(null);
-  const [shareOpen, setShareOpen] = useState(false);
-  const initialRef = useRef<string | null>(null);
+  const initialRef = useRef<InitialThread | null>(null);
+  const deferredHistory = useRef(false);
+  const blockedThread = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   // Auto-refresh bookkeeping: whether the reader follows the bottom, the
@@ -465,12 +495,37 @@ export default function NodeWorkspace({
   const busyRef = useRef(false);
   threadsRef.current = threads;
   itemsRef.current = items;
-  const canOperate = access === "operate";
+  const shareThreadId = threadId ?? initialThread?.id ?? null;
+  const sharing = useBotShareState(node, shareThreadId);
+  const machineAccess = useCatalogAccess ? node.access : access;
+  const catalogScope = JSON.stringify([
+    node.node_id,
+    node.access,
+    node.visible_thread_ids,
+  ]);
+  const previousCatalogScope = useRef(catalogScope);
+  useLayoutEffect(() => {
+    if (previousCatalogScope.current === catalogScope) return;
+    previousCatalogScope.current = catalogScope;
+    clearProjectPage();
+    clearThreadPage();
+  }, [catalogScope, clearProjectPage, clearThreadPage]);
+  const hasShareState = Boolean(sharing.state);
+  const denied =
+    !!shareThreadId &&
+    !isOwner &&
+    (sharing.state ? !sharing.state.permission : machineAccess !== "operate");
+  const permission = sharing.state?.permission;
+  const canOperate =
+    !denied &&
+    (sharing.state
+      ? permission === "chat" || permission === "owner"
+      : machineAccess === "operate");
   const messagingEnabled = useImEnabled();
   const imEnabled = messagingEnabled && canDiscuss;
   const experts = useExpertQuestions(
     node.node_id,
-    imEnabled && canOperate && isVisible ? threadId : null,
+    messagingEnabled && !denied && isVisible ? threadId : null,
     user?.id,
   );
   const [nativeJump, setNativeJump] = useState<GroupAnswerTarget>();
@@ -705,7 +760,7 @@ export default function NodeWorkspace({
       window.clearTimeout(timer);
       clearThreadPage(searchKey);
     };
-  }, [ready, search, searchKey, loadThreads, clearThreadPage]);
+  }, [ready, search, searchKey, catalogScope, loadThreads, clearThreadPage]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -741,7 +796,7 @@ export default function NodeWorkspace({
     setUsage(null);
   };
 
-  const openThread = useCallback(async (id: string) => {
+  const openThread = useCallback(async (id: string, loadHistory = true) => {
     const session = sessionRef.current;
     if (!session) return;
     const request = ++historyRequest.current;
@@ -760,7 +815,8 @@ export default function NodeWorkspace({
     setError(null);
     resetTurnState();
     setLocked(false);
-    setItemsLoading(true);
+    setItemsLoading(loadHistory);
+    if (!loadHistory) return;
     if (!threadsRef.current.some((thread) => thread.id === id)) {
       // A direct link can open a conversation outside the loaded sidebar pages.
       void session
@@ -901,14 +957,22 @@ export default function NodeWorkspace({
   // A thread just forked from a shared session: started by the server, it
   // has no turns yet (so it cannot be read or resumed) and is already loaded.
   useEffect(() => {
-    if (!initialThread || !socketOpen || !online) return;
-    if (initialRef.current === initialThread.id) return;
-    initialRef.current = initialThread.id;
+    if (!initialThread || initialRef.current === initialThread) return;
+    const connected = socketOpen && online;
     if (initialThread.existing) {
       setTab("chat");
-      void openThread(initialThread.id);
+      if (
+        threadRef.current !== initialThread.id ||
+        (connected && deferredHistory.current)
+      ) {
+        deferredHistory.current = !connected;
+        void openThread(initialThread.id, connected);
+      }
+      if (connected) initialRef.current = initialThread;
       return;
     }
+    if (!connected) return;
+    initialRef.current = initialThread;
     const summary: ThreadSummary = {
       id: initialThread.id,
       name: initialThread.name,
@@ -932,6 +996,35 @@ export default function NodeWorkspace({
     setError(null);
     setLocked(false);
   }, [initialThread, socketOpen, online, openThread]);
+
+  useEffect(() => {
+    if (hasShareState && denied) {
+      blockedThread.current = shareThreadId;
+      ++historyRequest.current;
+      setItems([]);
+      setPreview(null);
+      return;
+    }
+    if (
+      permission &&
+      socketOpen &&
+      online &&
+      threadId &&
+      threadId === blockedThread.current
+    ) {
+      blockedThread.current = null;
+      void openThread(threadId);
+    }
+  }, [
+    hasShareState,
+    denied,
+    shareThreadId,
+    permission,
+    threadId,
+    socketOpen,
+    online,
+    openThread,
+  ]);
 
   useEffect(() => {
     setShareInfo(null);
@@ -1103,7 +1196,9 @@ export default function NodeWorkspace({
 
   const recentThreads = useMemo(() => {
     if (!search)
-      return mergeById(recentPage?.items ?? [], localThreads).sort(sortThreads);
+      return mergeById(recentPage?.items ?? [], localThreads)
+        .filter(isListed)
+        .sort(sortThreads);
     const term = search.toLowerCase();
     const matches = (thread: ThreadSummary) =>
       `${thread.name ?? ""} ${thread.preview ?? ""}`
@@ -1111,10 +1206,12 @@ export default function NodeWorkspace({
         .includes(term);
     // Older app-servers can ignore searchTerm and return an unfiltered page.
     return mergeById(
-      (listPage?.items ?? []).filter(matches),
+      (listPage?.items ?? []).filter(
+        (thread) => isListed(thread) && matches(thread),
+      ),
       threads.filter(matches),
     ).sort(sortThreads);
-  }, [search, recentPage, listPage, localThreads, threads]);
+  }, [search, recentPage, listPage, localThreads, threads, isListed]);
 
   const refreshSidebar = () => {
     if (search) {
@@ -1613,6 +1710,7 @@ export default function NodeWorkspace({
     includeSource: boolean,
     summarizeSource: boolean,
     selection?: MarkdownSelection,
+    openDock = true,
   ) => {
     if (!threadId || !canOperate || !imEnabled || !user) return false;
     const target = {
@@ -1706,7 +1804,7 @@ export default function NodeWorkspace({
         message: outgoing,
       });
       imStore.publishMessages([sent]);
-      if (recipients.length && (includeSource || botIds.length)) {
+      if (recipients.length) {
         try {
           await imApi.dispatchCollaboration(discussion.discussion_id, {
             message_id: sent.clientMsgID,
@@ -1728,7 +1826,8 @@ export default function NodeWorkspace({
         }
       }
       if (threadId !== threadRef.current) return false;
-      if (!collaborationOpen) discussionDock.open({ discussion, target });
+      if (openDock && !collaborationOpen)
+        discussionDock.open({ discussion, target });
       return true;
     } catch (err) {
       message.error(apiErrorMessage(err, t("messages.createFailed"), t));
@@ -1922,10 +2021,18 @@ export default function NodeWorkspace({
                 : "";
               const card = (
                 <ExpertQuestion
-                  key={group[0].question_id}
+                  key={JSON.stringify([
+                    group[0].asker_user_id,
+                    group[0].question_id,
+                  ])}
                   turns={group}
                   focus={expertFocus}
-                  ask={experts.ask}
+                  ask={
+                    canOperate &&
+                    (group[0].asker_user_id ?? user?.id) === user?.id
+                      ? experts.ask
+                      : undefined
+                  }
                   quote={(text) =>
                     setPrefill({ text, seq: Date.now(), append: true })
                   }
@@ -2233,6 +2340,7 @@ export default function NodeWorkspace({
       );
       setTab("chat");
       void openThread(thread.id);
+      onSidebarChatSelect?.();
     };
     return (
       <div
@@ -2272,7 +2380,7 @@ export default function NodeWorkspace({
 
   return (
     <div className={styles.app}>
-      <aside className={styles.sidebar}>
+      <WorkspaceSidebar target={sidebarTarget}>
         {sidebarTop}
         <div className={styles.sideSection}>
           <div className={styles.sideHead}>
@@ -2302,7 +2410,10 @@ export default function NodeWorkspace({
                     type="text"
                     icon={<Plus size={14} />}
                     aria-label={t("codexHub.thread.new")}
-                    onClick={() => newThread()}
+                    onClick={() => {
+                      newThread();
+                      onSidebarChatSelect?.();
+                    }}
                   />
                 </Tooltip>
               )}
@@ -2402,7 +2513,8 @@ export default function NodeWorkspace({
                           (thread.cwd && remotePathWithin(thread.cwd, path)),
                       ),
                       (page?.items ?? []).filter(
-                        (thread) => !thread.cwd && !thread.projectId,
+                        (thread) =>
+                          isListed(thread) && !thread.cwd && !thread.projectId,
                       ),
                     ).sort(sortThreads)
                   : [];
@@ -2453,6 +2565,7 @@ export default function NodeWorkspace({
                           onClick={(e) => {
                             e.stopPropagation();
                             newThread(path);
+                            onSidebarChatSelect?.();
                           }}
                         />
                       )}
@@ -2523,7 +2636,7 @@ export default function NodeWorkspace({
             </Spin>
           )}
         </div>
-      </aside>
+      </WorkspaceSidebar>
 
       <main className={styles.appMain}>
         <div className={styles.mainHead}>
@@ -2568,25 +2681,17 @@ export default function NodeWorkspace({
                 canStart={false}
               />
             )}
-            {tab === "chat" && shareInfo?.share && (
-              <Tooltip title={t("codexHub.share.sharedTip")}>
-                <Tag color="green" icon={<Share2 size={10} />}>
-                  {t("codexHub.share.sharedTag")}
-                </Tag>
-              </Tooltip>
-            )}
-            {tab === "chat" && threadId && isOwner && online && (
-              <Button
-                size="small"
-                icon={<Share2 size={12} />}
-                onClick={() => setShareOpen(true)}
-              >
-                {t(
-                  shareInfo?.share
-                    ? "codexHub.share.refreshShort"
-                    : "codexHub.share.button",
-                )}
-              </Button>
+            {tab === "chat" && shareThreadId && (
+              <SessionShareControls
+                key={shareThreadId}
+                node={node}
+                thread={shareThreadId}
+                state={sharing.state}
+                refresh={sharing.refresh}
+                requestId={
+                  initialThread?.id === shareThreadId ? shareRequestId : null
+                }
+              />
             )}
             {!canOperate && <Tag>{t("codexHub.access.view")}</Tag>}
             {!socketOpen && (
@@ -2608,35 +2713,32 @@ export default function NodeWorkspace({
             }))}
           />
         </div>
-        {!online && !collaborationOpen ? (
-          <div className={styles.workspaceEmpty}>
-            <Empty
-              description={
-                <Space direction="vertical" size={4}>
-                  <Text strong>{t("codexHub.node.offlineTitle")}</Text>
-                  <Text type="secondary">{t("codexHub.node.offlineHint")}</Text>
-                </Space>
-              }
-            />
-          </div>
-        ) : (
-          <div className={styles.mainBody}>
-            {pane(
-              "chat",
-              <div className={styles.chatWithDock}>
-                <div className={styles.sharedChat}>
-                  <div
-                    hidden={collaborationOpen}
-                    className={
-                      collaborationOpen ? styles.paneHidden : styles.chatPane
-                    }
-                  >
+        <div className={styles.mainBody}>
+          {pane(
+            "chat",
+            <div className={styles.chatWithDock}>
+              <div className={styles.sharedChat}>
+                <div className={styles.chatPane}>
+                  {denied ? (
+                    <Empty
+                      description={t(
+                        sharing.state?.status === "revoked"
+                          ? "sessionSharing.revoked"
+                          : "sessionSharing.noAccess",
+                      )}
+                    />
+                  ) : !online ? (
+                    <div className={styles.workspaceEmpty}>
+                      <Empty description={t("codexHub.node.offlineTitle")} />
+                    </div>
+                  ) : (
                     <AnswerQuestions
                       focusTask={nativeJump?.task}
                       surface={
-                        canOperate && imEnabled && threadId
+                        messagingEnabled && threadId
                           ? {
                               kind: "codex_collaboration",
+                              readOnly: !canOperate,
                               threadId,
                               nodeId: node.node_id,
                               origin: "thread",
@@ -2649,84 +2751,87 @@ export default function NodeWorkspace({
                     >
                       {chatPane}
                     </AnswerQuestions>
-                  </div>
-                  {collaborationOpen && (
-                    <DiscussionDock
-                      kind="codex_collaboration"
-                      onDocument={canOperate ? setMarkdownRef : undefined}
-                      onQuote={
-                        canOperate
-                          ? (text) => setCollaborationQuote({ text })
-                          : undefined
-                      }
-                    />
                   )}
-                  {sharedComposer}
                 </div>
-                {!collaborationOpen && <DiscussionDock kind="codex" />}
-                {imEnabled && isVisible && tab === "chat" && (
-                  <CollaborationProgress
-                    key={JSON.stringify([user?.id, node.node_id, threadId])}
-                    threadId={threadId}
-                    nodeId={node.node_id}
-                    experts={experts.groups}
-                    onExpert={(turn) => {
-                      stickRef.current = false;
-                      if (collaborationOpen) discussionDock.close();
-                      setNativeJump(undefined);
-                      setExpertFocus({
-                        question_id: turn.question_id,
-                        agent_id: turn.agent_id,
-                        turn_index: turn.turn_index,
-                      });
-                    }}
-                    onGroup={openGroupAnswer}
-                    discussion={collaborationOpen ? dock.discussion : undefined}
+                {collaborationOpen && !denied && (
+                  <DiscussionDock
+                    kind="codex_collaboration"
+                    readOnly={!canOperate}
+                    onDocument={canOperate ? setMarkdownRef : undefined}
+                    onQuote={
+                      canOperate
+                        ? (text) => setCollaborationQuote({ text })
+                        : undefined
+                    }
                   />
                 )}
-              </div>,
-            )}
-            {pane(
-              "terminal",
-              session && activeRoot && isOwner ? (
-                <WorkspaceTerminal
-                  key={activeRoot}
-                  session={session}
-                  root={activeRoot}
-                  subscribe={subscribeProcess}
+                {online && sharedComposer}
+              </div>
+              {!collaborationOpen && !denied && <DiscussionDock kind="codex" />}
+              {isVisible && tab === "chat" && (
+                <CollaborationProgress
+                  key={JSON.stringify([user?.id, node.node_id, threadId])}
+                  threadId={denied ? null : threadId}
+                  nodeId={node.node_id}
+                  experts={denied ? [] : experts.groups}
+                  onExpert={(turn) => {
+                    stickRef.current = false;
+                    if (collaborationOpen) discussionDock.close();
+                    setNativeJump(undefined);
+                    setExpertFocus({
+                      question_id: turn.question_id,
+                      agent_id: turn.agent_id,
+                      turn_index: turn.turn_index,
+                    });
+                  }}
+                  onGroup={openGroupAnswer}
+                  discussion={
+                    collaborationOpen && !denied ? dock.discussion : undefined
+                  }
                 />
-              ) : (
-                pickWorkspace
-              ),
-            )}
-            {pane(
-              "files",
-              session && activeRoot ? (
-                <WorkspaceFiles
-                  session={session}
-                  root={activeRoot}
-                  canEdit={isOwner}
-                />
-              ) : (
-                pickWorkspace
-              ),
-            )}
-            {pane(
-              "git",
-              session && activeRoot ? (
-                <WorkspaceGit
-                  session={session}
-                  root={activeRoot}
-                  canWrite={isOwner}
-                />
-              ) : (
-                pickWorkspace
-              ),
-            )}
-          </div>
-        )}
+              )}
+            </div>,
+          )}
+          {pane(
+            "terminal",
+            session && activeRoot && isOwner ? (
+              <WorkspaceTerminal
+                key={activeRoot}
+                session={session}
+                root={activeRoot}
+                subscribe={subscribeProcess}
+              />
+            ) : (
+              pickWorkspace
+            ),
+          )}
+          {pane(
+            "files",
+            session && activeRoot ? (
+              <WorkspaceFiles
+                session={session}
+                root={activeRoot}
+                canEdit={isOwner}
+              />
+            ) : (
+              pickWorkspace
+            ),
+          )}
+          {pane(
+            "git",
+            session && activeRoot ? (
+              <WorkspaceGit
+                session={session}
+                root={activeRoot}
+                canWrite={isOwner}
+              />
+            ) : (
+              pickWorkspace
+            ),
+          )}
+        </div>
       </main>
-      {preview && (
+      {preview && !denied && (
         <Suspense fallback={null}>
           <FilePreview
             session={session}
@@ -2737,21 +2842,6 @@ export default function NodeWorkspace({
           />
         </Suspense>
       )}
-      <ShareThreadModal
-        open={shareOpen}
-        nodeId={node.node_id}
-        threadId={threadId}
-        defaultTitle={typeof title === "string" ? title : ""}
-        existing={shareInfo?.share ?? null}
-        onClose={() => setShareOpen(false)}
-        onShared={(share) => {
-          setShareOpen(false);
-          setShareInfo((prev) => ({
-            share,
-            fork_origin: prev?.fork_origin ?? null,
-          }));
-        }}
-      />
     </div>
   );
 }

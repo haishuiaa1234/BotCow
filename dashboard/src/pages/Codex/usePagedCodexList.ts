@@ -20,7 +20,12 @@ export function usePagedCodexList<T extends { id: string }>(
   const [pages, setPages] = useState<Record<string, Page<T>>>({});
   const requests = useRef(new Map<string, object>());
 
-  const clear = useCallback((key: string) => {
+  const clear = useCallback((key?: string) => {
+    if (key === undefined) {
+      requests.current.clear();
+      setPages({});
+      return;
+    }
     requests.current.delete(key);
     setPages((prev) => {
       if (!prev[key]) return prev;

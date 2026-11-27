@@ -2,16 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { responsibleApi } from "../../../api/modules/taskCenter";
-import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import type { CodexNode } from "../../../api/modules/codexHub";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NODE_PARAM,
+  CODEX_SHARE_REQUEST_PARAM,
   CODEX_THREAD_PARAM,
   codexChat,
   useCodexChat,
 } from "../../Codex/codexChat";
 import { useAllCodexNodes } from "../../Codex/useAllCodexNodes";
+import { MachineSessionPermissions } from "../../Codex/SessionShareControls";
 import { discussionDock } from "../../Messages/dockStore";
 import codexStyles from "../../Codex/index.module.less";
 import styles from "../index.module.less";
@@ -28,13 +29,11 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { teams, nodes, loading } = useAllCodexNodes();
-  const currentUser = useCurrentUser();
+  const { teams, nodes, loading } = useAllCodexNodes(true, true);
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
-  const [responsibleByNode, setResponsibleByNode] = useState<
-    Record<string, { name: string; userId: number }>
-  >({});
+  const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
+  const [permissionsNode, setPermissionsNode] = useState<CodexNode>();
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
   }, [teams, nodes]);
@@ -45,12 +44,15 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   // `/chat?codex_node=…&codex_thread=…` opens that conversation.
   const linkedNode = params.get(CODEX_NODE_PARAM);
   const linkedThread = params.get(CODEX_THREAD_PARAM);
+  const linkedRequest = params.get(CODEX_SHARE_REQUEST_PARAM);
   useEffect(() => {
     if (!linkedNode) return;
     autoPicked.current = true;
+    setExpandedNodeId(linkedNode);
     codexChat.select({
       kind: "node",
       nodeId: linkedNode,
+      shareRequestId: linkedRequest,
       thread: linkedThread
         ? { id: linkedThread, name: null, cwd: null, existing: true }
         : null,
@@ -58,38 +60,14 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
     const next = new URLSearchParams(params);
     next.delete(CODEX_NODE_PARAM);
     next.delete(CODEX_THREAD_PARAM);
+    next.delete(CODEX_SHARE_REQUEST_PARAM);
     setParams(next, { replace: true });
-  }, [linkedNode, linkedThread, params, setParams]);
+  }, [linkedNode, linkedThread, linkedRequest, params, setParams]);
 
   const usable = useMemo(
     () => nodes.filter((n) => n.access !== "none"),
     [nodes],
   );
-  useEffect(() => {
-    if (usable.length === 0) return;
-    let cancelled = false;
-    void Promise.all(
-      usable.map(async (node) => {
-        try {
-          const responsible = await responsibleApi.get("codex", node.node_id);
-          return [
-            node.node_id,
-            { name: responsible.name, userId: responsible.user_id },
-          ] as const;
-        } catch {
-          return [
-            node.node_id,
-            { name: node.owner_username || "", userId: node.owner_user_id },
-          ] as const;
-        }
-      }),
-    ).then((entries) => {
-      if (!cancelled) setResponsibleByNode(Object.fromEntries(entries));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [usable]);
   // Open a machine right away, like the workbench used to.
   useEffect(() => {
     if (autoPicked.current || selection || usable.length === 0) return;
@@ -99,60 +77,79 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   }, [selection, usable]);
 
   const listed = query.trim()
-    ? usable.filter(
+    ? nodes.filter(
         (n) =>
           matches(n.name, query) ||
           matches(n.hostname, query) ||
           matches(n.owner_username, query) ||
-          matches(responsibleByNode[n.node_id]?.name ?? null, query),
+          matches(n.responsible_name ?? null, query),
       )
-    : usable;
+    : nodes;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
-  const mine = listed.filter(
-    (node) => responsibleByNode[node.node_id]?.userId === currentUser?.id,
-  );
-  const others = listed.filter(
-    (node) => responsibleByNode[node.node_id]?.userId !== currentUser?.id,
-  );
 
   return (
     <div className={codexStyles.chatNav}>
-      {usable.length > 0 && (
-        <MachineSwitcher
-          nodes={listed}
-          sections={[
-            {
-              key: "mine",
-              label: `${t("chat.myMachines")} · ${mine.length}`,
-              nodes: mine,
-              emphasized: true,
-            },
-            {
-              key: "others",
-              label: `${t("chat.otherMachines")} · ${others.length}`,
-              nodes: others,
-            },
-          ]}
-          nodeId={nodeId}
-          botMeta={(node) =>
-            `${t("chat.botCodex")} · ${t("chat.botOwner", {
-              name:
-                responsibleByNode[node.node_id]?.name ||
-                t("chat.botOwnerUnset"),
-            })}`
-          }
-          onSelect={(next) => {
-            if (discussionDock.get()?.target.kind === "codex")
-              discussionDock.close();
-            codexChat.select({ kind: "node", nodeId: next });
-          }}
-          menuFor={() => null}
-          canConnect={false}
-          connecting={false}
-          onConnect={() => undefined}
+      {[true, false].map((mine) => {
+        const group = listed.filter((n) => !!n.mine === mine);
+        return (
+          group.length > 0 && (
+            <MachineSwitcher
+              key={String(mine)}
+              heading={t(mine ? "chat.myMachines" : "chat.otherMachines")}
+              emphasized={mine}
+              nodes={group}
+              nodeId={nodeId}
+              expandedNodeId={expandedNodeId}
+              details={
+                <div
+                  className={codexStyles.machineProjects}
+                  ref={codexChat.setSidebarTarget}
+                />
+              }
+              botMeta={(node) =>
+                `${t(
+                  node.kind === "claude" ? "chat.botClaude" : "chat.botCodex",
+                )} · ${t("chat.botOwner", {
+                  name: node.responsible_name || "-",
+                })}`
+              }
+              onSelect={(next) => {
+                setExpandedNodeId(expandedNodeId === next ? null : next);
+                if (nodeId === next) return;
+                if (discussionDock.get()?.target.kind === "codex")
+                  discussionDock.close();
+                codexChat.select({ kind: "node", nodeId: next });
+              }}
+              menuFor={(node) =>
+                node.session_owner
+                  ? {
+                      items: [
+                        {
+                          key: "sessions",
+                          label: t("sessionSharing.allSessions"),
+                        },
+                      ],
+                      onClick: ({ domEvent }) => {
+                        domEvent.stopPropagation();
+                        setPermissionsNode(node);
+                      },
+                    }
+                  : null
+              }
+              canConnect={false}
+              connecting={false}
+              onConnect={() => undefined}
+            />
+          )
+        );
+      })}
+      {permissionsNode && (
+        <MachineSessionPermissions
+          node={permissionsNode}
+          onClose={() => setPermissionsNode(undefined)}
         />
       )}
-      {!loading && usable.length === 0 && (
+      {!loading && nodes.length === 0 && (
         <div className={styles.sessionEmptyAgents}>
           <Typography.Text type="secondary">
             {t("chat.codexEmpty")}

@@ -337,6 +337,11 @@ class CodexHubRepo:
             ).fetchall()
         return map_rows(rows, CodexNodeRow)
 
+    def list_all_nodes(self) -> list[CodexNodeRow]:
+        with self._db.read() as conn:
+            rows = conn.execute("SELECT * FROM codex_nodes ORDER BY name, id").fetchall()
+        return map_rows(rows, CodexNodeRow)
+
     def update_node(self, node_id: str, *, name: str, shared: bool) -> None:
         with self._db.transaction() as conn:
             conn.execute(
@@ -424,6 +429,15 @@ class CodexHubRepo:
             rows = conn.execute(
                 "SELECT * FROM codex_requirements WHERE node_id = ? ORDER BY updated_at DESC, id",
                 (node_id,),
+            ).fetchall()
+        return map_rows(rows, CodexRequirementRow)
+
+    def list_submitted_requirements(self, user_id: int) -> list[CodexRequirementRow]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM codex_requirements WHERE created_by = ? "
+                "ORDER BY updated_at DESC, id DESC",
+                (user_id,),
             ).fetchall()
         return map_rows(rows, CodexRequirementRow)
 
@@ -553,6 +567,15 @@ class CodexHubRepo:
                 (share_id,),
             )
 
+    def latest_expert_question(self, user_id: int, node_id: str, thread_id: str) -> str | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT question FROM codex_expert_turns "
+                "WHERE user_id = ? AND node_id = ? AND thread_id = ? ORDER BY id DESC LIMIT 1",
+                (user_id, node_id, thread_id),
+            ).fetchone()
+        return str(row["question"]) if row else None
+
     def fork_origin(self, node_id: str, thread_id: str) -> CodexShareRow | None:
         """The share a forked thread was started from, if it still exists."""
         with self._db.connect() as conn:
@@ -563,14 +586,17 @@ class CodexHubRepo:
             ).fetchone()
         return CodexShareRow.from_row(r) if r else None
 
-    def expert_turns(self, scope: tuple[int, str, str]) -> list[dict[str, Any]]:
+    def expert_turns(self, scope: tuple[int | None, str, str]) -> list[dict[str, Any]]:
+        user_id, node_id, thread_id = scope
+        user_filter = " AND t.user_id=?" if user_id is not None else ""
+        params = (node_id, thread_id, user_id) if user_id is not None else (node_id, thread_id)
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name "
                 "FROM codex_expert_turns t LEFT JOIN users u "
                 "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
-                "WHERE t.user_id=? AND t.node_id=? AND t.thread_id=? ORDER BY t.id",
-                scope,
+                f"WHERE t.node_id=? AND t.thread_id=?{user_filter} ORDER BY t.id",
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
 

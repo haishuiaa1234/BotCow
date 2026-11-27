@@ -182,6 +182,7 @@ function SelectableAnswer({
   }, [menu, target, bots, error]);
 
   function open(e: MouseEvent<HTMLDivElement>) {
+    if (actions.readOnly) return;
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount !== 1)
       return;
@@ -292,19 +293,26 @@ function SelectableAnswer({
                   {t(`codexHub.collaboration.progress.${row.status}`)}
                 </Typography.Text>
               )}
-              <div className={styles.replyActions}>
-                {["completed", "needs_input", "interrupted", "failed"].includes(
-                  row.status,
-                ) && <ContinueAnswer row={row} />}
-                {(row.discussion_id || actions.discussionId) && (
-                  <TaskConversation
-                    discussionId={(row.discussion_id || actions.discussionId)!}
-                    task={row}
-                    quote={row.quote}
-                    onCreated={actions.refresh}
-                  />
-                )}
-              </div>
+              {!actions.readOnly && (
+                <div className={styles.replyActions}>
+                  {[
+                    "completed",
+                    "needs_input",
+                    "interrupted",
+                    "failed",
+                  ].includes(row.status) && <ContinueAnswer row={row} />}
+                  {(row.discussion_id || actions.discussionId) && (
+                    <TaskConversation
+                      discussionId={
+                        (row.discussion_id || actions.discussionId)!
+                      }
+                      task={row}
+                      quote={row.quote}
+                      onCreated={actions.refresh}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </section>

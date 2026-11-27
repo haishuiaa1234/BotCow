@@ -12,6 +12,7 @@ from octop.infra.server import OctopServer
 from tests.integration.test_codex_hub_api import (
     _connector,
     _expect_rpc,
+    _grant,
     _online,
     _reply,
     _team_with_node,
@@ -50,8 +51,9 @@ async def _rpc_error(conn: ASGIWebSocketSession, rpc: dict[str, Any], message: s
 
 @pytest.mark.asyncio
 async def test_share_browse_fork_and_unshare(env: Env) -> None:
-    client, _srv, admin = env
+    client, srv, admin = env
     ctx = await _team_with_node(client, admin)
+    await _grant(client, srv, ctx, "dave", "t1")
     alice_node = ctx["node_id"]
     r = await client.post(
         f"/api/codex/teams/{ctx['team_id']}/nodes", json={"name": "bob-pc"}, headers=ctx["bob"]
@@ -130,12 +132,12 @@ async def test_share_browse_fork_and_unshare(env: Env) -> None:
         assert r.status_code == 200, r.text
         assert r.json()["title"] == "long one" and r.json()["turn_count"] == 2
 
-    # Anyone with Codex Mirror access sees shares, even outside the team and
-    # while the sharer's machine is offline.
+    # An explicit grant makes the snapshot available outside the team,
+    # including while the sharer's machine is offline.
     r = await client.get("/api/codex/shares", headers=ctx["dave"])
     assert r.status_code == 200, r.text
     listed = {s["share_id"]: s for s in r.json()}
-    assert share_id in listed and len(listed) == 2
+    assert set(listed) == {share_id}
     assert listed[share_id]["mine"] is False and listed[share_id]["can_manage"] is False
     assert listed[share_id]["owner_username"] == "alice"
     assert listed[share_id]["node_name"] == "alice-laptop"
@@ -232,7 +234,8 @@ async def test_share_browse_fork_and_unshare(env: Env) -> None:
     )
     assert r.json()["fork_origin"] is None
     # Admins can remove anyone's share.
-    (other,) = (await client.get("/api/codex/shares", headers=admin)).json()
+    assert (await client.get("/api/codex/shares", headers=admin)).json() == []
+    (other,) = (await client.get("/api/codex/shares", headers=ctx["alice"])).json()
     assert other["can_manage"] is True
     r = await client.delete(f"/api/codex/shares/{other['share_id']}", headers=admin)
     assert r.status_code == 200, r.text
