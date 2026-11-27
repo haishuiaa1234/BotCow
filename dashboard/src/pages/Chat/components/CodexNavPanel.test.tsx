@@ -141,16 +141,44 @@ describe("CodexNavPanel", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: /First machine.*chat.botCodex.*chat.botOwner:Bob/,
+        name: /First machine.*chat.botOwner:Bob.*chat.botCodex/,
       }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: /Second machine.*chat.botCodex.*chat.botOwner:Alice/,
+        name: /Second machine.*chat.botOwner:Alic\.\.\..*chat.botCodex/,
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.getByText("chat.myMachines · 1")).toBeVisible();
     expect(screen.getByText("chat.otherMachines · 2")).toBeVisible();
+  });
+
+  it("truncates long responsible names to four characters", async () => {
+    api.listBots.mockResolvedValue([
+      { ...node, responsible_name: "负责人超过四个字" },
+      {
+        ...node,
+        node_id: "n2",
+        name: "Claude machine",
+        kind: "claude",
+        responsible_name: "负责人超过四个字",
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findAllByText("chat.botOwner:负责人超..."),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("button", {
+        name: /Claude machine.*chat.botOwner:负责人超\.\.\..*chat.botClaude/,
+      }),
+    ).toBeInTheDocument();
   });
 });

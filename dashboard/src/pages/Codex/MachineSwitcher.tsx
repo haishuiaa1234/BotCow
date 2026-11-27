@@ -56,12 +56,14 @@ export default function MachineSwitcher({
   canConnect,
   connecting,
   onConnect,
+  botMetaTooltip,
 }: {
   nodes: CodexNode[];
   nodeId: string | null;
   expandedNodeId?: string | null;
   details?: ReactNode;
-  botMeta?: (node: CodexNode) => string;
+  botMeta?: (node: CodexNode) => ReactNode;
+  botMetaTooltip?: (node: CodexNode) => string;
   heading?: string;
   emphasized?: boolean;
   onSelect: (nodeId: string) => void;
@@ -153,17 +155,21 @@ export default function MachineSwitcher({
                   </Text>
                   {!botMeta && <ShareBadge shared={n.shared} />}
                 </span>
-                <Text
-                  type="secondary"
-                  ellipsis={{ tooltip: botMeta?.(n) }}
-                  className={styles.machineMeta}
-                >
-                  {botMeta
-                    ? botMeta(n)
-                    : [n.owner_username, n.hostname]
-                        .filter(Boolean)
-                        .join(" · ")}
-                </Text>
+                {botMeta ? (
+                  <Tooltip title={botMetaTooltip?.(n)}>
+                    <Text type="secondary" className={styles.machineBotMeta}>
+                      {botMeta(n)}
+                    </Text>
+                  </Tooltip>
+                ) : (
+                  <Text
+                    type="secondary"
+                    ellipsis
+                    className={styles.machineMeta}
+                  >
+                    {[n.owner_username, n.hostname].filter(Boolean).join(" · ")}
+                  </Text>
+                )}
               </div>
               {n.viewers.length > 0 && (
                 <Tooltip
