@@ -49,15 +49,12 @@ it("opens requirements before task progress and distinguishes unavailable assign
   });
   render(
     <MemoryRouter>
-      <CollaborationProgress mode="chat" threadId={null} experts={[]} />
+      <CollaborationProgress mode="codex" threadId={null} experts={[]} />
     </MemoryRouter>,
   );
   const [requirements, tasks] = screen.getAllByRole("radio");
   expect(requirements).toHaveAccessibleName("centerTitle");
   expect(tasks).toHaveAccessibleName("title");
-  expect(tasks).toBeChecked();
-  fireEvent.click(requirements);
-  expect(screen.getByRole("radio", { name: "mySubmitted" })).toBeChecked();
   const item = await screen.findByRole("link", { name: /Export CSV/ });
   expect(item).toHaveTextContent("REQ-001");
   expect(item).toHaveAttribute(
@@ -110,28 +107,31 @@ it("counts delivered assignments and opens the progress of each executor", async
   } as Awaited<ReturnType<typeof imApi.findDiscussion>>);
   const onGroup = vi.fn();
   render(
-    <CollaborationProgress
-      threadId="thread"
-      nodeId="b"
-      experts={[
-        [
-          {
-            question_id: "q",
-            agent_id: "a",
-            name: "Editor",
-            anchor: "",
-            position: 0,
-            turn_index: 0,
-            question: "Old question",
-            status: "completed",
-            answer: "",
-          },
-        ],
-      ]}
-      onExpert={vi.fn()}
-      onGroup={onGroup}
-    />,
+    <MemoryRouter>
+      <CollaborationProgress
+        threadId="thread"
+        nodeId="b"
+        experts={[
+          [
+            {
+              question_id: "q",
+              agent_id: "a",
+              name: "Editor",
+              anchor: "",
+              position: 0,
+              turn_index: 0,
+              question: "Old question",
+              status: "completed",
+              answer: "",
+            },
+          ],
+        ]}
+        onExpert={vi.fn()}
+        onGroup={onGroup}
+      />
+    </MemoryRouter>,
   );
+  fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   const task = await screen.findByRole("button", {
     name: /Codex B · Check export/,
   });
@@ -193,14 +193,17 @@ it("switches between my, machine and session tasks", async () => {
     items: [{ ...task, task_id: "w2", question: "Mine question" }],
   });
   render(
-    <CollaborationProgress
-      threadId="thread"
-      nodeId="node-1"
-      experts={[]}
-      onExpert={vi.fn()}
-      onGroup={vi.fn()}
-    />,
+    <MemoryRouter>
+      <CollaborationProgress
+        threadId="thread"
+        nodeId="node-1"
+        experts={[]}
+        onExpert={vi.fn()}
+        onGroup={vi.fn()}
+      />
+    </MemoryRouter>,
   );
+  fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   fireEvent.click(screen.getByText("node"));
   expect(
     await screen.findByRole("button", {
@@ -226,7 +229,9 @@ it("uses only the chat session scope for expert conversations", async () => {
     tasks: [],
   });
   render(
-    <CollaborationProgress mode="chat" threadId="chat-thread" experts={[]} />,
+    <MemoryRouter>
+      <CollaborationProgress mode="chat" threadId="chat-thread" experts={[]} />
+    </MemoryRouter>,
   );
   expect(screen.queryByText("node")).toBeNull();
   expect(screen.queryByText("mine")).toBeNull();

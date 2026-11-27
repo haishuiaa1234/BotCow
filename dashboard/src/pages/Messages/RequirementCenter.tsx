@@ -10,7 +10,13 @@ import styles from "./index.module.less";
 const PAGE_SIZE = 10;
 type Scope = "mySubmitted" | "myAssigned";
 
-export default function RequirementCenter() {
+export default function RequirementCenter({
+  selectedThreadId,
+  onOpen,
+}: {
+  selectedThreadId?: string | null;
+  onOpen?: (nodeId: string, threadId: string) => void;
+}) {
   const { t } = useTranslation();
   const [scope, setScope] = useState<Scope>("mySubmitted");
   const [page, setPage] = useState(1);
@@ -66,8 +72,17 @@ export default function RequirementCenter() {
               <Link
                 key={item.requirement_id}
                 to={codexChatPath(item.node_id, item.thread_id)}
-                className={styles.taskRow}
+                className={`${styles.taskRow} ${
+                  selectedThreadId === item.thread_id
+                    ? styles.taskRowSelected
+                    : ""
+                }`}
                 title={`${item.number} · ${item.title}`}
+                onClick={(event) => {
+                  if (!onOpen) return;
+                  event.preventDefault();
+                  onOpen(item.node_id, item.thread_id);
+                }}
               >
                 <span className={styles.taskTitle}>{item.title}</span>
                 <span className={styles.taskStatus}>

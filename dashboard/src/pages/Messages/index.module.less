@@ -557,6 +557,16 @@
 .taskRow:focus-visible {
   background: var(--ant-control-item-bg-hover, rgb(127 127 127 / 12%));
 }
+
+.taskRowSelected {
+  background: var(--fn-color-brand-bg);
+  box-shadow: inset 3px 0 0 var(--fn-color-brand);
+}
+
+.taskRowSelected:hover,
+.taskRowSelected:focus-visible {
+  background: var(--fn-color-brand-bg);
+}
 .taskTimes {
   grid-column: 1 / -1;
   display: flex;

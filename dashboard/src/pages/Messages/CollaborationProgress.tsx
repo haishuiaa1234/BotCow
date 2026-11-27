@@ -35,6 +35,13 @@ type Props = {
   experts: ExpertTurn[][];
   onExpert?: (turn: ExpertTurn) => void;
   onGroup?: (target: GroupAnswerTarget) => void;
+  onOpenThread?: (
+    nodeId: string,
+    threadId: string,
+    focusMessageId?: string,
+  ) => void;
+  selectedCard?: string | null;
+  onSelectCard?: (key: string) => void;
 };
 
 /** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
@@ -45,8 +52,14 @@ type View = "requirements" | "tasks" | "messages" | "requests";
 export default function CollaborationProgress(props: Props) {
   const { t } = useTranslation();
   const mode = props.mode ?? "codex";
-  const [view, setView] = useState<View>("tasks");
+  const [view, setView] = useState<View>(
+    mode === "codex" ? "requirements" : "tasks",
+  );
   const [scope, setScope] = useState<Scope>("session");
+  const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  useEffect(() => {
+    setSelectedCard(null);
+  }, [props.nodeId]);
   const mentions = useMentions();
   const title = t("codexHub.collaboration.progress.title");
   return (
@@ -112,7 +125,17 @@ export default function CollaborationProgress(props: Props) {
         />
       </div>
       {view === "requirements" ? (
-        <RequirementCenter />
+        <RequirementCenter
+          selectedThreadId={
+            selectedCard?.startsWith("requirement:")
+              ? selectedCard.slice(12)
+              : null
+          }
+          onOpen={(_nodeId, selectedThreadId) => {
+            setSelectedCard(`requirement:${selectedThreadId}`);
+            props.onOpenThread?.(_nodeId, selectedThreadId);
+          }}
+        />
       ) : view === "tasks" ? (
         <>
           {mode === "codex" && (
@@ -133,9 +156,19 @@ export default function CollaborationProgress(props: Props) {
           )}
           <div className={styles.taskList}>
             {scope !== "session" && mode === "codex" && props.nodeId ? (
-              <ScopedTasks scope={scope} nodeId={props.nodeId} />
+              <ScopedTasks
+                scope={scope}
+                nodeId={props.nodeId}
+                onOpenThread={props.onOpenThread}
+                selectedCard={selectedCard}
+                onSelectCard={setSelectedCard}
+              />
             ) : (
-              <SessionTasks {...props} />
+              <SessionTasks
+                {...props}
+                selectedCard={selectedCard}
+                onSelectCard={setSelectedCard}
+              />
             )}
           </div>
         </>
@@ -143,7 +176,20 @@ export default function CollaborationProgress(props: Props) {
         <ShareRequestPanel />
       ) : (
         <div className={styles.taskList}>
-          <MessageCenter mentions={mentions} />
+          <MessageCenter
+            mentions={mentions}
+            selectedMessageId={
+              selectedCard?.startsWith("message:")
+                ? selectedCard.slice(8)
+                : selectedCard?.startsWith("shared:")
+                ? selectedCard
+                : null
+            }
+            onSelectMessage={(id) =>
+              setSelectedCard(id.startsWith("shared:") ? id : `message:${id}`)
+            }
+            onOpenThread={props.onOpenThread}
+          />
         </div>
       )}
     </aside>
@@ -159,6 +205,7 @@ function TaskRow({
   open,
   steps,
   meta,
+  selected = false,
 }: {
   recipient: string;
   question: string;
@@ -167,6 +214,7 @@ function TaskRow({
   open: () => void;
   steps?: string;
   meta?: ReactNode;
+  selected?: boolean;
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
@@ -199,7 +247,7 @@ function TaskRow({
   return (
     <button
       type="button"
-      className={styles.taskRow}
+      className={`${styles.taskRow} ${selected ? styles.taskRowSelected : ""}`}
       onClick={open}
       title={label}
     >
@@ -234,9 +282,19 @@ function TaskRow({
 function ScopedTasks({
   scope,
   nodeId,
+  onOpenThread,
+  selectedCard,
+  onSelectCard,
 }: {
   scope: Exclude<Scope, "session">;
   nodeId: string;
+  onOpenThread?: (
+    nodeId: string,
+    threadId: string,
+    focusMessageId?: string,
+  ) => void;
+  selectedCard?: string | null;
+  onSelectCard?: (key: string) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -254,7 +312,12 @@ function ScopedTasks({
     },
   );
   function openTask(task: AssignedTask) {
+    onSelectCard?.(`task:${task.task_id}`);
     if (task.node_id && task.thread_id) {
+      if (onOpenThread) {
+        onOpenThread(task.node_id, task.thread_id);
+        return;
+      }
       void openBotTask(task.node_id, task.thread_id, task.source, navigate);
     } else {
       setOpen(task.task_id);
@@ -274,6 +337,7 @@ function ScopedTasks({
           status={task.status}
           times={task}
           open={() => openTask(task)}
+          selected={selectedCard === `task:${task.task_id}`}
           meta={
             task.asker_name && `${t("taskCenter.asker")}: ${task.asker_name}`
           }
@@ -332,6 +396,8 @@ function SessionTasks({
   experts,
   onExpert,
   onGroup,
+  selectedCard,
+  onSelectCard,
 }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
@@ -417,7 +483,16 @@ function SessionTasks({
           question={turn.question}
           status={turn.status}
           times={turn}
-          open={() => onExpert?.(turn)}
+          open={() => {
+            onSelectCard?.(
+              `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`,
+            );
+            onExpert?.(turn);
+          }}
+          selected={
+            selectedCard ===
+            `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`
+          }
         />
       ))}
       {current?.data.tasks.map((task) => (
@@ -427,7 +502,11 @@ function SessionTasks({
           question={task.instruction}
           status={task.status}
           times={task}
-          open={() => current.room && onGroup?.({ task, room: current.room })}
+          open={() => {
+            onSelectCard?.(`task:${task.task_id}`);
+            if (current.room) onGroup?.({ task, room: current.room });
+          }}
+          selected={selectedCard === `task:${task.task_id}`}
           steps={
             task.steps_total
               ? `${task.steps_done}/${task.steps_total}`

@@ -16,7 +16,21 @@ import { discussionDock } from "./dockStore";
 import styles from "./index.module.less";
 
 /** The 消息中心 list: click a mention to open its conversation in the chat page. */
-export default function MessageCenter({ mentions }: { mentions: Mentions }) {
+export default function MessageCenter({
+  mentions,
+  selectedMessageId,
+  onSelectMessage,
+  onOpenThread,
+}: {
+  mentions: Mentions;
+  selectedMessageId?: string | null;
+  onSelectMessage?: (id: string) => void;
+  onOpenThread?: (
+    nodeId: string,
+    threadId: string,
+    focusMessageId?: string,
+  ) => void;
+}) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const { phase } = useImSnapshot();
@@ -28,6 +42,7 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
   });
   async function openConversation(msg: MessageItem, focusMessageId: string) {
     mentions.markRead([msg.clientMsgID]);
+    onSelectMessage?.(msg.clientMsgID);
     const group = msg.sessionType === SESSION_GROUP;
     try {
       if (group && msg.groupID) {
@@ -52,6 +67,14 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
               },
             });
           else discussionDock.close();
+          if (onOpenThread) {
+            onOpenThread(
+              discussion.node_id,
+              discussion.thread_id,
+              focusMessageId,
+            );
+            return;
+          }
           navigate(codexChatPath(discussion.node_id, discussion.thread_id));
           return;
         }
@@ -95,33 +118,45 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
   if (!mentions.ready && !shared?.length) return <Spin size="small" />;
   return (
     <>
-      {shared?.map((item) => (
-        <button
-          type="button"
-          key={JSON.stringify([item.node_id, item.session_id])}
-          className={styles.mentionRow}
-          title={item.question ?? undefined}
-          onClick={() => {
-            discussionDock.close();
-            navigate(codexChatPath(item.node_id, item.session_id));
-          }}
-        >
-          <span className={styles.mentionHead}>
-            <strong className={styles.taskTitle}>{item.node_name}</strong>
-            <time className={styles.taskStatus}>
-              {formatServerDateTime(item.updated_at, timeZone)}
-            </time>
-          </span>
-          {item.question && (
-            <span className={styles.mentionText}>{item.question}</span>
-          )}
-          <span className={styles.mentionText}>
-            {t(
-              item.revoked ? "sessionSharing.revoked" : "sessionSharing.active",
+      {shared?.map((item) => {
+        const selectedId = `shared:${item.node_id}:${item.session_id}`;
+        return (
+          <button
+            type="button"
+            key={JSON.stringify([item.node_id, item.session_id])}
+            className={`${styles.mentionRow} ${
+              selectedMessageId === selectedId ? styles.taskRowSelected : ""
+            }`}
+            title={item.question ?? undefined}
+            onClick={() => {
+              onSelectMessage?.(selectedId);
+              discussionDock.close();
+              if (onOpenThread) {
+                onOpenThread(item.node_id, item.session_id);
+                return;
+              }
+              navigate(codexChatPath(item.node_id, item.session_id));
+            }}
+          >
+            <span className={styles.mentionHead}>
+              <strong className={styles.taskTitle}>{item.node_name}</strong>
+              <time className={styles.taskStatus}>
+                {formatServerDateTime(item.updated_at, timeZone)}
+              </time>
+            </span>
+            {item.question && (
+              <span className={styles.mentionText}>{item.question}</span>
             )}
-          </span>
-        </button>
-      ))}
+            <span className={styles.mentionText}>
+              {t(
+                item.revoked
+                  ? "sessionSharing.revoked"
+                  : "sessionSharing.active",
+              )}
+            </span>
+          </button>
+        );
+      })}
       {mentions.unread > 0 && (
         <div className={styles.mentionActions}>
           <Button
@@ -152,7 +187,11 @@ export default function MessageCenter({ mentions }: { mentions: Mentions }) {
             <button
               key={msg.clientMsgID}
               type="button"
-              className={styles.mentionRow}
+              className={`${styles.mentionRow} ${
+                selectedMessageId === msg.clientMsgID
+                  ? styles.taskRowSelected
+                  : ""
+              }`}
               data-unread={unread || undefined}
               onClick={() =>
                 void openConversation(
