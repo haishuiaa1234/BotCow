@@ -1340,7 +1340,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     render(<NodeWorkspace node={node} />);
 
-    const sidebar = within(screen.getByRole("complementary"));
+    const sidebar = within(
+      screen.getByPlaceholderText("codexHub.project.search").closest("aside")!,
+    );
     const projectPaths = () =>
       sidebar.getAllByTitle(/^\/code\/project-/).map((row) => row.title);
     const sessionNames = (project: number) =>
@@ -1589,19 +1591,32 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       }),
     );
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "common.download" }),
-    );
-    await waitFor(() => expect(saveDownload).toHaveBeenCalledOnce());
+    const notesLink = { name: "notes" };
+    await screen.findByRole("link", notesLink, { timeout: 15_000 });
+    const readNotes = {
+      method: "fs/readFile",
+      params: { path: "/home/me/etl/docs/notes.md", octopThreadId: "t3" },
+    };
+    const fileReads = () =>
+      calls.filter(({ method }) => method === "fs/readFile");
+    await act(async () => {
+      // Markdown can replace the link between the async query and the click.
+      const notes = screen.getByRole("link", notesLink);
+      fireEvent.click(
+        within(notes.parentElement!).getByRole("button", {
+          name: "common.download",
+        }),
+      );
+    });
+    expect(fileReads()).toEqual([readNotes]);
+    expect(saveDownload).toHaveBeenCalledOnce();
     expect(saveDownload.mock.calls[0][1]).toBe("notes.md");
-    fireEvent.click(await screen.findByText("notes"));
-    await waitFor(() =>
-      expect(calls.find((c) => c.method === "fs/readFile")?.params).toEqual({
-        path: "/home/me/etl/docs/notes.md",
-        octopThreadId: "t3",
-      }),
-    );
-    expect(await screen.findByText("hello notes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("link", notesLink));
+    expect(
+      await screen.findByText("hello notes", {}, { timeout: 15_000 }),
+    ).toBeVisible();
+    expect(fileReads()).toEqual([readNotes, readNotes]);
   });
 
   const openImporter = async () => {
