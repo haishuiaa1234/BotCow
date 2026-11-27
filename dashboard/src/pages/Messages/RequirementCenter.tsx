@@ -137,13 +137,6 @@ function RequirementCard({
         : null,
       danger: failedScore,
     },
-    {
-      key: "acceptance",
-      icon: ClipboardCheck,
-      label: t("codexHub.requirement.acceptanceButton"),
-      summary: null,
-      danger: false,
-    },
   ] as const;
   const steps: CodexRequirementStatus[] = rejected
     ? ["submitted", "rejected"]
@@ -217,6 +210,53 @@ function RequirementCard({
           </Button>
         ))}
       </div>
+      <div className={styles.requirementCommands}>
+        <Button
+          size="small"
+          type={panel === "acceptance" ? "primary" : "default"}
+          icon={<ClipboardCheck size={14} />}
+          aria-expanded={panel === "acceptance"}
+          aria-controls={panel === "acceptance" ? detailId : undefined}
+          onClick={() =>
+            setPanel((current) =>
+              current === "acceptance" ? null : "acceptance",
+            )
+          }
+        >
+          {t("codexHub.requirement.acceptanceButton")}
+        </Button>
+        {canOperate && (
+          <>
+            <Button
+              size="small"
+              icon={<Pencil size={14} />}
+              disabled={!req || withdrawing}
+              onClick={() => setEditing(req ?? null)}
+            >
+              {t("codexHub.requirement.update")}
+            </Button>
+            <Popconfirm
+              title={t("codexHub.requirement.withdrawConfirm", {
+                number: item.number,
+              })}
+              description={t("codexHub.requirement.withdrawHint")}
+              okText={t("codexHub.requirement.withdraw")}
+              okButtonProps={{ danger: true, loading: withdrawing }}
+              onConfirm={withdraw}
+            >
+              <Button
+                size="small"
+                danger
+                type="text"
+                icon={<Undo2 size={14} />}
+                loading={withdrawing}
+              >
+                {t("codexHub.requirement.withdraw")}
+              </Button>
+            </Popconfirm>
+          </>
+        )}
+      </div>
       {panel && (
         <div className={styles.requirementDetail} id={detailId}>
           {!req ? (
@@ -285,16 +325,6 @@ function RequirementCard({
               <p className={styles.requirementText}>
                 {t("codexHub.requirement.noScoreAdvice")}
               </p>
-              {canOperate && (
-                <Button
-                  size="small"
-                  disabled={withdrawing}
-                  icon={<Pencil size={14} />}
-                  onClick={() => setEditing(req)}
-                >
-                  {t("codexHub.requirement.editButton")}
-                </Button>
-              )}
             </>
           ) : (
             <>
@@ -332,37 +362,6 @@ function RequirementCard({
               )}
             </>
           )}
-        </div>
-      )}
-      {canOperate && (
-        <div className={styles.requirementCommands}>
-          <Button
-            size="small"
-            icon={<Pencil size={14} />}
-            disabled={!req || withdrawing}
-            onClick={() => setEditing(req ?? null)}
-          >
-            {t("codexHub.requirement.update")}
-          </Button>
-          <Popconfirm
-            title={t("codexHub.requirement.withdrawConfirm", {
-              number: item.number,
-            })}
-            description={t("codexHub.requirement.withdrawHint")}
-            okText={t("codexHub.requirement.withdraw")}
-            okButtonProps={{ danger: true, loading: withdrawing }}
-            onConfirm={withdraw}
-          >
-            <Button
-              size="small"
-              danger
-              type="text"
-              icon={<Undo2 size={14} />}
-              loading={withdrawing}
-            >
-              {t("codexHub.requirement.withdraw")}
-            </Button>
-          </Popconfirm>
         </div>
       )}
       {canOperate && editing && (

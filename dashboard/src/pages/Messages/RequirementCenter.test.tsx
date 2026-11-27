@@ -115,7 +115,7 @@ it("shows requirement metadata and expands the latest progress", async () => {
   expect(codexHubApi.getRequirement).toHaveBeenCalledWith("node-1", "thread-1");
 });
 
-it("shows score qualification, acceptance data, and opens edit", async () => {
+it("shows score qualification and acceptance data without a duplicate edit button", async () => {
   renderCenter();
 
   await screen.findByRole("link", { name: /Export CSV/ });
@@ -123,8 +123,10 @@ it("shows score qualification, acceptance data, and opens edit", async () => {
   expect(await screen.findByText("score 92")).toBeVisible();
   expect(screen.getByText("qualified")).toBeVisible();
   expect(screen.getByRole("button", { name: /92 · qualified/ })).toBeVisible();
-  fireEvent.click(await screen.findByRole("button", { name: "editButton" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("edit requirement");
+  expect(
+    screen.queryByRole("button", { name: "editButton" }),
+  ).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "update" })).toBeVisible();
 
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
   expect(screen.getByText("CSV includes all rows")).toBeVisible();
@@ -162,10 +164,22 @@ it("emphasizes rejection alongside progress and keeps failure in the score summa
   ).toHaveClass("ant-btn-dangerous");
 });
 
-it("opens the existing editor from the card before any panel is expanded", async () => {
+it("groups card actions into two rows and opens the editor without expanding a panel", async () => {
   renderCenter();
 
-  fireEvent.click(await screen.findByRole("button", { name: "update" }));
+  const update = await screen.findByRole("button", { name: "update" });
+  const progress = screen.getByRole("button", { name: /^progress/ });
+  const score = screen.getByRole("button", { name: /^scoreButton/ });
+  const acceptance = screen.getByRole("button", { name: "acceptanceButton" });
+  const withdraw = screen.getByRole("button", { name: "withdraw" });
+  expect(progress.parentElement).toBe(score.parentElement);
+  expect(progress.parentElement?.nextElementSibling).toBe(
+    acceptance.parentElement,
+  );
+  expect(acceptance.parentElement).toBe(update.parentElement);
+  expect(acceptance.parentElement).toBe(withdraw.parentElement);
+
+  fireEvent.click(update);
   expect(screen.getByRole("dialog")).toHaveTextContent("edit requirement");
 });
 
