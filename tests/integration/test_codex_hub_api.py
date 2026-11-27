@@ -10,7 +10,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from octop.infra.server import OctopServer
-from tests.support.auth import create_user
+from tests.support.auth import create_user, resolve_user_id
 from tests.support.http import ASGIWebSocketSession, ws_connect, ws_token
 
 Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
@@ -273,6 +273,32 @@ async def test_publish_thread_agent_requires_grant_and_machine_access(env: Env) 
     assert (
         await client.get(path.replace("/publish-agent", "/requirement/draft"), headers=owner)
     ).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_workbench_lists_machine_owner_and_responsible_person(env: Env) -> None:
+    client, _server, admin = env
+    ctx = await _team_with_node(client, admin)
+    url = f"/api/codex/teams/{ctx['team_id']}/nodes"
+    headers = ctx["alice"]
+
+    default = await client.get(url, headers=headers)
+    assert default.status_code == 200, default.text
+    [node] = default.json()
+    assert (node["owner_username"], node["responsible_name"]) == ("alice", "alice")
+
+    bob = await resolve_user_id(client, admin, "bob")
+    assigned = await client.put(
+        f"/api/task-center/responsible/codex/{ctx['node_id']}",
+        headers=headers,
+        json={"user_id": bob},
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    updated = await client.get(url, headers=headers)
+    assert updated.status_code == 200, updated.text
+    [node] = updated.json()
+    assert (node["owner_username"], node["responsible_name"]) == ("alice", "bob")
 
 
 @pytest.mark.asyncio

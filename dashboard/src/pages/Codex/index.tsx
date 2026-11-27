@@ -326,6 +326,10 @@ export default function CodexHubPage({
               render: (_, n) => n.owner_username ?? "-",
             },
             {
+              title: t("responsible.label"),
+              render: (_, n) => n.responsible_name ?? "-",
+            },
+            {
               title: t("codexHub.machineStatus.host"),
               render: (_, n) =>
                 [n.hostname, n.platform].filter(Boolean).join(" · ") || "-",
@@ -404,7 +408,10 @@ export default function CodexHubPage({
           kind="codex"
           targetId={assigning.node_id}
           targetName={assigning.name}
-          onClose={() => setAssigning(null)}
+          onClose={() => {
+            setAssigning(null);
+            void reload();
+          }}
         />
       )}
       <Modal

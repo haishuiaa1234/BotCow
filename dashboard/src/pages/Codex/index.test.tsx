@@ -34,6 +34,7 @@ const node: CodexNode = {
   shared: true,
   owner_user_id: 1,
   owner_username: "alice",
+  responsible_name: "Bob Assignee",
   hostname: "build-01",
   platform: "linux",
   codex_version: "0.50",
@@ -68,6 +69,7 @@ describe("CodexHubPage machine status", () => {
               node_id: "n2",
               team_id: "other",
               name: "Second machine",
+              responsible_name: null,
               online: false,
             },
           ],
@@ -89,6 +91,16 @@ describe("CodexHubPage machine status", () => {
     expect(
       screen.getByText("codexHub.machineStatus.offline"),
     ).toBeInTheDocument();
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers.map((header) => header.textContent)).toEqual(
+      expect.arrayContaining([
+        "codexHub.machineStatus.owner",
+        "responsible.label",
+      ]),
+    );
+    expect(screen.getByText("First machine").closest("tr")).toHaveTextContent(
+      "Bob Assignee",
+    );
     expect(screen.getByText("codexHub.node.add")).toBeInTheDocument();
     // Conversations moved to the 对话 page.
     expect(screen.queryByText("codexHub.view.shared")).toBeNull();

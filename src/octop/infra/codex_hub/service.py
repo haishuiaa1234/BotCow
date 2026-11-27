@@ -391,6 +391,10 @@ class CodexHubService:
 
     def node_dict(self, node: CodexNodeRow, access: NodeAccess) -> dict[str, Any]:
         owner = self._services.user_repo.get(node.owner_user_id)
+        responsible_id = self._services.repos.responsible_repo.get("codex", node.node_id)
+        responsible = (
+            self._services.user_repo.get(responsible_id) if responsible_id is not None else owner
+        )
         return {
             "node_id": node.node_id,
             "team_id": node.team_id,
@@ -398,6 +402,9 @@ class CodexHubService:
             "shared": node.shared,
             "owner_user_id": node.owner_user_id,
             "owner_username": owner.username if owner else None,
+            "responsible_name": (responsible.display_name or responsible.username)
+            if responsible
+            else None,
             "hostname": node.hostname,
             "platform": node.platform,
             "codex_version": node.codex_version,
