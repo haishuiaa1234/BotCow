@@ -30,7 +30,10 @@ def test_owner_can_share_read_and_chat_and_revoke(sharing) -> None:
         subject=ShareSubject("user", str(viewer)),
         permission="read",
     )
-    assert service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level == "read"
+    assert (
+        service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level
+        == "read"
+    )
     assert not service.can_chat(session, user_id=viewer, subject=ShareSubject("user", str(viewer)))
     service.repo.upsert_share(
         session_kind="codex",
@@ -44,7 +47,10 @@ def test_owner_can_share_read_and_chat_and_revoke(sharing) -> None:
     )
     assert service.can_chat(session, user_id=viewer, subject=ShareSubject("user", str(viewer)))
     service.revoke(share.share_id, owner_user_id=owner)
-    assert service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level == "revoked"
+    assert (
+        service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level
+        == "revoked"
+    )
 
 
 def test_non_owner_cannot_revoke(sharing) -> None:
@@ -73,9 +79,15 @@ def test_request_approve_and_close(sharing) -> None:
     assert request.status == "pending"
     share, approved = service.approve(request.request_id, owner_user_id=owner, permission="read")
     assert approved.status == "approved"
-    assert service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level == "read"
+    assert (
+        service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level
+        == "read"
+    )
     assert service.close(session, owner_user_id=owner) == 1
-    assert service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level == "revoked"
+    assert (
+        service.access(session, user_id=viewer, subject=ShareSubject("user", str(viewer))).level
+        == "revoked"
+    )
     assert share.resource_id == "agent-1"
 
 

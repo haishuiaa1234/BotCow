@@ -1,4 +1,4 @@
-import { getWsUrl } from "../config";
+import { getApiUrl, getWsUrl } from "../config";
 import { getAuthToken, request } from "../request";
 
 export type CodexTeamRole = "owner" | "admin" | "member" | "viewer";
@@ -32,6 +32,7 @@ export interface CodexMemberCandidate {
 }
 
 export interface CodexNode {
+  can_resume_enrollment?: boolean;
   kind?: "codex" | "claude";
   mine?: boolean;
   responsible_name?: string | null;
@@ -57,6 +58,19 @@ export interface CodexNodeToken {
   node: CodexNode;
   token: string;
 }
+
+export interface CodexEnrollment {
+  enrollment_id: string;
+  node_id: string;
+  code: string;
+  expires_at: number;
+}
+
+export type CodexEnrollmentState =
+  | "pending"
+  | "connecting"
+  | "online"
+  | "expired";
 
 export type CodexRequirementStatus =
   | "submitted"
@@ -272,6 +286,17 @@ export const codexHubApi = {
     request<CodexNode[]>(`/codex/teams/${teamId}/nodes`),
   createNode: (teamId: string, body: { name: string; shared: boolean }) =>
     request<CodexNodeToken>(`/codex/teams/${teamId}/nodes`, json(body)),
+  createEnrollment: (teamId: string, body: { name: string; shared: boolean }) =>
+    request<CodexEnrollment>(`/codex/teams/${teamId}/enrollments`, json(body)),
+  refreshEnrollment: (nodeId: string) =>
+    request<CodexEnrollment>(`/codex/nodes/${nodeId}/enrollment`, {
+      method: "POST",
+    }),
+  enrollmentStatus: (enrollment: CodexEnrollment, signal: AbortSignal) =>
+    request<{ state: CodexEnrollmentState; node_id: string }>(
+      `/codex/nodes/${enrollment.node_id}/enrollment/${enrollment.enrollment_id}`,
+      { signal },
+    ),
   updateNode: (nodeId: string, body: { name: string; shared: boolean }) =>
     request<CodexNode>(`/codex/nodes/${nodeId}`, {
       ...json(body),
@@ -290,7 +315,12 @@ export const codexHubApi = {
     request<{
       items: Pick<
         CodexRequirement,
-        "requirement_id" | "number" | "node_id" | "thread_id" | "title" | "status"
+        | "requirement_id"
+        | "number"
+        | "node_id"
+        | "thread_id"
+        | "title"
+        | "status"
       >[];
       platform_url: string | null;
     }>("/codex/requirements/submitted"),
@@ -380,8 +410,18 @@ export const codexHubApi = {
 
 /** Base URL a member's machine uses to reach this Octop server. */
 export function codexServerUrl(): string {
-  const origin = new URL(getWsUrl("/"), window.location.href);
-  return `${origin.protocol === "wss:" ? "https:" : "http:"}//${origin.host}`;
+  const ws = new URL(getWsUrl("/"), window.location.href);
+  return `${ws.protocol === "wss:" ? "https:" : "http:"}//${ws.host}`;
+}
+
+export function supportsCodexEnrollment(): boolean {
+  const api = new URL(getApiUrl("/"), window.location.href);
+  return (
+    api.pathname === "/api/" &&
+    (api.protocol === "https:" ||
+      (api.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(api.hostname)))
+  );
 }
 
 /** Packaged CLI command, for machines that already have Octop installed. */
@@ -407,19 +447,29 @@ export function codexOneLiner(os: CodexOs, token: string): string {
   return `curl -fsSL ${server}/api/codex/connect.sh | OCTOP_CODEX_SERVER=${server} OCTOP_CODEX_TOKEN=${token} sh`;
 }
 
+export function codexEnrollmentCommand(code: string): string {
+  const server = codexServerUrl();
+  return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
+}
+
 /**
  * Double-clickable Windows launcher. It downloads connect.ps1 to a temp file
  * and runs it with -File: a `powershell -Command "irm … | iex"` command line
  * is a classic download cradle that Defender / EDR rules block.
  */
-export function codexWindowsLauncher(token: string): string {
+export function codexWindowsLauncher(
+  credential: string,
+  enrollment = false,
+): string {
   const server = codexServerUrl();
   return [
     "@echo off",
-    "title workspace Codex",
+    "setlocal",
+    "title Workspace Codex",
     `set "OCTOP_CODEX_SERVER=${server}"`,
-    `set "OCTOP_CODEX_TOKEN=${token}"`,
-    'set "OCTOP_PS1=%TEMP%\\octop-codex-connect.ps1"',
+    `set "OCTOP_CODEX_TOKEN=${enrollment ? "" : credential}"`,
+    `set "OCTOP_CODEX_ENROLLMENT=${enrollment ? credential : ""}"`,
+    'set "OCTOP_PS1=%TEMP%\\octop-codex-connect-%RANDOM%-%RANDOM%.ps1"',
     'curl.exe -fsSL -o "%OCTOP_PS1%" "%OCTOP_CODEX_SERVER%/api/codex/connect.ps1" || goto :fail',
     'powershell -NoProfile -ExecutionPolicy Bypass -File "%OCTOP_PS1%" || goto :fail',
     'del "%OCTOP_PS1%" >nul 2>&1',

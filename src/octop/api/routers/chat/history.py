@@ -60,7 +60,9 @@ def _session_access(server: Any, row: Any, user_id: int) -> Any:
 def _require_chat_thread(server: Any, row: Any, user_id: int) -> None:
     # Keep older unit/in-process callers that provide a lightweight server
     # double on the legacy path; production services always expose the repo.
-    if not isinstance(getattr(getattr(server, "services", None), "session_share_repo", None), SessionShareRepo):
+    if not isinstance(
+        getattr(getattr(server, "services", None), "session_share_repo", None), SessionShareRepo
+    ):
         return
     access = _session_access(server, row, user_id)
     # ``_require_thread`` performs the visibility check before this helper.
@@ -217,13 +219,21 @@ async def list_threads(
     require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     thread_registry = server.app_runtime.gateway.thread_registry
     effective_uid = as_user if as_user is not None else user.id
-    rows = thread_registry.list_visible_threads(agent_id=agent_id, user_id=effective_uid, limit=limit)
+    rows = thread_registry.list_visible_threads(
+        agent_id=agent_id, user_id=effective_uid, limit=limit
+    )
     # ``contributed`` is the legacy all-users flag. Merge explicit user grants
     # without exposing threads granted to another Agent/Codex subject.
     own_ids = {r.thread_id for r in rows}
     share_repo = server.services.session_share_repo
-    for grant in share_repo.list_for_subject(subject_type="user", subject_id=str(effective_uid), limit=limit):
-        if grant.session_kind != "agent" or grant.resource_id != agent_id or grant.status != "active":
+    for grant in share_repo.list_for_subject(
+        subject_type="user", subject_id=str(effective_uid), limit=limit
+    ):
+        if (
+            grant.session_kind != "agent"
+            or grant.resource_id != agent_id
+            or grant.status != "active"
+        ):
             continue
         if grant.session_id in own_ids:
             continue

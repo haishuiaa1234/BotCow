@@ -89,6 +89,29 @@ class CodexNodeRow:
 
 
 @dataclass(frozen=True)
+class CodexEnrollmentRow:
+    enrollment_id: str
+    node_id: str
+    owner_user_id: int
+    code_hash: str
+    created_at: int
+    expires_at: int
+    consumed_at: int | None
+
+    @classmethod
+    def from_row(cls, r: DbRow) -> CodexEnrollmentRow:
+        return cls(
+            enrollment_id=str(r["enrollment_id"]),
+            node_id=str(r["node_id"]),
+            owner_user_id=int(r["owner_user_id"]),
+            code_hash=str(r["code_hash"]),
+            created_at=int(r["created_at"]),
+            expires_at=int(r["expires_at"]),
+            consumed_at=int(r["consumed_at"]) if r["consumed_at"] is not None else None,
+        )
+
+
+@dataclass(frozen=True)
 class CodexRequirementRow:
     pk: int
     requirement_id: str
@@ -191,6 +214,62 @@ _MEMBER_SELECT = (
 class CodexHubRepo:
     def __init__(self, db: DatabasePool) -> None:
         self._db = db
+
+    def refresh_enrollment(self, intent: CodexEnrollmentRow) -> bool:
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE codex_enrollments SET enrollment_id = ?, code_hash = ?, created_at = ?, "
+                "expires_at = ?, consumed_at = NULL WHERE node_id = ? AND owner_user_id = ? "
+                "AND EXISTS (SELECT 1 FROM codex_nodes n WHERE n.node_id = ? "
+                "AND n.last_seen_at IS NULL)",
+                (
+                    intent.enrollment_id,
+                    intent.code_hash,
+                    intent.created_at,
+                    intent.expires_at,
+                    intent.node_id,
+                    intent.owner_user_id,
+                    intent.node_id,
+                ),
+            )
+            return bool(cur.rowcount == 1)
+
+    def get_enrollment(self, enrollment_id: str) -> CodexEnrollmentRow | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                "SELECT * FROM codex_enrollments WHERE enrollment_id = ?", (enrollment_id,)
+            ).fetchone()
+        return CodexEnrollmentRow.from_row(row) if row else None
+
+    def has_enrollment(self, node_id: str) -> bool:
+        with self._db.read() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM codex_enrollments WHERE node_id = ?", (node_id,)
+                ).fetchone()
+                is not None
+            )
+
+    def redeem_enrollment(self, code_hash: str, token_hash: str, *, now: int) -> str | None:
+        with self._db.transaction() as conn:
+            row = conn.execute(
+                "UPDATE codex_enrollments SET consumed_at = ? WHERE code_hash = ? "
+                "AND consumed_at IS NULL AND expires_at > ? AND EXISTS ("
+                "SELECT 1 FROM codex_nodes n JOIN codex_team_members m "
+                "ON m.team_id = n.team_id AND m.user_id = n.owner_user_id "
+                "JOIN users u ON u.id = m.user_id "
+                "WHERE n.node_id = codex_enrollments.node_id AND n.last_seen_at IS NULL "
+                "AND m.role <> 'viewer' AND u.disabled = 0) RETURNING node_id",
+                (now, code_hash, now),
+            ).fetchone()
+            if row is None:
+                return None
+            node_id = str(row["node_id"])
+            conn.execute(
+                "UPDATE codex_nodes SET token_hash = ?, updated_at = ? WHERE node_id = ?",
+                (token_hash, now, node_id),
+            )
+            return node_id
 
     # ── teams ────────────────────────────────────────────────────────────
 
@@ -295,6 +374,7 @@ class CodexHubRepo:
         name: str,
         token_hash: str,
         shared: bool,
+        enrollment: CodexEnrollmentRow | None = None,
     ) -> CodexNodeRow:
         ts = now_ts()
         with self._db.transaction() as conn:
@@ -303,6 +383,19 @@ class CodexHubRepo:
                 "shared, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (node_id, team_id, owner_user_id, name, token_hash, 1 if shared else 0, ts, ts),
             )
+            if enrollment is not None:
+                conn.execute(
+                    "INSERT INTO codex_enrollments(enrollment_id, node_id, owner_user_id, "
+                    "code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        enrollment.enrollment_id,
+                        node_id,
+                        owner_user_id,
+                        enrollment.code_hash,
+                        enrollment.created_at,
+                        enrollment.expires_at,
+                    ),
+                )
         row = self.get_node(node_id)
         assert row is not None  # noqa: S101
         return row
@@ -351,6 +444,7 @@ class CodexHubRepo:
 
     def set_node_token(self, node_id: str, token_hash: str) -> None:
         with self._db.transaction() as conn:
+            conn.execute("DELETE FROM codex_enrollments WHERE node_id = ?", (node_id,))
             conn.execute(
                 "UPDATE codex_nodes SET token_hash = ?, updated_at = ? WHERE node_id = ?",
                 (token_hash, now_ts(), node_id),

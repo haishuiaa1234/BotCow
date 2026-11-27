@@ -29,7 +29,11 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
   >();
   return {
     ...actual,
-    codexHubApi: { ...actual.codexHubApi, listSubmittedRequirements: vi.fn() },
+    codexHubApi: {
+      ...actual.codexHubApi,
+      listSubmittedRequirements: vi.fn(),
+      getRequirement: vi.fn().mockResolvedValue(null),
+    },
   };
 });
 

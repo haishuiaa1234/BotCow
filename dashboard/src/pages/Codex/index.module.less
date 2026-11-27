@@ -1198,6 +1198,25 @@
 
 .machineMeta {
   font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.machineMetaOwner,
+.machineMetaBot {
+  min-width: 0;
+}
+
+.machineMetaOwner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machineMetaBot {
+  flex: none;
 }
 
 .machineName {

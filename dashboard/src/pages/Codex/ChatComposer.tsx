@@ -118,11 +118,26 @@ interface PendingFile extends UploadFile {
 export type CollaborationRecipient = {
   imId: string;
   name: string;
+  responsibleName?: string | null;
+  mine?: boolean;
 } & (
   | { kind: "person"; id: number }
   | { kind: "agent" | "team"; id: string }
-  | { kind: "machine"; id: string; responsibleName?: string | null }
+  | { kind: "machine"; id: string; online?: boolean }
 );
+
+/** Keep human collaboration rooms separate from inline Bot answer cards. */
+export function splitCollaborationRecipients(
+  recipients: CollaborationRecipient[],
+): {
+  people: CollaborationRecipient[];
+  bots: CollaborationRecipient[];
+} {
+  return {
+    people: recipients.filter((recipient) => recipient.kind === "person"),
+    bots: recipients.filter((recipient) => recipient.kind !== "person"),
+  };
+}
 
 const recipientLabels: Record<CollaborationRecipient["kind"], string> = {
   person: "messages.pickColleagues",
@@ -318,7 +333,7 @@ export default function ChatComposer({
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery =
     mention && searchFiles && !markdownRef && !addressed ? mention.query : null;
-  const { contacts, bots } = useParticipantOptions(
+  const { contacts, bots: botCandidates } = useParticipantOptions(
     !!onCollaborate && !!mention,
     true,
   );
@@ -331,13 +346,15 @@ export default function ChatComposer({
             imId: c.im_user_id,
             name: c.display_name || c.username,
           })),
-          ...bots.agents.map((a) => ({
+          ...botCandidates.agents.map((a) => ({
             kind: a.kind === "team" ? ("team" as const) : ("agent" as const),
             id: a.agent_id,
             imId: a.im_user_id,
             name: a.name,
+            responsibleName: a.responsible_name,
+            mine: a.mine,
           })),
-          ...bots.codex
+          ...botCandidates.codex
             .filter((n) => n.online)
             .map((n) => ({
               kind: "machine" as const,
@@ -345,6 +362,7 @@ export default function ChatComposer({
               imId: n.im_user_id,
               name: n.name,
               responsibleName: n.responsible_name,
+              online: n.online,
             })),
         ].filter((r) => {
           if (

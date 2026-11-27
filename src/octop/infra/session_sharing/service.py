@@ -284,7 +284,9 @@ class SessionSharingService:
             owner_user_id=owner_user_id,
         )
 
-    def list_shares(self, session: SessionRef, *, include_inactive: bool = True) -> list[SessionShareRow]:
+    def list_shares(
+        self, session: SessionRef, *, include_inactive: bool = True
+    ) -> list[SessionShareRow]:
         return self.repo.list_for_session(
             session_kind=session.kind,
             resource_id=session.resource_id,
@@ -292,8 +294,12 @@ class SessionSharingService:
             include_inactive=include_inactive,
         )
 
-    def list_requests_for_owner(self, owner_user_id: int, *, limit: int = 100) -> list[SessionShareRequestRow]:
+    def list_requests_for_owner(
+        self, owner_user_id: int, *, limit: int = 100
+    ) -> list[SessionShareRequestRow]:
         return self.repo.list_requests(owner_user_id=owner_user_id, limit=limit)
 
-    def list_requests_for_user(self, requester_user_id: int, *, limit: int = 100) -> list[SessionShareRequestRow]:
+    def list_requests_for_user(
+        self, requester_user_id: int, *, limit: int = 100
+    ) -> list[SessionShareRequestRow]:
         return self.repo.list_requests(requester_user_id=requester_user_id, limit=limit)

@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from octop.infra.codex_hub.policy import (
     ASSIGNABLE_ROLES,
@@ -19,6 +20,7 @@ from octop.infra.codex_hub.policy import (
 )
 from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.db.repos.codex_hub import (
+    CodexEnrollmentRow,
     CodexHubRepo,
     CodexNodeRow,
     CodexShareRow,
@@ -40,6 +42,14 @@ def hash_node_token(token: str) -> str:
 
 def new_node_token() -> str:
     return NODE_TOKEN_PREFIX + secrets.token_urlsafe(32)
+
+
+ENROLLMENT_PREFIX = "cxe_"
+ENROLLMENT_TTL_SECONDS = 10 * 60
+
+
+def new_enrollment_code() -> str:
+    return ENROLLMENT_PREFIX + secrets.token_urlsafe(32)
 
 
 @dataclass(frozen=True)
@@ -233,7 +243,14 @@ class CodexHubService:
             )
             if access is NodeAccess.NONE and not is_manager(role):
                 continue
-            out.append(self.node_dict(node, access))
+            data = self.node_dict(node, access)
+            data["can_resume_enrollment"] = (
+                role != ROLE_VIEWER
+                and node.owner_user_id == user.id
+                and node.last_seen_at is None
+                and self._repo.has_enrollment(node.node_id)
+            )
+            out.append(data)
         return out
 
     def create_node(
@@ -267,6 +284,67 @@ class CodexHubService:
         self._repo.set_node_token(node_id, hash_node_token(token))
         self._audit(user, "node.rotate_token", node_id)
         return token
+
+    @staticmethod
+    def _new_enrollment(user: User, node_id: str) -> tuple[CodexEnrollmentRow, str]:
+        now = int(time.time())
+        code = new_enrollment_code()
+        return CodexEnrollmentRow(
+            enrollment_id=new_short_id(),
+            node_id=node_id,
+            owner_user_id=user.id,
+            code_hash=hash_node_token(code),
+            created_at=now,
+            expires_at=now + ENROLLMENT_TTL_SECONDS,
+            consumed_at=None,
+        ), code
+
+    def create_enrollment(
+        self, user: User, team_id: str, *, name: str, shared: bool
+    ) -> tuple[CodexEnrollmentRow, str]:
+        _team, role = self._require_team(user, team_id)
+        _require(role != ROLE_VIEWER)
+        intent, code = self._new_enrollment(user, new_short_id())
+        node = self._repo.create_node(
+            node_id=intent.node_id,
+            team_id=team_id,
+            owner_user_id=user.id,
+            name=_clean_name(name),
+            token_hash=hash_node_token(new_node_token()),
+            shared=shared,
+            enrollment=intent,
+        )
+        self._audit(user, "node.create", node.node_id, team_id=team_id, name=node.name)
+        return intent, code
+
+    def refresh_enrollment(self, user: User, node_id: str) -> tuple[CodexEnrollmentRow, str]:
+        ctx = self.node_context(user, node_id, manage=True)
+        _require(ctx.is_node_owner and ctx.member_role != ROLE_VIEWER)
+        intent, code = self._new_enrollment(user, node_id)
+        if not self._repo.refresh_enrollment(intent):
+            raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "pending enrollment not found")
+        self._audit(user, "node.enrollment.create", node_id)
+        return intent, code
+
+    def redeem_enrollment(self, code: str) -> tuple[str, str] | None:
+        if not code.startswith(ENROLLMENT_PREFIX):
+            return None
+        token = new_node_token()
+        node_id = self._repo.redeem_enrollment(
+            hash_node_token(code), hash_node_token(token), now=int(time.time())
+        )
+        return (node_id, token) if node_id is not None else None
+
+    def enrollment_state(
+        self, user: User, node_id: str, enrollment_id: str
+    ) -> Literal["pending", "connecting", "expired"]:
+        ctx = self.node_context(user, node_id)
+        row = self._repo.get_enrollment(enrollment_id)
+        if row is None or row.node_id != ctx.node.node_id or row.owner_user_id != user.id:
+            raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "enrollment not found")
+        if row.expires_at <= int(time.time()):
+            return "expired"
+        return "connecting" if row.consumed_at is not None else "pending"
 
     def delete_node(self, user: User, node_id: str) -> None:
         self.node_context(user, node_id, manage=True)

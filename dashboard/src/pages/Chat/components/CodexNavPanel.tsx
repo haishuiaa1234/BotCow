@@ -21,6 +21,11 @@ function matches(text: string | null, query: string): boolean {
   return !!text && text.toLowerCase().includes(query.trim().toLowerCase());
 }
 
+function truncateResponsibleName(name: string): string {
+  const characters = Array.from(name);
+  return characters.length > 4 ? `${characters.slice(0, 4).join("")}...` : name;
+}
+
 /**
  * The Bot tab of the 对话 page. Codex and Claude are listed together; picking
  * a Codex machine shows its projects, sessions, chat and task progress.
@@ -110,9 +115,10 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 `${t(
                   node.kind === "claude" ? "chat.botClaude" : "chat.botCodex",
                 )} · ${t("chat.botOwner", {
-                  name: node.responsible_name || "-",
+                  name: truncateResponsibleName(node.responsible_name || "-"),
                 })}`
               }
+              botMetaTooltip={(node) => node.responsible_name ?? undefined}
               onSelect={(next) => {
                 setExpandedNodeId(expandedNodeId === next ? null : next);
                 if (nodeId === next) return;

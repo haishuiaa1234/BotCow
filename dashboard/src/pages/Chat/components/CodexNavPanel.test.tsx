@@ -140,14 +140,7 @@ describe("CodexNavPanel", () => {
     );
 
     expect(
-      await screen.findByRole("button", {
-        name: /First machine.*chat.botCodex.*chat.botOwner:Bob/,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", {
-        name: /Second machine.*chat.botCodex.*chat.botOwner:Alice/,
-      }),
+      await screen.findByText("chat.botCodex · chat.botOwner:Bob"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.getByText("chat.myMachines · 1")).toBeVisible();

@@ -56,12 +56,14 @@ export default function MachineSwitcher({
   canConnect,
   connecting,
   onConnect,
+  botMetaTooltip,
 }: {
   nodes: CodexNode[];
   nodeId: string | null;
   expandedNodeId?: string | null;
   details?: ReactNode;
   botMeta?: (node: CodexNode) => string;
+  botMetaTooltip?: (node: CodexNode) => string | undefined;
   heading?: string;
   emphasized?: boolean;
   onSelect: (nodeId: string) => void;
@@ -155,7 +157,7 @@ export default function MachineSwitcher({
                 </span>
                 <Text
                   type="secondary"
-                  ellipsis={{ tooltip: botMeta?.(n) }}
+                  ellipsis={{ tooltip: botMetaTooltip?.(n) ?? botMeta?.(n) }}
                   className={styles.machineMeta}
                 >
                   {botMeta
