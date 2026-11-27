@@ -33,6 +33,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
       ...actual.codexHubApi,
       listSubmittedRequirements: vi.fn(),
       getRequirement: vi.fn().mockResolvedValue(null),
+      listBots: vi.fn().mockResolvedValue([]),
     },
   };
 });

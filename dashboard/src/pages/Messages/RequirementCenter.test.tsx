@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { codexHubApi, type CodexRequirement } from "../../api/modules/codexHub";
@@ -25,6 +25,8 @@ vi.mock("../../api/modules/codexHub", async () => {
     codexHubApi: {
       listSubmittedRequirements: vi.fn(),
       getRequirement: vi.fn(),
+      listBots: vi.fn(),
+      withdrawRequirement: vi.fn(),
     },
   };
 });
@@ -63,6 +65,23 @@ const detail: CodexRequirement = {
   ],
 };
 
+const machine = {
+  node_id: "node-1",
+  team_id: "team-1",
+  name: "Machine",
+  shared: false,
+  owner_user_id: 1,
+  owner_username: "alice",
+  hostname: null,
+  platform: null,
+  codex_version: null,
+  last_seen_at: null,
+  access: "operate" as const,
+  created_at: 0,
+  online: true,
+  viewers: [],
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(codexHubApi.listSubmittedRequirements).mockResolvedValue({
@@ -70,6 +89,8 @@ beforeEach(() => {
     platform_url: null,
   });
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
+  vi.mocked(codexHubApi.listBots).mockResolvedValue([machine]);
+  vi.mocked(codexHubApi.withdrawRequirement).mockResolvedValue({ ok: true });
 });
 
 function renderCenter() {
@@ -102,7 +123,7 @@ it("shows score qualification, acceptance data, and opens edit", async () => {
   expect(await screen.findByText("score 92")).toBeVisible();
   expect(screen.getByText("qualified")).toBeVisible();
   expect(screen.getByRole("button", { name: /92 · qualified/ })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "editButton" }));
+  fireEvent.click(await screen.findByRole("button", { name: "editButton" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("edit requirement");
 
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
@@ -122,4 +143,59 @@ it("shows explicit empty states when a requirement has no score or attachments",
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
   expect(screen.getByText("noReportSource")).toBeVisible();
   expect(screen.getByText("noAttachments")).toBeVisible();
+});
+
+it("emphasizes rejection alongside progress and keeps failure in the score summary", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    status: "rejected",
+    events: [{ at: 1, kind: "scoreRejected", by: null, score: 48 }],
+  });
+  renderCenter();
+
+  const progress = await screen.findByRole("button", {
+    name: /progress.*rejected/,
+  });
+  expect(progress).toHaveClass("ant-btn-dangerous");
+  expect(
+    screen.getByRole("button", { name: /scoreButton.*48.*notQualified/ }),
+  ).toHaveClass("ant-btn-dangerous");
+});
+
+it("opens the existing editor from the card before any panel is expanded", async () => {
+  renderCenter();
+
+  fireEvent.click(await screen.findByRole("button", { name: "update" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("edit requirement");
+});
+
+it("withdraws only after confirmation and removes the ticket from the list", async () => {
+  renderCenter();
+
+  fireEvent.click(await screen.findByRole("button", { name: "withdraw" }));
+  await waitFor(() => expect(screen.getByText("withdrawHint")).toBeVisible());
+  expect(codexHubApi.withdrawRequirement).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole("button", { name: "withdraw" })[1]);
+  await waitFor(() =>
+    expect(codexHubApi.withdrawRequirement).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+    ),
+  );
+  expect(await screen.findByText("noSubmissions")).toBeVisible();
+});
+
+it("leaves read-only requirements visible without update or withdrawal actions", async () => {
+  vi.mocked(codexHubApi.listBots).mockResolvedValue([
+    { ...machine, access: "view" },
+  ]);
+  renderCenter();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: /92 · qualified/ }),
+  );
+  expect(await screen.findByText("score 92")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /^(withdraw|update|editButton)$/ }),
+  ).not.toBeInTheDocument();
 });

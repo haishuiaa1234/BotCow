@@ -434,26 +434,32 @@
 }
 
 .requirementCard {
-  padding: 12px 4px;
-  border-block-end: 1px solid var(--ant-color-border-secondary, #ddd);
+  margin: 6px 0 10px;
+  padding: 10px;
+  border: 1px solid var(--fn-border-secondary);
+  border-inline-start: 3px solid var(--fn-border-secondary);
+  border-radius: 8px;
+  background: var(--fn-bg-primary);
+}
+
+.requirementCard[data-attention="true"] {
+  border-inline-start-color: var(--fn-color-danger);
 }
 
 .requirementHead,
 .requirementMeta,
-.requirementActions {
+.requirementActions,
+.requirementCommands {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.requirementHead {
-  justify-content: space-between;
-}
-
 .requirementTitleBlock {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
   color: inherit;
   text-decoration: none;
@@ -496,6 +502,29 @@
 .requirementActions {
   flex-wrap: wrap;
   margin-top: 10px;
+  gap: 6px;
+
+  :global(.ant-btn) {
+    max-width: 100%;
+    height: auto;
+    min-height: 28px;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  :global(.ant-btn-dangerous) {
+    font-weight: 600;
+  }
+}
+
+.requirementCommands {
+  flex-wrap: wrap;
+  justify-content: end;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fn-border-secondary);
 }
 
 .requirementDetail {
@@ -504,10 +533,8 @@
   align-items: stretch;
   gap: 12px;
   margin-top: 10px;
-  padding: 12px;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: var(--fn-radius-md);
-  background: var(--fn-bg-secondary);
+  padding: 10px 0 0;
+  border-top: 1px solid var(--fn-border-secondary);
 }
 
 .requirementText {
@@ -520,22 +547,6 @@
   margin: 4px 0 0;
   padding-inline-start: 18px;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 767px) {
-  .requirementHead,
-  .requirementTitleBlock {
-    align-items: flex-start;
-  }
-
-  .requirementHead {
-    gap: 6px;
-  }
-
-  .requirementTitleBlock {
-    flex-direction: column;
-    gap: 2px;
-  }
 }
 
 @media (max-width: 767px) {

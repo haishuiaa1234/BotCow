@@ -4,6 +4,7 @@ import {
   Button,
   Empty,
   Pagination,
+  Popconfirm,
   Progress,
   Segmented,
   Spin,
@@ -12,7 +13,14 @@ import {
   Timeline,
 } from "antd";
 import { useRequest } from "ahooks";
-import { ClipboardCheck, Gauge, Pencil, Star } from "lucide-react";
+import {
+  ClipboardCheck,
+  Gauge,
+  Pencil,
+  Star,
+  TriangleAlert,
+  Undo2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -21,6 +29,8 @@ import {
   type CodexRequirementStatus,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { message } from "../../utils/antdMessage";
+import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
 import RequirementSubmitModal from "../Codex/RequirementSubmitModal";
@@ -53,17 +63,22 @@ function RequirementCard({
   item,
   timeZone,
   selected,
+  canOperate,
   onOpen,
+  onWithdrawn,
 }: {
   item: RequirementSummary;
   timeZone: string;
   selected: boolean;
+  canOperate: boolean;
   onOpen?: (nodeId: string, threadId: string) => void;
+  onWithdrawn: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const detailId = useId();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
   const {
     data: req,
     loading,
@@ -88,6 +103,8 @@ function RequirementCard({
   const score = events.find(
     (event) => event.kind === "scorePassed" || event.kind === "scoreRejected",
   );
+  const rejected = status === "rejected";
+  const failedScore = score?.kind === "scoreRejected";
   const qualification = score
     ? t(
         score.kind === "scorePassed"
@@ -102,32 +119,55 @@ function RequirementCard({
   const actions = [
     {
       key: "progress",
-      icon: Gauge,
+      icon: rejected ? TriangleAlert : Gauge,
       label: t("codexHub.requirement.progress"),
-      summary: req ? `${req.progress}%` : null,
+      summary: [req ? `${req.progress}%` : null, statusLabel(status)]
+        .filter(Boolean)
+        .join(" · "),
+      danger: rejected,
     },
     {
       key: "score",
-      icon: Star,
+      icon: failedScore ? TriangleAlert : Star,
       label: t("codexHub.requirement.scoreButton"),
       summary: score
         ? [score.score, qualification]
             .filter((value) => value != null)
             .join(" · ")
         : null,
+      danger: failedScore,
     },
     {
       key: "acceptance",
       icon: ClipboardCheck,
       label: t("codexHub.requirement.acceptanceButton"),
       summary: null,
+      danger: false,
     },
   ] as const;
-  const steps: CodexRequirementStatus[] =
-    status === "rejected" ? ["submitted", "rejected"] : FLOW;
+  const steps: CodexRequirementStatus[] = rejected
+    ? ["submitted", "rejected"]
+    : FLOW;
+
+  const withdraw = async () => {
+    if (!canOperate || withdrawing) return;
+    setWithdrawing(true);
+    try {
+      await codexHubApi.withdrawRequirement(item.node_id, item.thread_id);
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+      setWithdrawing(false);
+      return;
+    }
+    onWithdrawn(item.requirement_id);
+    message.success(t("codexHub.requirement.withdrawn"));
+  };
 
   return (
-    <article className={styles.requirementCard}>
+    <article
+      className={styles.requirementCard}
+      data-attention={rejected || failedScore || undefined}
+    >
       <div className={styles.requirementHead}>
         <Link
           to={codexChatPath(item.node_id, item.thread_id)}
@@ -143,7 +183,6 @@ function RequirementCard({
           <span className={styles.requirementTitle}>{title}</span>
           <span className={styles.taskMeta}>{item.number}</span>
         </Link>
-        <Tag>{statusLabel(status)}</Tag>
       </div>
       <dl className={styles.requirementMeta}>
         <div>
@@ -160,11 +199,12 @@ function RequirementCard({
         </div>
       </dl>
       <div className={styles.requirementActions}>
-        {actions.map(({ key, icon: Icon, label, summary }) => (
+        {actions.map(({ key, icon: Icon, label, summary, danger }) => (
           <Button
             key={key}
             size="small"
             type={panel === key ? "primary" : "default"}
+            danger={danger}
             icon={<Icon size={14} />}
             aria-expanded={panel === key}
             aria-controls={panel === key ? detailId : undefined}
@@ -199,7 +239,7 @@ function RequirementCard({
             <>
               <Progress
                 percent={req.progress}
-                status={status === "rejected" ? "exception" : undefined}
+                status={rejected ? "exception" : undefined}
               />
               <Steps
                 size="small"
@@ -207,7 +247,7 @@ function RequirementCard({
                 current={
                   status === "done" ? steps.length : steps.indexOf(status)
                 }
-                status={status === "rejected" ? "error" : "process"}
+                status={rejected ? "error" : "process"}
                 items={steps.map((value) => ({ title: statusLabel(value) }))}
               />
               {events.length > 0 && (
@@ -245,13 +285,16 @@ function RequirementCard({
               <p className={styles.requirementText}>
                 {t("codexHub.requirement.noScoreAdvice")}
               </p>
-              <Button
-                size="small"
-                icon={<Pencil size={14} />}
-                onClick={() => setEditing(req)}
-              >
-                {t("codexHub.requirement.editButton")}
-              </Button>
+              {canOperate && (
+                <Button
+                  size="small"
+                  disabled={withdrawing}
+                  icon={<Pencil size={14} />}
+                  onClick={() => setEditing(req)}
+                >
+                  {t("codexHub.requirement.editButton")}
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -291,7 +334,38 @@ function RequirementCard({
           )}
         </div>
       )}
-      {editing && (
+      {canOperate && (
+        <div className={styles.requirementCommands}>
+          <Button
+            size="small"
+            icon={<Pencil size={14} />}
+            disabled={!req || withdrawing}
+            onClick={() => setEditing(req ?? null)}
+          >
+            {t("codexHub.requirement.update")}
+          </Button>
+          <Popconfirm
+            title={t("codexHub.requirement.withdrawConfirm", {
+              number: item.number,
+            })}
+            description={t("codexHub.requirement.withdrawHint")}
+            okText={t("codexHub.requirement.withdraw")}
+            okButtonProps={{ danger: true, loading: withdrawing }}
+            onConfirm={withdraw}
+          >
+            <Button
+              size="small"
+              danger
+              type="text"
+              icon={<Undo2 size={14} />}
+              loading={withdrawing}
+            >
+              {t("codexHub.requirement.withdraw")}
+            </Button>
+          </Popconfirm>
+        </div>
+      )}
+      {canOperate && editing && (
         <RequirementSubmitModal
           open
           requirement={editing}
@@ -323,11 +397,19 @@ export default function RequirementCenter({
   const timeZone = useServerTimezone();
   const [scope, setScope] = useState<Scope>("mySubmitted");
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useRequest(
+  const { data, loading, error, mutate } = useRequest(
     codexHubApi.listSubmittedRequirements,
   );
   const items = data?.items ?? [];
-  const offset = (page - 1) * PAGE_SIZE;
+  const { data: machines } = useRequest(codexHubApi.listBots, {
+    ready: scope === "mySubmitted" && items.length > 0,
+    refreshOnWindowFocus: true,
+  });
+  const currentPage = Math.min(
+    page,
+    Math.max(1, Math.ceil(items.length / PAGE_SIZE)),
+  );
+  const offset = (currentPage - 1) * PAGE_SIZE;
 
   return (
     <>
@@ -380,14 +462,38 @@ export default function RequirementCenter({
                 item={item}
                 timeZone={timeZone}
                 selected={selectedThreadId === item.thread_id}
+                canOperate={
+                  machines?.some(
+                    (node) =>
+                      node.node_id === item.node_id &&
+                      node.access === "operate",
+                  ) ?? false
+                }
                 onOpen={onOpen}
+                onWithdrawn={(id) => {
+                  mutate(
+                    (current) =>
+                      current && {
+                        ...current,
+                        items: current.items.filter(
+                          (entry) => entry.requirement_id !== id,
+                        ),
+                      },
+                  );
+                  setPage(
+                    Math.min(
+                      currentPage,
+                      Math.max(1, Math.ceil((items.length - 1) / PAGE_SIZE)),
+                    ),
+                  );
+                }}
               />
             ))}
             {items.length > PAGE_SIZE && (
               <Pagination
                 simple
                 size="small"
-                current={page}
+                current={currentPage}
                 pageSize={PAGE_SIZE}
                 total={items.length}
                 onChange={setPage}
