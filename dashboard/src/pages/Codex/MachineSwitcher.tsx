@@ -6,7 +6,17 @@ import {
   Typography,
   type MenuProps,
 } from "antd";
-import { Eye, Lock, Monitor, MoreHorizontal, Users, Zap } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  Lock,
+  Monitor,
+  MoreHorizontal,
+  Users,
+  Zap,
+} from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CodexNode } from "../../api/modules/codexHub";
 import styles from "./index.module.less";
@@ -36,6 +46,8 @@ export function ShareBadge({ shared }: { shared: boolean }) {
 export default function MachineSwitcher({
   nodes,
   nodeId,
+  expandedNodeId,
+  details,
   botMeta,
   heading,
   onSelect,
@@ -46,6 +58,8 @@ export default function MachineSwitcher({
 }: {
   nodes: CodexNode[];
   nodeId: string | null;
+  expandedNodeId?: string | null;
+  details?: ReactNode;
   botMeta?: (node: CodexNode) => string;
   heading?: string;
   onSelect: (nodeId: string) => void;
@@ -85,12 +99,15 @@ export default function MachineSwitcher({
         {nodes.map((n) => {
           const menu = menuFor(n);
           const usable = n.access !== "none";
-          return (
+          const expanded = expandedNodeId === n.node_id;
+          const machine = (
             <div
-              key={n.node_id}
               role="button"
               tabIndex={0}
               aria-disabled={!usable}
+              aria-expanded={
+                usable && expandedNodeId !== undefined ? expanded : undefined
+              }
               className={[
                 styles.machineItem,
                 n.node_id === nodeId ? styles.machineActive : "",
@@ -98,11 +115,23 @@ export default function MachineSwitcher({
               ].join(" ")}
               onClick={() => usable && onSelect(n.node_id)}
               onKeyDown={(e) => {
-                if (usable && (e.key === "Enter" || e.key === " ")) {
+                if (
+                  usable &&
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
                   onSelect(n.node_id);
                 }
               }}
             >
+              {usable &&
+                expandedNodeId !== undefined &&
+                (expanded ? (
+                  <ChevronDown size={12} />
+                ) : (
+                  <ChevronRight size={12} />
+                ))}
               <span className={styles.machineIcon}>
                 <Monitor size={16} />
                 <span
@@ -150,6 +179,12 @@ export default function MachineSwitcher({
                 </Dropdown>
               )}
             </div>
+          );
+          return (
+            <Fragment key={n.node_id}>
+              {machine}
+              {usable && expanded && details}
+            </Fragment>
           );
         })}
       </div>

@@ -67,6 +67,14 @@ describe("CodexNavPanel", () => {
     expect(
       screen.getByRole("button", { name: /Hidden machine/ }),
     ).toHaveAttribute("aria-disabled", "true");
+    const first = screen.getByRole("button", { name: /First machine/ });
+    const second = screen.getByRole("button", { name: /Second machine/ });
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    expect(codexChat.get().sidebarTarget).toBeNull();
+    fireEvent.click(second);
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(second.nextElementSibling).toBe(codexChat.get().sidebarTarget);
+
     discussionDock.open({
       discussion: {
         discussion_id: "discussion",
@@ -87,7 +95,19 @@ describe("CodexNavPanel", () => {
         title: "Existing discussion",
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: /First machine/ }));
+    const selection = codexChat.get().selection;
+    fireEvent.click(second);
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    expect(codexChat.get().sidebarTarget).toBeNull();
+    expect(codexChat.get().selection).toBe(selection);
+    expect(discussionDock.get()).not.toBeNull();
+
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(first);
+    expect(first).toHaveAttribute("aria-expanded", "true");
+    expect(first.nextElementSibling).toBe(codexChat.get().sidebarTarget);
+    expect(second).toHaveAttribute("aria-expanded", "false");
     expect(discussionDock.get()).toBeNull();
     expect(codexChat.get().selection).toEqual({ kind: "node", nodeId: "n1" });
     expect(screen.queryByText("codexHub.view.shared")).toBeNull();
@@ -107,6 +127,9 @@ describe("CodexNavPanel", () => {
         thread: { id: "t1", name: null, cwd: null, existing: true },
       }),
     );
+    expect(
+      await screen.findByRole("button", { name: /First machine/ }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("lists Codex machines with their owners without a bot switcher", async () => {

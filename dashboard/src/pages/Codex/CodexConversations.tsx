@@ -6,9 +6,13 @@ import styles from "./index.module.less";
 
 const NodeWorkspace = lazy(() => import("./NodeWorkspace"));
 
-export default function CodexConversations() {
+export default function CodexConversations({
+  onSidebarChatSelect,
+}: {
+  onSidebarChatSelect: () => void;
+}) {
   const { t } = useTranslation();
-  const { selection, nodes } = useCodexChat();
+  const { selection, nodes, sidebarTarget } = useCodexChat();
   if (!selection) return null;
   const node = nodes.find((n) => n.node_id === selection.nodeId);
   return (
@@ -18,6 +22,8 @@ export default function CodexConversations() {
           <NodeWorkspace
             key={node.node_id}
             node={node}
+            sidebarTarget={sidebarTarget}
+            onSidebarChatSelect={onSidebarChatSelect}
             useCatalogAccess
             initialThread={selection.thread ?? null}
             shareRequestId={selection.shareRequestId}

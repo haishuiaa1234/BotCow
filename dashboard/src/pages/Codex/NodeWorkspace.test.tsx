@@ -1265,6 +1265,37 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toBeNull();
   });
 
+  it("shows projects and sessions in the machine sidebar without remounting the chat", async () => {
+    const { getByTestId } = render(<div data-testid="machine-sidebar" />);
+    const rail = getByTestId("machine-sidebar");
+    const onSidebarChatSelect = vi.fn();
+    const workspace = (sidebarTarget: HTMLElement | null) => (
+      <NodeWorkspace
+        node={node}
+        sidebarTarget={sidebarTarget}
+        onSidebarChatSelect={onSidebarChatSelect}
+      />
+    );
+    const view = render(workspace(null));
+    expect(screen.queryByText("codexHub.project.recent")).toBeNull();
+
+    view.rerender(workspace(rail));
+    fireEvent.click(await within(rail).findByText("Web app"));
+    expect(onSidebarChatSelect).not.toHaveBeenCalled();
+    fireEvent.click(await within(rail).findByText("Fix the login bug"));
+    expect(onSidebarChatSelect).toHaveBeenCalledTimes(1);
+    expect(await within(view.container).findByText("please fix")).toBeVisible();
+
+    view.rerender(workspace(null));
+    expect(rail).toBeEmptyDOMElement();
+    expect(screen.getByText("please fix")).toBeVisible();
+
+    view.rerender(workspace(rail));
+    expect(within(rail).getByText("Fix the login bug")).toBeVisible();
+    fireEvent.click(within(rail).getByText("codexHub.project.recent"));
+    expect(await within(rail).findByText("Tune the importer")).toBeVisible();
+  });
+
   it("lists created projects and recent sessions like the Codex app", async () => {
     render(<NodeWorkspace node={node} sidebarTop={<div>machines-rail</div>} />);
     expect(screen.getByText("machines-rail")).toBeTruthy();

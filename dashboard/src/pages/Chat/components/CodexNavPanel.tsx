@@ -32,6 +32,7 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { teams, nodes, loading } = useAllCodexNodes(true, true);
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
+  const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
   const [permissionsNode, setPermissionsNode] = useState<CodexNode>();
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
@@ -47,6 +48,7 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   useEffect(() => {
     if (!linkedNode) return;
     autoPicked.current = true;
+    setExpandedNodeId(linkedNode);
     codexChat.select({
       kind: "node",
       nodeId: linkedNode,
@@ -98,6 +100,13 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
               )}
               nodes={group}
               nodeId={nodeId}
+              expandedNodeId={expandedNodeId}
+              details={
+                <div
+                  className={codexStyles.machineProjects}
+                  ref={codexChat.setSidebarTarget}
+                />
+              }
               botMeta={(node) =>
                 `${t(
                   node.kind === "claude" ? "chat.botClaude" : "chat.botCodex",
@@ -106,6 +115,8 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 })}`
               }
               onSelect={(next) => {
+                setExpandedNodeId(expandedNodeId === next ? null : next);
+                if (nodeId === next) return;
                 if (discussionDock.get()?.target.kind === "codex")
                   discussionDock.close();
                 codexChat.select({ kind: "node", nodeId: next });

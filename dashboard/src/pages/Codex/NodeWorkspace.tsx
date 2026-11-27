@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   Alert,
   Badge,
@@ -327,9 +328,23 @@ export interface InitialThread {
   existing?: boolean;
 }
 
+function WorkspaceSidebar({
+  target,
+  children,
+}: {
+  target?: HTMLElement | null;
+  children: ReactNode;
+}) {
+  if (target === undefined)
+    return <aside className={styles.sidebar}>{children}</aside>;
+  return target ? createPortal(children, target) : null;
+}
+
 export default function NodeWorkspace({
   node,
   sidebarTop,
+  sidebarTarget,
+  onSidebarChatSelect,
   initialThread,
   shareRequestId,
   useCatalogAccess = false,
@@ -338,6 +353,9 @@ export default function NodeWorkspace({
 }: {
   node: CodexNode;
   sidebarTop?: ReactNode;
+  /** Omit for the standalone rail, or pass null while the machine is collapsed. */
+  sidebarTarget?: HTMLElement | null;
+  onSidebarChatSelect?: () => void;
   initialThread?: InitialThread | null;
   shareRequestId?: string | null;
   useCatalogAccess?: boolean;
@@ -2322,6 +2340,7 @@ export default function NodeWorkspace({
       );
       setTab("chat");
       void openThread(thread.id);
+      onSidebarChatSelect?.();
     };
     return (
       <div
@@ -2361,7 +2380,7 @@ export default function NodeWorkspace({
 
   return (
     <div className={styles.app}>
-      <aside className={styles.sidebar}>
+      <WorkspaceSidebar target={sidebarTarget}>
         {sidebarTop}
         <div className={styles.sideSection}>
           <div className={styles.sideHead}>
@@ -2391,7 +2410,10 @@ export default function NodeWorkspace({
                     type="text"
                     icon={<Plus size={14} />}
                     aria-label={t("codexHub.thread.new")}
-                    onClick={() => newThread()}
+                    onClick={() => {
+                      newThread();
+                      onSidebarChatSelect?.();
+                    }}
                   />
                 </Tooltip>
               )}
@@ -2543,6 +2565,7 @@ export default function NodeWorkspace({
                           onClick={(e) => {
                             e.stopPropagation();
                             newThread(path);
+                            onSidebarChatSelect?.();
                           }}
                         />
                       )}
@@ -2613,7 +2636,7 @@ export default function NodeWorkspace({
             </Spin>
           )}
         </div>
-      </aside>
+      </WorkspaceSidebar>
 
       <main className={styles.appMain}>
         <div className={styles.mainHead}>

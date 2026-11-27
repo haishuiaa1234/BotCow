@@ -17,9 +17,15 @@ interface State {
   teams: CodexTeam[];
   /** Every machine the signed-in user may view, across their teams. */
   nodes: CodexNode[];
+  sidebarTarget: HTMLElement | null;
 }
 
-let state: State = { selection: null, teams: [], nodes: [] };
+let state: State = {
+  selection: null,
+  teams: [],
+  nodes: [],
+  sidebarTarget: null,
+};
 const listeners = new Set<() => void>();
 
 function update(next: Partial<State>) {
@@ -37,6 +43,9 @@ export const codexChat = {
   },
   setDirectory(teams: CodexTeam[], nodes: CodexNode[]) {
     update({ teams, nodes });
+  },
+  setSidebarTarget(sidebarTarget: HTMLElement | null) {
+    if (state.sidebarTarget !== sidebarTarget) update({ sidebarTarget });
   },
   get: (): State => state,
   subscribe(fn: () => void): () => void {

@@ -1804,6 +1804,7 @@
 /* 对话 page → Claude & Codex tab. */
 .chatNav {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   min-height: 0;
 
@@ -1813,6 +1814,17 @@
   }
   .machineList {
     max-height: none;
+    overflow: visible;
+  }
+}
+
+.machineProjects {
+  min-width: 0;
+  margin-inline-start: 12px;
+  border-inline-start: 1px solid var(--fn-border-secondary);
+
+  .projectTree {
+    overflow: visible;
   }
 }
 
