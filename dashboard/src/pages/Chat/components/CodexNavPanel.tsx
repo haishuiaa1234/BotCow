@@ -3,6 +3,7 @@ import { Button, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { responsibleApi } from "../../../api/modules/taskCenter";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NODE_PARAM,
@@ -28,10 +29,11 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { teams, nodes, loading } = useAllCodexNodes();
+  const currentUser = useCurrentUser();
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
   const [responsibleByNode, setResponsibleByNode] = useState<
-    Record<string, string>
+    Record<string, { name: string; userId: number }>
   >({});
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
@@ -70,9 +72,15 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
       usable.map(async (node) => {
         try {
           const responsible = await responsibleApi.get("codex", node.node_id);
-          return [node.node_id, responsible.name] as const;
+          return [
+            node.node_id,
+            { name: responsible.name, userId: responsible.user_id },
+          ] as const;
         } catch {
-          return [node.node_id, ""] as const;
+          return [
+            node.node_id,
+            { name: node.owner_username || "", userId: node.owner_user_id },
+          ] as const;
         }
       }),
     ).then((entries) => {
@@ -96,20 +104,41 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           matches(n.name, query) ||
           matches(n.hostname, query) ||
           matches(n.owner_username, query) ||
-          matches(responsibleByNode[n.node_id] ?? null, query),
+          matches(responsibleByNode[n.node_id]?.name ?? null, query),
       )
     : usable;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
+  const mine = listed.filter(
+    (node) => responsibleByNode[node.node_id]?.userId === currentUser?.id,
+  );
+  const others = listed.filter(
+    (node) => responsibleByNode[node.node_id]?.userId !== currentUser?.id,
+  );
 
   return (
     <div className={codexStyles.chatNav}>
       {usable.length > 0 && (
         <MachineSwitcher
           nodes={listed}
+          sections={[
+            {
+              key: "mine",
+              label: `${t("chat.myMachines")} · ${mine.length}`,
+              nodes: mine,
+              emphasized: true,
+            },
+            {
+              key: "others",
+              label: `${t("chat.otherMachines")} · ${others.length}`,
+              nodes: others,
+            },
+          ]}
           nodeId={nodeId}
           botMeta={(node) =>
             `${t("chat.botCodex")} · ${t("chat.botOwner", {
-              name: responsibleByNode[node.node_id] || "-",
+              name:
+                responsibleByNode[node.node_id]?.name ||
+                t("chat.botOwnerUnset"),
             })}`
           }
           onSelect={(next) => {

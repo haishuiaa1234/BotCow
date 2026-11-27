@@ -21,6 +21,9 @@ vi.mock("../../../api/modules/codexHub", () => ({ codexHubApi: api }));
 vi.mock("../../../api/modules/taskCenter", () => ({
   responsibleApi: { get: api.getResponsible },
 }));
+vi.mock("../../../hooks/useCurrentUser", () => ({
+  useCurrentUser: () => ({ id: 1 }),
+}));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -130,5 +133,18 @@ describe("CodexNavPanel", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(api.getResponsible).not.toHaveBeenCalledWith("codex", "n3");
+  });
+
+  it("groups machines by responsibility", async () => {
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("chat.myMachines · 1")).toBeInTheDocument();
+    expect(screen.getByText("chat.otherMachines · 1")).toBeInTheDocument();
+    expect(screen.getByText("Second machine")).toBeInTheDocument();
+    expect(screen.getByText("First machine")).toBeInTheDocument();
   });
 });

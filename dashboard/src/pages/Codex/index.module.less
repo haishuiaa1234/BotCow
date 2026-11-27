@@ -1115,6 +1115,35 @@
   overflow-y: auto;
 }
 
+.machineGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.machineGroup,
+.machineGroupMine {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.machineGroupMine {
+  padding: 5px;
+  border-radius: var(--fn-radius-md);
+  background: color-mix(in srgb, var(--fn-color-brand-bg) 58%, transparent);
+}
+
+.machineGroupTitle {
+  padding: 0 8px;
+  color: var(--fn-text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 22px;
+  text-align: left;
+}
+
 .machineItem {
   display: flex;
   align-items: center;
@@ -1814,12 +1843,6 @@
   .machineList {
     max-height: none;
   }
-}
-
-.chatBotPlaceholder {
-  display: flex;
-  flex-direction: column;
-  padding: 6px 12px;
 }
 
 .chatNavShared {

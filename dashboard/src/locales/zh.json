@@ -1794,6 +1794,9 @@
     "path_outside_root": "文件路径超出当前专家的存储根目录，无法读写。请改用存储根目录内的路径，或在专家设置中扩大存储根目录（Windows 上请显式指定盘符路径，例如 D:/octop-data）。"
   },
   "chat": {
+    "sharePermissionRead": "仅查看",
+    "sharePermissionChat": "可聊天",
+    "sharedSessionRevoked": "共享已关闭，可再次申请共享",
     "sharedExpert": {
       "banner": "共享专家 · 由 {{name}} 提供"
     },
@@ -2359,6 +2362,8 @@
     "botClaude": "Claude Bot",
     "botOwner": "负责人：{{name}}",
     "botOwnerUnset": "未设置",
+    "myMachines": "我负责的机器",
+    "otherMachines": "其他人负责的机器",
     "claudeBotEmpty": "Claude Bot 暂未接入",
     "codexEmpty": "还没有你可以查看的 Codex 机器",
     "codexAddMachine": "去工作台添加机器"
@@ -8209,6 +8214,13 @@
       "submit": "提交需求",
       "update": "更新需求",
       "submitTitle": "提交需求到需求平台",
+      "centerTitle": "需求中心",
+      "mySubmitted": "我提交的需求",
+      "myAssigned": "我负责的需求",
+      "noSubmissions": "暂无提交的需求",
+      "submissionsUnavailable": "暂时无法加载已提交的需求",
+      "assignmentsUnavailable": "暂时无法在此查询平台指派给你的需求",
+      "openReqFlow": "打开需求平台",
       "updateTitle": "更新需求 {{number}}",
       "fieldTitle": "需求标题",
       "fieldContent": "需求描述",
@@ -8547,7 +8559,7 @@
         "expand": "展开结果",
         "scope": {
           "mine": "我的任务",
-          "node": "机器任务",
+          "node": "Agent任务",
           "session": "会话任务"
         }
       },
@@ -8714,6 +8726,12 @@
     "unread": "未读",
     "unreadCount": "{{count}} 条未读",
     "markAllRead": "全部已读",
-    "unavailable": "消息服务暂不可用"
+    "unavailable": "消息服务暂不可用",
+    "shareRequests": "共享申请",
+    "myResponsibility": "我负责",
+    "shareRequestsEmpty": "暂无共享申请",
+    "shareRequestsLoadFailed": "共享申请暂时不可用",
+    "shareApprove": "共享",
+    "shareReject": "拒绝"
   }
 }

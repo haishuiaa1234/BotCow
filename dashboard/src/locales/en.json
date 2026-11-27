@@ -1794,6 +1794,9 @@
     "path_outside_root": "The file path is outside this expert's storage root, so it cannot be read or written. Use a path under the storage root, or widen the storage root in expert settings (on Windows, set an explicit drive path such as D:/octop-data)."
   },
   "chat": {
+    "sharePermissionRead": "Read only",
+    "sharePermissionChat": "Can chat",
+    "sharedSessionRevoked": "Sharing was closed. Request access again.",
     "sharedExpert": {
       "banner": "Shared expert · provided by {{name}}"
     },
@@ -2359,6 +2362,8 @@
     "botClaude": "Claude Bot",
     "botOwner": "Owner: {{name}}",
     "botOwnerUnset": "Not set",
+    "myMachines": "My machines",
+    "otherMachines": "Other people's machines",
     "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
     "codexAddMachine": "Add a machine in the Workbench"
@@ -8209,6 +8214,13 @@
       "submit": "Submit requirement",
       "update": "Update requirement",
       "submitTitle": "Submit to the requirement platform",
+      "centerTitle": "Requirements",
+      "mySubmitted": "Submitted by me",
+      "myAssigned": "Assigned to me",
+      "noSubmissions": "No submitted requirements",
+      "submissionsUnavailable": "Couldn't load submitted requirements",
+      "assignmentsUnavailable": "Requirements assigned to you aren't available here yet",
+      "openReqFlow": "Open ReqFlow",
       "updateTitle": "Update requirement {{number}}",
       "fieldTitle": "Title",
       "fieldContent": "Details",
@@ -8714,6 +8726,12 @@
     "unread": "Unread",
     "unreadCount": "{{count}} unread",
     "markAllRead": "Mark all read",
-    "unavailable": "Messaging is unavailable"
+    "unavailable": "Messaging is unavailable",
+    "shareRequests": "Share requests",
+    "myResponsibility": "My responsibility",
+    "shareRequestsEmpty": "No pending share requests",
+    "shareRequestsLoadFailed": "Share requests are unavailable",
+    "shareApprove": "Share",
+    "shareReject": "Reject"
   }
 }
