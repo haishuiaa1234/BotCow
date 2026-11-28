@@ -42,6 +42,7 @@ const summary = {
   thread_id: "thread-1",
   title: "Export CSV",
   status: "developing" as const,
+  score_passed: true,
 };
 
 const detail: CodexRequirement = {
@@ -100,6 +101,76 @@ function renderCenter() {
     </MemoryRouter>,
   );
 }
+
+it("combines hospital and rejection filters across pages without treating unscored items as failed", async () => {
+  const example = {
+    ...summary,
+    requirement_id: "example",
+    title: "Example hospital",
+    status: "rejected" as const,
+    score_passed: false,
+  };
+  const unscored = {
+    ...example,
+    requirement_id: "unscored",
+    title: "Unscored rejection",
+    score_passed: null,
+  };
+  const queued = {
+    ...example,
+    requirement_id: "queued",
+    title: "Failed score, still developing",
+    status: "developing" as const,
+  };
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue(null);
+  vi.mocked(codexHubApi.listSubmittedRequirements).mockImplementation(
+    async (hospital) => ({
+      items: hospital
+        ? [example, unscored, queued]
+        : [
+            ...Array.from({ length: 10 }, (_, index) => ({
+              ...summary,
+              requirement_id: String(index),
+              title: `Other requirement ${index}`,
+            })),
+            example,
+            unscored,
+            queued,
+          ],
+      platform_url: null,
+    }),
+  );
+  renderCenter();
+
+  await screen.findByText("Other requirement 0");
+  expect(screen.queryByText("Example hospital")).toBeNull();
+  fireEvent.click(screen.getByText("rejected", { selector: "button span" }));
+  expect(await screen.findByText("Example hospital")).toBeVisible();
+  expect(screen.getByText("Unscored rejection")).toBeVisible();
+  fireEvent.click(
+    screen.getByText("notQualified", { selector: "button span" }),
+  );
+  expect(screen.queryByText("Unscored rejection")).toBeNull();
+  expect(screen.queryByText("Failed score, still developing")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox", { name: "hospital" }), {
+    target: { value: "Example" },
+  });
+  await waitFor(() =>
+    expect(codexHubApi.listSubmittedRequirements).toHaveBeenLastCalledWith(
+      "Example",
+    ),
+  );
+  expect(await screen.findByText("Example hospital")).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "progress" }));
+  fireEvent.click(
+    await screen.findByText("developing", {
+      selector: ".ant-select-item-option-content",
+    }),
+  );
+  expect(screen.getByText("Failed score, still developing")).toBeVisible();
+  expect(screen.queryByText("Example hospital")).toBeNull();
+  expect(screen.queryByText("Unscored rejection")).toBeNull();
+});
 
 it("shows requirement metadata and expands the latest progress", async () => {
   renderCenter();

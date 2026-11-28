@@ -109,6 +109,11 @@ export interface CodexRequirement {
   updated_at: number;
 }
 
+export type CodexSubmittedRequirement = Pick<
+  CodexRequirement,
+  "requirement_id" | "number" | "node_id" | "thread_id" | "title" | "status"
+> & { score_passed: boolean | null };
+
 export interface CodexHospital {
   id: number;
   name: string;
@@ -311,19 +316,14 @@ export const codexHubApi = {
 
   listRequirements: (nodeId: string) =>
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
-  listSubmittedRequirements: () =>
+  listSubmittedRequirements: (hospital = "") =>
     request<{
-      items: Pick<
-        CodexRequirement,
-        | "requirement_id"
-        | "number"
-        | "node_id"
-        | "thread_id"
-        | "title"
-        | "status"
-      >[];
+      items: CodexSubmittedRequirement[];
       platform_url: string | null;
-    }>("/codex/requirements/submitted"),
+    }>(
+      "/codex/requirements/submitted" +
+        (hospital ? `?${new URLSearchParams({ hospital })}` : ""),
+    ),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
   getRequirementHospitals: (nodeId: string) =>

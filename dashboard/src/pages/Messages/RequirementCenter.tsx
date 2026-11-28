@@ -3,20 +3,23 @@ import {
   Alert,
   Button,
   Empty,
+  Input,
   Pagination,
   Popconfirm,
   Progress,
   Segmented,
+  Select,
   Spin,
   Steps,
   Tag,
   Timeline,
 } from "antd";
-import { useRequest } from "ahooks";
+import { useDebounce, useRequest } from "ahooks";
 import {
   ClipboardCheck,
   Gauge,
   Pencil,
+  Search,
   Star,
   TriangleAlert,
   Undo2,
@@ -27,6 +30,7 @@ import {
   codexHubApi,
   type CodexRequirement,
   type CodexRequirementStatus,
+  type CodexSubmittedRequirement,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
@@ -40,11 +44,6 @@ const PAGE_SIZE = 10;
 const DETAIL_REFRESH_MS = 30_000;
 type Scope = "mySubmitted" | "myAssigned";
 type Panel = "progress" | "score" | "acceptance";
-type RequirementSummary = Pick<
-  CodexRequirement,
-  "requirement_id" | "number" | "node_id" | "thread_id" | "title" | "status"
->;
-
 const FLOW: CodexRequirementStatus[] = [
   "submitted",
   "accepted",
@@ -65,13 +64,15 @@ function RequirementCard({
   selected,
   canOperate,
   onOpen,
+  onUpdated,
   onWithdrawn,
 }: {
-  item: RequirementSummary;
+  item: CodexSubmittedRequirement;
   timeZone: string;
   selected: boolean;
   canOperate: boolean;
   onOpen?: (nodeId: string, threadId: string) => void;
+  onUpdated: () => void;
   onWithdrawn: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -376,6 +377,7 @@ function RequirementCard({
             cancel();
             mutate(updated);
             refresh();
+            onUpdated();
             setEditing(null);
           }}
           canUsePool={false}
@@ -396,17 +398,32 @@ export default function RequirementCenter({
   const timeZone = useServerTimezone();
   const [scope, setScope] = useState<Scope>("mySubmitted");
   const [page, setPage] = useState(1);
-  const { data, loading, error, mutate } = useRequest(
-    codexHubApi.listSubmittedRequirements,
+  const [hospital, setHospital] = useState("");
+  const hospitalQuery = useDebounce(hospital.trim(), { wait: 300 });
+  const [status, setStatus] = useState<CodexRequirementStatus>();
+  const [failedScoreOnly, setFailedScoreOnly] = useState(false);
+  const { data, loading, error, mutate, refresh } = useRequest(
+    () => codexHubApi.listSubmittedRequirements(hospitalQuery),
+    { refreshDeps: [hospitalQuery] },
   );
   const items = data?.items ?? [];
+  const filteredItems = items.filter(
+    (item) =>
+      (!status || item.status === status) &&
+      (!failedScoreOnly || item.score_passed === false),
+  );
+  const hasFilters = !!(hospitalQuery || status || failedScoreOnly);
+  const changeStatus = (next?: CodexRequirementStatus) => {
+    setStatus(next);
+    setPage(1);
+  };
   const { data: machines } = useRequest(codexHubApi.listBots, {
     ready: scope === "mySubmitted" && items.length > 0,
     refreshOnWindowFocus: true,
   });
   const currentPage = Math.min(
     page,
-    Math.max(1, Math.ceil(items.length / PAGE_SIZE)),
+    Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE)),
   );
   const offset = (currentPage - 1) * PAGE_SIZE;
 
@@ -428,6 +445,58 @@ export default function RequirementCenter({
           }}
         />
       </div>
+      {scope === "mySubmitted" && (
+        <div className={styles.requirementFilters}>
+          <Input
+            aria-label={t("codexHub.requirement.hospital")}
+            placeholder={t("codexHub.requirement.hospital")}
+            prefix={<Search size={14} />}
+            size="small"
+            allowClear
+            maxLength={200}
+            value={hospital}
+            onChange={(event) => {
+              setHospital(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Select<CodexRequirementStatus>
+            aria-label={t("codexHub.requirement.progress")}
+            placeholder={t("codexHub.requirement.progress")}
+            size="small"
+            allowClear
+            value={status}
+            options={([...FLOW, "rejected"] as const).map((value) => ({
+              value,
+              label: t(`codexHub.requirement.statuses.${value}`),
+            }))}
+            onChange={changeStatus}
+          />
+          <div className={styles.requirementQuickFilters}>
+            <Button
+              size="small"
+              type={status === "rejected" ? "primary" : "default"}
+              aria-pressed={status === "rejected"}
+              onClick={() =>
+                changeStatus(status === "rejected" ? undefined : "rejected")
+              }
+            >
+              {t("codexHub.requirement.statuses.rejected")}
+            </Button>
+            <Button
+              size="small"
+              type={failedScoreOnly ? "primary" : "default"}
+              aria-pressed={failedScoreOnly}
+              onClick={() => {
+                setFailedScoreOnly(!failedScoreOnly);
+                setPage(1);
+              }}
+            >
+              {t("codexHub.requirement.notQualified")}
+            </Button>
+          </div>
+        </div>
+      )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
           <Alert
@@ -441,21 +510,25 @@ export default function RequirementCenter({
               )
             }
           />
-        ) : loading ? (
+        ) : loading || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (
           <Alert
             type="warning"
             message={t("codexHub.requirement.submissionsUnavailable")}
           />
-        ) : items.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={t("codexHub.requirement.noSubmissions")}
+            description={t(
+              hasFilters
+                ? "resourceAudience.empty"
+                : "codexHub.requirement.noSubmissions",
+            )}
           />
         ) : (
           <>
-            {items.slice(offset, offset + PAGE_SIZE).map((item) => (
+            {filteredItems.slice(offset, offset + PAGE_SIZE).map((item) => (
               <RequirementCard
                 key={item.requirement_id}
                 item={item}
@@ -469,6 +542,7 @@ export default function RequirementCenter({
                   ) ?? false
                 }
                 onOpen={onOpen}
+                onUpdated={refresh}
                 onWithdrawn={(id) => {
                   mutate(
                     (current) =>
@@ -482,19 +556,22 @@ export default function RequirementCenter({
                   setPage(
                     Math.min(
                       currentPage,
-                      Math.max(1, Math.ceil((items.length - 1) / PAGE_SIZE)),
+                      Math.max(
+                        1,
+                        Math.ceil((filteredItems.length - 1) / PAGE_SIZE),
+                      ),
                     ),
                   );
                 }}
               />
             ))}
-            {items.length > PAGE_SIZE && (
+            {filteredItems.length > PAGE_SIZE && (
               <Pagination
                 simple
                 size="small"
                 current={currentPage}
                 pageSize={PAGE_SIZE}
-                total={items.length}
+                total={filteredItems.length}
                 onChange={setPage}
               />
             )}

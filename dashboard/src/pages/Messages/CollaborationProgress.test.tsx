@@ -48,6 +48,7 @@ it("opens requirements before task progress and distinguishes unavailable assign
         thread_id: "thread-1",
         title: "Export CSV",
         status: "submitted",
+        score_passed: null,
       },
     ],
     platform_url: "https://requirements.example.test/",

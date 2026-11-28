@@ -311,7 +311,49 @@ class RequirementService:
             if access.can_read(r.thread_id)
         ]
 
-    def list_submitted(self, user: User) -> list[CodexRequirementRow]:
+    async def list_submitted(self, user: User, hospital: str = "") -> list[dict[str, Any]]:
+        rows = await asyncio.get_running_loop().run_in_executor(None, self._submitted_rows, user)
+        summaries = []
+        for row in rows:
+            events = list(reversed(_events(row)))
+            project_id = next(
+                (e["hospital_project_id"] for e in events if e.get("hospital_project_id")),
+                None,
+            )
+            score = next(
+                (e["kind"] for e in events if e.get("kind") in ("scorePassed", "scoreRejected")),
+                None,
+            )
+            summaries.append(
+                {
+                    "requirement_id": row.requirement_id,
+                    "number": row.number,
+                    "node_id": row.node_id,
+                    "thread_id": row.thread_id,
+                    "title": row.title,
+                    "status": row.status,
+                    "score_passed": score == "scorePassed" if score is not None else None,
+                    "hospital_project_id": project_id,
+                }
+            )
+
+        query = hospital.strip()
+        if not query or not any(item["hospital_project_id"] for item in summaries):
+            return summaries if not query else []
+        project_ids = {query.casefold()}
+        if not any(
+            (item["hospital_project_id"] or "").casefold() in project_ids for item in summaries
+        ):
+            directory = await self._platform.hospitals(query)
+            if directory is not None:
+                project_ids.update(h.projectId.casefold() for h in directory.items if h.projectId)
+        return [
+            item
+            for item in summaries
+            if (item["hospital_project_id"] or "").casefold() in project_ids
+        ]
+
+    def _submitted_rows(self, user: User) -> list[CodexRequirementRow]:
         repo = self._services.codex_hub_repo
         access_by_node: dict[str, BotSessionAccess | None] = {}
         rows = []

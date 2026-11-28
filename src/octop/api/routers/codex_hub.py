@@ -818,6 +818,7 @@ class SubmittedRequirementOut(BaseModel):
     thread_id: str
     title: str
     status: str
+    score_passed: bool | None = Field(description="Latest scoring outcome; null if not scored")
 
 
 class SubmittedRequirementsOut(BaseModel):
@@ -829,9 +830,10 @@ class SubmittedRequirementsOut(BaseModel):
     "/codex/requirements/submitted",
     summary="List the caller's submitted Codex requirements",
     description="Across source sessions the caller can still view, newest update first. "
-    "Includes Octop submissions only.",
+    "Includes Octop submissions only. Hospital search accepts a name or project number.",
 )
-def list_submitted_requirements(
+async def list_submitted_requirements(
+    hospital: str = Query("", max_length=200, description="Hospital name or project number"),
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> SubmittedRequirementsOut:
@@ -843,8 +845,8 @@ def list_submitted_requirements(
             platform_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
     return SubmittedRequirementsOut(
         items=[
-            SubmittedRequirementOut.model_validate(row, from_attributes=True)
-            for row in RequirementService(server.services).list_submitted(user)
+            SubmittedRequirementOut.model_validate(item)
+            for item in await _requirements(server).list_submitted(user, hospital)
         ],
         platform_url=platform_url,
     )

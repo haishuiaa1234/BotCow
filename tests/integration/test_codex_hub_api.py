@@ -714,15 +714,22 @@ async def test_workspace_files_git_and_terminal(env: Env) -> None:
 async def test_thread_requirement_submit_update_and_view(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from octop.infra.codex_hub.requirements import PlatformReceipt, RequirementDraft
+    from octop.infra.codex_hub.requirements import (
+        Hospital,
+        HospitalDirectory,
+        PlatformReceipt,
+        RequirementDraft,
+    )
 
     updates: list[tuple[RequirementDraft, int, str]] = []
     fail_update = False
 
     class Platform:
-        async def hospitals(self, q: str) -> Any:
+        async def hospitals(self, q: str) -> HospitalDirectory:
+            if q == "示例":
+                return HospitalDirectory(items=[Hospital(id=7, name="示例医院", projectId="J147")])
             assert q == "医院"
-            return {"items": [{"id": 7, "name": "示例医院", "projectId": None}]}
+            return HospitalDirectory(items=[Hospital(id=7, name="示例医院", projectId=None)])
 
         async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
             return PlatformReceipt(number="REQ-20261118-001")
@@ -865,9 +872,19 @@ async def test_thread_requirement_submit_update_and_view(
             "thread_id": "t1",
             "title": "Export CSV + XLSX",
             "status": "submitted",
+            "score_passed": True,
         }
     ]
-    r = await client.get(submitted, headers=ctx["alice"])
+    for hospital in (" j147 ", "示例"):
+        filtered = await client.get(submitted, params={"hospital": hospital}, headers=ctx["bob"])
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json()["items"] == r.json()["items"]
+    unrelated = await client.get(submitted, params={"hospital": "医院"}, headers=ctx["bob"])
+    assert unrelated.status_code == 200, unrelated.text
+    assert unrelated.json()["items"] == []
+    r = await client.get(
+        submitted, params={"hospital": "not a visible hospital"}, headers=ctx["alice"]
+    )
     assert r.status_code == 200 and r.json()["items"] == []
     # Another thread on the same machine starts clean.
     r = await client.get(path.replace("/t1/", "/t2/"), headers=ctx["bob"])
