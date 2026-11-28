@@ -2366,6 +2366,7 @@
     "otherMachines": "其他人负责的机器",
     "claudeBotEmpty": "Claude Bot 暂未接入",
     "codexEmpty": "还没有你可以查看的 Codex 机器",
+    "codexLoadFailed": "机器列表加载失败",
     "codexQuickConnect": "一键接入 Codex"
   },
   "tools": {

@@ -220,6 +220,29 @@ describe("CodexNavPanel", () => {
     expect(api.createNode).not.toHaveBeenCalled();
   });
 
+  it("offers a retry instead of enrollment when loading machines fails", async () => {
+    api.listBots
+      .mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValue([node]);
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "chat.codexLoadFailed",
+    );
+    expect(
+      screen.queryByRole("button", { name: "chat.codexQuickConnect" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(
+      await screen.findByRole("button", { name: /First machine/ }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("does not offer enrollment when search hides existing bots", async () => {
     render(
       <MemoryRouter>
@@ -313,23 +336,40 @@ describe("CodexNavPanel", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("lists Codex machines with their owners without a bot switcher", async () => {
+  it("shows bot types as icons and only names in the owner line in both groups", async () => {
+    api.listBots.mockResolvedValue([
+      { ...node, responsible_name: "Bob" },
+      {
+        ...node,
+        node_id: "n2",
+        name: "Second machine",
+        kind: "claude",
+        mine: true,
+        responsible_name: "Alice",
+      },
+      { ...node, node_id: "n3", name: "Hidden machine", access: "none" },
+    ]);
     render(
       <MemoryRouter>
         <CodexNavPanel />
       </MemoryRouter>,
     );
 
+    const first = within(
+      await screen.findByRole("button", { name: /First machine/ }),
+    );
+    const second = within(
+      screen.getByRole("button", { name: /Second machine/ }),
+    );
     expect(
-      await screen.findByRole("button", {
-        name: /First machine.*chat.botOwner:Bob.*chat.botCodex/,
-      }),
-    ).toBeInTheDocument();
+      first.getByRole("img", { name: "acp.runner_codex" }),
+    ).toHaveAttribute("src", expect.stringContaining("openai.png"));
     expect(
-      screen.getByRole("button", {
-        name: /Second machine.*chat.botOwner:Alic\.\.\..*chat.botCodex/,
-      }),
-    ).toBeInTheDocument();
+      second.getByRole("img", { name: "acp.runner_claude_code" }),
+    ).toHaveAttribute("src", expect.stringContaining("anthropic.png"));
+    expect(first.getByText("Bob", { exact: true })).toBeVisible();
+    expect(second.getByText("Alic...", { exact: true })).toBeVisible();
+    expect(screen.queryByText(/chat\.bot(?:Owner|Codex|Claude)/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.getByText("chat.myMachines · 1")).toBeVisible();
     expect(screen.getByText("chat.otherMachines · 2")).toBeVisible();
@@ -353,13 +393,11 @@ describe("CodexNavPanel", () => {
       </MemoryRouter>,
     );
 
-    expect(
-      await screen.findAllByText("chat.botOwner:负责人超..."),
-    ).toHaveLength(2);
-    expect(
-      screen.getByRole("button", {
-        name: /Claude machine.*chat.botOwner:负责人超\.\.\..*chat.botClaude/,
-      }),
-    ).toBeInTheDocument();
+    const names = await screen.findAllByText("负责人超...");
+    expect(names).toHaveLength(2);
+    fireEvent.mouseEnter(names[0]);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "负责人超过四个字",
+    );
   });
 });

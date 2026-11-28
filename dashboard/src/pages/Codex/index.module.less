@@ -1175,6 +1175,7 @@
 .machineIcon {
   position: relative;
   display: inline-flex;
+  flex: none;
   color: var(--fn-text-secondary);
 
   .dotOnline,
@@ -1201,22 +1202,10 @@
 }
 
 .machineBotMeta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  display: block;
   font-size: 12px;
-}
-
-.machineMetaOwner {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.machineMetaBot {
-  flex: none;
   white-space: nowrap;
 }
 

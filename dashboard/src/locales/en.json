@@ -2366,6 +2366,7 @@
     "otherMachines": "Other people's machines",
     "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
+    "codexLoadFailed": "Could not load the machine list",
     "codexQuickConnect": "Quick connect Codex"
   },
   "tools": {

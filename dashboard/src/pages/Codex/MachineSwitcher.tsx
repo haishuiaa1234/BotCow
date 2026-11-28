@@ -49,6 +49,7 @@ export default function MachineSwitcher({
   nodeId,
   expandedNodeId,
   details,
+  machineIcon,
   botMeta,
   heading,
   emphasized = false,
@@ -64,6 +65,7 @@ export default function MachineSwitcher({
   nodeId: string | null;
   expandedNodeId?: string | null;
   details?: ReactNode;
+  machineIcon?: (node: CodexNode) => ReactNode;
   botMeta?: (node: CodexNode) => ReactNode;
   botMetaTooltip?: (node: CodexNode) => string;
   heading?: string;
@@ -148,7 +150,7 @@ export default function MachineSwitcher({
                   <ChevronRight size={12} />
                 ))}
               <span className={styles.machineIcon}>
-                <Monitor size={16} />
+                {machineIcon?.(n) ?? <Monitor size={16} />}
                 <span
                   className={n.online ? styles.dotOnline : styles.dotOffline}
                 />

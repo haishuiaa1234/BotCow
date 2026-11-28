@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Typography } from "antd";
+import { Button, Tooltip, Typography } from "antd";
 import { Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { CodexNode } from "../../../api/modules/codexHub";
+import anthropicIcon from "../../../assets/providers/anthropic.png";
+import openaiIcon from "../../../assets/providers/openai.png";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NODE_PARAM,
@@ -41,6 +43,7 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const autoPicked = useRef(false);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
   const [permissionsNode, setPermissionsNode] = useState<CodexNode>();
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
   }, [teams, nodes]);
@@ -136,31 +139,26 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                   ref={codexChat.setSidebarTarget}
                 />
               }
-              botMeta={(node) => (
-                <>
-                  <span className={codexStyles.machineMetaOwner}>
-                    {t("chat.botOwner", {
-                      name: truncateResponsibleName(
-                        node.responsible_name || "-",
-                      ),
-                    })}
-                  </span>
-                  <span className={codexStyles.machineMetaBot}>
-                    {t(
-                      node.kind === "claude"
-                        ? "chat.botClaude"
-                        : "chat.botCodex",
-                    )}
-                  </span>
-                </>
-              )}
-              botMetaTooltip={(node) =>
-                `${t("chat.botOwner", {
-                  name: node.responsible_name || "-",
-                })} · ${t(
-                  node.kind === "claude" ? "chat.botClaude" : "chat.botCodex",
-                )}`
+              machineIcon={(node) => {
+                const claude = node.kind === "claude";
+                const label = t(
+                  claude ? "acp.runner_claude_code" : "acp.runner_codex",
+                );
+                return (
+                  <Tooltip title={label}>
+                    <img
+                      src={claude ? anthropicIcon : openaiIcon}
+                      alt={label}
+                      width={16}
+                      height={16}
+                    />
+                  </Tooltip>
+                );
+              }}
+              botMeta={(node) =>
+                truncateResponsibleName(node.responsible_name || "-")
               }
+              botMetaTooltip={(node) => node.responsible_name || "-"}
               onSelect={(next) => {
                 setExpandedNodeId(expandedNodeId === next ? null : next);
                 if (nodeId === next) return;
@@ -196,6 +194,26 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           node={permissionsNode}
           onClose={() => setPermissionsNode(undefined)}
         />
+      )}
+      {!loading && error != null && nodes.length === 0 && (
+        <div className={styles.sessionEmptyAgents}>
+          <Typography.Text
+            role="alert"
+            type="danger"
+            className={styles.sessionEmptyAgentsText}
+          >
+            {t("chat.codexLoadFailed")}
+          </Typography.Text>
+          <Button
+            loading={retrying}
+            onClick={() => {
+              setRetrying(true);
+              void reload().finally(() => setRetrying(false));
+            }}
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
       )}
       {dialogs}
     </div>
