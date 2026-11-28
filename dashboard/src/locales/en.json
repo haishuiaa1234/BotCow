@@ -2366,7 +2366,7 @@
     "otherMachines": "Other people's machines",
     "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
-    "codexAddMachine": "Add a machine in the Workbench"
+    "codexQuickConnect": "Quick connect Codex"
   },
   "tools": {
     "unknown": "Unknown tool",
@@ -8498,6 +8498,7 @@
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",
+      "noEligibleTeam": "No team lets you connect Codex. Create a team in the Workbench or ask your team admin for access.",
       "workspaceTitle": "Connect this computer's Codex to Workspace",
       "downloadWorkspace": "Download Workspace setup",
       "runWorkspace": "Run the downloaded file on the Windows computer you want to connect. If Windows blocks it, contact your administrator.",

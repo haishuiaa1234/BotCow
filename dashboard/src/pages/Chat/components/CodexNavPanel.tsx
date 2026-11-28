@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Typography } from "antd";
+import { Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import type { CodexNode } from "../../../api/modules/codexHub";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
@@ -12,6 +13,7 @@ import {
   useCodexChat,
 } from "../../Codex/codexChat";
 import { useAllCodexNodes } from "../../Codex/useAllCodexNodes";
+import { useCodexQuickConnect } from "../../Codex/useCodexQuickConnect";
 import { MachineSessionPermissions } from "../../Codex/SessionShareControls";
 import { discussionDock } from "../../Messages/dockStore";
 import codexStyles from "../../Codex/index.module.less";
@@ -32,9 +34,9 @@ function truncateResponsibleName(name: string): string {
  */
 export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { teams, nodes, loading } = useAllCodexNodes(true, true);
+  const { teams, nodes, loading, error, reload } = useAllCodexNodes(true, true);
+  const { connect, connecting, dialogs } = useCodexQuickConnect(reload);
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
@@ -172,16 +174,25 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           onClose={() => setPermissionsNode(undefined)}
         />
       )}
-      {!loading && nodes.length === 0 && (
+      {!loading && !error && nodes.length === 0 && (
         <div className={styles.sessionEmptyAgents}>
-          <Typography.Text type="secondary">
+          <Typography.Text
+            type="secondary"
+            className={styles.sessionEmptyAgentsText}
+          >
             {t("chat.codexEmpty")}
           </Typography.Text>
-          <Button type="link" onClick={() => navigate("/workbench/codex")}>
-            {t("chat.codexAddMachine")}
+          <Button
+            type="primary"
+            icon={<Zap size={14} />}
+            loading={connecting}
+            onClick={() => void connect()}
+          >
+            {t("chat.codexQuickConnect")}
           </Button>
         </div>
       )}
+      {dialogs}
     </div>
   );
 }

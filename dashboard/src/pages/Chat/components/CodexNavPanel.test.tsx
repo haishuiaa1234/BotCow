@@ -1,21 +1,48 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CodexNode } from "../../../api/modules/codexHub";
+import {
+  supportsCodexEnrollment,
+  type CodexNode,
+} from "../../../api/modules/codexHub";
 import { codexChat } from "../../Codex/codexChat";
 import { discussionDock } from "../../Messages/dockStore";
 import CodexNavPanel from "./CodexNavPanel";
 
 const api = vi.hoisted(() => ({
   listBots: vi.fn(),
+  listTeams: vi.fn(),
+  listNodes: vi.fn(),
+  createEnrollment: vi.fn(),
+  createNode: vi.fn(),
+  enrollmentStatus: vi.fn(),
 }));
+const showError = vi.hoisted(() => vi.fn());
+vi.mock("../../../utils/antdMessage", () => ({
+  message: { error: showError },
+}));
+vi.stubGlobal("BASE_URL", "");
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { name?: string }) =>
       options?.name ? `${key}:${options.name}` : key,
   }),
 }));
-vi.mock("../../../api/modules/codexHub", () => ({ codexHubApi: api }));
+vi.mock("../../../api/modules/codexHub", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/modules/codexHub")>()),
+  codexHubApi: api,
+  detectCodexOs: () => "windows",
+  supportsCodexEnrollment: vi.fn(() => true),
+}));
+vi.mock("../../../hooks/useCurrentUser", () => ({
+  useCurrentUser: () => ({ id: 1, username: "alice" }),
+}));
 
 const node: CodexNode = {
   node_id: "n1",
@@ -36,6 +63,9 @@ const node: CodexNode = {
 
 describe("CodexNavPanel", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(supportsCodexEnrollment).mockReturnValue(true);
+    localStorage.clear();
     codexChat.select(null);
     discussionDock.close();
     api.listBots.mockResolvedValue([
@@ -50,6 +80,120 @@ describe("CodexNavPanel", () => {
       },
       { ...node, node_id: "n3", name: "Hidden machine", access: "none" },
     ]);
+  });
+
+  it("opens the workbench enrollment guide in chat and keeps it open as the bot appears", async () => {
+    api.listBots.mockResolvedValueOnce([]).mockResolvedValue([node]);
+    api.listTeams.mockResolvedValue([
+      { team_id: "read-only", my_role: "viewer" },
+      { team_id: node.team_id, my_role: "member" },
+    ]);
+    api.listNodes.mockResolvedValue([]);
+    api.createEnrollment.mockResolvedValue({
+      enrollment_id: "enroll",
+      node_id: node.node_id,
+      code: "test-code",
+      expires_at: 9999999999,
+    });
+    api.enrollmentStatus.mockResolvedValue({
+      node_id: node.node_id,
+      state: "online",
+    });
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "chat.codexQuickConnect" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "codexHub.connect.workspaceTitle",
+    });
+    expect(api.createEnrollment).toHaveBeenCalledWith(node.team_id, {
+      name: "alice · Windows",
+      shared: false,
+    });
+    expect(
+      await screen.findByRole("button", { name: /First machine/ }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("codexHub.connect.status.online"),
+      ).toBeVisible(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "chat.codexQuickConnect" }),
+    ).toBeNull();
+  });
+
+  it("uses the selected team and opens the legacy connection guide when enrollment is unavailable", async () => {
+    vi.mocked(supportsCodexEnrollment).mockReturnValue(false);
+    localStorage.setItem("octop.codexHub.team", "preferred");
+    api.listBots.mockResolvedValue([]);
+    api.listTeams.mockResolvedValue([
+      { team_id: "another", my_role: "owner" },
+      { team_id: "preferred", my_role: "admin" },
+    ]);
+    api.listNodes.mockResolvedValue([
+      { ...node, team_id: "preferred", name: "alice · Windows" },
+    ]);
+    api.createNode.mockResolvedValue({ token: "test-token", node });
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "chat.codexQuickConnect" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "codexHub.node.tokenTitle",
+    });
+    expect(
+      within(dialog).getByText("codexHub.connect.download"),
+    ).toBeInTheDocument();
+    expect(api.createNode).toHaveBeenCalledWith("preferred", {
+      name: "alice · Windows 2",
+      shared: true,
+    });
+  });
+
+  it("does not create a bot when the user has no eligible team", async () => {
+    api.listBots.mockResolvedValue([]);
+    api.listTeams.mockResolvedValue([
+      { team_id: "read-only", my_role: "viewer" },
+    ]);
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "chat.codexQuickConnect" }),
+    );
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledWith("codexHub.connect.noEligibleTeam"),
+    );
+    expect(api.listNodes).not.toHaveBeenCalled();
+    expect(api.createEnrollment).not.toHaveBeenCalled();
+    expect(api.createNode).not.toHaveBeenCalled();
+  });
+
+  it("does not offer enrollment when search hides existing bots", async () => {
+    render(
+      <MemoryRouter>
+        <CodexNavPanel query="unmatched" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(codexChat.get().selection).not.toBeNull());
+    expect(
+      screen.queryByRole("button", { name: "chat.codexQuickConnect" }),
+    ).toBeNull();
+    expect(api.listTeams).not.toHaveBeenCalled();
   });
 
   it("opens the first online machine and switches machines", async () => {
