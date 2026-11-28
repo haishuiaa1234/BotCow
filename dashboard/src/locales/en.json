@@ -8213,6 +8213,14 @@
     },
     "requirement": {
       "submit": "Submit requirement",
+      "category": {
+        "title": "Choose a requirement category",
+        "report": "Report requirement",
+        "labTroubleshooting": "Lab issue troubleshooting",
+        "genesis": "GENESIS requirement",
+        "medicalDevice": "Medical device requirement",
+        "unavailable": "{{category}} is not yet available."
+      },
       "update": "Update requirement",
       "submitTitle": "Submit to the requirement platform",
       "centerTitle": "Requirements",

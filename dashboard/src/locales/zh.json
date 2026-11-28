@@ -8213,6 +8213,14 @@
     },
     "requirement": {
       "submit": "提交需求",
+      "category": {
+        "title": "选择需求分类",
+        "report": "报告需求",
+        "labTroubleshooting": "实验室异常排查",
+        "genesis": "GENESIS需求",
+        "medicalDevice": "医疗器械需求",
+        "unavailable": "{{category}}暂未开放"
+      },
       "update": "更新需求",
       "submitTitle": "提交需求到需求平台",
       "centerTitle": "需求中心",

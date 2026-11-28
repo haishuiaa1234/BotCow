@@ -4,6 +4,7 @@ import {
   Button,
   Descriptions,
   Drawer,
+  Modal,
   Popconfirm,
   Progress,
   Space,
@@ -38,6 +39,14 @@ const FLOW: CodexRequirementStatus[] = [
   "done",
 ];
 
+const REQUIREMENT_CATEGORIES = [
+  "report",
+  "labTroubleshooting",
+  "genesis",
+  "medicalDevice",
+] as const;
+type RequirementCategory = (typeof REQUIREMENT_CATEGORIES)[number];
+
 interface Props {
   nodeId: string;
   threadId: string;
@@ -71,7 +80,11 @@ export default function ThreadRequirement({
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
   const [req, setReq] = useState<CodexRequirement | null>(null);
-  const [mode, setMode] = useState<"submit" | "update" | null>(null);
+  const [mode, setMode] = useState<"category" | "submit" | "update" | null>(
+    null,
+  );
+  const [unavailableCategory, setUnavailableCategory] =
+    useState<RequirementCategory | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
 
@@ -86,10 +99,6 @@ export default function ThreadRequirement({
       alive = false;
     };
   }, [nodeId, threadId]);
-
-  const open = (next: "submit" | "update") => {
-    setMode(next);
-  };
 
   const saved = (next: CodexRequirement) => {
     setReq(next);
@@ -137,14 +146,52 @@ export default function ThreadRequirement({
           type="text"
           icon={<FilePlus2 size={14} />}
           disabled={!!req}
-          onClick={() => open("submit")}
+          onClick={() => {
+            setUnavailableCategory(null);
+            setMode("category");
+          }}
         >
           {t("codexHub.requirement.submit")}
         </Button>
       )}
 
+      <Modal
+        open={mode === "category"}
+        title={t("codexHub.requirement.category.title")}
+        width={400}
+        footer={null}
+        focusTriggerAfterClose={mode !== "submit"}
+        onCancel={() => setMode(null)}
+      >
+        <Space direction="vertical" style={{ display: "flex" }}>
+          {REQUIREMENT_CATEGORIES.map((category) => (
+            <Button
+              key={category}
+              block
+              type={category === "report" ? "primary" : "default"}
+              onClick={() => {
+                if (category === "report") setMode("submit");
+                else setUnavailableCategory(category);
+              }}
+            >
+              {t(`codexHub.requirement.category.${category}`)}
+            </Button>
+          ))}
+          {unavailableCategory && (
+            <Alert
+              type="info"
+              showIcon
+              message={t("codexHub.requirement.category.unavailable", {
+                category: t(
+                  `codexHub.requirement.category.${unavailableCategory}`,
+                ),
+              })}
+            />
+          )}
+        </Space>
+      </Modal>
       <RequirementSubmitModal
-        open={mode !== null}
+        open={mode === "submit" || mode === "update"}
         requirement={mode === "update" ? req : null}
         nodeId={nodeId}
         threadId={threadId}
@@ -170,7 +217,7 @@ export default function ThreadRequirement({
               <Button
                 size="small"
                 icon={<FilePen size={14} />}
-                onClick={() => open("update")}
+                onClick={() => setMode("update")}
               >
                 {t("codexHub.requirement.update")}
               </Button>
