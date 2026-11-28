@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Module permission (roles → "Workbench / Codex Hub"); team roles apply on top.
+# Module permission (roles → "Workbench / Bot"); team roles apply on top.
 _codex_user = require_permission("codex_hub")
 
 _AUDITED_METHODS = frozenset(
@@ -121,7 +121,7 @@ class CandidateOut(BaseModel):
     username: str
     display_name: str | None
     has_access: bool = Field(
-        description="Holds the codex_hub module permission (else cannot open Codex Hub)."
+        description="Holds the codex_hub module permission (else cannot open Bot)."
     )
 
 
@@ -1053,7 +1053,7 @@ async def withdraw_requirement(
 @router.get(
     "/codex/shares",
     summary="List shared Codex sessions",
-    description="Every session shared by anyone with Codex Mirror access, newest first. "
+    description="Every session shared by anyone with Bot access, newest first. "
     "Snapshots are omitted; fetch one share for its full history.",
     response_model=list[ShareOut],
 )

@@ -146,25 +146,23 @@ PERMISSIONS: dict[str, PermissionDef] = {
     # --- control (nav.control) — page/tab labels ---
     "terminal": _p("terminal", "control", "工作台/终端", "Workbench / Terminal"),
     "browser": _p("browser", "control", "工作台/浏览器", "Workbench / Browser"),
-    "codex_hub": _p("codex_hub", "control", "工作台/Codex 镜像", "Workbench / Codex Mirror"),
+    "codex_hub": _p("codex_hub", "control", "工作台/Bot", "Workbench / Bot"),
     "codex_requirement": _p(
-        "codex_requirement", "control", "Codex 镜像/提交需求", "Codex Mirror / Submit requirements"
+        "codex_requirement", "control", "Bot/提交需求", "Bot / Submit requirements"
     ),
     "codex_discussion": _p(
-        "codex_discussion", "control", "Codex 镜像/发起讨论", "Codex Mirror / Start discussions"
+        "codex_discussion", "control", "Bot/发起讨论", "Bot / Start discussions"
     ),
     "codex_file_pool": _p(
-        "codex_file_pool", "control", "Codex 镜像/文件候选池", "Codex Mirror / File candidate pool"
+        "codex_file_pool", "control", "Bot/文件候选池", "Bot / File candidate pool"
     ),
     "codex_publish_agent": _p(
-        "codex_publish_agent", "control", "Codex 镜像/发布 Agent", "Codex Mirror / Publish agents"
+        "codex_publish_agent", "control", "Bot/发布 Agent", "Bot / Publish agents"
     ),
     "codex_submit_result": _p(
-        "codex_submit_result", "control", "Codex 镜像/提交结果", "Codex Mirror / Submit results"
+        "codex_submit_result", "control", "Bot/提交结果", "Bot / Submit results"
     ),
-    "codex_check_result": _p(
-        "codex_check_result", "control", "Codex 镜像/核对", "Codex Mirror / Check results"
-    ),
+    "codex_check_result": _p("codex_check_result", "control", "Bot/核对", "Bot / Check results"),
     "tool_center": _p("tool_center", "control", "使用已发布工具", "Use published tools"),
     "tool_publish": _p("tool_publish", "control", "发布和管理工具", "Publish and manage tools"),
     "tool_executors": _p("tool_executors", "control", "管理机器", "Manage machines"),

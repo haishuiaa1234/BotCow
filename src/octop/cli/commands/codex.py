@@ -1,4 +1,4 @@
-"""octop codex — connect this machine's Codex CLI to a Codex Hub team."""
+"""octop codex — connect this machine's Codex CLI to a Bot team."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import click
 
 @click.group()
 def codex() -> None:
-    """Share this machine's local Codex with a workspace Codex Mirror team."""
+    """Share this machine's local Codex with a workspace Bot team."""
 
 
 @codex.command("connect")

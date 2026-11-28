@@ -1273,9 +1273,9 @@
     "bot_expert_no_access": "当前账号无法使用这个专家。",
     "bot_needs_input": "这个任务需要人工确认，请到专家对话里继续。",
     "bot_empty": "（没有生成回复）",
-    "bot_no_access": "你没有这台 Codex 镜像的操作权限，无法让它执行。",
-    "bot_offline": "这台 Codex 镜像当前离线，请稍后再试。",
-    "bot_timeout": "执行超时，请到 Codex 镜像里查看进度。",
+    "bot_no_access": "你没有这个 Bot的操作权限，无法让它执行。",
+    "bot_offline": "这个 Bot当前离线，请稍后再试。",
+    "bot_timeout": "执行超时，请到 Bot 里查看进度。",
     "bot_working": "收到，正在处理…"
   }
 }

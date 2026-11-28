@@ -1,4 +1,4 @@
-# Workspace Codex Mirror: connect this machine's Codex CLI (Windows PowerShell 5.1+).
+# Workspace Bot: connect this machine's Codex CLI (Windows PowerShell 5.1+).
 #
 #   $env:OCTOP_CODEX_SERVER='<server>'; $env:OCTOP_CODEX_TOKEN='<token>'; irm <server>/api/codex/connect.ps1 | iex
 #
@@ -203,7 +203,7 @@
             -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
         Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
-            -Principal $principal -Description 'Octop Codex Hub connector' -Force -ErrorAction Stop | Out-Null
+            -Principal $principal -Description 'Octop Bot connector' -Force -ErrorAction Stop | Out-Null
         Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
         Remove-Item $startup -ErrorAction SilentlyContinue
         $registered = $true
