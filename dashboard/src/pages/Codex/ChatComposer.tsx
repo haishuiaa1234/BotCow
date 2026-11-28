@@ -174,6 +174,7 @@ export default function ChatComposer({
   onSubmit,
   onConsult,
   onCollaborate,
+  canSelectRecipients = true,
   collaborationThreadId,
   collaborationOpen,
   onReturnToThread,
@@ -218,13 +219,14 @@ export default function ChatComposer({
     selection?: MarkdownSelection,
     openDock?: boolean,
   ) => Promise<boolean>;
+  canSelectRecipients?: boolean;
   collaborationThreadId: string | null;
   collaborationOpen?: boolean;
   onReturnToThread: () => void;
   markdownRef?: MarkdownReference | null;
   clearMarkdown?: () => void;
   collaborationQuote?: { text: string } | null;
-  onCommand: (name: SlashCommandName, arg: string) => Promise<boolean>;
+  onCommand?: (name: SlashCommandName, arg: string) => Promise<boolean>;
   onInterrupt: () => void;
   /** Extra controls shown right after the model / effort pickers. */
   tools?: ReactNode;
@@ -329,16 +331,17 @@ export default function ChatComposer({
   const efforts = current?.supportedReasoningEfforts ?? [];
   const shownEffort = effort ?? activeEffort ?? current?.defaultReasoningEffort;
 
-  const slash = addressed ? null : parseSlash(draft);
+  const slash = addressed || !onCommand ? null : parseSlash(draft);
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery =
     mention && searchFiles && !markdownRef && !addressed ? mention.query : null;
+  const pickRecipients = !!onCollaborate && canSelectRecipients && !!mention;
   const { contacts, bots: botCandidates } = useParticipantOptions(
-    !!onCollaborate && !!mention,
+    pickRecipients,
     true,
   );
   const filteredRecipients: CollaborationRecipient[] =
-    onCollaborate && mention
+    pickRecipients && mention
       ? [
           ...contacts.map((c) => ({
             kind: "person" as const,
@@ -511,7 +514,7 @@ export default function ChatComposer({
       setModelOpen(true);
       return;
     }
-    const ok = await onCommand(name, arg);
+    const ok = await onCommand?.(name, arg);
     if (!ok) setDraft(arg ? `/${name} ${arg}` : `/${name}`);
   };
 
@@ -568,7 +571,7 @@ export default function ChatComposer({
       }
       return;
     }
-    const cmd = parseSlash(draft.trim());
+    const cmd = onCommand && parseSlash(draft.trim());
     const known = cmd && SLASH_COMMANDS.find((c) => c.name === cmd.name);
     if (cmd && known && images.length === 0 && uploads.length === 0) {
       await runCommand(known.name, cmd.arg);

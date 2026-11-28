@@ -30,9 +30,11 @@ from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub import ops, share
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
 from octop.infra.codex_hub.policy import (
+    SESSION_READ_METHODS,
     NodeAccess,
     method_allowed,
     sanitize_params,
+    session_params,
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
@@ -1435,21 +1437,10 @@ async def _handle_browser_op(
                         if thread and grants.level(thread) == "revoked"
                         else "FORBIDDEN"
                     )
-                if method not in {"thread/read", "thread/turns/list"}:
-                    raise PermissionError("READ_ONLY")
-                params = {
-                    key: val
-                    for key, val in params.items()
-                    if key
-                    in {
-                        "threadId",
-                        "includeTurns",
-                        "cursor",
-                        "limit",
-                        "sortDirection",
-                        "itemsView",
-                    }
-                }
+                can_chat = grants.can_chat(thread)
+                params = session_params(method, params, can_chat=can_chat)
+                if method not in SESSION_READ_METHODS:
+                    required = NodeAccess.OPERATE
             if not method_allowed(method, required, is_node_owner=client.is_node_owner):
                 raise PermissionError(f"method not allowed: {method}")
             await ops.guard_paths(relay, client, method, params)
@@ -1467,7 +1458,10 @@ async def _handle_browser_op(
                 )
                 current = await asyncio.to_thread(check_access)
                 if not current.all_sessions and (
-                    grants.all_sessions or not thread or not current.can_read(thread)
+                    grants.all_sessions
+                    or not thread
+                    or not current.can_read(thread)
+                    or (required == NodeAccess.OPERATE and not current.can_chat(thread))
                 ):
                     raise PermissionError("SHARE_REVOKED")
         elif op == "git":

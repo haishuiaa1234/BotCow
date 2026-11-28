@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
-from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind, machine_scope
+from octop.infra.codex_hub.session_access import (
+    BotSessionAccess,
+    granted_permission,
+    machine_kind,
+    machine_scope,
+)
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.session_sharing import SessionRef, SessionSharingService, ShareSubject
 
@@ -106,7 +111,7 @@ def _share_payload(server: Any, row: Any) -> dict[str, Any]:
     return {
         "share_id": row.share_id,
         "subject": _subject_payload(server, row.subject_type, row.subject_id),
-        "permission": row.permission,
+        "permission": granted_permission(row),
         "status": row.status,
         "requested_by": row.requested_by,
         "reviewed_by": row.reviewed_by,

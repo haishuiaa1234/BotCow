@@ -483,7 +483,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
         client, admin, username="alice", permissions=["codex_hub", "codex_discussion"]
     )
     bob = await create_user(client, admin, username="bob")
-    await create_user(client, admin, username="carol")
+    carol = await create_user(client, admin, username="carol")
     ids = await _ids(client, alice)
     node_id = await _codex_node(client, alice)
     created = await client.post(
@@ -559,10 +559,21 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
     denied = await client.post(path, json={**body, "user_ids": [ids["carol"]]}, headers=bob)
     assert denied.status_code == 403
     assert not im.messages and not prompts
+    if mode == "recent":
+        granted = await client.post(
+            share_url + "/grants",
+            params=share_params,
+            headers=alice,
+            json={"subjects": [{"type": "user", "id": str(ids["bob"])}], "permission": "read"},
+        )
+        assert granted.status_code == 200, granted.text
     response = await client.post(path, json=body, headers=alice)
     assert (await client.get(share_url, params=share_params, headers=bob)).json()[
         "permission"
-    ] == "read"
+    ] == "chat"
+    assert (await client.get(share_url, params=share_params, headers=carol)).json()[
+        "permission"
+    ] is None
     [notification] = (await client.get("/api/session-share/incoming", headers=bob)).json()
     assert notification["question"] == body["text"]
     state = (await client.get(share_url, params=share_params, headers=alice)).json()
@@ -570,6 +581,7 @@ async def test_collaboration_dispatch_shares_context_only_with_tagged_recipients
         ("user", str(ids["bob"])),
         ("codex_node", node_id),
     }
+    assert {s["permission"] for s in state["shares"]} == {"chat"}
     if mode != "recent":
         assert len(prompts) == 1 and "private answer" in prompts[0]
         assert "tool secret" not in prompts[0] and "unfinished" not in prompts[0]
@@ -2026,7 +2038,7 @@ async def test_multiple_codex_and_expert_replies_share_one_inline_question(
             assert response.status_code == 202, response.text
         rows = await wait_for_card(2)
         shared = (await client.get(share_path, params=share_query, headers=responsible)).json()
-        assert shared["permission"] == "read"
+        assert shared["permission"] == "chat"
         subjects = {
             (item["subject"]["type"], item["subject"]["id"]): item["subject"]
             for item in shared["shares"]
