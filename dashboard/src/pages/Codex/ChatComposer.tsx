@@ -708,7 +708,9 @@ export default function ChatComposer({
                     {t(recipientLabels[s.recipient.kind])}
                     {s.recipient.kind === "machine" &&
                     s.recipient.responsibleName
-                      ? ` · ${s.recipient.responsibleName}`
+                      ? ` · ${t("chat.botOwner", {
+                          name: s.recipient.responsibleName,
+                        })}`
                       : ""}
                   </span>
                 </>

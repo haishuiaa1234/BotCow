@@ -336,7 +336,7 @@ describe("CodexNavPanel", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows bot types as icons and only names in the owner line in both groups", async () => {
+  it("shows bot type icons and labeled responsible people in both groups", async () => {
     api.listBots.mockResolvedValue([
       { ...node, responsible_name: "Bob" },
       {
@@ -367,9 +367,10 @@ describe("CodexNavPanel", () => {
     expect(
       second.getByRole("img", { name: "acp.runner_claude_code" }),
     ).toHaveAttribute("src", expect.stringContaining("anthropic.png"));
-    expect(first.getByText("Bob", { exact: true })).toBeVisible();
-    expect(second.getByText("Alic...", { exact: true })).toBeVisible();
-    expect(screen.queryByText(/chat\.bot(?:Owner|Codex|Claude)/)).toBeNull();
+    expect(first.getByText("chat.botOwner:Bob")).toBeVisible();
+    expect(second.getByText("chat.botOwner:Alic...")).toBeVisible();
+    expect(screen.getByText("chat.botOwner:chat.botOwnerUnset")).toBeVisible();
+    expect(screen.queryByText(/chat\.bot(?:Codex|Claude)/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.getByText("chat.myMachines · 1")).toBeVisible();
     expect(screen.getByText("chat.otherMachines · 2")).toBeVisible();
@@ -393,11 +394,11 @@ describe("CodexNavPanel", () => {
       </MemoryRouter>,
     );
 
-    const names = await screen.findAllByText("负责人超...");
+    const names = await screen.findAllByText("chat.botOwner:负责人超...");
     expect(names).toHaveLength(2);
     fireEvent.mouseEnter(names[0]);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "负责人超过四个字",
+      "chat.botOwner:负责人超过四个字",
     );
   });
 });

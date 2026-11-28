@@ -156,9 +156,17 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 );
               }}
               botMeta={(node) =>
-                truncateResponsibleName(node.responsible_name || "-")
+                t("chat.botOwner", {
+                  name: node.responsible_name
+                    ? truncateResponsibleName(node.responsible_name)
+                    : t("chat.botOwnerUnset"),
+                })
               }
-              botMetaTooltip={(node) => node.responsible_name || "-"}
+              botMetaTooltip={(node) =>
+                t("chat.botOwner", {
+                  name: node.responsible_name || t("chat.botOwnerUnset"),
+                })
+              }
               onSelect={(next) => {
                 setExpandedNodeId(expandedNodeId === next ? null : next);
                 if (nodeId === next) return;

@@ -2360,7 +2360,7 @@
     "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
-    "botOwner": "Owner: {{name}}",
+    "botOwner": "Responsible: {{name}}",
     "botOwnerUnset": "Not set",
     "myMachines": "My machines",
     "otherMachines": "Other people's machines",

@@ -88,7 +88,13 @@ function SubjectSelect({
       onChange={onChange}
       options={subjects.map((s) => ({
         value: keyOf(s),
-        label: [s.label, t("sessionSharing.type." + s.type), s.responsible_name]
+        label: [
+          s.label,
+          t("sessionSharing.type." + s.type),
+          s.type === "codex_node" && s.responsible_name
+            ? t("chat.botOwner", { name: s.responsible_name })
+            : s.responsible_name,
+        ]
           .filter(Boolean)
           .join(" · "),
       }))}
@@ -339,6 +345,12 @@ export function SessionShareControls({
                       <td>
                         {subject.type === "user"
                           ? t("sessionSharing.self")
+                          : subject.type === "codex_node"
+                          ? t("chat.botOwner", {
+                              name:
+                                subject.responsible_name ||
+                                t("chat.botOwnerUnset"),
+                            })
                           : subject.responsible_name ?? "—"}
                       </td>
                     </tr>

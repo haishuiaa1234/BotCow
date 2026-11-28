@@ -57,8 +57,13 @@ const user = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
-  const t = (key: string, options?: { defaultValue?: string }) =>
-    options?.defaultValue ?? key;
+  const t = (
+    key: string,
+    options?: { defaultValue?: string; name?: string },
+  ) =>
+    key === "chat.botOwner"
+      ? `${key}:${options?.name}`
+      : options?.defaultValue ?? key;
   return { ...actual, useTranslation: () => ({ t, i18n: { language: "zh" } }) };
 });
 vi.mock("../../hooks/useCurrentUser", () => ({ useCurrentUser: () => user }));
@@ -2115,7 +2120,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(screen.getByText("Visible specialist 11")).toBeVisible();
       expect(
         await screen.findByRole("option", {
-          name: /Build server.*Remote owner/,
+          name: /Build server.*chat\.botOwner:Remote owner/,
         }),
       ).toBeVisible();
       expect(

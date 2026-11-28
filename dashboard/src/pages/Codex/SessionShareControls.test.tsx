@@ -16,7 +16,8 @@ import { SessionShareControls } from "./SessionShareControls";
 import { codexChat, useCodexChat } from "./codexChat";
 
 vi.mock("react-i18next", () => {
-  const t = (key: string) => key;
+  const t = (key: string, options?: { name?: string }) =>
+    key === "chat.botOwner" ? `${key}:${options?.name}` : key;
   return { useTranslation: () => ({ t }) };
 });
 vi.mock("../../hooks/useCurrentUser", () => ({
@@ -142,7 +143,9 @@ it("lists shared objects and their responsible people inside the status dialog",
       dialog.getByRole("columnheader", { name: "sessionSharing.responsible" }),
     ).toBeVisible();
     expect(
-      dialog.getByRole("row", { name: /Remote Codex.*Machine maintainer/ }),
+      dialog.getByRole("row", {
+        name: /Remote Codex.*chat\.botOwner:Machine maintainer/,
+      }),
     ).toBeVisible();
   });
   expect(

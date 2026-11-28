@@ -272,7 +272,10 @@ export default function CodexHubPage({
             },
             {
               title: t("responsible.label"),
-              render: (_, n) => n.responsible_name ?? "-",
+              render: (_, n) =>
+                t("chat.botOwner", {
+                  name: n.responsible_name || t("chat.botOwnerUnset"),
+                }),
             },
             {
               title: t("codexHub.machineStatus.host"),
