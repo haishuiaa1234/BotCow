@@ -746,9 +746,28 @@
 }
 .requirementFilters {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 1fr) repeat(2, 62px);
   gap: 4px;
-  padding: 4px 8px 8px;
+  padding: 4px 6px 8px;
+
+  > :global(.ant-select.ant-select-single.ant-select-sm) {
+    :global(.ant-select-selector) {
+      font-size: 13px;
+      padding-inline: 4px;
+    }
+
+    &:global(.ant-select-show-arrow) {
+      :global(.ant-select-selection-item),
+      :global(.ant-select-selection-placeholder) {
+        padding-inline-end: 12px;
+      }
+    }
+
+    :global(.ant-select-arrow),
+    :global(.ant-select-clear) {
+      inset-inline-end: 4px;
+    }
+  }
 }
 .taskMeta {
   grid-column: 1 / -1;
