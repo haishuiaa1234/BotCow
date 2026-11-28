@@ -90,6 +90,55 @@ OWNER_ONLY_PARAMS = frozenset(
     }
 )
 
+SESSION_READ_METHODS = frozenset({"thread/read", "thread/turns/list"})
+_SESSION_READ_PARAMS = {
+    "threadId",
+    "includeTurns",
+    "cursor",
+    "limit",
+    "sortDirection",
+    "itemsView",
+}
+_SESSION_CHAT_PARAMS = {
+    "thread/resume": {"threadId", "excludeTurns"},
+    "turn/start": {"threadId", "input", "model", "effort"},
+    "turn/steer": {"threadId", "input", "expectedTurnId"},
+    "turn/interrupt": {"threadId", "turnId"},
+}
+
+
+def session_params(method: str, params: dict[str, Any], *, can_chat: bool) -> dict[str, Any]:
+    if method in SESSION_READ_METHODS:
+        allowed = _SESSION_READ_PARAMS
+    elif can_chat and method in _SESSION_CHAT_PARAMS:
+        allowed = _SESSION_CHAT_PARAMS[method]
+    else:
+        raise PermissionError("READ_ONLY")
+
+    scoped = {key: value for key, value in params.items() if key in allowed}
+    if "input" in scoped:
+        parts: list[dict[str, str]] = []
+        if not isinstance(scoped["input"], list):
+            raise ValueError("invalid shared session input")
+        for item in scoped["input"]:
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "text"
+                and isinstance(item.get("text"), str)
+            ):
+                parts.append({"type": "text", "text": item["text"]})
+            elif (
+                isinstance(item, dict)
+                and item.get("type") == "image"
+                and isinstance(item.get("url"), str)
+                and item["url"].startswith("data:image/")
+            ):
+                parts.append({"type": "image", "url": item["url"]})
+            else:
+                raise ValueError("invalid shared session input")
+        scoped["input"] = parts
+    return scoped
+
 
 def is_manager(role: str | None) -> bool:
     return role in (ROLE_OWNER, ROLE_ADMIN)

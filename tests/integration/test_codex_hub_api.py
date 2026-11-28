@@ -167,6 +167,67 @@ async def test_bot_catalog_and_live_session_revocation(env: Env) -> None:
                 {"op": "call", "id": 3, "method": "turn/start", "params": {"threadId": "report"}}
             )
             assert (await _next_op(viewer, "error"))["id"] == 3
+
+            # Older mentions were stored as read-only grants with a question.
+            alice_id = next(
+                row.id for row in srv.services.user_repo.list() if row.username == "alice"
+            )
+            srv.services.session_share_repo.upsert_share(
+                session_kind="codex",
+                resource_id=node,
+                session_id="report",
+                owner_user_id=alice_id,
+                subject_type="user",
+                subject_id=str(dave_id),
+                permission="read",
+                requested_by=alice_id,
+                question="Please review this report",
+            )
+            state = (await client.get(path, headers=dave, params=query)).json()
+            assert state["permission"] == state["shares"][0]["permission"] == "chat"
+            directory = (await client.get("/api/codex/bots", headers=dave)).json()
+            assert directory[0]["access"] == "view"
+            assert directory[0]["visible_thread_ids"] == ["report"]
+
+            for method, params, forwarded in (
+                (
+                    "thread/resume",
+                    {"excludeTurns": True, "cwd": "elsewhere"},
+                    {"excludeTurns": True},
+                ),
+                (
+                    "turn/start",
+                    {"input": [{"type": "text", "text": "Thanks"}], "cwd": "elsewhere"},
+                    {"input": [{"type": "text", "text": "Thanks"}]},
+                ),
+            ):
+                await viewer.send_json(
+                    {
+                        "op": "call",
+                        "id": method,
+                        "method": method,
+                        "params": {"threadId": "report", **params},
+                    }
+                )
+                call = await connector.receive_json()
+                assert call["m"]["method"] == method
+                assert call["m"]["params"] == {"threadId": "report", **forwarded}
+                await _reply(connector, call["m"], {})
+                assert (await _next_op(viewer, "result"))["id"] == method
+
+            for method, params in (
+                ("turn/start", {"threadId": "private"}),
+                ("thread/start", {"threadId": "report"}),
+                (
+                    "turn/start",
+                    {"threadId": "report", "input": [{"type": "localImage", "path": "secret"}]},
+                ),
+            ):
+                await viewer.send_json(
+                    {"op": "call", "id": method, "method": method, "params": params}
+                )
+                assert (await _next_op(viewer, "error"))["id"] == method
+
             res = await client.post(path + "/close", headers=alice, params=query)
             assert res.status_code == 200, res.text
             await viewer.send_json(

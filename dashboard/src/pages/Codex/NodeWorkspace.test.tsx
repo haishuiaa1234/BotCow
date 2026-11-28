@@ -57,8 +57,13 @@ const user = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
-  const t = (key: string, options?: { defaultValue?: string }) =>
-    options?.defaultValue ?? key;
+  const t = (
+    key: string,
+    options?: { defaultValue?: string; name?: string },
+  ) =>
+    key === "chat.botOwner"
+      ? `${key}:${options?.name}`
+      : options?.defaultValue ?? key;
   return { ...actual, useTranslation: () => ({ t, i18n: { language: "zh" } }) };
 });
 vi.mock("../../hooks/useCurrentUser", () => ({ useCurrentUser: () => user }));
@@ -1092,6 +1097,39 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     ).toBeNull();
   });
 
+  it("lets a session-only participant send a message in the shared thread", async () => {
+    shareState = {
+      status: "active",
+      permission: "chat",
+      can_request_again: false,
+    };
+    render(
+      <NodeWorkspace
+        node={{ ...node, access: "view", visible_thread_ids: ["t3"] }}
+        useCatalogAccess
+        initialThread={{ id: "t3", name: null, cwd: null, existing: true }}
+      />,
+    );
+
+    const composer = await screen.findByPlaceholderText(
+      "codexHub.thread.inputPlaceholder",
+    );
+    expect(
+      screen.queryByRole("button", { name: "codexHub.thread.new" }),
+    ).toBeNull();
+    fireEvent.change(composer, { target: { value: "Thanks for sharing" } });
+    pressEnter();
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "turn/start",
+        params: {
+          threadId: "t3",
+          input: [{ type: "text", text: "Thanks for sharing" }],
+        },
+      }),
+    );
+  });
+
   it("opens the requested session's sharing dialog while its Bot is offline", async () => {
     isOwner = true;
     paginatedRead = true;
@@ -1626,6 +1664,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await screen.findByText("please fix");
   };
 
+  const openSessionTasks = () => {
+    const name = "codexHub.collaboration.progress.title";
+    const panel = within(screen.getByRole("complementary", { name }));
+    fireEvent.click(panel.getByRole("radio", { name }));
+    return panel;
+  };
+
   const typeInBox = (value: string) => {
     const box = screen.getByPlaceholderText(
       /(?:thread|collaboration)\.inputPlaceholder$|experts\.placeholder$/,
@@ -1872,13 +1917,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         expect(im.startDiscussion).not.toHaveBeenCalled();
         expect(calls.some((c) => c.method === "turn/start")).toBe(false);
         const input = typeInBox("my draft");
-        const panel = screen.getByRole("complementary", {
-          name: "codexHub.collaboration.progress.title",
-        });
-        expect(within(panel).queryByText("Beta reply")).toBeNull();
-        fireEvent.click(
-          within(panel).getByRole("button", { name: /Beta · review/ }),
-        );
+        const panel = openSessionTasks();
+        expect(panel.queryByText("Beta reply")).toBeNull();
+        fireEvent.click(panel.getByRole("button", { name: /Beta · review/ }));
         await waitFor(() =>
           expect(beta).toHaveAttribute("aria-expanded", "true"),
         );
@@ -1968,7 +2009,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         fireEvent.click(await screen.findByText("Tune the importer"));
         await screen.findByText("first page");
         fireEvent.click(
-          await screen.findByRole("button", { name: /QA · check passage/ }),
+          await openSessionTasks().findByRole("button", {
+            name: /QA · check passage/,
+          }),
         );
         const reply = await screen.findByText("specific reply");
         await waitFor(() =>
@@ -2065,7 +2108,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         name: "codexHub.collaboration.progress.title",
       });
       expect(
-        await within(progress).findByText(
+        await openSessionTasks().findByText(
           "codexHub.collaboration.progress.empty",
         ),
       ).toBeVisible();
@@ -2077,7 +2120,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect(screen.getByText("Visible specialist 11")).toBeVisible();
       expect(
         await screen.findByRole("option", {
-          name: /Build server.*Remote owner/,
+          name: /Build server.*chat\.botOwner:Remote owner/,
         }),
       ).toBeVisible();
       expect(

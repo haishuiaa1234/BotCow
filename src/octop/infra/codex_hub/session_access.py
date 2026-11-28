@@ -17,6 +17,15 @@ def machine_scope(node: CodexNodeRow) -> SessionRef:
     return SessionRef(machine_kind(node), "", node.node_id)
 
 
+def granted_permission(row: SessionShareRow) -> Literal["read", "chat"]:
+    # Older Bot mentions stored read access alongside the notification question.
+    if row.permission == "chat" or (
+        row.session_kind in {"codex", "claude"} and row.session_id and row.question is not None
+    ):
+        return "chat"
+    return "read"
+
+
 def share_mentioned(
     services: SharedServices,
     node: CodexNodeRow,
@@ -44,7 +53,7 @@ def share_mentioned(
         if subject.type == "user" and subject.id in {str(user_id), str(node.owner_user_id)}:
             continue
         existing = sharing.access(ref, user_id=user_id, subject=subject)
-        if existing.can_view and existing.share is not None:
+        if existing.can_chat and existing.share is not None:
             if existing.share.question != question:
                 sharing.repo.update_question(existing.share, question)
         else:
@@ -55,7 +64,7 @@ def share_mentioned(
                 owner_user_id=node.owner_user_id,
                 subject_type=subject.type,
                 subject_id=subject.id,
-                permission="read",
+                permission="chat",
                 requested_by=user_id,
                 status="active",
                 reviewed_by=user_id,
@@ -86,6 +95,8 @@ class BotSessionAccess:
         if self.all_sessions:
             return "chat"
         rows = self.grants.get(thread_id, ())
+        if any(row.status == "active" and granted_permission(row) == "chat" for row in rows):
+            return "chat"
         if any(row.status == "active" for row in rows):
             return "read"
         if any(row.status == "revoked" for row in rows):
@@ -94,6 +105,9 @@ class BotSessionAccess:
 
     def can_read(self, thread_id: str) -> bool:
         return self.level(thread_id) in {"owner", "chat", "read"}
+
+    def can_chat(self, thread_id: str) -> bool:
+        return self.level(thread_id) in {"owner", "chat"}
 
     @property
     def thread_ids(self) -> set[str]:

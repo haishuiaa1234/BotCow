@@ -1,5 +1,5 @@
 #!/bin/sh
-# Workspace Codex Mirror: connect this machine's Codex CLI (macOS / Linux).
+# Workspace Bot: connect this machine's Codex CLI (macOS / Linux).
 #
 #   curl -fsSL <server>/api/codex/connect.sh | OCTOP_CODEX_SERVER=<server> OCTOP_CODEX_TOKEN=<token> sh
 #
@@ -149,7 +149,7 @@ PLIST
     mkdir -p "$HOME/.config/systemd/user"
     cat >"$HOME/.config/systemd/user/$unit" <<UNIT
 [Unit]
-Description=Octop Codex Hub connector
+Description=Octop Bot connector
 After=network-online.target
 
 [Service]

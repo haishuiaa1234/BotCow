@@ -9,7 +9,8 @@ const api = vi.hoisted(() => ({
   listNodes: vi.fn(),
   createEnrollment: vi.fn(),
 }));
-const t = (key: string) => key;
+const t = (key: string, options?: { name?: string }) =>
+  options?.name ? `${key}:${options.name}` : key;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 vi.mock("../../api/modules/codexHub", () => ({
   codexHubApi: api,
@@ -99,7 +100,10 @@ describe("CodexHubPage machine status", () => {
       ]),
     );
     expect(screen.getByText("First machine").closest("tr")).toHaveTextContent(
-      "Bob Assignee",
+      "chat.botOwner:Bob Assignee",
+    );
+    expect(screen.getByText("Second machine").closest("tr")).toHaveTextContent(
+      "chat.botOwner:chat.botOwnerUnset",
     );
     expect(screen.getByText("codexHub.node.add")).toBeInTheDocument();
     // Conversations moved to the 对话 page.

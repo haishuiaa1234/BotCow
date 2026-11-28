@@ -499,6 +499,7 @@ export default function NodeWorkspace({
   const shareThreadId = threadId ?? initialThread?.id ?? null;
   const sharing = useBotShareState(node, shareThreadId);
   const machineAccess = useCatalogAccess ? node.access : access;
+  const canOperateMachine = machineAccess === "operate";
   const catalogScope = JSON.stringify([
     node.node_id,
     node.access,
@@ -515,13 +516,13 @@ export default function NodeWorkspace({
   const denied =
     !!shareThreadId &&
     !isOwner &&
-    (sharing.state ? !sharing.state.permission : machineAccess !== "operate");
+    (sharing.state ? !sharing.state.permission : !canOperateMachine);
   const permission = sharing.state?.permission;
   const canOperate =
     !denied &&
     (sharing.state
       ? permission === "chat" || permission === "owner"
-      : machineAccess === "operate");
+      : canOperateMachine);
   const messagingEnabled = useImEnabled();
   const imEnabled = messagingEnabled && canDiscuss;
   const experts = useExpertQuestions(
@@ -1714,6 +1715,7 @@ export default function NodeWorkspace({
     openDock = true,
   ) => {
     if (!threadId || !canOperate || !imEnabled || !user) return false;
+    if (!canOperateMachine && (recipients.length || selection)) return false;
     const target = {
       kind: "codex_collaboration" as const,
       threadId,
@@ -1971,7 +1973,7 @@ export default function NodeWorkspace({
             message={t("codexHub.thread.lockedTitle")}
             description={t("codexHub.thread.lockedHint")}
             action={
-              canOperate ? (
+              canOperate && canOperateMachine ? (
                 <Button size="small" onClick={() => void forkAndContinue()}>
                   {t("codexHub.thread.forkContinue")}
                 </Button>
@@ -2066,7 +2068,9 @@ export default function NodeWorkspace({
                   threadId={threadId}
                   onOpenFile={openFile}
                   onDownloadFile={(href) => void downloadFile(href)}
-                  onUserAction={canOperate ? onUserAction : undefined}
+                  onUserAction={
+                    canOperate && canOperateMachine ? onUserAction : undefined
+                  }
                 />
               );
             }
@@ -2153,11 +2157,11 @@ export default function NodeWorkspace({
         disabled={!socketOpen}
         usage={usage}
         prefill={prefill}
-        searchFiles={searchFiles}
+        searchFiles={canOperateMachine ? searchFiles : null}
         canUploadFiles={isOwner}
         onSubmit={send}
         onConsult={
-          imEnabled && threadId
+          canOperateMachine && imEnabled && threadId
             ? (text, agents, include, summarize) =>
                 experts.start(
                   text,
@@ -2178,8 +2182,13 @@ export default function NodeWorkspace({
             : null
         }
         clearMarkdown={() => setMarkdownRef(null)}
-        onCollaborate={imEnabled && threadId ? openCollaboration : undefined}
-        onCommand={runCommand}
+        onCollaborate={
+          imEnabled && threadId && (canOperateMachine || collaborationOpen)
+            ? openCollaboration
+            : undefined
+        }
+        canSelectRecipients={canOperateMachine}
+        onCommand={canOperateMachine ? runCommand : undefined}
         onInterrupt={() => void interrupt()}
         tools={
           threadId ? (
@@ -2187,8 +2196,10 @@ export default function NodeWorkspace({
               <ThreadRequirement
                 nodeId={node.node_id}
                 threadId={threadId}
-                canOperate={userCan(user, "codex_requirement")}
-                canUsePool={canUsePool}
+                canOperate={
+                  canOperateMachine && userCan(user, "codex_requirement")
+                }
+                canUsePool={canOperateMachine && canUsePool}
                 defaultTitle={title}
                 onChange={requirementChanged}
                 onWithdraw={() => requirementWithdrawn(threadId)}
@@ -2200,17 +2211,17 @@ export default function NodeWorkspace({
                   nodeId={node.node_id}
                   threadId={threadId}
                   title=""
-                  canStart
+                  canStart={canOperateMachine}
                 />
               )}
-              {canUsePool && (
+              {canOperateMachine && canUsePool && (
                 <RequirementPoolButton
                   nodeId={node.node_id}
                   threadId={threadId}
                   onOpen={(path) => setPreview({ path })}
                 />
               )}
-              {publishOptions.length > 0 && (
+              {canOperateMachine && publishOptions.length > 0 && (
                 <Dropdown
                   trigger={["click"]}
                   menu={{
@@ -2313,16 +2324,20 @@ export default function NodeWorkspace({
           },
         ]
       : []),
-    {
-      value: "files",
-      label: t("codexHub.tab.files"),
-      icon: <FolderTree size={14} />,
-    },
-    {
-      value: "git",
-      label: t("codexHub.tab.git"),
-      icon: <GitBranch size={14} />,
-    },
+    ...(canOperateMachine
+      ? [
+          {
+            value: "files" as const,
+            label: t("codexHub.tab.files"),
+            icon: <FolderTree size={14} />,
+          },
+          {
+            value: "git" as const,
+            label: t("codexHub.tab.git"),
+            icon: <GitBranch size={14} />,
+          },
+        ]
+      : []),
   ];
   const pane = (key: WorkspaceTab, body: ReactNode) =>
     opened.has(key) ? (
@@ -2404,7 +2419,7 @@ export default function NodeWorkspace({
                   onClick={refreshSidebar}
                 />
               </Tooltip>
-              {canOperate && online && (
+              {canOperateMachine && online && (
                 <Tooltip title={t("codexHub.thread.new")}>
                   <Button
                     size="small"
@@ -2555,7 +2570,7 @@ export default function NodeWorkspace({
                       )}
                       <Folder size={14} />
                       <span className={styles.projectName}>{label}</span>
-                      {canOperate && (
+                      {canOperateMachine && (
                         <Button
                           size="small"
                           type="text"
@@ -2739,7 +2754,7 @@ export default function NodeWorkspace({
                         messagingEnabled && threadId
                           ? {
                               kind: "codex_collaboration",
-                              readOnly: !canOperate,
+                              readOnly: !canOperateMachine || !canOperate,
                               threadId,
                               nodeId: node.node_id,
                               origin: "thread",
@@ -2758,7 +2773,7 @@ export default function NodeWorkspace({
                   <DiscussionDock
                     kind="codex_collaboration"
                     readOnly={!canOperate}
-                    onDocument={canOperate ? setMarkdownRef : undefined}
+                    onDocument={canOperateMachine ? setMarkdownRef : undefined}
                     onQuote={
                       canOperate
                         ? (text) => setCollaborationQuote({ text })

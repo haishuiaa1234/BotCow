@@ -20,9 +20,6 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
   codexHubApi,
-  detectCodexOs,
-  supportsCodexEnrollment,
-  type CodexEnrollment,
   type CodexMember,
   type CodexMemberCandidate,
   type CodexNode,
@@ -37,26 +34,23 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
 import ResponsibleModal from "../../components/ResponsibleModal";
-import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 import { ShareBadge } from "./MachineSwitcher";
 import { codexChatPath } from "./codexChat";
 import { useAllCodexNodes } from "./useAllCodexNodes";
+import {
+  CODEX_TEAM_KEY,
+  readCodexTeamPreference,
+  useCodexQuickConnect,
+} from "./useCodexQuickConnect";
 import styles from "./index.module.less";
 
-const { Paragraph, Text } = Typography;
-const TEAM_KEY = "octop.codexHub.team";
+export { uniqueNodeName } from "./useCodexQuickConnect";
 
-function readPref(): string | null {
-  try {
-    return localStorage.getItem(TEAM_KEY);
-  } catch {
-    return null;
-  }
-}
+const { Paragraph, Text } = Typography;
 
 function writePref(value: string): void {
   try {
-    localStorage.setItem(TEAM_KEY, value);
+    localStorage.setItem(CODEX_TEAM_KEY, value);
   } catch {
     // per-viewer convenience only
   }
@@ -78,17 +72,21 @@ export default function CodexHubPage({
   const navigate = useNavigate();
   const timeZone = useServerTimezone();
   const { teams, nodes, loading, reload } = useAllCodexNodes(isVisible);
-  const [teamId, setTeamId] = useState<string | null>(readPref());
+  const [teamId, setTeamId] = useState(readCodexTeamPreference);
   const [teamModal, setTeamModal] = useState<"create" | "edit" | null>(null);
   const [nodeModal, setNodeModal] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
-  const [issuedToken, setIssuedToken] = useState<string | null>(null);
-  const [enrollment, setEnrollment] = useState<CodexEnrollment | null>(null);
-  const [enrollmentOpen, setEnrollmentOpen] = useState(false);
-  const [connecting, setConnecting] = useState(false);
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
   const [assigning, setAssigning] = useState<CodexNode | null>(null);
   const me = useCurrentUser();
+  const {
+    canEnroll,
+    connect,
+    connecting,
+    dialogs: connectDialogs,
+    refreshEnrollment,
+    setIssuedToken,
+  } = useCodexQuickConnect(reload);
 
   const team = teams.find((x) => x.team_id === teamId) ?? null;
   const teamNames = new Map(teams.map((x) => [x.team_id, x.name]));
@@ -123,59 +121,6 @@ export default function CodexHubPage({
   }, [navigate]);
 
   const canConnect = !!team && team.my_role !== "viewer";
-  const canEnroll = supportsCodexEnrollment();
-  const onEnrollmentOnline = useCallback(() => void reload(), [reload]);
-  const refreshEnrollment = async (nodeId: string) => {
-    setConnecting(true);
-    try {
-      setEnrollment(await codexHubApi.refreshEnrollment(nodeId));
-      setEnrollmentOpen(true);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setConnecting(false);
-    }
-  };
-  const connectThisMachine = async () => {
-    if (!teamId) return;
-    if (
-      enrollment &&
-      nodes.some(
-        (n) =>
-          n.node_id === enrollment.node_id &&
-          n.team_id === teamId &&
-          !n.last_seen_at,
-      )
-    ) {
-      setEnrollmentOpen(true);
-      return;
-    }
-    const os = detectCodexOs();
-    const osName =
-      os === "windows" ? "Windows" : os === "mac" ? "Mac" : "Linux";
-    const who = me?.display_name || me?.username || "";
-    setConnecting(true);
-    try {
-      const body = {
-        name: uniqueNodeName(
-          who ? `${who} · ${osName}` : osName,
-          nodes.filter((n) => n.team_id === teamId).map((n) => n.name),
-        ),
-        shared: !canEnroll,
-      };
-      if (canEnroll) {
-        setEnrollment(await codexHubApi.createEnrollment(teamId, body));
-        setEnrollmentOpen(true);
-      } else {
-        setIssuedToken((await codexHubApi.createNode(teamId, body)).token);
-      }
-      void reload();
-    } catch (err) {
-      fail(err);
-    } finally {
-      setConnecting(false);
-    }
-  };
 
   const canManage = (n: CodexNode) =>
     n.owner_user_id === me?.id ||
@@ -249,7 +194,7 @@ export default function CodexHubPage({
             type="primary"
             icon={<Zap size={14} />}
             loading={connecting}
-            onClick={() => void connectThisMachine()}
+            onClick={() => void connect(team.team_id, nodes)}
           >
             {t("codexHub.connect.quick")}
           </Button>
@@ -327,7 +272,10 @@ export default function CodexHubPage({
             },
             {
               title: t("responsible.label"),
-              render: (_, n) => n.responsible_name ?? "-",
+              render: (_, n) =>
+                t("chat.botOwner", {
+                  name: n.responsible_name || t("chat.botOwnerUnset"),
+                }),
             },
             {
               title: t("codexHub.machineStatus.host"),
@@ -414,40 +362,7 @@ export default function CodexHubPage({
           }}
         />
       )}
-      <Modal
-        open={enrollmentOpen}
-        title={t("codexHub.connect.workspaceTitle")}
-        width={600}
-        onCancel={() => setEnrollmentOpen(false)}
-        footer={
-          <Button onClick={() => setEnrollmentOpen(false)}>
-            {t("codexHub.done")}
-          </Button>
-        }
-      >
-        {enrollmentOpen && enrollment && (
-          <EnrollmentGuide
-            key={enrollment.enrollment_id}
-            enrollment={enrollment}
-            onOnline={onEnrollmentOnline}
-            onRefresh={() => void refreshEnrollment(enrollment.node_id)}
-            refreshing={connecting}
-          />
-        )}
-      </Modal>
-      <Modal
-        open={issuedToken !== null}
-        title={t("codexHub.node.tokenTitle")}
-        width={680}
-        onCancel={() => setIssuedToken(null)}
-        footer={
-          <Button onClick={() => setIssuedToken(null)}>
-            {t("codexHub.done")}
-          </Button>
-        }
-      >
-        {issuedToken && <ConnectGuide token={issuedToken} />}
-      </Modal>
+      {connectDialogs}
       {team && (
         <MembersDrawer
           open={membersOpen}
@@ -601,15 +516,6 @@ function NodeModal({
       </Form>
     </Modal>
   );
-}
-
-/** Appends " 2", " 3", … so quick-connected machines stay distinguishable. */
-export function uniqueNodeName(base: string, taken: string[]): string {
-  const used = new Set(taken);
-  if (!used.has(base)) return base;
-  let i = 2;
-  while (used.has(`${base} ${i}`)) i += 1;
-  return `${base} ${i}`;
 }
 
 function RenameNodeModal({

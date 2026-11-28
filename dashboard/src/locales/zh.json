@@ -496,15 +496,15 @@
     "pickAgents": "专家和团队",
     "pickExperts": "专家",
     "pickTeams": "团队",
-    "pickCodex": "Codex 镜像",
+    "pickCodex": "Bot",
     "pickAgentsHint": "你的专家和团队会加入群聊，并在被 @ 时将处理结果发到群里。",
-    "pickCodexHint": "Codex 镜像作为成员进群。群里 @ 它会在这台机器上执行并把结果发到群里；只有对这台机器有操作权限的人 @ 它才会执行。",
+    "pickCodexHint": "Bot 可以作为成员加入群聊。如果你有对应机器的操作权限，在群里 @ Bot 即可让它在该机器上执行，并把结果发到群里。",
     "noAgents": "你还没有自己的专家或团队",
-    "noCodex": "没有你能操作的 Codex 镜像",
+    "noCodex": "没有你能操作的 Bot",
     "offline": "离线",
     "searchByName": "搜索名称",
     "botAgent": "Agent",
-    "botCodex": "Codex 镜像",
+    "botCodex": "Bot",
     "botWorking": "已通知 {{name}} 处理，结果会发到群里",
     "botAskFailed": "通知失败",
     "groupMembers": "群成员（{{count}} 人）",
@@ -640,7 +640,7 @@
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
     "passkeys": "通行密钥",
-    "codexHub": "Codex 镜像"
+    "codexHub": "Bot"
   },
   "skillPackages": {
     "title": "技能包",
@@ -2366,7 +2366,8 @@
     "otherMachines": "其他人负责的机器",
     "claudeBotEmpty": "Claude Bot 暂未接入",
     "codexEmpty": "还没有你可以查看的 Codex 机器",
-    "codexAddMachine": "去工作台添加机器"
+    "codexLoadFailed": "机器列表加载失败",
+    "codexQuickConnect": "一键接入 Codex"
   },
   "tools": {
     "unknown": "未知工具",
@@ -5718,7 +5719,7 @@
       "terminal": "终端",
       "browser": "浏览器",
       "cloud": "云服务器",
-      "codex": "Codex 镜像"
+      "codex": "Bot"
     }
   },
   "remoteDesktopHub": {
@@ -7809,7 +7810,7 @@
       "subtitle": "管理面向全体用户共享的模型配置，供各专家统一使用"
     },
     "codexHub": {
-      "title": "Codex 镜像",
+      "title": "Bot",
       "subtitle": "把团队成员本机的 Codex 接入线上：同一份本地会话，在线使用、团队管理"
     }
   },
@@ -8476,7 +8477,7 @@
       "addPicked": "添加 {{count}} 人",
       "added": "已添加 {{count}} 名成员",
       "noAccess": "未开通权限",
-      "noAccessHint": "该用户在「管理 → 用户」里还没有 Codex 镜像权限，加入团队后也打不开这个页面，需要管理员授权。"
+      "noAccessHint": "该用户在「管理 → 用户」里还没有 Bot 权限，加入团队后也打不开这个页面，需要管理员授权。"
     },
     "role": {
       "owner": "所有者",
@@ -8498,6 +8499,7 @@
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
       "quickShort": "接入本机",
       "quickHint": "把正在使用的这台电脑上的 Codex 接进来",
+      "noEligibleTeam": "没有可接入的 Codex 团队。请在工作台创建团队，或请团队管理员授予接入权限。",
       "workspaceTitle": "接入本机 Codex 到 Workspace",
       "downloadWorkspace": "下载 Workspace 接入程序",
       "runWorkspace": "在要接入的 Windows 电脑上运行下载的文件。如果系统阻止运行，请联系管理员。",
@@ -8698,7 +8700,7 @@
       "refreshTitle": "更新共享会话",
       "ok": "共享",
       "refreshOk": "更新快照",
-      "hint": "所有有 Codex 镜像权限的人都能查看这个会话的快照（本机离线也能看），并可 fork 到自己的机器上继续对话。之后的新消息需要你点「更新共享」才会同步。",
+      "hint": "所有有 Bot 权限的人都能查看这个会话的快照（本机离线也能看），并可 fork 到自己的机器上继续对话。之后的新消息需要你点「更新共享」才会同步。",
       "name": "标题",
       "description": "说明",
       "descriptionPlaceholder": "这个会话在做什么？（可选）",

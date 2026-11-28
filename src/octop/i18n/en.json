@@ -1273,9 +1273,9 @@
     "bot_expert_no_access": "This expert is currently unavailable to your account.",
     "bot_needs_input": "This task needs a confirmation; continue it in the expert chat.",
     "bot_empty": "(No reply was produced)",
-    "bot_no_access": "You cannot operate this Codex machine, so it will not run this.",
-    "bot_offline": "This Codex machine is offline; try again later.",
-    "bot_timeout": "Timed out; check the progress on the Codex machine.",
+    "bot_no_access": "You need permission to operate this Bot before it can run your request.",
+    "bot_offline": "This Bot is offline. Try again later.",
+    "bot_timeout": "The request timed out. Check its progress in Bot.",
     "bot_working": "On it…"
   }
 }

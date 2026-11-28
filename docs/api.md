@@ -515,7 +515,7 @@ this gate at production: it creates test namespaces and a temporary failure trig
 See [ACP integration](./acp.md) for the runner object schema and the
 Zed setup example.
 
-## Codex Mirror
+## Bot
 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
@@ -542,7 +542,7 @@ Zed setup example.
 | `DELETE` | `/codex/shares/{sid}` | sharer, admin | stop sharing (forks are kept) |
 | `POST`   | `/codex/shares/{sid}/fork` | owner of target node | `{node_id, cwd?}`: new thread on my machine carrying the shared conversation |
 
-See [Codex Mirror](./codex-hub.md) for the relay protocol and permission model.
+See [Bot](./codex-hub.md) for the relay protocol and permission model.
 
 ## Storage backends
 

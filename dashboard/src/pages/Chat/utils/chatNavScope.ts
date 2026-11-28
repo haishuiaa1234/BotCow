@@ -4,7 +4,7 @@ import { isTeamAgent } from "../../../utils/teamAgent";
 /** Classic chat-nav filter under the search box. */
 export type ChatNavScope = "codex" | "experts" | "teams" | "cloud";
 
-/** Bot comes first; it needs the Codex mirror permission. */
+/** Bot comes first; it needs the Bot permission. */
 export const CHAT_NAV_SCOPES: readonly ChatNavScope[] = [
   "codex",
   "experts",

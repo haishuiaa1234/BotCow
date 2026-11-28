@@ -496,15 +496,15 @@
     "pickAgents": "Experts and teams",
     "pickExperts": "Experts",
     "pickTeams": "Teams",
-    "pickCodex": "Codex machines",
+    "pickCodex": "Bot",
     "pickAgentsHint": "Your experts and teams join as members. They can respond to @-mentions and post results in the group.",
-    "pickCodexHint": "A Codex machine joins as a member. @-mention it to run the request on that machine and post the result; it only runs for people who can operate the machine.",
+    "pickCodexHint": "A Bot can join as a member. If you can operate its machine, mention the Bot to run your request there and post the result to the group.",
     "noAgents": "You have no experts or teams of your own",
-    "noCodex": "No Codex machines you can operate",
+    "noCodex": "No Bots you can operate",
     "offline": "Offline",
     "searchByName": "Search by name",
     "botAgent": "Agent",
-    "botCodex": "Codex",
+    "botCodex": "Bot",
     "botWorking": "Asked {{name}}; the result will be posted to the group",
     "botAskFailed": "Could not ask",
     "groupMembers": "Members ({{count}})",
@@ -640,7 +640,7 @@
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
     "passkeys": "Passkeys",
-    "codexHub": "Codex Mirror"
+    "codexHub": "Bot"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -2360,13 +2360,14 @@
     "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
-    "botOwner": "Owner: {{name}}",
+    "botOwner": "Responsible: {{name}}",
     "botOwnerUnset": "Not set",
     "myMachines": "My machines",
     "otherMachines": "Other people's machines",
     "claudeBotEmpty": "Claude Bot is not connected yet",
     "codexEmpty": "No Codex machines you can view yet",
-    "codexAddMachine": "Add a machine in the Workbench"
+    "codexLoadFailed": "Could not load the machine list",
+    "codexQuickConnect": "Quick connect Codex"
   },
   "tools": {
     "unknown": "Unknown tool",
@@ -5718,7 +5719,7 @@
       "terminal": "Terminal",
       "browser": "Browser",
       "cloud": "Cloud Servers",
-      "codex": "Codex Mirror"
+      "codex": "Bot"
     }
   },
   "remoteDesktopHub": {
@@ -7809,7 +7810,7 @@
       "subtitle": "Manage model presets shared with all users, so every expert uses the same setup"
     },
     "codexHub": {
-      "title": "Codex Mirror",
+      "title": "Bot",
       "subtitle": "Bring teammates' local Codex online: same local sessions, shared from the web with team roles"
     }
   },
@@ -8476,7 +8477,7 @@
       "addPicked": "Add {{count}}",
       "added": "Added {{count}} members",
       "noAccess": "No access",
-      "noAccessHint": "This user has no Codex Mirror permission in Admin → Users yet, so they cannot open this page until an admin grants it."
+      "noAccessHint": "This user has no Bot permission in Admin → Users yet, so they cannot open this page until an admin grants it."
     },
     "role": {
       "owner": "Owner",
@@ -8498,6 +8499,7 @@
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",
+      "noEligibleTeam": "No team lets you connect Codex. Create a team in the Workbench or ask your team admin for access.",
       "workspaceTitle": "Connect this computer's Codex to Workspace",
       "downloadWorkspace": "Download Workspace setup",
       "runWorkspace": "Run the downloaded file on the Windows computer you want to connect. If Windows blocks it, contact your administrator.",
@@ -8698,7 +8700,7 @@
       "refreshTitle": "Update shared session",
       "ok": "Share",
       "refreshOk": "Update snapshot",
-      "hint": "Everyone with Codex Mirror access can read a snapshot of this session (even while this machine is offline) and fork it onto their own machine to keep going. Later messages are not shared until you update the share.",
+      "hint": "Everyone with Bot access can read a snapshot of this session (even while this machine is offline) and fork it onto their own machine to keep going. Later messages are not shared until you update the share.",
       "name": "Title",
       "description": "Description",
       "descriptionPlaceholder": "What is this session about? (optional)",

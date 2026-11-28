@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Typography } from "antd";
+import { Button, Tooltip, Typography } from "antd";
+import { Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import type { CodexNode } from "../../../api/modules/codexHub";
+import anthropicIcon from "../../../assets/providers/anthropic.png";
+import openaiIcon from "../../../assets/providers/openai.png";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NODE_PARAM,
@@ -12,6 +15,7 @@ import {
   useCodexChat,
 } from "../../Codex/codexChat";
 import { useAllCodexNodes } from "../../Codex/useAllCodexNodes";
+import { useCodexQuickConnect } from "../../Codex/useCodexQuickConnect";
 import { MachineSessionPermissions } from "../../Codex/SessionShareControls";
 import { discussionDock } from "../../Messages/dockStore";
 import codexStyles from "../../Codex/index.module.less";
@@ -32,13 +36,14 @@ function truncateResponsibleName(name: string): string {
  */
 export default function CodexNavPanel({ query = "" }: { query?: string }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { teams, nodes, loading } = useAllCodexNodes(true, true);
+  const { teams, nodes, loading, error, reload } = useAllCodexNodes(true, true);
+  const { connect, connecting, dialogs } = useCodexQuickConnect(reload);
   const { selection } = useCodexChat();
   const autoPicked = useRef(false);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
   const [permissionsNode, setPermissionsNode] = useState<CodexNode>();
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     codexChat.setDirectory(teams, nodes);
   }, [teams, nodes]);
@@ -91,18 +96,41 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
       )
     : nodes;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
+  const showQuickConnect =
+    !loading && error == null && !nodes.some((node) => node.mine);
+  const quickConnect = showQuickConnect ? (
+    <div className={styles.sessionEmptyAgents}>
+      {nodes.length === 0 && (
+        <Typography.Text
+          type="secondary"
+          className={styles.sessionEmptyAgentsText}
+        >
+          {t("chat.codexEmpty")}
+        </Typography.Text>
+      )}
+      <Button
+        type="primary"
+        icon={<Zap size={14} />}
+        loading={connecting}
+        onClick={() => void connect()}
+      >
+        {t("chat.codexQuickConnect")}
+      </Button>
+    </div>
+  ) : undefined;
 
   return (
     <div className={codexStyles.chatNav}>
       {[true, false].map((mine) => {
         const group = listed.filter((n) => !!n.mine === mine);
         return (
-          group.length > 0 && (
+          (group.length > 0 || (mine && showQuickConnect)) && (
             <MachineSwitcher
               key={String(mine)}
               heading={t(mine ? "chat.myMachines" : "chat.otherMachines")}
               emphasized={mine}
               nodes={group}
+              emptyState={mine ? quickConnect : undefined}
               nodeId={nodeId}
               expandedNodeId={expandedNodeId}
               details={
@@ -111,30 +139,33 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                   ref={codexChat.setSidebarTarget}
                 />
               }
-              botMeta={(node) => (
-                <>
-                  <span className={codexStyles.machineMetaOwner}>
-                    {t("chat.botOwner", {
-                      name: truncateResponsibleName(
-                        node.responsible_name || "-",
-                      ),
-                    })}
-                  </span>
-                  <span className={codexStyles.machineMetaBot}>
-                    {t(
-                      node.kind === "claude"
-                        ? "chat.botClaude"
-                        : "chat.botCodex",
-                    )}
-                  </span>
-                </>
-              )}
+              machineIcon={(node) => {
+                const claude = node.kind === "claude";
+                const label = t(
+                  claude ? "acp.runner_claude_code" : "acp.runner_codex",
+                );
+                return (
+                  <Tooltip title={label}>
+                    <img
+                      src={claude ? anthropicIcon : openaiIcon}
+                      alt={label}
+                      width={16}
+                      height={16}
+                    />
+                  </Tooltip>
+                );
+              }}
+              botMeta={(node) =>
+                t("chat.botOwner", {
+                  name: node.responsible_name
+                    ? truncateResponsibleName(node.responsible_name)
+                    : t("chat.botOwnerUnset"),
+                })
+              }
               botMetaTooltip={(node) =>
-                `${t("chat.botOwner", {
-                  name: node.responsible_name || "-",
-                })} · ${t(
-                  node.kind === "claude" ? "chat.botClaude" : "chat.botCodex",
-                )}`
+                t("chat.botOwner", {
+                  name: node.responsible_name || t("chat.botOwnerUnset"),
+                })
               }
               onSelect={(next) => {
                 setExpandedNodeId(expandedNodeId === next ? null : next);
@@ -172,16 +203,27 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           onClose={() => setPermissionsNode(undefined)}
         />
       )}
-      {!loading && nodes.length === 0 && (
+      {!loading && error != null && nodes.length === 0 && (
         <div className={styles.sessionEmptyAgents}>
-          <Typography.Text type="secondary">
-            {t("chat.codexEmpty")}
+          <Typography.Text
+            role="alert"
+            type="danger"
+            className={styles.sessionEmptyAgentsText}
+          >
+            {t("chat.codexLoadFailed")}
           </Typography.Text>
-          <Button type="link" onClick={() => navigate("/workbench/codex")}>
-            {t("chat.codexAddMachine")}
+          <Button
+            loading={retrying}
+            onClick={() => {
+              setRetrying(true);
+              void reload().finally(() => setRetrying(false));
+            }}
+          >
+            {t("common.retry")}
           </Button>
         </div>
       )}
+      {dialogs}
     </div>
   );
 }

@@ -434,7 +434,7 @@ class CodexConnector:
                 "params": {
                     "clientInfo": {
                         "name": "octop_codex_hub",
-                        "title": "workspace Codex Mirror",
+                        "title": "workspace Bot",
                         "version": CONNECTOR_VERSION,
                     },
                     # Unlocks project/list and process/spawn (web terminal).
