@@ -190,7 +190,9 @@ describe("CodexNavPanel", () => {
       name: "codexHub.node.tokenTitle",
     });
     expect(
-      within(dialog).getByText("codexHub.connect.download"),
+      within(dialog).getByRole("button", {
+        name: "codexHub.connect.downloadWorkspace",
+      }),
     ).toBeInTheDocument();
     expect(api.createNode).toHaveBeenCalledWith("preferred", {
       name: "alice · Windows 2",

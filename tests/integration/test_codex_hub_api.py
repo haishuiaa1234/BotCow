@@ -583,6 +583,18 @@ async def test_connect_scripts_are_public(env: Env) -> None:
         assert "\r\n" not in r.text
 
 
+async def test_windows_setup_download(env: Env) -> None:
+    client, _server, admin = env
+    path = "/api/codex/windows-setup.exe"
+    assert (await client.get(path)).status_code == 401
+
+    response = await client.get(path, headers=admin)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.microsoft.portable-executable"
+    assert "workspace-codex-setup.exe" in response.headers["content-disposition"]
+    assert response.content.startswith(b"MZ")
+
+
 async def _expect_rpc(conn: ASGIWebSocketSession, method: str) -> dict[str, Any]:
     frame = await conn.receive_json()
     assert frame["t"] == "rpc" and frame["m"]["method"] == method, frame

@@ -7,21 +7,23 @@
 # per-user scheduled task that starts at logon and restarts on failure.
 # Afterwards: %USERPROFILE%\.octop-codex\restart.cmd / stop.cmd / connector.log
 
+param([switch]$Installer, [switch]$Uninstall)
+
 & {
     param([scriptblock]$install)
 
     $server = $env:OCTOP_CODEX_SERVER
     $token = $env:OCTOP_CODEX_TOKEN
     $code = $env:OCTOP_CODEX_ENROLLMENT
-    if (-not $server -or (-not $token -and $code -notmatch '^cxe_[A-Za-z0-9_-]{43}$')) {
+    if (-not $Uninstall -and (-not $server -or (-not $token -and $code -notmatch '^cxe_[A-Za-z0-9_-]{43}$'))) {
         throw 'Workspace server and a valid enrollment code or connector token are required.'
     }
-    $server = $server.TrimEnd('/')
-    if (-not $token) {
+    if (-not $Uninstall) {
+        $server = $server.TrimEnd('/')
         $uri = [uri]$server
         if (-not $uri.IsAbsoluteUri -or $uri.UserInfo -or
-            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
-            throw 'Workspace enrollment requires HTTPS or a localhost server.'
+            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and ($token -or $uri.IsLoopback)))) {
+            throw 'Workspace setup requires HTTPS. Plain HTTP is allowed for localhost or manual token setup.'
         }
     }
     $dir = Join-Path $env:USERPROFILE '.octop-codex'
@@ -32,7 +34,7 @@
         throw "Could not lock the Codex connector installation. If another setup is running, wait for it to finish. $_"
     }
     try {
-        if (-not $token -and (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
+        if (-not $Uninstall -and -not $token -and (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
             $choice = Read-Host 'Replace the existing Workspace Codex connection on this computer? [y/N]'
             if ($choice -notmatch '^y(es)?$') { throw 'Workspace Codex setup cancelled.' }
         }
@@ -103,6 +105,24 @@
     }
 
     $taskName = 'OctopCodexConnector'
+    $startupDir = [Environment]::GetFolderPath('Startup')
+    if (-not $startupDir) { $startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
+    $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
+    if ($Uninstall) {
+        Stop-Connector $dir $taskName
+        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }
+        if (Test-Path -LiteralPath $startup) { Remove-Item -LiteralPath $startup -ErrorAction Stop }
+        $installedFiles = @('connector.json', 'octop_codex_connector.py', 'octop_codex_connector.py.download',
+            'kill-connector.ps1', 'restart.cmd', 'stop.cmd', 'venv')
+        $installedFiles += @('connector.log', 'connector.log.1', 'connector.log.2', 'connector.log.3')
+        foreach ($name in $installedFiles) {
+            $path = Join-Path $dir $name
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop }
+        }
+        return
+    }
+
     $script = Join-Path $dir 'octop_codex_connector.py'
     $download = "$script.download"
     # Fetch the replacement before stopping the old copy, even for a CLI upgrade.
@@ -167,9 +187,7 @@
     $config = Join-Path $dir 'connector.json'
     $log = Join-Path $dir 'connector.log'
     $pythonw = Join-Path $dir 'venv\Scripts\pythonw.exe'
-    $startupDir = [Environment]::GetFolderPath('Startup')
-    if (-not $startupDir) { $startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
-    $startup = Join-Path $startupDir 'Octop Codex Connector.lnk'
+    if (-not (Test-Path -LiteralPath $pythonw)) { Fail 'pythonw.exe was not found in the connector environment.' }
 
     if (-not $token) {
         try {
@@ -191,10 +209,12 @@
     [ordered]@{ server = $server; token = $token; codex_bin = $codexBin } |
         ConvertTo-Json | Set-Content -Path $config -Encoding UTF8 -ErrorAction Stop
     icacls $config /inheritance:r /grant:r "${env:USERNAME}:F" *> $null
+    Remove-Item Env:OCTOP_CODEX_TOKEN, Env:OCTOP_CODEX_ENROLLMENT -ErrorAction SilentlyContinue
     Remove-Item $log -ErrorAction SilentlyContinue
 
     $argLine = "`"$script`" --config `"$config`" --log-file `"$log`""
     $registered = $false
+    $task = $null
     try {
         $action = New-ScheduledTaskAction -Execute $pythonw -Argument $argLine -WorkingDirectory $dir
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
@@ -202,20 +222,22 @@
             -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
             -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
-            -Principal $principal -Description 'Octop Bot connector' -Force -ErrorAction Stop | Out-Null
+        $task = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
+            -Principal $principal -Description 'Octop Bot connector' -Force -ErrorAction Stop
         Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
-        Remove-Item $startup -ErrorAction SilentlyContinue
         $registered = $true
     } catch {
         # Task Scheduler blocked by policy: fall back to a Startup-folder shortcut.
+        if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
         $lnk.TargetPath = $pythonw
         $lnk.Arguments = $argLine
         $lnk.WorkingDirectory = $dir
         $lnk.Save()
-        Start-Process -FilePath $pythonw -ArgumentList $argLine -WorkingDirectory $dir -WindowStyle Hidden
+        $backgroundProcess = Start-Process -FilePath $pythonw -ArgumentList $argLine -WorkingDirectory $dir `
+            -WindowStyle Hidden -PassThru -ErrorAction Stop
     }
+    if ($registered) { Remove-Item -LiteralPath $startup -ErrorAction SilentlyContinue }
 
     $killPs1 = Join-Path $dir 'kill-connector.ps1'
     Set-Content -Path $killPs1 -Encoding UTF8 -Value @(
@@ -247,7 +269,12 @@
         Start-Sleep -Seconds 1
         $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
         if ($text -match 'connected to ws') { $state = 'ok'; break }
-        if ($text -match 'rejected|not found|Traceback') { $state = 'error'; break }
+        if ($text -match 'rejected|not found|Traceback' -or
+            ($backgroundProcess -and $backgroundProcess.HasExited)) { $state = 'error'; break }
+    }
+    if ($state -eq 'waiting' -and $registered -and
+        (Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State -ne 'Running') {
+        $state = 'error'
     }
     if ($state -eq 'error') { Fail "Connector failed to start. See $log" }
     if ($state -eq 'ok') {
@@ -258,6 +285,8 @@
     $how = if ($registered) { 'starts automatically when you sign in to Windows' } else { 'starts from the Startup folder' }
     Say "It $how. You can close this window."
     Say "Stop: $dir\stop.cmd    Restart: $dir\restart.cmd"
+
+    if ($Installer) { return }
 
     # The connector is running. Another launch may replace it while the dialog is open.
     $installLock.Dispose()

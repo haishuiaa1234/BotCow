@@ -7,7 +7,7 @@ import {
   codexEnrollmentCommand,
   codexHubApi,
   codexOneLiner,
-  codexWindowsLauncher,
+  codexWindowsInstaller,
   detectCodexOs,
   type CodexEnrollment,
   type CodexEnrollmentState,
@@ -17,18 +17,52 @@ import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
 
-function downloadLauncher(credential: string, enrollment = false): void {
-  const blob = new Blob([codexWindowsLauncher(credential, enrollment)], {
-    type: "application/octet-stream",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = enrollment
-    ? "workspace-codex-connect.cmd"
-    : "octop-codex-connect.cmd";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function InstallerDownload({
+  credential,
+  enrollment = false,
+}: {
+  credential: string;
+  enrollment?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function download() {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const url = URL.createObjectURL(await codexWindowsInstaller(credential));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "workspace-codex-setup.exe";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <Button
+        type="primary"
+        size={enrollment ? "middle" : "large"}
+        block
+        icon={<Download size={16} />}
+        loading={loading}
+        onClick={() => void download()}
+      >
+        {t("codexHub.connect.downloadWorkspace")}
+      </Button>
+      {failed && (
+        <Alert type="error" message={t("codexHub.connect.downloadFailed")} />
+      )}
+      <Text type="secondary">{t("codexHub.connect.runWorkspace")}</Text>
+    </>
+  );
 }
 
 export function EnrollmentGuide({
@@ -111,17 +145,7 @@ export function EnrollmentGuide({
             ]}
           />
           {os === "windows" ? (
-            <>
-              <Button
-                type="primary"
-                block
-                icon={<Download size={16} />}
-                onClick={() => downloadLauncher(enrollment.code, true)}
-              >
-                {t("codexHub.connect.downloadWorkspace")}
-              </Button>
-              <Text type="secondary">{t("codexHub.connect.runWorkspace")}</Text>
-            </>
+            <InstallerDownload credential={enrollment.code} enrollment />
           ) : (
             <Command text={codexEnrollmentCommand(enrollment.code)} />
           )}
@@ -151,10 +175,6 @@ function Command({ text }: { text: string }) {
 export default function ConnectGuide({ token }: { token: string }) {
   const { t } = useTranslation();
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
-  const stopCmd =
-    os === "windows"
-      ? "%USERPROFILE%\\.octop-codex\\stop.cmd"
-      : "~/.octop-codex/stop.sh";
 
   return (
     <div className={styles.connectGuide}>
@@ -171,16 +191,7 @@ export default function ConnectGuide({ token }: { token: string }) {
       />
       {os === "windows" ? (
         <>
-          <Button
-            type="primary"
-            size="large"
-            block
-            icon={<Download size={16} />}
-            onClick={() => downloadLauncher(token)}
-          >
-            {t("codexHub.connect.download")}
-          </Button>
-          <Text type="secondary">{t("codexHub.connect.downloadHint")}</Text>
+          <InstallerDownload credential={token} />
           <Text>{t("codexHub.connect.orPowershell")}</Text>
         </>
       ) : (
@@ -194,9 +205,11 @@ export default function ConnectGuide({ token }: { token: string }) {
             : "codexHub.connect.whatUnix",
         )}
       </Text>
-      <Text type="secondary">
-        {t("codexHub.connect.keepOpen", { path: stopCmd })}
-      </Text>
+      {os !== "windows" && (
+        <Text type="secondary">
+          {t("codexHub.connect.keepOpen", { path: "~/.octop-codex/stop.sh" })}
+        </Text>
+      )}
       <Collapse
         ghost
         size="small"
