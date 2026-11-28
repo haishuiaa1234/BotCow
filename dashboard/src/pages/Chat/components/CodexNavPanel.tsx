@@ -93,18 +93,41 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
       )
     : nodes;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
+  const showQuickConnect =
+    !loading && error == null && !nodes.some((node) => node.mine);
+  const quickConnect = showQuickConnect ? (
+    <div className={styles.sessionEmptyAgents}>
+      {nodes.length === 0 && (
+        <Typography.Text
+          type="secondary"
+          className={styles.sessionEmptyAgentsText}
+        >
+          {t("chat.codexEmpty")}
+        </Typography.Text>
+      )}
+      <Button
+        type="primary"
+        icon={<Zap size={14} />}
+        loading={connecting}
+        onClick={() => void connect()}
+      >
+        {t("chat.codexQuickConnect")}
+      </Button>
+    </div>
+  ) : undefined;
 
   return (
     <div className={codexStyles.chatNav}>
       {[true, false].map((mine) => {
         const group = listed.filter((n) => !!n.mine === mine);
         return (
-          group.length > 0 && (
+          (group.length > 0 || (mine && showQuickConnect)) && (
             <MachineSwitcher
               key={String(mine)}
               heading={t(mine ? "chat.myMachines" : "chat.otherMachines")}
               emphasized={mine}
               nodes={group}
+              emptyState={mine ? quickConnect : undefined}
               nodeId={nodeId}
               expandedNodeId={expandedNodeId}
               details={
@@ -173,24 +196,6 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
           node={permissionsNode}
           onClose={() => setPermissionsNode(undefined)}
         />
-      )}
-      {!loading && !error && nodes.length === 0 && (
-        <div className={styles.sessionEmptyAgents}>
-          <Typography.Text
-            type="secondary"
-            className={styles.sessionEmptyAgentsText}
-          >
-            {t("chat.codexEmpty")}
-          </Typography.Text>
-          <Button
-            type="primary"
-            icon={<Zap size={14} />}
-            loading={connecting}
-            onClick={() => void connect()}
-          >
-            {t("chat.codexQuickConnect")}
-          </Button>
-        </div>
       )}
       {dialogs}
     </div>

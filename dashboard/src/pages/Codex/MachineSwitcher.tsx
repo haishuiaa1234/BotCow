@@ -45,6 +45,7 @@ export function ShareBadge({ shared }: { shared: boolean }) {
 /** Sidebar section listing the team's machines (CloudCLI-style project rail). */
 export default function MachineSwitcher({
   nodes,
+  emptyState,
   nodeId,
   expandedNodeId,
   details,
@@ -59,6 +60,7 @@ export default function MachineSwitcher({
   botMetaTooltip,
 }: {
   nodes: CodexNode[];
+  emptyState?: ReactNode;
   nodeId: string | null;
   expandedNodeId?: string | null;
   details?: ReactNode;
@@ -73,8 +75,10 @@ export default function MachineSwitcher({
   onConnect: () => void;
 }) {
   const { t } = useTranslation();
+  const label = heading ?? t("codexHub.node.title");
   return (
-    <div
+    <section
+      aria-label={label}
       className={
         emphasized
           ? `${styles.sideSection} ${styles.machineGroupMine}`
@@ -83,7 +87,7 @@ export default function MachineSwitcher({
     >
       <div className={styles.sideHead}>
         <Text strong>
-          {heading ?? t("codexHub.node.title")} · {nodes.length}
+          {label} · {nodes.length}
         </Text>
         {canConnect && (
           <Tooltip title={t("codexHub.connect.quickHint")}>
@@ -101,11 +105,12 @@ export default function MachineSwitcher({
         )}
       </div>
       <div className={styles.machineList}>
-        {nodes.length === 0 && (
-          <Text type="secondary" className={styles.hint}>
-            {t("codexHub.node.empty")}
-          </Text>
-        )}
+        {nodes.length === 0 &&
+          (emptyState ?? (
+            <Text type="secondary" className={styles.hint}>
+              {t("codexHub.node.empty")}
+            </Text>
+          ))}
         {nodes.map((n) => {
           const menu = menuFor(n);
           const usable = n.access !== "none";
@@ -202,6 +207,6 @@ export default function MachineSwitcher({
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

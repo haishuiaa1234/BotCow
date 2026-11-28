@@ -83,7 +83,9 @@ describe("CodexNavPanel", () => {
   });
 
   it("opens the workbench enrollment guide in chat and keeps it open as the bot appears", async () => {
-    api.listBots.mockResolvedValueOnce([]).mockResolvedValue([node]);
+    api.listBots
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ ...node, mine: true }]);
     api.listTeams.mockResolvedValue([
       { team_id: "read-only", my_role: "viewer" },
       { team_id: node.team_id, my_role: "member" },
@@ -105,8 +107,13 @@ describe("CodexNavPanel", () => {
       </MemoryRouter>,
     );
 
+    const myMachines = await screen.findByRole("region", {
+      name: "chat.myMachines",
+    });
     fireEvent.click(
-      await screen.findByRole("button", { name: "chat.codexQuickConnect" }),
+      within(myMachines).getByRole("button", {
+        name: "chat.codexQuickConnect",
+      }),
     );
     const dialog = await screen.findByRole("dialog", {
       name: "codexHub.connect.workspaceTitle",
@@ -126,6 +133,36 @@ describe("CodexNavPanel", () => {
     expect(
       screen.queryByRole("button", { name: "chat.codexQuickConnect" }),
     ).toBeNull();
+  });
+
+  it("offers quick connect inside the empty responsibility group even when other machines exist", async () => {
+    api.listBots.mockResolvedValue([{ ...node, mine: false }]);
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+
+    const myMachines = await screen.findByRole("region", {
+      name: "chat.myMachines",
+    });
+    expect(within(myMachines).getByText("chat.myMachines · 0")).toBeVisible();
+    expect(
+      within(myMachines).getByRole("button", {
+        name: "chat.codexQuickConnect",
+      }),
+    ).toBeVisible();
+    const otherMachines = screen.getByRole("region", {
+      name: "chat.otherMachines",
+    });
+    expect(
+      within(otherMachines).getByRole("button", { name: /First machine/ }),
+    ).toBeVisible();
+    expect(
+      within(otherMachines).queryByRole("button", {
+        name: "chat.codexQuickConnect",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("uses the selected team and opens the legacy connection guide when enrollment is unavailable", async () => {
