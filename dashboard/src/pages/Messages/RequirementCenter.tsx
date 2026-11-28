@@ -19,7 +19,6 @@ import {
   ClipboardCheck,
   Gauge,
   Pencil,
-  Search,
   Star,
   TriangleAlert,
   Undo2,
@@ -44,6 +43,7 @@ const PAGE_SIZE = 10;
 const DETAIL_REFRESH_MS = 30_000;
 type Scope = "mySubmitted" | "myAssigned";
 type Panel = "progress" | "score" | "acceptance";
+type QuickFilter = "rejected" | "notQualified";
 const FLOW: CodexRequirementStatus[] = [
   "submitted",
   "accepted",
@@ -401,7 +401,7 @@ export default function RequirementCenter({
   const [hospital, setHospital] = useState("");
   const hospitalQuery = useDebounce(hospital.trim(), { wait: 300 });
   const [status, setStatus] = useState<CodexRequirementStatus>();
-  const [failedScoreOnly, setFailedScoreOnly] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>();
   const { data, loading, error, mutate, refresh } = useRequest(
     () => codexHubApi.listSubmittedRequirements(hospitalQuery),
     { refreshDeps: [hospitalQuery] },
@@ -410,13 +410,10 @@ export default function RequirementCenter({
   const filteredItems = items.filter(
     (item) =>
       (!status || item.status === status) &&
-      (!failedScoreOnly || item.score_passed === false),
+      (quickFilter !== "rejected" || item.status === "rejected") &&
+      (quickFilter !== "notQualified" || item.score_passed === false),
   );
-  const hasFilters = !!(hospitalQuery || status || failedScoreOnly);
-  const changeStatus = (next?: CodexRequirementStatus) => {
-    setStatus(next);
-    setPage(1);
-  };
+  const hasFilters = !!(hospitalQuery || status || quickFilter);
   const { data: machines } = useRequest(codexHubApi.listBots, {
     ready: scope === "mySubmitted" && items.length > 0,
     refreshOnWindowFocus: true,
@@ -450,7 +447,6 @@ export default function RequirementCenter({
           <Input
             aria-label={t("codexHub.requirement.hospital")}
             placeholder={t("codexHub.requirement.hospital")}
-            prefix={<Search size={14} />}
             size="small"
             allowClear
             maxLength={200}
@@ -465,36 +461,41 @@ export default function RequirementCenter({
             placeholder={t("codexHub.requirement.progress")}
             size="small"
             allowClear
+            popupMatchSelectWidth={false}
             value={status}
-            options={([...FLOW, "rejected"] as const).map((value) => ({
+            options={FLOW.map((value) => ({
               value,
               label: t(`codexHub.requirement.statuses.${value}`),
             }))}
-            onChange={changeStatus}
+            onChange={(next) => {
+              setStatus(next);
+              if (next && quickFilter === "rejected") setQuickFilter(undefined);
+              setPage(1);
+            }}
           />
-          <div className={styles.requirementQuickFilters}>
-            <Button
-              size="small"
-              type={status === "rejected" ? "primary" : "default"}
-              aria-pressed={status === "rejected"}
-              onClick={() =>
-                changeStatus(status === "rejected" ? undefined : "rejected")
-              }
-            >
-              {t("codexHub.requirement.statuses.rejected")}
-            </Button>
-            <Button
-              size="small"
-              type={failedScoreOnly ? "primary" : "default"}
-              aria-pressed={failedScoreOnly}
-              onClick={() => {
-                setFailedScoreOnly(!failedScoreOnly);
-                setPage(1);
-              }}
-            >
-              {t("codexHub.requirement.notQualified")}
-            </Button>
-          </div>
+          <Select<QuickFilter>
+            aria-label={t("codexHub.requirement.status")}
+            placeholder={t("codexHub.requirement.status")}
+            size="small"
+            allowClear
+            popupMatchSelectWidth={false}
+            value={quickFilter}
+            options={[
+              {
+                value: "rejected",
+                label: t("codexHub.requirement.statuses.rejected"),
+              },
+              {
+                value: "notQualified",
+                label: t("codexHub.requirement.notQualified"),
+              },
+            ]}
+            onChange={(next) => {
+              setQuickFilter(next);
+              if (next === "rejected") setStatus(undefined);
+              setPage(1);
+            }}
+          />
         </div>
       )}
       <div className={styles.taskList}>

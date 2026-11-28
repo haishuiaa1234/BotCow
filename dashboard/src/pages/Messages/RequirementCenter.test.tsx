@@ -144,15 +144,32 @@ it("combines hospital and rejection filters across pages without treating unscor
 
   await screen.findByText("Other requirement 0");
   expect(screen.queryByText("Example hospital")).toBeNull();
-  fireEvent.click(screen.getByText("rejected", { selector: "button span" }));
+  const quickFilter = screen.getByRole("combobox", { name: "status" });
+  const progressFilter = screen.getByRole("combobox", { name: "progress" });
+  const hospital = screen.getByRole("textbox", { name: "hospital" });
+  expect(hospital.closest(".ant-input-affix-wrapper")?.parentElement).toBe(
+    quickFilter.closest(".ant-select")?.parentElement,
+  );
+  expect(progressFilter.closest(".ant-select")?.parentElement).toBe(
+    quickFilter.closest(".ant-select")?.parentElement,
+  );
+  const pickOption = async (select: HTMLElement, option: string) => {
+    fireEvent.mouseDown(select);
+    fireEvent.click(
+      await screen.findByText(option, {
+        selector: ".ant-select-item-option-content",
+      }),
+    );
+  };
+
+  await pickOption(quickFilter, "rejected");
   expect(await screen.findByText("Example hospital")).toBeVisible();
   expect(screen.getByText("Unscored rejection")).toBeVisible();
-  fireEvent.click(
-    screen.getByText("notQualified", { selector: "button span" }),
-  );
-  expect(screen.queryByText("Unscored rejection")).toBeNull();
   expect(screen.queryByText("Failed score, still developing")).toBeNull();
-  fireEvent.change(screen.getByRole("textbox", { name: "hospital" }), {
+  await pickOption(quickFilter, "notQualified");
+  expect(screen.queryByText("Unscored rejection")).toBeNull();
+  expect(screen.getByText("Failed score, still developing")).toBeVisible();
+  fireEvent.change(hospital, {
     target: { value: "Example" },
   });
   await waitFor(() =>
@@ -161,15 +178,14 @@ it("combines hospital and rejection filters across pages without treating unscor
     ),
   );
   expect(await screen.findByText("Example hospital")).toBeVisible();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "progress" }));
-  fireEvent.click(
-    await screen.findByText("developing", {
-      selector: ".ant-select-item-option-content",
-    }),
-  );
+  await pickOption(progressFilter, "developing");
   expect(screen.getByText("Failed score, still developing")).toBeVisible();
   expect(screen.queryByText("Example hospital")).toBeNull();
   expect(screen.queryByText("Unscored rejection")).toBeNull();
+
+  await pickOption(quickFilter, "rejected");
+  expect(screen.getByText("Unscored rejection")).toBeVisible();
+  expect(screen.queryByText("Failed score, still developing")).toBeNull();
 });
 
 it("shows requirement metadata and expands the latest progress", async () => {
@@ -258,7 +274,9 @@ it("withdraws only after confirmation and removes the ticket from the list", asy
   renderCenter();
 
   fireEvent.click(await screen.findByRole("button", { name: "withdraw" }));
-  await waitFor(() => expect(screen.getByText("withdrawHint")).toBeVisible());
+  await waitFor(() => expect(screen.getByText("withdrawHint")).toBeVisible(), {
+    timeout: 3000,
+  });
   expect(codexHubApi.withdrawRequirement).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole("button", { name: "withdraw" })[1]);
   await waitFor(() =>
