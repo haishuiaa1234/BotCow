@@ -255,10 +255,10 @@ function TaskRow({
       title={`${mention} · ${question}`}
     >
       <span className={styles.taskActors}>
+        <span className={styles.taskRecipient}>{mention}</span>
         <span className={styles.taskAsker} title={askerLabel}>
           {askerLabel}
         </span>
-        <span className={styles.taskRecipient}>{mention}</span>
       </span>
       <span className={styles.taskStatus} data-status={status}>
         {t("codexHub.collaboration.progress." + status)}

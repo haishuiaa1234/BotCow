@@ -145,8 +145,8 @@ it("counts delivered assignments and opens the progress of each executor", async
   });
   expect(task).toBeVisible();
   const actors = within(task).getByText("asker: Maria").parentElement;
-  expect(actors?.firstElementChild).toHaveTextContent("asker: Maria");
-  expect(actors).toContainElement(within(task).getByText("@Codex B"));
+  expect(actors?.firstElementChild).toBe(within(task).getByText("@Codex B"));
+  expect(actors?.nextElementSibling).toHaveTextContent("command 1/2");
   expect(within(task).getByText("Check export")).toBeVisible();
   expect(imApi.findDiscussion).toHaveBeenCalledWith(
     "codex_collaboration",
@@ -158,7 +158,6 @@ it("counts delivered assignments and opens the progress of each executor", async
     0,
     expect.any(AbortSignal),
   );
-  expect(task).toHaveTextContent("command 1/2");
   const details = within(task).getByText("askedAt").parentElement;
   expect(details).toHaveTextContent("askedAt 23:59:35");
   expect(details).toHaveTextContent("completedAt —");
