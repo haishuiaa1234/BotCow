@@ -8602,9 +8602,9 @@
         "openExecution": "Open execution session",
         "expand": "Show result",
         "scope": {
-          "mine": "My tasks",
-          "node": "Machine",
-          "session": "Session"
+          "mine": "Assigned to me",
+          "node": "Selected machine",
+          "session": "Current chat"
         }
       },
       "title": "Collaborate",

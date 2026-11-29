@@ -8602,9 +8602,9 @@
         "openExecution": "打开执行会话",
         "expand": "展开结果",
         "scope": {
-          "mine": "我的任务",
-          "node": "Agent任务",
-          "session": "会话任务"
+          "mine": "我负责的",
+          "node": "所选机器",
+          "session": "当前会话"
         }
       },
       "title": "协作",

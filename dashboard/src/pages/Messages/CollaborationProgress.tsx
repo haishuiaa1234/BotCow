@@ -44,7 +44,6 @@ type Props = {
   onSelectCard?: (key: string) => void;
 };
 
-/** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
 type Scope = "mine" | "node" | "session";
 type View = "requirements" | "tasks" | "messages" | "requests";
 
@@ -141,6 +140,7 @@ export default function CollaborationProgress(props: Props) {
           {mode === "codex" && (
             <div className={styles.taskScopes}>
               <Segmented<Scope>
+                className={styles.panelTabs}
                 size="small"
                 block
                 value={scope}
@@ -278,7 +278,7 @@ function TaskRow({
   );
 }
 
-/** 我的任务 / Agent任务, each opening the task's conversation in a dialog. */
+/** Assigned and machine tasks open the task's conversation in a dialog. */
 function ScopedTasks({
   scope,
   nodeId,
@@ -387,7 +387,7 @@ function ScopedTasks({
   );
 }
 
-/** 会话任务: the private @ cards and group requests of this chat. */
+/** The private @ cards and group requests of the current chat. */
 function SessionTasks({
   nodeId,
   threadId,
