@@ -254,7 +254,12 @@ function TaskRow({
       onClick={open}
       title={`${mention} · ${question}`}
     >
-      <span className={styles.taskRecipient}>{mention}</span>
+      <span className={styles.taskActors}>
+        <span className={styles.taskAsker} title={askerLabel}>
+          {askerLabel}
+        </span>
+        <span className={styles.taskRecipient}>{mention}</span>
+      </span>
       <span className={styles.taskStatus} data-status={status}>
         {t("codexHub.collaboration.progress." + status)}
         {steps && " " + steps}
@@ -263,9 +268,6 @@ function TaskRow({
         {question}
       </span>
       <span className={styles.taskDetails}>
-        <span className={styles.taskAsker} title={askerLabel}>
-          {askerLabel}
-        </span>
         <span>
           {t("codexHub.collaboration.progress.askedAt")}{" "}
           {times.created_at == null

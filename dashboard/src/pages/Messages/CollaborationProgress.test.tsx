@@ -144,7 +144,9 @@ it("counts delivered assignments and opens the progress of each executor", async
     name: /@Codex B.*Check export/,
   });
   expect(task).toBeVisible();
-  expect(within(task).getByText("@Codex B")).toBeVisible();
+  const actors = within(task).getByText("asker: Maria").parentElement;
+  expect(actors?.firstElementChild).toHaveTextContent("asker: Maria");
+  expect(actors).toContainElement(within(task).getByText("@Codex B"));
   expect(within(task).getByText("Check export")).toBeVisible();
   expect(imApi.findDiscussion).toHaveBeenCalledWith(
     "codex_collaboration",
@@ -157,7 +159,7 @@ it("counts delivered assignments and opens the progress of each executor", async
     expect.any(AbortSignal),
   );
   expect(task).toHaveTextContent("command 1/2");
-  const details = within(task).getByText("asker: Maria").parentElement;
+  const details = within(task).getByText("askedAt").parentElement;
   expect(details).toHaveTextContent("askedAt 23:59:35");
   expect(details).toHaveTextContent("completedAt —");
   const completed = screen.getByRole("button", { name: /@QA.*Review cases/ });
@@ -174,7 +176,8 @@ it("counts delivered assignments and opens the progress of each executor", async
   });
   expect(
     within(privateTask).getByText("asker: Dana").parentElement,
-  ).toHaveTextContent("completedAt unrecorded");
+  ).toHaveTextContent("@Editor");
+  expect(privateTask).toHaveTextContent("completedAt unrecorded");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByText("Reviewed")).toBeNull();
   fireEvent.click(task);
@@ -224,7 +227,10 @@ it("switches between my, machine and session tasks", async () => {
   const machineTask = await screen.findByRole("button", {
     name: /@Reviewer.*Machine-wide question/,
   });
-  const details = within(machineTask).getByText("asker: Alice").parentElement;
+  expect(
+    within(machineTask).getByText("asker: Alice").parentElement,
+  ).toHaveTextContent("@Reviewer");
+  const details = within(machineTask).getByText("askedAt").parentElement;
   expect(details).toHaveTextContent("askedAt 00:00:01");
   expect(details).toHaveTextContent("completedAt 00:00:02");
   expect(responsibleApi.nodeTasks).toHaveBeenCalledWith("node-1", 1, 10);
