@@ -452,12 +452,22 @@ export function codexEnrollmentCommand(code: string): string {
   return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
 }
 
-export function codexWindowsSetupText(credential: string): string {
-  return `OCTOP-CODEX-SETUP-2\n${codexServerUrl()}\n${credential}`;
-}
-
-export function codexWindowsInstaller(): Promise<Blob> {
-  return requestBlob("/codex/windows-setup.exe");
+export async function codexWindowsInstaller(
+  prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
+): Promise<Blob> {
+  const template = await requestBlob("/codex/windows-setup.exe");
+  const api = new URL(getWsUrl("/"), window.location.href);
+  const protocol = api.protocol === "wss:" ? "https:" : "http:";
+  const server = `${protocol}//${api.host}${api.pathname.replace(
+    /\/api\/$/,
+    "",
+  )}`;
+  const payload = new TextEncoder().encode(
+    `OCTOP-CODEX-SETUP-3\n${JSON.stringify({ server, ...(await prepare()) })}`,
+  );
+  const footer = new Uint8Array(1024).fill(32);
+  footer.set(payload);
+  return new Blob([template, footer], { type: template.type });
 }
 
 // ── live node session ───────────────────────────────────────────────────

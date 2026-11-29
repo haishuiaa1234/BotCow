@@ -1,7 +1,7 @@
 import { shareDownloadLink } from "./downloadLink";
 import { isInAppBrowser } from "./inAppBrowser";
 
-function clickDownloadAnchor(blob: Blob, filename: string): void {
+export function saveLocalBlobAsFile(blob: Blob, filename: string): void {
   const objUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = objUrl;
@@ -29,5 +29,5 @@ export async function saveBlobAsFile(
     await shareDownloadLink(blob, name);
     return;
   }
-  clickDownloadAnchor(blob, name);
+  saveLocalBlobAsFile(blob, name);
 }

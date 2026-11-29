@@ -250,7 +250,9 @@ class CodexHubRepo:
                 is not None
             )
 
-    def redeem_enrollment(self, code_hash: str, token_hash: str, *, now: int) -> str | None:
+    def redeem_enrollment(
+        self, code_hash: str, token_hash: str, *, now: int, existing_token_hash: str | None = None
+    ) -> tuple[str, bool] | None:
         with self._db.transaction() as conn:
             row = conn.execute(
                 "UPDATE codex_enrollments SET consumed_at = ? WHERE code_hash = ? "
@@ -265,11 +267,25 @@ class CodexHubRepo:
             if row is None:
                 return None
             node_id = str(row["node_id"])
+            if existing_token_hash is not None:
+                existing = conn.execute(
+                    "SELECT existing.node_id FROM codex_nodes existing "
+                    "JOIN codex_nodes pending ON pending.team_id = existing.team_id "
+                    "AND pending.owner_user_id = existing.owner_user_id "
+                    "WHERE pending.node_id = ? AND existing.token_hash = ?",
+                    (node_id, existing_token_hash),
+                ).fetchone()
+                if existing is not None:
+                    # Reinstalling consumes the grant and retires its unused placeholder.
+                    existing_id = str(existing["node_id"])
+                    if existing_id != node_id:
+                        conn.execute("DELETE FROM codex_nodes WHERE node_id = ?", (node_id,))
+                    return existing_id, True
             conn.execute(
                 "UPDATE codex_nodes SET token_hash = ?, updated_at = ? WHERE node_id = ?",
                 (token_hash, now, node_id),
             )
-            return node_id
+            return node_id, False
 
     # ── teams ────────────────────────────────────────────────────────────
 

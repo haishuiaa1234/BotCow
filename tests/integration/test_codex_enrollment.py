@@ -69,3 +69,27 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
         assert result == {"state": "online", "node_id": credential["node_id"]}
         assert (await redeem(data["code"])).status_code == 404
         assert (await client.post(refresh, headers=ctx["alice"])).status_code == 404
+
+    reinstall = await client.post(base, headers=ctx["alice"], json=body)
+    assert reinstall.status_code == 201, reinstall.text
+    duplicate = reinstall.json()
+    redeem_path = "/api/codex/enrollments/redeem"
+    payload = {"code": duplicate["code"], "existing_token": credential["token"]}
+    response = await client.post(redeem_path, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json() == credential
+    assert (await client.post(redeem_path, json=payload)).status_code == 404
+    nodes = (
+        await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["alice"])
+    ).json()
+    assert duplicate["node_id"] not in {node["node_id"] for node in nodes}
+    assert credential["node_id"] in {node["node_id"] for node in nodes}
+
+    other = await client.post(base, headers=ctx["bob"], json=body)
+    assert other.status_code == 201, other.text
+    response = await client.post(
+        redeem_path, json={"code": other.json()["code"], "existing_token": credential["token"]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["node_id"] == other.json()["node_id"]
+    assert response.json()["token"] != credential["token"]

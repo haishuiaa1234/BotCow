@@ -170,6 +170,11 @@ class EnrollmentOut(BaseModel):
 
 class EnrollmentRedeemIn(BaseModel):
     code: str = Field(min_length=8, max_length=256)
+    existing_token: str | None = Field(
+        default=None,
+        pattern=r"^cxn_[A-Za-z0-9_-]{43}$",
+        description="Existing local connector token, used to reinstall a machine owned by the same user in the same team.",
+    )
 
 
 class EnrollmentRedeemOut(BaseModel):
@@ -668,7 +673,7 @@ def refresh_enrollment(
 def redeem_enrollment(
     body: EnrollmentRedeemIn, response: Response, server: Any = Depends(get_server)
 ) -> EnrollmentRedeemOut:
-    result = _service(server).redeem_enrollment(body.code)
+    result = _service(server).redeem_enrollment(body.code, body.existing_token)
     if result is None:
         raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "enrollment not found")
     node_id, token = result
@@ -1181,7 +1186,7 @@ _SCRIPTS_DIR = Path(connector_module.__file__).resolve().parent / "scripts"
 @router.get(
     "/codex/windows-setup.exe",
     summary="Download the Windows Codex connector installer",
-    description="Downloads the reusable installer. The Workbench copies connection details separately.",
+    description="Downloads the base installer. The Workbench adds the current download's connection details.",
     response_class=FileResponse,
     responses={200: {"content": {"application/vnd.microsoft.portable-executable": {}}}},
 )

@@ -7,26 +7,41 @@
 # per-user scheduled task that starts at logon and restarts on failure.
 # Afterwards: %USERPROFILE%\.octop-codex\restart.cmd / stop.cmd / connector.log
 
-param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
+param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite, [string]$SetupFile)
 
 & {
     param([scriptblock]$install)
 
     function Read-InstallerConnection {
-        $clipboard = Get-Clipboard -Raw -ErrorAction Stop
-        $parts = "$clipboard".TrimEnd() -split '\r?\n'
-        if ($parts.Count -ne 3 -or $parts[0] -cne 'OCTOP-CODEX-SETUP-2' -or
-            $parts[2] -cnotmatch '^cx[en]_[A-Za-z0-9_-]{43}$') {
-            throw 'Copy the connection details from Connect this computer in Workspace, then run setup again.'
+        $footer = New-Object byte[] 1024
+        $file = [IO.File]::OpenRead($SetupFile)
+        try {
+            [void]$file.Seek(-$footer.Length, [IO.SeekOrigin]::End)
+            if ($file.Read($footer, 0, $footer.Length) -ne $footer.Length) {
+                throw 'Could not read the Workspace installer connection details.'
+            }
+        } finally {
+            $file.Dispose()
+        }
+        $parts = [Text.Encoding]::UTF8.GetString($footer).TrimEnd() -split '\n', 2
+        if ($parts.Count -ne 2 -or $parts[0] -cne 'OCTOP-CODEX-SETUP-3') {
+            throw 'Download a new installer from Connect this computer in Workspace.'
+        }
+        $setup = $parts[1] | ConvertFrom-Json -ErrorAction Stop
+        if ($setup.credential -cnotmatch '^cx[en]_[A-Za-z0-9_-]{43}$' -or
+            ($setup.credential.StartsWith('cxe_') -and $setup.enrollment_id -cnotmatch '^[A-Za-z0-9_-]+$')) {
+            throw 'Invalid Workspace installer connection details.'
         }
         $uri = $null
-        if (-not [uri]::TryCreate($parts[1], [UriKind]::Absolute, [ref]$uri) -or
-            $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment -or
-            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and
-                ($uri.IsLoopback -or $parts[2].StartsWith('cxn_'))))) {
-            throw 'The current Workspace site must be a valid HTTP or HTTPS origin. Enrollment requires HTTPS or localhost.'
+        if (-not [uri]::TryCreate([string]$setup.server, [UriKind]::Absolute, [ref]$uri) -or
+            $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.Scheme -notin @('http', 'https')) {
+            throw 'The Workspace site must be a valid HTTP or HTTPS URL.'
         }
-        return @{ server = $uri.GetLeftPart([UriPartial]::Authority); credential = $parts[2] }
+        return @{
+            server = $uri.GetLeftPart([UriPartial]::Path).TrimEnd('/')
+            credential = $setup.credential
+            enrollment_id = $setup.enrollment_id
+        }
     }
 
     if ($ShowSetupSite) {
@@ -37,6 +52,7 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
     $server = $env:OCTOP_CODEX_SERVER
     $token = $env:OCTOP_CODEX_TOKEN
     $code = $env:OCTOP_CODEX_ENROLLMENT
+    $setupId = $null
     if ($Installer) {
         $connection = Read-InstallerConnection
         if ($connection.server -cne $env:OCTOP_CODEX_SETUP_SITE) {
@@ -45,6 +61,7 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
         $server = $connection.server
         $token = if ($connection.credential.StartsWith('cxn_')) { $connection.credential }
         $code = if (-not $token) { $connection.credential }
+        $setupId = $connection.enrollment_id
     }
     if (-not $Uninstall -and (-not $server -or (-not $token -and $code -notmatch '^cxe_[A-Za-z0-9_-]{43}$'))) {
         throw 'Workspace server and a valid enrollment code or connector token are required.'
@@ -53,17 +70,28 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
         $server = $server.TrimEnd('/')
         $uri = [uri]$server
         if (-not $uri.IsAbsoluteUri -or $uri.UserInfo -or
-            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and ($token -or $uri.IsLoopback)))) {
+            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and ($Installer -or $token -or $uri.IsLoopback)))) {
             throw 'Workspace setup requires HTTPS. Plain HTTP is allowed for localhost or manual token setup.'
         }
     }
     $dir = Join-Path $env:USERPROFILE '.octop-codex'
     New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
-    try {
-        $installLock = [IO.File]::Open((Join-Path $dir 'install.lock'), 'OpenOrCreate', 'Write', 'None')
-    } catch {
-        throw "Could not lock the Codex connector installation. If another setup is running, wait for it to finish. $_"
-    }
+    $installLock = $null
+    $waiting = $false
+    $lockDeadline = [DateTime]::UtcNow.AddMinutes(10)
+    do {
+        try {
+            $installLock = [IO.File]::Open((Join-Path $dir 'install.lock'), 'OpenOrCreate', 'Write', 'None')
+        } catch {
+            $lockError = $_.Exception.GetBaseException().HResult -band 0xffff
+            if (-not $Installer -or $lockError -notin @(32, 33) -or [DateTime]::UtcNow -ge $lockDeadline) {
+                throw "Could not lock the Codex connector installation. $_"
+            }
+            if (-not $waiting) { Write-Host 'Waiting for the other Workspace setup to finish' }
+            $waiting = $true
+            Start-Sleep -Seconds 1
+        }
+    } until ($installLock)
     try {
         if (-not $Installer -and -not $Uninstall -and -not $token -and
             (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
@@ -148,7 +176,7 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
         $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
         if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }
         if (Test-Path -LiteralPath $startup) { Remove-Item -LiteralPath $startup -ErrorAction Stop }
-        $installedFiles = @('connector.json', 'octop_codex_connector.py', 'octop_codex_connector.py.download',
+        $installedFiles = @('connector.json', 'connector.json.installing', 'octop_codex_connector.py', 'octop_codex_connector.py.download',
             'kill-connector.ps1', 'restart.cmd', 'stop.cmd', 'venv')
         $installedFiles += @('connector.log', 'connector.log.1', 'connector.log.2', 'connector.log.3')
         foreach ($name in $installedFiles) {
@@ -239,27 +267,56 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
     $pythonw = Join-Path $dir 'venv\Scripts\pythonw.exe'
     if (-not (Test-Path -LiteralPath $pythonw)) { Fail 'pythonw.exe was not found in the connector environment.' }
 
+    $previous = $null
+    if ($Installer -and (Test-Path -LiteralPath $config)) {
+        try {
+            $saved = Get-Content -LiteralPath $config -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if (([string]$saved.server).TrimEnd('/') -ceq $server -and
+                $saved.token -cmatch '^cxn_[A-Za-z0-9_-]{43}$') {
+                $previous = $saved
+            }
+        } catch {
+            Say 'Reading a fresh connection from the installer'
+        }
+    }
+    if ($previous -and $setupId -and $setupId -cin @($previous.setup_ids)) {
+        $token = $previous.token
+        Say 'Reusing the existing Workspace connection'
+    }
     if (-not $token) {
         Say 'Connecting this computer to Workspace'
+        $body = @{code = $code}
+        if ($previous) { $body.existing_token = $previous.token }
         try {
             $credential = Invoke-RestMethod -Method Post -Uri "$server/api/codex/enrollments/redeem" `
-                -ContentType 'application/json' -Body (@{code = $code} | ConvertTo-Json -Compress) `
+                -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) `
                 -MaximumRedirection 0 -TimeoutSec 15 -ErrorAction Stop
             $token = $credential.token
         } catch {
-            Fail 'Workspace enrollment failed. Return to the workbench and generate a new setup code.'
+            Fail 'Workspace enrollment failed. Download a new installer from the workbench and try again.'
         }
         if ($token -notmatch '^cxn_[A-Za-z0-9_-]{43}$') { Fail 'Invalid Workspace enrollment response.' }
     }
 
-    Stop-Connector $dir $taskName
-    Move-Item -LiteralPath $download -Destination $script -Force -ErrorAction Stop
     # npm also installs codex.ps1, which PowerShell prefers; Python needs codex.cmd/.exe.
     $codexBin = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1).Source
-    [ordered]@{ server = $server; token = $token; codex_bin = $codexBin } |
-        ConvertTo-Json | Set-Content -Path $config -Encoding UTF8 -ErrorAction Stop
-    icacls $config /inheritance:r /grant:r "${env:USERNAME}:F" *> $null
+    $settings = [ordered]@{ server = $server; token = $token; codex_bin = $codexBin }
+    $setupIds = @()
+    if ($previous -and $previous.token -ceq $token) {
+        $setupIds = @($previous.setup_ids)
+        if ($previous.workspace_roots) { $settings.workspace_roots = $previous.workspace_roots }
+    }
+    if ($setupId) { $setupIds += $setupId }
+    if ($setupIds.Count) { $settings.setup_ids = @($setupIds | Where-Object { $_ } | Select-Object -Unique) }
+    $configDraft = "$config.installing"
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $configDraft -Encoding UTF8 -ErrorAction Stop
+    $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    icacls $configDraft /inheritance:r /grant:r "*${ownerSid}:F" *> $null
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not restrict access to the connector configuration.' }
+    Move-Item -LiteralPath $configDraft -Destination $config -Force -ErrorAction Stop
+    Stop-Connector $dir $taskName
+    Move-Item -LiteralPath $download -Destination $script -Force -ErrorAction Stop
     Remove-Item Env:OCTOP_CODEX_TOKEN, Env:OCTOP_CODEX_ENROLLMENT -ErrorAction SilentlyContinue
     Remove-Item $log -ErrorAction SilentlyContinue
 

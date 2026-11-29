@@ -1,5 +1,5 @@
 ; Build from this directory with makensis /INPUTCHARSET UTF8 workspace-codex-setup.nsi.
-; The Workbench copies connection details to the clipboard when downloading this installer.
+; The Workbench appends a short-lived setup payload to the installer at download time.
 Unicode true
 RequestExecutionLevel user
 Name "Workspace Codex Connector"
@@ -25,14 +25,16 @@ Var SetupSite
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-LangString WelcomeText ${LANG_ENGLISH} "Connect this Windows account to:$\r$\n$SetupSite$\r$\n$\r$\nClick Install to set up the connector and enable automatic startup. Setup replaces any previous Workspace connection on this account."
-LangString WelcomeText ${LANG_SIMPCHINESE} "将当前 Windows 账户接入工作台：$\r$\n$SetupSite$\r$\n$\r$\n点击「安装」即可配置连接器和开机自启。安装会替换此账户中已有的 Workspace 连接。"
+LangString WelcomeText ${LANG_ENGLISH} "Connect this Windows account to:$\r$\n$SetupSite$\r$\n$\r$\nClick Install to set up the connector and enable automatic startup."
+LangString WelcomeText ${LANG_SIMPCHINESE} "将当前 Windows 账户接入工作台：$\r$\n$SetupSite$\r$\n$\r$\n点击「安装」即可自动接入并启用开机自启。"
 LangString InstallButton ${LANG_ENGLISH} "Install"
 LangString InstallButton ${LANG_SIMPCHINESE} "安装"
 LangString FinishText ${LANG_ENGLISH} "Installation complete. The connector is running in the background."
 LangString FinishText ${LANG_SIMPCHINESE} "安装成功。连接器已在后台运行。"
-LangString SetupFailed ${LANG_ENGLISH} "Setup did not finish. Copy the connection details from Connect this computer in Workspace and try again. Generate a new setup code if the previous code was used or expired. The connector log is in $PROFILE\.octop-codex."
-LangString SetupFailed ${LANG_SIMPCHINESE} "安装未完成。请在工作台「接入本机」中复制接入信息后重试。如果接入码已使用或过期，请生成新接入码。连接器日志位于 $PROFILE\.octop-codex。"
+LangString PackageInvalid ${LANG_ENGLISH} "This installer is incomplete. Download it again from Connect this computer in Workspace."
+LangString PackageInvalid ${LANG_SIMPCHINESE} "安装包信息不完整，请在工作台「接入本机」重新下载。"
+LangString SetupFailed ${LANG_ENGLISH} "Setup did not finish. Check the installation progress for the cause. To retry, download the installer again from Connect this computer in Workspace."
+LangString SetupFailed ${LANG_SIMPCHINESE} "安装未完成。请在安装进度中查看原因，或从工作台「接入本机」重新下载安装包。"
 LangString RemoveFailed ${LANG_ENGLISH} "The connector could not be removed. Close any running setup and try again."
 LangString RemoveFailed ${LANG_SIMPCHINESE} "无法卸载连接器。请关闭正在运行的安装程序后重试。"
 
@@ -40,12 +42,12 @@ Function .onInit
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File "connect.ps1"
-    nsExec::ExecToStack '${SETUP_POWERSHELL} -File "$PLUGINSDIR\connect.ps1" -ShowSetupSite'
+    nsExec::ExecToStack '${SETUP_POWERSHELL} -File "$PLUGINSDIR\connect.ps1" -ShowSetupSite -SetupFile "$EXEPATH"'
     Pop $0
     Pop $SetupSite
     ${If} $0 != 0
     ${OrIf} $SetupSite == ""
-        MessageBox MB_ICONSTOP "$(SetupFailed)" /SD IDOK
+        MessageBox MB_ICONSTOP "$(PackageInvalid)" /SD IDOK
         SetErrorLevel 1
         Abort
     ${EndIf}
@@ -63,7 +65,7 @@ Section
         ${NSD_AddStyle} $mui.InstFilesPage.ProgressBar ${PBS_MARQUEE}
         SendMessage $mui.InstFilesPage.ProgressBar ${PBM_SETMARQUEE} 1 0
     ${EndIf}
-    nsExec::ExecToLog '${SETUP_POWERSHELL} -File "$PLUGINSDIR\connect.ps1" -Installer'
+    nsExec::ExecToLog '${SETUP_POWERSHELL} -File "$PLUGINSDIR\connect.ps1" -Installer -SetupFile "$EXEPATH"'
     Pop $0
     ${IfNot} ${Silent}
         SendMessage $mui.InstFilesPage.ProgressBar ${PBM_SETMARQUEE} 0 0
