@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { codexHubApi } from "../../api/modules/codexHub";
@@ -100,7 +100,7 @@ it("counts delivered assignments and opens the progress of each executor", async
       {
         ...base,
         task_id: "2",
-        recipient: "QA",
+        recipient: "@QA",
         instruction: "Review cases",
         status: "completed",
         completed_at: base.created_at + 65,
@@ -139,9 +139,11 @@ it("counts delivered assignments and opens the progress of each executor", async
   );
   fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   const task = await screen.findByRole("button", {
-    name: /Codex B · Check export/,
+    name: /@Codex B.*Check export/,
   });
   expect(task).toBeVisible();
+  expect(within(task).getByText("@Codex B")).toBeVisible();
+  expect(within(task).getByText("Check export")).toBeVisible();
   expect(imApi.findDiscussion).toHaveBeenCalledWith(
     "codex_collaboration",
     "thread",
@@ -155,7 +157,8 @@ it("counts delivered assignments and opens the progress of each executor", async
   expect(task).toHaveTextContent("command 1/2");
   expect(task).toHaveTextContent("askedAt 23:59:35");
   expect(task).toHaveTextContent("completedAt —");
-  const completed = screen.getByRole("button", { name: /QA · Review cases/ });
+  const completed = screen.getByRole("button", { name: /@QA.*Review cases/ });
+  expect(within(completed).getByText("@QA")).toBeVisible();
   expect(completed).toHaveTextContent("completedAt 00:00:40");
   expect(completed).toHaveTextContent("2025-11-23 → 2025-11-24");
   expect(screen.getByText("00:00:40")).toHaveAttribute(
@@ -163,7 +166,7 @@ it("counts delivered assignments and opens the progress of each executor", async
     formatServerDateTime(base.created_at + 65, "UTC"),
   );
   expect(
-    screen.getByRole("button", { name: /Editor · Old question/ }),
+    screen.getByRole("button", { name: /@Editor.*Old question/ }),
   ).toHaveTextContent("completedAt unrecorded");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByText("Reviewed")).toBeNull();
@@ -213,13 +216,13 @@ it("switches between my, machine and session tasks", async () => {
   fireEvent.click(screen.getByText("node"));
   expect(
     await screen.findByRole("button", {
-      name: /Reviewer · Machine-wide question/,
+      name: /@Reviewer.*Machine-wide question/,
     }),
   ).toHaveTextContent("asker: Alice");
   expect(responsibleApi.nodeTasks).toHaveBeenCalledWith("node-1", 1, 10);
   fireEvent.click(screen.getByText("mine"));
   expect(
-    await screen.findByRole("button", { name: /Reviewer · Mine question/ }),
+    await screen.findByRole("button", { name: /@Reviewer.*Mine question/ }),
   ).toBeVisible();
   expect(responsibleApi.tasks).toHaveBeenCalledWith(1, 10);
 });

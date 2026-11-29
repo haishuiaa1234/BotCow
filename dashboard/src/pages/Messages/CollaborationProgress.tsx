@@ -196,7 +196,7 @@ export default function CollaborationProgress(props: Props) {
   );
 }
 
-/** One task: recipient · request, status, and when it was asked / completed. */
+/** A task row with its recipient, request, status, and timestamps. */
 function TaskRow({
   recipient,
   question,
@@ -238,7 +238,7 @@ function TaskRow({
       </time>
     );
   }
-  const label = `${recipient} · ${question}`;
+  const mention = recipient.startsWith("@") ? recipient : `@${recipient}`;
   const dates = new Set(
     [times.created_at, times.completed_at]
       .filter((value): value is number => value != null)
@@ -249,12 +249,15 @@ function TaskRow({
       type="button"
       className={`${styles.taskRow} ${selected ? styles.taskRowSelected : ""}`}
       onClick={open}
-      title={label}
+      title={`${mention} · ${question}`}
     >
-      <span className={styles.taskTitle}>{label}</span>
+      <span className={styles.taskRecipient}>{mention}</span>
       <span className={styles.taskStatus} data-status={status}>
         {t("codexHub.collaboration.progress." + status)}
         {steps && " " + steps}
+      </span>
+      <span className={`${styles.taskTitle} ${styles.taskQuestion}`}>
+        {question}
       </span>
       {meta && <span className={styles.taskMeta}>{meta}</span>}
       <span className={styles.taskTimes}>

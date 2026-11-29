@@ -701,6 +701,25 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.taskRecipient {
+  box-sizing: border-box;
+  max-width: 100%;
+  justify-self: start;
+  padding: 1px 6px;
+  border: 1px solid var(--fn-color-brand-border);
+  border-radius: 4px;
+  background: var(--fn-primary-bg);
+  color: var(--fn-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.taskQuestion {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
 .taskStatus {
   font-size: 12px;
   color: var(--ant-color-text-secondary, GrayText);
