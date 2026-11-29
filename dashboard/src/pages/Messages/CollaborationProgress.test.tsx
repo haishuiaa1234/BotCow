@@ -91,6 +91,7 @@ it("counts delivered assignments and opens the progress of each executor", async
         ...base,
         task_id: "1",
         recipient: "Codex B",
+        asker_name: "Maria",
         instruction: "Check export",
         execution: { team: "team", node: "b", thread: "ct1" },
         status: "command",
@@ -123,6 +124,7 @@ it("counts delivered assignments and opens the progress of each executor", async
               question_id: "q",
               agent_id: "a",
               name: "Editor",
+              asker_name: "Dana",
               anchor: "",
               position: 0,
               turn_index: 0,
@@ -155,18 +157,23 @@ it("counts delivered assignments and opens the progress of each executor", async
     expect.any(AbortSignal),
   );
   expect(task).toHaveTextContent("command 1/2");
-  expect(task).toHaveTextContent("askedAt 23:59:35");
-  expect(task).toHaveTextContent("completedAt —");
+  const details = within(task).getByText("asker: Maria").parentElement;
+  expect(details).toHaveTextContent("askedAt 23:59:35");
+  expect(details).toHaveTextContent("completedAt —");
   const completed = screen.getByRole("button", { name: /@QA.*Review cases/ });
   expect(within(completed).getByText("@QA")).toBeVisible();
+  expect(within(completed).getByText("asker: unrecorded")).toBeVisible();
   expect(completed).toHaveTextContent("completedAt 00:00:40");
   expect(completed).toHaveTextContent("2025-11-23 → 2025-11-24");
   expect(screen.getByText("00:00:40")).toHaveAttribute(
     "title",
     formatServerDateTime(base.created_at + 65, "UTC"),
   );
+  const privateTask = screen.getByRole("button", {
+    name: /@Editor.*Old question/,
+  });
   expect(
-    screen.getByRole("button", { name: /@Editor.*Old question/ }),
+    within(privateTask).getByText("asker: Dana").parentElement,
   ).toHaveTextContent("completedAt unrecorded");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByText("Reviewed")).toBeNull();
@@ -214,11 +221,12 @@ it("switches between my, machine and session tasks", async () => {
   );
   fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   fireEvent.click(screen.getByText("node"));
-  expect(
-    await screen.findByRole("button", {
-      name: /@Reviewer.*Machine-wide question/,
-    }),
-  ).toHaveTextContent("asker: Alice");
+  const machineTask = await screen.findByRole("button", {
+    name: /@Reviewer.*Machine-wide question/,
+  });
+  const details = within(machineTask).getByText("asker: Alice").parentElement;
+  expect(details).toHaveTextContent("askedAt 00:00:01");
+  expect(details).toHaveTextContent("completedAt 00:00:02");
   expect(responsibleApi.nodeTasks).toHaveBeenCalledWith("node-1", 1, 10);
   fireEvent.click(screen.getByText("mine"));
   expect(

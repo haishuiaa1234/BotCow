@@ -702,9 +702,11 @@ class CodexHubRepo:
         params = (node_id, thread_id, user_id) if user_id is not None else (node_id, thread_id)
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name "
+                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name, "
+                "COALESCE(NULLIF(asker.display_name, ''), asker.username) AS asker_name "
                 "FROM codex_expert_turns t LEFT JOIN users u "
                 "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
+                "LEFT JOIN users asker ON asker.id = t.user_id "
                 f"WHERE t.node_id=? AND t.thread_id=?{user_filter} ORDER BY t.id",
                 params,
             ).fetchall()

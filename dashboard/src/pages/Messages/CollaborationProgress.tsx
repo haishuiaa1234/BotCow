@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
 import { useRequest } from "ahooks";
 import { Bell, ClipboardList, ListChecks, Share2 } from "lucide-react";
@@ -204,7 +204,7 @@ function TaskRow({
   times,
   open,
   steps,
-  meta,
+  asker,
   selected = false,
 }: {
   recipient: string;
@@ -213,7 +213,7 @@ function TaskRow({
   times: { created_at?: number | null; completed_at?: number | null };
   open: () => void;
   steps?: string;
-  meta?: ReactNode;
+  asker?: string | null;
   selected?: boolean;
 }) {
   const { t } = useTranslation();
@@ -239,6 +239,9 @@ function TaskRow({
     );
   }
   const mention = recipient.startsWith("@") ? recipient : `@${recipient}`;
+  const askerLabel = `${t("taskCenter.asker")}: ${
+    asker || t("codexHub.collaboration.progress.unrecorded")
+  }`;
   const dates = new Set(
     [times.created_at, times.completed_at]
       .filter((value): value is number => value != null)
@@ -259,8 +262,10 @@ function TaskRow({
       <span className={`${styles.taskTitle} ${styles.taskQuestion}`}>
         {question}
       </span>
-      {meta && <span className={styles.taskMeta}>{meta}</span>}
-      <span className={styles.taskTimes}>
+      <span className={styles.taskDetails}>
+        <span className={styles.taskAsker} title={askerLabel}>
+          {askerLabel}
+        </span>
         <span>
           {t("codexHub.collaboration.progress.askedAt")}{" "}
           {times.created_at == null
@@ -341,9 +346,7 @@ function ScopedTasks({
           times={task}
           open={() => openTask(task)}
           selected={selectedCard === `task:${task.task_id}`}
-          meta={
-            task.asker_name && `${t("taskCenter.asker")}: ${task.asker_name}`
-          }
+          asker={task.asker_name}
         />
       ))}
       {error ? (
@@ -483,6 +486,7 @@ function SessionTasks({
             turn.turn_index,
           ])}
           recipient={turn.name}
+          asker={turn.author_name ?? turn.asker_name}
           question={turn.question}
           status={turn.status}
           times={turn}
@@ -502,6 +506,7 @@ function SessionTasks({
         <TaskRow
           key={task.task_id}
           recipient={task.recipient}
+          asker={task.asker_name}
           question={task.instruction}
           status={task.status}
           times={task}
