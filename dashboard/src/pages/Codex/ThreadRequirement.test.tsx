@@ -171,6 +171,11 @@ const getHospitals = vi.fn<() => Promise<{ items: CodexHospital[] } | null>>();
 const button = (key: string) =>
   screen.getByText(key).closest("button") as HTMLButtonElement;
 
+const openReportForm = () => {
+  fireEvent.click(button("codexHub.requirement.submit"));
+  fireEvent.click(button("codexHub.requirement.category.report"));
+};
+
 describe("ThreadRequirement", { timeout: 20_000 }, () => {
   beforeEach(() => {
     calls.length = 0;
@@ -194,6 +199,38 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     window.localStorage.clear();
   });
 
+  it("opens the report form only after choosing the report category", async () => {
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    fireEvent.click(button("codexHub.requirement.submit"));
+    await waitFor(() =>
+      expect(
+        screen.getByText("codexHub.requirement.category.title"),
+      ).toBeVisible(),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const category of ["labTroubleshooting", "genesis", "medicalDevice"]) {
+      fireEvent.click(button(`codexHub.requirement.category.${category}`));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "codexHub.requirement.category.unavailable",
+      );
+      expect(screen.queryByText("codexHub.requirement.submitTitle")).toBeNull();
+      expect(getHospitals).not.toHaveBeenCalled();
+      expect(aiBatchCalls).toBe(0);
+    }
+    fireEvent.click(button("codexHub.requirement.category.report"));
+    expect(
+      await screen.findByDisplayValue("J147 小结填充"),
+    ).toBeInTheDocument();
+    expect(getHospitals).toHaveBeenCalledTimes(1);
+  });
+
   it("offers files added to the requirement pool and reads them from the machine", async () => {
     currentDraft = aiDraft;
     window.localStorage.setItem(
@@ -210,7 +247,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         readFile={readFile}
       />,
     );
-    fireEvent.click(button("codexHub.requirement.submit"));
+    openReportForm();
     // Every slot lists only the pool; files the conversation names stay out.
     const pooled = await screen.findAllByText("汇报.pptx");
     expect(pooled).toHaveLength(3);
@@ -270,7 +307,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     );
     // Update / Withdraw live in the detail drawer, not the toolbar.
     expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
-    fireEvent.click(button("codexHub.requirement.submit"));
+    openReportForm();
 
     // Draft text prefills, but the platform hospital must be selected.
     expect(await screen.findByDisplayValue("J147 小结填充")).toBeTruthy();
@@ -371,7 +408,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
         defaultTitle="x"
       />,
     );
-    fireEvent.click(button("codexHub.requirement.submit"));
+    openReportForm();
     expect(
       await screen.findByText("codexHub.requirement.hospitalsUnavailable"),
     ).toBeTruthy();
@@ -397,7 +434,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       />,
     );
     holdAi = true;
-    fireEvent.click(button("codexHub.requirement.submit"));
+    openReportForm();
 
     // AI is still summarizing: the form is usable and the user types first.
     expect(

@@ -22,7 +22,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
@@ -1173,9 +1173,25 @@ async def fork_share(
     return ForkOut(**out)
 
 
-# ── one-click connect scripts (public: they carry no secrets) ─────────────
+# ── one-click connect downloads ──────────────────────────────────────────
 
 _SCRIPTS_DIR = Path(connector_module.__file__).resolve().parent / "scripts"
+
+
+@router.get(
+    "/codex/windows-setup.exe",
+    summary="Download the Windows Codex connector installer",
+    description="Returns the installer template. The Workbench adds the connection details locally.",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/vnd.microsoft.portable-executable": {}}}},
+)
+def windows_setup(_user: User = Depends(_codex_user)) -> FileResponse:
+    return FileResponse(
+        _SCRIPTS_DIR / "workspace-codex-setup.exe",
+        filename="workspace-codex-setup.exe",
+        media_type="application/vnd.microsoft.portable-executable",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def _script(path: Path) -> PlainTextResponse:

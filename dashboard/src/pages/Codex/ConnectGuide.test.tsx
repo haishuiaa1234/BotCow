@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { codexHubApi, codexWindowsLauncher } from "../../api/modules/codexHub";
+import { codexHubApi, codexWindowsInstaller } from "../../api/modules/codexHub";
+import * as apiRequest from "../../api/request";
 import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 
 // Vite `define` global; same-origin in tests.
@@ -18,7 +19,7 @@ describe("ConnectGuide", () => {
     ).toBeTruthy();
 
     fireEvent.click(screen.getByText("Windows"));
-    expect(screen.getByText("codexHub.connect.download")).toBeTruthy();
+    expect(screen.getByText("codexHub.connect.downloadWorkspace")).toBeTruthy();
     expect(
       screen.getByText(
         /OCTOP_CODEX_TOKEN='cxn_abc'; irm .*connect\.ps1 \| iex/,
@@ -26,21 +27,33 @@ describe("ConnectGuide", () => {
     ).toBeTruthy();
   });
 
-  it("builds a CRLF Windows launcher", () => {
-    const text = codexWindowsLauncher("cxn_abc");
-    expect(text.startsWith("@echo off\r\n")).toBe(true);
-    expect(text).toContain('set "OCTOP_CODEX_TOKEN=cxn_abc"');
-    expect(text).toContain("/api/codex/connect.ps1");
-    // Download then -File: no `irm | iex` cradle on the command line.
-    expect(text).not.toContain("| iex");
-    expect(text).toContain("-File");
-  });
-
-  it("puts only the short-lived code into the Workspace launcher", () => {
-    const text = codexWindowsLauncher("cxe_test", true);
-    expect(text).toContain('set "OCTOP_CODEX_ENROLLMENT=cxe_test"');
-    expect(text).toContain('set "OCTOP_CODEX_TOKEN="');
-  });
+  it.each(["cxe_", "cxn_"])(
+    "embeds %s credentials locally in the installer",
+    async (prefix) => {
+      const request = vi
+        .spyOn(apiRequest, "requestBlob")
+        .mockResolvedValue(new Blob(["MZ"]));
+      const credential = prefix + "A".repeat(43);
+      try {
+        const installer = await codexWindowsInstaller(credential);
+        const text = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(installer);
+        });
+        expect(request.mock.calls).toEqual([["/codex/windows-setup.exe"]]);
+        expect(installer.size).toBe(514);
+        expect(text.trimEnd().split("\n")).toEqual([
+          "MZOCTOP-CODEX-SETUP-1",
+          window.location.origin,
+          credential,
+        ]);
+      } finally {
+        request.mockRestore();
+      }
+    },
+  );
 
   it("offers a refresh when the code expires and cancels polling on unmount", async () => {
     const status = vi.spyOn(codexHubApi, "enrollmentStatus").mockResolvedValue({

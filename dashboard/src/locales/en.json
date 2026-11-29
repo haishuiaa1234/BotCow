@@ -8213,6 +8213,14 @@
     },
     "requirement": {
       "submit": "Submit requirement",
+      "category": {
+        "title": "Choose a requirement category",
+        "report": "Report requirement",
+        "labTroubleshooting": "Lab issue troubleshooting",
+        "genesis": "GENESIS requirement",
+        "medicalDevice": "Medical device requirement",
+        "unavailable": "{{category}} is not yet available."
+      },
       "update": "Update requirement",
       "submitTitle": "Submit to the requirement platform",
       "centerTitle": "Requirements",
@@ -8488,8 +8496,6 @@
     "connect": {
       "quick": "Connect this computer",
       "once": "The token is shown only once. To connect again later, use \"Reset connector token\" in the machine menu.",
-      "download": "Download connector (double-click to run)",
-      "downloadHint": "Double-click the downloaded file on the computer you want to connect. If Windows blocks it, contact your administrator.",
       "orPowershell": "Or open PowerShell and paste this line:",
       "pasteTerminal": "Open a terminal, paste this line and press Enter:",
       "whatWindows": "It installs Node.js, the Codex CLI and Python with winget if missing, opens a browser to sign in with your ChatGPT account if needed, then installs the connector as a background task (no console window; starts when you sign in to Windows and restarts if it exits).",
@@ -8501,8 +8507,9 @@
       "quickHint": "Connect Codex on the computer you are using",
       "noEligibleTeam": "No team lets you connect Codex. Create a team in the Workbench or ask your team admin for access.",
       "workspaceTitle": "Connect this computer's Codex to Workspace",
-      "downloadWorkspace": "Download Workspace setup",
-      "runWorkspace": "Run the downloaded file on the Windows computer you want to connect. If Windows blocks it, contact your administrator.",
+      "downloadWorkspace": "Download Windows installer",
+      "downloadFailed": "Could not download the installer. Try again.",
+      "runWorkspace": "Run workspace-codex-setup.exe on the computer you want to connect. The connector starts in the background after installation and whenever you sign in to Windows.",
       "authorizeWorkspace": "The setup code is valid for 10 minutes. Sign in to Codex on this computer if prompted.",
       "refreshEnrollment": "Generate new setup code",
       "resumeEnrollment": "Resume setup",

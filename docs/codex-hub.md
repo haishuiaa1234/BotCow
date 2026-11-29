@@ -23,7 +23,7 @@
 1. 打开 **工作台 → Bot**（`/workbench/codex`，旧地址 `/codex` 会自动跳转），新建团队，在「成员」里从系统用户列表中搜索、多选用户，选好角色后一次添加（`GET /api/codex/teams/{team_id}/member-candidates` 列出未入队的启用用户，仅团队所有者 / 管理员可调用）。列表里标「未开通权限」的用户还没有 Bot 模块权限，需要管理员在「管理 → 用户」里授权后才能打开页面。
 2. 在要接入的电脑上打开工作台，点 **「接入本机」**。机器默认仅自己可见，页面生成 10 分钟有效、只能兑换一次的接入码。
    - 新版向导用于直接部署在站点根路径的 HTTPS 工作台或本机浏览器回环环境；其他部署继续使用原有接入方式。
-   - **Windows**：下载并双击运行 `workspace-codex-connect.cmd`。文件不是签名安装包；如果系统阻止运行，请联系管理员。
+   - **Windows**：下载并双击运行 `workspace-codex-setup.exe`，按向导完成安装。安装包预填站点和一次性接入码，需在接入码有效期内使用。
    - **macOS / Linux**：复制页面生成的一行命令，在本机终端运行。
    - 完成本机 Codex 登录（如需），回到页面查看上线状态。过期或安装失败时，可以在向导中生成新码，也可以从尚未上线的机器菜单选择「继续接入」。新码会替换旧码，不会创建另一条机器记录。
    - 已有本机连接器配置时，新流程会询问是否替换；确认前不会停止现有连接器。首次接入无需安装 Workspace Desktop。
@@ -39,7 +39,7 @@
    - 连接信息（含令牌）写在 `~/.octop-codex/connector.json`（仅本人可读），不出现在进程命令行里；日志在 `connector.log`（自动轮转）。
    - 停止并取消自启：`~/.octop-codex/stop.sh`（Windows：`%USERPROFILE%\.octop-codex\stop.cmd`）；重启：`restart.sh` / `restart.cmd`。重新执行一键接入会替换掉旧的连接器。
    - 令牌被重置或机器被移除时，连接器正常退出，服务不会反复重启。
-   - Windows 双击程序先用系统自带的 `curl.exe` 下载脚本再 `powershell -File` 执行，避免 `irm … | iex` 这类会被 Defender / 终端安全软件拦截的命令行。
+   - Windows 可在「设置 → 应用 → 已安装的应用」中卸载 **Workspace Codex Connector**。卸载时会停止连接器，并移除自动启动和本机接入配置。
 
    也可以用「添加机器」手动命名；已安装 Octop CLI 的机器可直接运行：
 
@@ -130,6 +130,8 @@
 [CloudCLI（siteboon/claudecodeui）](https://github.com/siteboon/claudecodeui) 是在每台电脑上跑一个 Node 服务、通过浏览器远程访问的单用户界面（GPL/AGPL 许可）。Bot 借鉴了它"按项目组织会话 + 文件 / Git / 终端面板"的做法，但不直接集成代码：它没有多人团队与权限，需要每台机器对外暴露端口，且强 copyleft 许可不适合并入本产品。这里沿用官方 `codex app-server` 协议 + 出站连接器，机器无需开放端口，权限与审计由 Octop 统一管理。
 
 浏览器不能直接执行本机程序，所以"一键"止于下载/复制这一步；`connect.sh`、`connect.ps1`、`connector.py` 三个地址无需登录（不含任何密钥，令牌由调用方传入）。
+
+Windows 基础安装包随 Octop 一起分发。修改 `src/octop/infra/codex_hub/scripts/connect.ps1` 或 `workspace-codex-setup.nsi` 后，在该目录用 NSIS 3.13 运行 `makensis /INPUTCHARSET UTF8 workspace-codex-setup.nsi`，并提交更新后的 `workspace-codex-setup.exe`。
 
 连接断开会自动重连；`codex app-server` 退出会自动重启。断线期间 Codex 发起的审批请求会在重连后重新推送。
 

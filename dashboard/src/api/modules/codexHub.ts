@@ -1,5 +1,5 @@
 import { getApiUrl, getWsUrl } from "../config";
-import { getAuthToken, request } from "../request";
+import { getAuthToken, request, requestBlob } from "../request";
 
 export type CodexTeamRole = "owner" | "admin" | "member" | "viewer";
 export type CodexNodeAccess = "operate" | "view" | "none";
@@ -452,35 +452,16 @@ export function codexEnrollmentCommand(code: string): string {
   return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
 }
 
-/**
- * Double-clickable Windows launcher. It downloads connect.ps1 to a temp file
- * and runs it with -File: a `powershell -Command "irm … | iex"` command line
- * is a classic download cradle that Defender / EDR rules block.
- */
-export function codexWindowsLauncher(
-  credential: string,
-  enrollment = false,
-): string {
-  const server = codexServerUrl();
-  return [
-    "@echo off",
-    "setlocal",
-    "title Workspace Codex",
-    `set "OCTOP_CODEX_SERVER=${server}"`,
-    `set "OCTOP_CODEX_TOKEN=${enrollment ? "" : credential}"`,
-    `set "OCTOP_CODEX_ENROLLMENT=${enrollment ? credential : ""}"`,
-    'set "OCTOP_PS1=%TEMP%\\octop-codex-connect-%RANDOM%-%RANDOM%.ps1"',
-    'curl.exe -fsSL -o "%OCTOP_PS1%" "%OCTOP_CODEX_SERVER%/api/codex/connect.ps1" || goto :fail',
-    'powershell -NoProfile -ExecutionPolicy Bypass -File "%OCTOP_PS1%" || goto :fail',
-    'del "%OCTOP_PS1%" >nul 2>&1',
-    // On success connect.ps1 has shown a confirmation dialog and the
-    // connector runs as a hidden background task: close right away.
-    "exit /b 0",
-    ":fail",
-    "pause",
-    "exit /b 1",
-    "",
-  ].join("\r\n");
+/** The browser embeds the credential locally in the ASCII footer that NSIS reads. */
+export async function codexWindowsInstaller(credential: string): Promise<Blob> {
+  const footer = `OCTOP-CODEX-SETUP-1\n${codexServerUrl()}\n${credential}\n`;
+  if (!/^cx[en]_[A-Za-z0-9_-]{43}$/.test(credential) || footer.length > 512) {
+    throw new Error("Invalid Codex installer settings");
+  }
+  const template = await requestBlob("/codex/windows-setup.exe");
+  return new Blob([template, footer.padEnd(512, " ")], {
+    type: "application/vnd.microsoft.portable-executable",
+  });
 }
 
 // ── live node session ───────────────────────────────────────────────────

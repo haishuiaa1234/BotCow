@@ -190,7 +190,9 @@ describe("CodexNavPanel", () => {
       name: "codexHub.node.tokenTitle",
     });
     expect(
-      within(dialog).getByText("codexHub.connect.download"),
+      within(dialog).getByRole("button", {
+        name: "codexHub.connect.downloadWorkspace",
+      }),
     ).toBeInTheDocument();
     expect(api.createNode).toHaveBeenCalledWith("preferred", {
       name: "alice · Windows 2",
@@ -368,7 +370,7 @@ describe("CodexNavPanel", () => {
       second.getByRole("img", { name: "acp.runner_claude_code" }),
     ).toHaveAttribute("src", expect.stringContaining("anthropic.png"));
     expect(first.getByText("chat.botOwner:Bob")).toBeVisible();
-    expect(second.getByText("chat.botOwner:Alic...")).toBeVisible();
+    expect(second.getByText("chat.botOwner:Alice")).toBeVisible();
     expect(screen.getByText("chat.botOwner:chat.botOwnerUnset")).toBeVisible();
     expect(screen.queryByText(/chat\.bot(?:Codex|Claude)/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
@@ -376,7 +378,7 @@ describe("CodexNavPanel", () => {
     expect(screen.getByText("chat.otherMachines · 2")).toBeVisible();
   });
 
-  it("truncates long responsible names to four characters", async () => {
+  it("displays full responsible names for Codex and Claude machines", async () => {
     api.listBots.mockResolvedValue([
       { ...node, responsible_name: "负责人超过四个字" },
       {
@@ -394,7 +396,7 @@ describe("CodexNavPanel", () => {
       </MemoryRouter>,
     );
 
-    const names = await screen.findAllByText("chat.botOwner:负责人超...");
+    const names = await screen.findAllByText("chat.botOwner:负责人超过四个字");
     expect(names).toHaveLength(2);
     fireEvent.mouseEnter(names[0]);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
