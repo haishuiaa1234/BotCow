@@ -54,6 +54,7 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
     assert renewed.status_code == 201
     assert (await redeem(data["code"])).status_code == 404
     assert renewed.json()["node_id"] == data["node_id"]
+    assert renewed.json()["code"] != data["code"]
     data = renewed.json()
     status = f"{refresh}/{data['enrollment_id']}"
     first, second = await asyncio.gather(redeem(data["code"]), redeem(data["code"]))
@@ -66,4 +67,5 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
         await _online(ws)
         result = (await client.get(status, headers=ctx["alice"])).json()
         assert result == {"state": "online", "node_id": credential["node_id"]}
+        assert (await redeem(data["code"])).status_code == 404
         assert (await client.post(refresh, headers=ctx["alice"])).status_code == 404

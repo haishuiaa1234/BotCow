@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { codexHubApi, codexWindowsInstaller } from "../../api/modules/codexHub";
+import { codexHubApi } from "../../api/modules/codexHub";
 import * as apiRequest from "../../api/request";
+import * as clipboard from "../../utils/copyText";
+import * as fileDownload from "../../utils/saveBlobAsFile";
 import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 
 // Vite `define` global; same-origin in tests.
@@ -28,29 +30,60 @@ describe("ConnectGuide", () => {
   });
 
   it.each(["cxe_", "cxn_"])(
-    "embeds %s credentials locally in the installer",
+    "copies the site and %s credential separately from the installer",
     async (prefix) => {
+      const template = new Blob(["MZ"]);
       const request = vi
         .spyOn(apiRequest, "requestBlob")
-        .mockResolvedValue(new Blob(["MZ"]));
+        .mockResolvedValue(template);
+      const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(true);
+      const save = vi
+        .spyOn(fileDownload, "saveBlobAsFile")
+        .mockResolvedValue(undefined);
+      vi.spyOn(codexHubApi, "enrollmentStatus").mockResolvedValue({
+        state: "pending",
+        node_id: "node",
+      });
       const credential = prefix + "A".repeat(43);
+      const { unmount } = render(
+        prefix === "cxe_" ? (
+          <EnrollmentGuide
+            enrollment={{
+              node_id: "node",
+              enrollment_id: "attempt",
+              code: credential,
+              expires_at: Date.now() / 1000 + 600,
+            }}
+            onOnline={vi.fn()}
+            onRefresh={vi.fn()}
+            refreshing={false}
+          />
+        ) : (
+          <ConnectGuide token={credential} />
+        ),
+      );
       try {
-        const installer = await codexWindowsInstaller(credential);
-        const text = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsText(installer);
-        });
+        fireEvent.click(screen.getByText("Windows"));
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "codexHub.connect.downloadWorkspace",
+          }),
+        );
+        await waitFor(() =>
+          expect(save).toHaveBeenCalledWith(
+            template,
+            "workspace-codex-setup.exe",
+          ),
+        );
         expect(request.mock.calls).toEqual([["/codex/windows-setup.exe"]]);
-        expect(installer.size).toBe(514);
-        expect(text.trimEnd().split("\n")).toEqual([
-          "MZOCTOP-CODEX-SETUP-1",
-          window.location.origin,
-          credential,
-        ]);
+        expect(copy).toHaveBeenCalledWith(
+          ["OCTOP-CODEX-SETUP-2", window.location.origin, credential].join(
+            "\n",
+          ),
+        );
       } finally {
-        request.mockRestore();
+        unmount();
+        vi.restoreAllMocks();
       }
     },
   );

@@ -7,14 +7,45 @@
 # per-user scheduled task that starts at logon and restarts on failure.
 # Afterwards: %USERPROFILE%\.octop-codex\restart.cmd / stop.cmd / connector.log
 
-param([switch]$Installer, [switch]$Uninstall)
+param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite)
 
 & {
     param([scriptblock]$install)
 
+    function Read-InstallerConnection {
+        $clipboard = Get-Clipboard -Raw -ErrorAction Stop
+        $parts = "$clipboard".TrimEnd() -split '\r?\n'
+        if ($parts.Count -ne 3 -or $parts[0] -cne 'OCTOP-CODEX-SETUP-2' -or
+            $parts[2] -cnotmatch '^cx[en]_[A-Za-z0-9_-]{43}$') {
+            throw 'Copy the connection details from Connect this computer in Workspace, then run setup again.'
+        }
+        $uri = $null
+        if (-not [uri]::TryCreate($parts[1], [UriKind]::Absolute, [ref]$uri) -or
+            $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment -or
+            ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and
+                ($uri.IsLoopback -or $parts[2].StartsWith('cxn_'))))) {
+            throw 'The current Workspace site must be a valid HTTP or HTTPS origin. Enrollment requires HTTPS or localhost.'
+        }
+        return @{ server = $uri.GetLeftPart([UriPartial]::Authority); credential = $parts[2] }
+    }
+
+    if ($ShowSetupSite) {
+        (Read-InstallerConnection).server
+        return
+    }
+
     $server = $env:OCTOP_CODEX_SERVER
     $token = $env:OCTOP_CODEX_TOKEN
     $code = $env:OCTOP_CODEX_ENROLLMENT
+    if ($Installer) {
+        $connection = Read-InstallerConnection
+        if ($connection.server -cne $env:OCTOP_CODEX_SETUP_SITE) {
+            throw 'The Workspace site changed. Reopen the installer after downloading it from the workbench.'
+        }
+        $server = $connection.server
+        $token = if ($connection.credential.StartsWith('cxn_')) { $connection.credential }
+        $code = if (-not $token) { $connection.credential }
+    }
     if (-not $Uninstall -and (-not $server -or (-not $token -and $code -notmatch '^cxe_[A-Za-z0-9_-]{43}$'))) {
         throw 'Workspace server and a valid enrollment code or connector token are required.'
     }
@@ -34,7 +65,8 @@ param([switch]$Installer, [switch]$Uninstall)
         throw "Could not lock the Codex connector installation. If another setup is running, wait for it to finish. $_"
     }
     try {
-        if (-not $Uninstall -and -not $token -and (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
+        if (-not $Installer -and -not $Uninstall -and -not $token -and
+            (Test-Path -LiteralPath (Join-Path $dir 'connector.json'))) {
             $choice = Read-Host 'Replace the existing Workspace Codex connection on this computer? [y/N]'
             if ($choice -notmatch '^y(es)?$') { throw 'Workspace Codex setup cancelled.' }
         }
@@ -46,6 +78,7 @@ param([switch]$Installer, [switch]$Uninstall)
     # Native tools write progress to stderr; under 'Stop' PowerShell 5.1 would
     # turn that into terminating errors, so exit codes are checked explicitly.
     $ErrorActionPreference = 'Continue'
+    if ($Installer) { $ProgressPreference = 'SilentlyContinue' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
     function Say($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -58,7 +91,9 @@ param([switch]$Installer, [switch]$Uninstall)
     function Winget-Install($id) {
         if (-not (Have winget)) { return $false }
         Say "Installing $id with winget"
-        winget install -e --id $id --accept-source-agreements --accept-package-agreements
+        $mode = @()
+        if ($Installer) { $mode = @('--silent', '--disable-interactivity', '--scope', 'user') }
+        winget install -e --id $id --accept-source-agreements --accept-package-agreements @mode
         Refresh-Path
         return $true
     }
@@ -126,10 +161,20 @@ param([switch]$Installer, [switch]$Uninstall)
     $script = Join-Path $dir 'octop_codex_connector.py'
     $download = "$script.download"
     # Fetch the replacement before stopping the old copy, even for a CLI upgrade.
+    Say 'Downloading the Workspace connector'
     Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/connector.py" -OutFile $download -ErrorAction Stop
 
     # 1. Codex CLI
-    if (-not (Have codex)) {
+    if ($Installer -and -not (Have codex)) {
+        Say 'Installing Codex CLI for the current Windows user'
+        $codexSetup = Join-Path $PSScriptRoot 'install-codex.ps1'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://chatgpt.com/codex/install.ps1' -OutFile $codexSetup -ErrorAction Stop
+        $env:CODEX_NON_INTERACTIVE = '1'
+        & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $codexSetup
+        if ($LASTEXITCODE -ne 0) { Fail 'Codex CLI installation failed.' }
+        Refresh-Path
+        if (-not (Have codex)) { Fail 'The installed Codex CLI was not found on PATH.' }
+    } elseif (-not (Have codex)) {
         if (-not (Have npm)) {
             if (-not (Winget-Install 'OpenJS.NodeJS.LTS') -or -not (Have npm)) {
                 Fail 'Node.js not found. Install it from https://nodejs.org, then run this again.'
@@ -159,12 +204,17 @@ param([switch]$Installer, [switch]$Uninstall)
     # 2. Sign in (ChatGPT account) if needed
     cmd /c "codex login status >nul 2>&1"
     if ($LASTEXITCODE -ne 0) {
-        Say 'Signing in to Codex (a browser window will open)'
-        codex login
-        if ($LASTEXITCODE -ne 0) { Fail 'Codex sign-in did not complete.' }
+        if ($Installer) {
+            Say 'Sign in to Codex before sending Codex tasks from Workspace.'
+        } else {
+            Say 'Signing in to Codex (a browser window will open)'
+            codex login
+            if ($LASTEXITCODE -ne 0) { Fail 'Codex sign-in did not complete.' }
+        }
     }
 
     # 3. Python + websockets in a private venv
+    Say 'Preparing the connector runtime'
     $py = Find-Python
     if (-not $py) {
         Winget-Install 'Python.Python.3.12' | Out-Null
@@ -190,6 +240,7 @@ param([switch]$Installer, [switch]$Uninstall)
     if (-not (Test-Path -LiteralPath $pythonw)) { Fail 'pythonw.exe was not found in the connector environment.' }
 
     if (-not $token) {
+        Say 'Connecting this computer to Workspace'
         try {
             $credential = Invoke-RestMethod -Method Post -Uri "$server/api/codex/enrollments/redeem" `
                 -ContentType 'application/json' -Body (@{code = $code} | ConvertTo-Json -Compress) `
@@ -213,6 +264,7 @@ param([switch]$Installer, [switch]$Uninstall)
     Remove-Item $log -ErrorAction SilentlyContinue
 
     $argLine = "`"$script`" --config `"$config`" --log-file `"$log`""
+    Say 'Registering automatic startup'
     $registered = $false
     $task = $null
     try {

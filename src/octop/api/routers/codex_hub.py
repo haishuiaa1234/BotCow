@@ -1181,7 +1181,7 @@ _SCRIPTS_DIR = Path(connector_module.__file__).resolve().parent / "scripts"
 @router.get(
     "/codex/windows-setup.exe",
     summary="Download the Windows Codex connector installer",
-    description="Returns the installer template. The Workbench adds the connection details locally.",
+    description="Downloads the reusable installer. The Workbench copies connection details separately.",
     response_class=FileResponse,
     responses={200: {"content": {"application/vnd.microsoft.portable-executable": {}}}},
 )

@@ -8,11 +8,14 @@ import {
   codexHubApi,
   codexOneLiner,
   codexWindowsInstaller,
+  codexWindowsSetupText,
   detectCodexOs,
   type CodexEnrollment,
   type CodexEnrollmentState,
   type CodexOs,
 } from "../../api/modules/codexHub";
+import { copyText } from "../../utils/copyText";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
@@ -26,20 +29,24 @@ function InstallerDownload({
 }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<
+    "copyFailed" | "downloadFailed" | null
+  >(null);
 
   async function download() {
     setLoading(true);
-    setFailed(false);
+    setFailure(null);
     try {
-      const url = URL.createObjectURL(await codexWindowsInstaller(credential));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "workspace-codex-setup.exe";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (!(await copyText(codexWindowsSetupText(credential)))) {
+        setFailure("copyFailed");
+        return;
+      }
+      await saveBlobAsFile(
+        await codexWindowsInstaller(),
+        "workspace-codex-setup.exe",
+      );
     } catch {
-      setFailed(true);
+      setFailure("downloadFailed");
     } finally {
       setLoading(false);
     }
@@ -57,8 +64,8 @@ function InstallerDownload({
       >
         {t("codexHub.connect.downloadWorkspace")}
       </Button>
-      {failed && (
-        <Alert type="error" message={t("codexHub.connect.downloadFailed")} />
+      {failure && (
+        <Alert type="error" message={t(`codexHub.connect.${failure}`)} />
       )}
       <Text type="secondary">{t("codexHub.connect.runWorkspace")}</Text>
     </>

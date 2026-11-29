@@ -452,16 +452,12 @@ export function codexEnrollmentCommand(code: string): string {
   return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
 }
 
-/** The browser embeds the credential locally in the ASCII footer that NSIS reads. */
-export async function codexWindowsInstaller(credential: string): Promise<Blob> {
-  const footer = `OCTOP-CODEX-SETUP-1\n${codexServerUrl()}\n${credential}\n`;
-  if (!/^cx[en]_[A-Za-z0-9_-]{43}$/.test(credential) || footer.length > 512) {
-    throw new Error("Invalid Codex installer settings");
-  }
-  const template = await requestBlob("/codex/windows-setup.exe");
-  return new Blob([template, footer.padEnd(512, " ")], {
-    type: "application/vnd.microsoft.portable-executable",
-  });
+export function codexWindowsSetupText(credential: string): string {
+  return `OCTOP-CODEX-SETUP-2\n${codexServerUrl()}\n${credential}`;
+}
+
+export function codexWindowsInstaller(): Promise<Blob> {
+  return requestBlob("/codex/windows-setup.exe");
 }
 
 // ── live node session ───────────────────────────────────────────────────
