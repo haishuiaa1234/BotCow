@@ -330,6 +330,13 @@ function RequirementCard({
           ) : (
             <>
               <div>
+                <strong>{t("codexHub.requirement.acceptanceResult")}</strong>
+                <p className={styles.requirementText}>
+                  {req.result?.trim() ||
+                    t("codexHub.requirement.noAcceptanceResult")}
+                </p>
+              </div>
+              <div>
                 <strong>
                   {t("codexHub.requirement.fields.acceptance_criteria")}
                 </strong>

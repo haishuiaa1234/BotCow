@@ -220,7 +220,28 @@ it("shows score qualification and acceptance data without a duplicate edit butto
   expect(screen.getByText("report-template.xlsx")).toBeVisible();
 });
 
-it("shows explicit empty states when a requirement has no score or attachments", async () => {
+it("shows the completed requirement's result in the acceptance panel", async () => {
+  const result = "CSV export verified.\nAll rows match the source data.";
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    status: "done",
+    progress: 100,
+    result,
+  });
+  renderCenter();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  expect(await screen.findByText("acceptanceResult")).toBeVisible();
+  expect(
+    screen.getByText("CSV export verified. All rows match the source data.")
+      .textContent,
+  ).toBe(result);
+  expect(screen.queryByText("noAcceptanceResult")).not.toBeInTheDocument();
+});
+
+it("shows explicit empty states when a requirement has no score, result or attachments", async () => {
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
     ...detail,
     events: [{ at: 1, kind: "submitted", by: "alice" }],
@@ -230,6 +251,7 @@ it("shows explicit empty states when a requirement has no score or attachments",
   fireEvent.click(screen.getByRole("button", { name: /scoreButton/ }));
   expect(await screen.findByText("noScore")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
+  expect(screen.getByText("noAcceptanceResult")).toBeVisible();
   expect(screen.getByText("noReportSource")).toBeVisible();
   expect(screen.getByText("noAttachments")).toBeVisible();
 });
