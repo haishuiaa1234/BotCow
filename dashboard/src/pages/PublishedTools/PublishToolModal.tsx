@@ -21,12 +21,17 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { useRequest } from "ahooks";
 import ToolResultView from "./ToolResultView";
 
+export type VerifiedToolPackage = { file: File; result: unknown };
+
 interface Props {
   onClose: () => void;
   onSaved: (tool: PublishedTool) => void;
   tool?: PublishedTool;
   initialNodeId?: string;
   development?: ToolDevelopment;
+  testOnly?: boolean;
+  testedPackage?: VerifiedToolPackage;
+  onTested?: (result: VerifiedToolPackage | undefined) => void;
   readWorkspacePackage?: (path: string) => Promise<File>;
 }
 
@@ -37,6 +42,9 @@ export default function PublishToolModal({
   readWorkspacePackage,
   initialNodeId,
   development,
+  testOnly = false,
+  testedPackage,
+  onTested,
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<"service" | "package">(
@@ -48,12 +56,9 @@ export default function PublishToolModal({
     error: hostError,
     loading: loadingHosts,
   } = useRequest(publishedToolsApi.hosts, { ready: local });
-  const [file, setFile] = useState<File>();
+  const [file, setFile] = useState<File | undefined>(testedPackage?.file);
   const [path, setPath] = useState(development ? "tool.zip" : "");
-  const [verified, setVerified] = useState<{
-    file: File;
-    result: unknown;
-  }>();
+  const [verified, setVerified] = useState(testedPackage);
   const [pending, setPending] = useState<"verify" | "publish">();
   const [error, setError] = useState("");
   const [form] = Form.useForm<{
@@ -67,7 +72,7 @@ export default function PublishToolModal({
 
   async function verify() {
     setPending("verify");
-    setVerified(undefined);
+    saveVerification(undefined);
     setError("");
     try {
       const selected = file ?? (await readWorkspacePackage?.(path.trim()));
@@ -75,12 +80,17 @@ export default function PublishToolModal({
       const result = development
         ? await publishedToolsApi.verify(selected, development.development_id)
         : await publishedToolsApi.verify(selected);
-      setVerified({ file: selected, result });
+      saveVerification({ file: selected, result });
     } catch (cause) {
       setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
     } finally {
       setPending(undefined);
     }
+  }
+
+  function saveVerification(value: VerifiedToolPackage | undefined) {
+    setVerified(value);
+    onTested?.(value);
   }
 
   async function publish() {
@@ -130,7 +140,9 @@ export default function PublishToolModal({
     <Modal
       open
       title={t(
-        development
+        testOnly
+          ? "toolDevelopment.test"
+          : development
           ? "toolDevelopment.testAndPublish"
           : tool
           ? "toolCenter.newVersion"
@@ -139,6 +151,8 @@ export default function PublishToolModal({
       onCancel={onClose}
       closable={!pending}
       maskClosable={!pending}
+      footer={testOnly ? (_, { CancelBtn }) => <CancelBtn /> : undefined}
+      cancelText={testOnly ? t("common.close") : undefined}
       cancelButtonProps={{ disabled: !!pending }}
       okText={t("toolCenter.publish")}
       okButtonProps={{
@@ -186,7 +200,7 @@ export default function PublishToolModal({
             {t(local ? "toolCenter.serviceHint" : "toolCenter.packageHint")}
           </Typography.Paragraph>
         )}
-        {!tool && (
+        {!tool && !testOnly && (
           <Form
             form={form}
             initialValues={{ node_id: initialNodeId, name: development?.name }}
@@ -283,7 +297,7 @@ export default function PublishToolModal({
                   disabled={!!pending || !!file}
                   onChange={(event) => {
                     setPath(event.target.value);
-                    setVerified(undefined);
+                    saveVerification(undefined);
                     setError("");
                   }}
                 />
@@ -297,7 +311,7 @@ export default function PublishToolModal({
                 disabled={!!pending}
                 onChange={(event) => {
                   setFile(event.target.files?.[0]);
-                  setVerified(undefined);
+                  saveVerification(undefined);
                   setError("");
                 }}
               />
@@ -316,7 +330,12 @@ export default function PublishToolModal({
         {error && <Alert type="error" showIcon message={error} />}
         {!local && verified && (
           <>
-            <Alert type="success" showIcon message={t("toolCenter.verified")} />
+            <Alert
+              type="success"
+              showIcon
+              message={t("toolCenter.verified")}
+              description={verified.file.name}
+            />
             <ToolResultView result={verified.result} />
           </>
         )}

@@ -40,6 +40,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import cx from "classnames";
 
 import { authApi, type OctopUser } from "../../api/modules/auth";
@@ -150,6 +151,7 @@ function formatPackageCreator(
 
 export default function SkillPackagesPage() {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isMobile = useIsMobile();
   const { viewMode, setViewMode, showCardView } = useCardTableView("card");
   const [packages, setPackages] = useState<SkillPackage[]>([]);
@@ -161,6 +163,7 @@ export default function SkillPackagesPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [packageDrawerOpen, setPackageDrawerOpen] = useState(false);
+  const [importAfterCreate, setImportAfterCreate] = useState(false);
   const [packageVisibility, setPackageVisibility] =
     useState<ResourceVisibilityMode>("all");
   const [packageGroupIds, setPackageGroupIds] = useState<string[]>([]);
@@ -315,8 +318,9 @@ export default function SkillPackagesPage() {
     }
   };
 
-  const openCreatePackage = () => {
+  const openCreatePackage = useCallback(() => {
     setEditingPackageId(null);
+    setImportAfterCreate(false);
     setPendingAvatarFile(null);
     packageForm.setFieldsValue({
       name: "",
@@ -329,9 +333,19 @@ export default function SkillPackagesPage() {
     setPackageVisibility("owner");
     setPackageGroupIds([]);
     setPackageDrawerOpen(true);
-  };
+  }, [packageForm]);
+
+  useEffect(() => {
+    if (searchParams.get("publish") !== "1") return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("publish");
+    setSearchParams(next, { replace: true });
+    openCreatePackage();
+    setImportAfterCreate(true);
+  }, [openCreatePackage, searchParams, setSearchParams]);
 
   const openEditPackage = (item: SkillPackage) => {
+    setImportAfterCreate(false);
     setEditingPackageId(item.id);
     setPendingAvatarFile(null);
     packageForm.setFieldsValue({
@@ -394,6 +408,10 @@ export default function SkillPackagesPage() {
       setSelected(next);
       setSelectedId(next.id);
       if (isMobile) setMobilePane("detail");
+      if (!editingPackageId && importAfterCreate) {
+        setImportModalOpen(true);
+        setImportAfterCreate(false);
+      }
       message.success(
         t(editingPackageId ? "skillPackages.updated" : "skillPackages.created"),
       );

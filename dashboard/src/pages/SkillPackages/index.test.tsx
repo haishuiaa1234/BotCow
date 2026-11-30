@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 import { authApi } from "../../api/modules/auth";
 import { skillPackagesApi } from "../../api/modules/skillPackages";
@@ -43,7 +44,11 @@ beforeEach(() => {
 it("shows the setup guide when there are no skill packages", async () => {
   vi.mocked(skillPackagesApi.list).mockResolvedValue([]);
 
-  render(<SkillPackagesPage />);
+  render(
+    <MemoryRouter>
+      <SkillPackagesPage />
+    </MemoryRouter>,
+  );
 
   expect(
     await screen.findByText("skillPackages.emptyGuideTitle"),
@@ -58,7 +63,11 @@ it("waits for the user to retry after the first package fails to load", async ()
     .mockResolvedValue(skillPackage);
 
   await act(async () => {
-    render(<SkillPackagesPage />);
+    render(
+      <MemoryRouter>
+        <SkillPackagesPage />
+      </MemoryRouter>,
+    );
   });
 
   expect(skillPackagesApi.get).toHaveBeenCalledExactlyOnceWith(skillPackage.id);
@@ -72,4 +81,16 @@ it("waits for the user to retry after the first package fails to load", async ()
     await screen.findByText("skillPackages.emptySkillsTitle"),
   ).toBeVisible();
   expect(skillPackagesApi.get).toHaveBeenCalledTimes(2);
+});
+
+it("opens the package creation drawer from the chat publish entry", async () => {
+  vi.mocked(skillPackagesApi.list).mockResolvedValue([]);
+  render(
+    <MemoryRouter initialEntries={["/skill-packages?publish=1"]}>
+      <SkillPackagesPage />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByText("skillPackages.createPackageHint"),
+  ).toBeInTheDocument();
 });

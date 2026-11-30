@@ -40,9 +40,11 @@ import {
   Search,
   SquareTerminal,
   Upload,
+  Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import type { VerifiedToolPackage } from "../PublishedTools/PublishToolModal";
 import {
   codexHubApi,
   CodexNodeSession,
@@ -386,14 +388,23 @@ export default function NodeWorkspace({
   const [collaborationQuote, setCollaborationQuote] = useState<{
     text: string;
   } | null>(null);
-  const [publishing, setPublishing] = useState<{
-    kind: "tool" | "agent";
-    thread: string;
-  } | null>(null);
+  const [publishingAgentThread, setPublishingAgentThread] = useState<string>();
+  const [toolAction, setToolAction] = useState<{
+    action: "test" | "publish";
+    development?: ToolDevelopment;
+    cwd: string;
+    threadId: string | null;
+  }>();
+  const [testedPackages, setTestedPackages] = useState<
+    Record<string, VerifiedToolPackage | undefined>
+  >({});
+  const navigate = useNavigate();
   const canUsePool = userCan(user, "codex_file_pool");
   const canDiscuss = userCan(user, "codex_discussion");
   const canPublishTool = userCan(user, "tool_publish");
   const canPublishAgent = userCan(user, "codex_publish_agent");
+  const canPublishKnowledge = userCan(user, "knowledge_bases");
+  const canPublishSkill = userCan(user, "skill_packages");
   const canUseMyTools = canPublishTool && userCan(user, "codex_hub");
   const [creatingTool, setCreatingTool] = useState(false);
   const [draftDevelopment, setDraftDevelopment] =
@@ -424,13 +435,30 @@ export default function NodeWorkspace({
   );
   const nodeDevelopmentsRef = useRef(nodeDevelopments);
   nodeDevelopmentsRef.current = nodeDevelopments;
-  const publishOptions = [];
-  if (canPublishAgent)
-    publishOptions.push({
+  const publishOptions = [
+    {
       key: "agent",
-      label: t("codexHub.actions.publishAgent"),
-    });
-  const [publishedToolId, setPublishedToolId] = useState<string>();
+      label: t("codexHub.actions.publishKind.agent"),
+      allowed: canPublishAgent,
+    },
+    {
+      key: "knowledge",
+      label: t("codexHub.actions.publishKind.knowledge"),
+      allowed: canPublishKnowledge,
+    },
+    {
+      key: "skill",
+      label: t("codexHub.actions.publishKind.skill"),
+      allowed: canPublishSkill,
+    },
+    {
+      key: "tool",
+      label: t("codexHub.actions.publishKind.tool"),
+      allowed: canPublishTool,
+    },
+  ]
+    .filter((item) => item.allowed)
+    .map(({ key, label }) => ({ key, label }));
   const timeZone = useServerTimezone();
   const sessionRef = useRef<CodexNodeSession | null>(null);
   const [socketOpen, setSocketOpen] = useState(false);
@@ -550,12 +578,8 @@ export default function NodeWorkspace({
   const machineAccess = useCatalogAccess ? node.access : access;
   const canOperateMachine = machineAccess === "operate";
   const activeDevelopment = threadId
-    ? developments?.find(
-        (tool) => tool.node_id === node.node_id && tool.thread_id === threadId,
-      )
+    ? nodeDevelopments.find((tool) => tool.thread_id === threadId)
     : draftDevelopment;
-  if (canPublishTool && !activeDevelopment)
-    publishOptions.unshift({ key: "tool", label: t("toolCenter.publish") });
   const catalogScope = JSON.stringify([
     node.node_id,
     node.access,
@@ -573,6 +597,7 @@ export default function NodeWorkspace({
     !!shareThreadId &&
     !isOwner &&
     (sharing.state ? !sharing.state.permission : !canOperateMachine);
+  const selectedToolId = denied ? undefined : activeDevelopment?.development_id;
   const permission = sharing.state?.permission;
   const canOperate =
     !denied &&
@@ -758,7 +783,8 @@ export default function NodeWorkspace({
     setSession(session);
     ++historyRequest.current;
     threadRef.current = null;
-    setPublishing(null);
+    setPublishingAgentThread(undefined);
+    setToolAction(undefined);
     setThreadId(null);
     setItems([]);
     setLocalThreads([]);
@@ -888,7 +914,7 @@ export default function NodeWorkspace({
       threadRef.current = id;
       setDraftDevelopment(null);
       setPrefill(null);
-      setPublishing(null);
+      setPublishingAgentThread(undefined);
       setThreadId(id);
       setItems([]);
       setHistoryView(null);
@@ -1424,7 +1450,8 @@ export default function NodeWorkspace({
       if (tool.thread_id) {
         setWorkspace(tool.cwd);
         setTab("chat");
-        void openThread(tool.thread_id, !justStarted && socketOpen && online);
+        if (threadRef.current !== tool.thread_id || justStarted)
+          void openThread(tool.thread_id, !justStarted && socketOpen && online);
         if (justStarted) {
           resumedRef.current.add(tool.thread_id);
           fillToolPrompt(tool);
@@ -1674,16 +1701,18 @@ export default function NodeWorkspace({
   );
 
   /** A machine file's base64, with the same thread access as the preview. */
-  const readMachineFile = useCallback(async (path: string) => {
-    const session = sessionRef.current;
-    if (!session) throw new Error("offline");
-    const id = threadRef.current;
-    const res = await session.call<{ dataBase64?: string }>(
-      "fs/readFile",
-      id ? { path, octopThreadId: id } : { path },
-    );
-    return res?.dataBase64 ?? "";
-  }, []);
+  const readMachineFile = useCallback(
+    async (path: string, id = threadRef.current) => {
+      const session = sessionRef.current;
+      if (!session) throw new Error("offline");
+      const res = await session.call<{ dataBase64?: string }>(
+        "fs/readFile",
+        id ? { path, octopThreadId: id } : { path },
+      );
+      return res?.dataBase64 ?? "";
+    },
+    [],
+  );
 
   const openFile = (href: string) => {
     const ref = resolveFile(href);
@@ -1727,18 +1756,34 @@ export default function NodeWorkspace({
     cwd.trim() ||
     (workspace !== ALL_WORKSPACES ? workspace : "");
 
-  async function readWorkspacePackage(path: string): Promise<File> {
-    const ref = parseFileRef(path, searchRoot);
+  function openToolAction(
+    action: "test" | "publish",
+    development?: ToolDevelopment,
+  ) {
+    setToolAction({
+      action,
+      development,
+      cwd: development?.cwd ?? searchRoot,
+      threadId: development ? development.thread_id : threadId,
+    });
+  }
+
+  async function readWorkspacePackage(
+    path: string,
+    cwd: string,
+    packageThreadId: string | null,
+  ): Promise<File> {
+    const ref = parseFileRef(path, cwd);
     if (
-      !searchRoot ||
+      !cwd ||
       !ref ||
-      !remotePathWithin(ref.path, searchRoot) ||
+      !remotePathWithin(ref.path, cwd) ||
       ref.path.split(/[\\/]/).includes("..") ||
       !/\.zip$/i.test(ref.path)
     ) {
       throw new Error(t("toolCenter.workspacePathInvalid"));
     }
-    const data = await readMachineFile(ref.path);
+    const data = await readMachineFile(ref.path, packageThreadId);
     if (data.length > Math.ceil((2 * 1024 * 1024) / 3) * 4) {
       throw new Error(t("apiErrors.ATTACHMENT_TOO_LARGE", { max_mb: 2 }));
     }
@@ -2372,19 +2417,6 @@ export default function NodeWorkspace({
   );
   const sharedComposer = canOperate && (
     <div className={styles.composer}>
-      {publishedToolId && (
-        <Alert
-          type="success"
-          showIcon
-          closable
-          onClose={() => setPublishedToolId(undefined)}
-          message={
-            <Link to={`/tool-center/${publishedToolId}`}>
-              {t("toolCenter.publishedLink")}
-            </Link>
-          }
-        />
-      )}
       {!threadId && (
         <Input
           size="small"
@@ -2479,8 +2511,30 @@ export default function NodeWorkspace({
                   menu={{
                     items: publishOptions,
                     onClick: ({ key }) => {
-                      if (key === "agent" || key === "tool")
-                        setPublishing({ kind: key, thread: threadId });
+                      switch (key) {
+                        case "agent":
+                          setPublishingAgentThread(threadId);
+                          break;
+                        case "knowledge":
+                          navigate("/knowledge-bases?publish=1");
+                          break;
+                        case "skill":
+                          navigate("/skill-packages?publish=1");
+                          break;
+                        case "tool":
+                          if (activeDevelopment?.tool_id)
+                            navigate(
+                              `/tool-center/${encodeURIComponent(
+                                activeDevelopment.tool_id,
+                              )}`,
+                            );
+                          else
+                            openToolAction(
+                              "publish",
+                              activeDevelopment ?? undefined,
+                            );
+                          break;
+                      }
                     },
                   }}
                 >
@@ -2489,22 +2543,6 @@ export default function NodeWorkspace({
                   </Button>
                 </Dropdown>
               )}
-              {canOperateMachine &&
-                canPublishTool &&
-                activeDevelopment &&
-                !activeDevelopment.tool_id && (
-                  <Button
-                    size="small"
-                    type="text"
-                    icon={<FlaskConical size={15} />}
-                    disabled={!socketOpen || !!runningTurn}
-                    onClick={() =>
-                      setPublishing({ kind: "tool", thread: threadId })
-                    }
-                  >
-                    {t("toolDevelopment.test")}
-                  </Button>
-                )}
               {(["codex_submit_result", "codex_check_result"] as const).map(
                 (key) =>
                   userCan(user, key) && (
@@ -2529,58 +2567,31 @@ export default function NodeWorkspace({
           ) : null
         }
       />
-      {publishing?.kind === "agent" &&
-        canPublishAgent &&
-        threadId === publishing.thread && (
-          <Suspense fallback={<Spin size="small" />}>
-            <PublishAgentModal
-              nodeId={node.node_id}
-              threadId={threadId}
-              title={title}
-              conversation={items
-                .map((item) =>
-                  item.type === "userMessage"
-                    ? userMessageText(item)
-                    : item.type === "agentMessage"
-                    ? str(item.text)
-                    : "",
-                )
-                .filter(Boolean)
-                .join("\n\n")}
-              readInstructions={
-                socketOpen && searchRoot
-                  ? () =>
-                      readMachineFile(joinRemotePath(searchRoot, "AGENTS.md"))
-                  : undefined
-              }
-              onClose={() => setPublishing(null)}
-            />
-          </Suspense>
-        )}
-      {publishing?.kind === "tool" &&
-        canPublishTool &&
-        threadId === publishing.thread && (
-          <Suspense fallback={<Spin size="small" />}>
-            <PublishToolModal
-              development={activeDevelopment ?? undefined}
-              initialNodeId={isOwner ? node.node_id : undefined}
-              readWorkspacePackage={
-                socketOpen && searchRoot ? readWorkspacePackage : undefined
-              }
-              onClose={() => setPublishing(null)}
-              onSaved={(tool) => {
-                setPublishing(null);
-                setPublishedToolId(tool.tool_id);
-                if (activeDevelopment) {
-                  rememberDevelopment({
-                    ...activeDevelopment,
-                    tool_id: tool.tool_id,
-                  });
-                }
-              }}
-            />
-          </Suspense>
-        )}
+      {threadId && canPublishAgent && threadId === publishingAgentThread && (
+        <Suspense fallback={<Spin size="small" />}>
+          <PublishAgentModal
+            nodeId={node.node_id}
+            threadId={threadId}
+            title={title}
+            conversation={items
+              .map((item) =>
+                item.type === "userMessage"
+                  ? userMessageText(item)
+                  : item.type === "agentMessage"
+                  ? str(item.text)
+                  : "",
+              )
+              .filter(Boolean)
+              .join("\n\n")}
+            readInstructions={
+              socketOpen && searchRoot
+                ? () => readMachineFile(joinRemotePath(searchRoot, "AGENTS.md"))
+                : undefined
+            }
+            onClose={() => setPublishingAgentThread(undefined)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 
@@ -2673,6 +2684,59 @@ export default function NodeWorkspace({
     <div className={styles.app}>
       <WorkspaceSidebar target={sidebarTarget}>
         {sidebarTop}
+        {canUseMyTools && (
+          <div className={styles.sideSection}>
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                selectable: true,
+                selectedKeys: selectedToolId ? [selectedToolId] : [],
+                items: developments?.length
+                  ? developments.map((tool) => ({
+                      key: tool.development_id,
+                      label: (
+                        <span
+                          aria-current={
+                            tool.development_id === selectedToolId
+                              ? "true"
+                              : undefined
+                          }
+                          title={tool.cwd}
+                        >
+                          {tool.name}
+                        </span>
+                      ),
+                    }))
+                  : [
+                      {
+                        key: "empty",
+                        label: t("toolDevelopment.empty"),
+                        disabled: true,
+                      },
+                    ],
+                onClick: ({ key }) => {
+                  const tool = developments?.find(
+                    (entry) => entry.development_id === key,
+                  );
+                  if (tool) {
+                    openToolProject(tool);
+                    onSidebarChatSelect?.();
+                  }
+                },
+              }}
+            >
+              <Button
+                block
+                size="small"
+                icon={<Wrench size={14} />}
+                title={selectedToolId ? activeDevelopment?.name : undefined}
+              >
+                {t("toolDevelopment.mine")}{" "}
+                <ChevronDown size={12} aria-hidden="true" />
+              </Button>
+            </Dropdown>
+          </div>
+        )}
         <div className={styles.sideSection}>
           <div className={styles.sideHead}>
             <Segmented<"projects" | "recent">
@@ -2932,6 +2996,64 @@ export default function NodeWorkspace({
         </div>
       </WorkspaceSidebar>
 
+      {canPublishTool && toolAction && (
+        <Suspense fallback={<Spin size="small" />}>
+          <PublishToolModal
+            development={toolAction.development}
+            testOnly={toolAction.action === "test"}
+            initialNodeId={isOwner ? node.node_id : undefined}
+            testedPackage={
+              toolAction.action === "publish" && toolAction.development
+                ? testedPackages[toolAction.development.development_id]
+                : undefined
+            }
+            onTested={(result) => {
+              const id = toolAction.development?.development_id;
+              if (id)
+                setTestedPackages((previous) => ({
+                  ...previous,
+                  [id]: result,
+                }));
+            }}
+            readWorkspacePackage={
+              socketOpen &&
+              online &&
+              canOperateMachine &&
+              toolAction.cwd &&
+              (!toolAction.development ||
+                toolAction.development.node_id === node.node_id)
+                ? (path) =>
+                    readWorkspacePackage(
+                      path,
+                      toolAction.cwd,
+                      toolAction.threadId,
+                    )
+                : undefined
+            }
+            onClose={() => setToolAction(undefined)}
+            onSaved={(tool) => {
+              if (toolAction.development) {
+                const developmentId = toolAction.development.development_id;
+                rememberDevelopment({
+                  ...toolAction.development,
+                  tool_id: tool.tool_id,
+                });
+                setTestedPackages((previous) => ({
+                  ...previous,
+                  [developmentId]: undefined,
+                }));
+              }
+              setToolAction(undefined);
+              message.success(
+                <Link to={`/tool-center/${encodeURIComponent(tool.tool_id)}`}>
+                  {t("toolCenter.publishedLink")}
+                </Link>,
+              );
+            }}
+          />
+        </Suspense>
+      )}
+
       <main className={styles.appMain}>
         <div className={styles.mainHead}>
           <div className={styles.crumbs}>
@@ -3070,6 +3192,9 @@ export default function NodeWorkspace({
                         tools={developments}
                         error={developmentsError}
                         onOpen={openToolProject}
+                        selectedId={selectedToolId}
+                        busyId={runningTurn ? selectedToolId : undefined}
+                        onAction={openToolAction}
                       />
                     ) : undefined
                   }

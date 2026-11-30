@@ -8298,6 +8298,12 @@
     "actions": {
       "publish": "发布",
       "publishAgent": "发布 Agent",
+      "publishKind": {
+        "agent": "Agent",
+        "knowledge": "知识库",
+        "skill": "Skill",
+        "tool": "工具"
+      },
       "submitResult": "提交结果",
       "checkResult": "核对",
       "pendingPlatform": "等待接入外部平台",

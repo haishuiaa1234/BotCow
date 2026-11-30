@@ -63,13 +63,26 @@ const toolProjects = vi.hoisted(() => ({
   catalog: vi.fn(),
   create: vi.fn(),
   bind: vi.fn(),
+  verify: vi.fn(),
 }));
-vi.mock("../../api/modules/publishedTools", async (importOriginal) => ({
-  ...(await importOriginal<
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => navigate,
+}));
+vi.mock("../../api/modules/publishedTools", async (importOriginal) => {
+  const actual = await importOriginal<
     typeof import("../../api/modules/publishedTools")
-  >()),
-  toolDevelopmentsApi: toolProjects,
-}));
+  >();
+  return {
+    ...actual,
+    toolDevelopmentsApi: toolProjects,
+    publishedToolsApi: {
+      ...actual.publishedToolsApi,
+      verify: toolProjects.verify,
+    },
+  };
+});
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
   const t = (
@@ -560,12 +573,14 @@ const expandProcessSummary = () => {
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    navigate.mockClear();
     toolProjects.list.mockReset().mockResolvedValue([]);
     toolProjects.catalog
       .mockReset()
       .mockResolvedValue({ templates: [], samples: [] });
     toolProjects.bind.mockReset();
     toolProjects.create.mockReset();
+    toolProjects.verify.mockReset().mockResolvedValue({ passed: true });
     user.permissions = [
       "codex_requirement",
       "codex_discussion",
@@ -610,11 +625,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       screen.getByRole("button", { name: "codexHub.actions.publish" }),
     );
     expect(
-      screen.queryByRole("menuitem", { name: "toolCenter.publish" }),
+      screen.queryByRole("menuitem", {
+        name: "codexHub.actions.publishKind.tool",
+      }),
     ).toBeNull();
     fireEvent.click(
       await screen.findByRole("menuitem", {
-        name: "codexHub.actions.publishAgent",
+        name: "codexHub.actions.publishKind.agent",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -645,6 +662,125 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       }),
     );
   });
+
+  it("publishes from the chat menu and tests tools from their selected card", async () => {
+    isOwner = true;
+    user.permissions = [
+      "codex_hub",
+      "codex_publish_agent",
+      "knowledge_bases",
+      "skill_packages",
+      "tool_publish",
+    ];
+    const tool: ToolDevelopment = {
+      development_id: "tool-t1",
+      node_id: node.node_id,
+      thread_id: "t1",
+      cwd: "D:\\code\\web",
+      name: "Report helper",
+      kind: "report",
+      data_sources: ["quality"],
+      template_id: "report",
+      sample_id: "routine",
+      tool_id: null,
+      fixture: {},
+    };
+    toolProjects.list.mockResolvedValue([tool]);
+    render(<NodeWorkspace node={node} />);
+    const toolList = screen.getByRole("button", {
+      name: "toolDevelopment.mine",
+    });
+    fireEvent.click(toolList);
+    fireEvent.click(await screen.findByRole("menuitem", { name: tool.name }));
+
+    const publish = await screen.findByRole("button", {
+      name: "codexHub.actions.publish",
+    });
+    expect(
+      screen.queryByRole("button", { name: "toolDevelopment.test" }),
+    ).toBeNull();
+    fireEvent.click(publish);
+    const entries = await screen.findAllByRole("menuitem");
+    expect(entries.map((entry) => entry.textContent)).toEqual(
+      ["agent", "knowledge", "skill", "tool"].map(
+        (kind) => "codexHub.actions.publishKind." + kind,
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: "codexHub.actions.publishKind.knowledge",
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("/knowledge-bases?publish=1");
+    fireEvent.click(publish);
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "codexHub.actions.publishKind.skill",
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("/skill-packages?publish=1");
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: "codexHub.project.recent" }),
+    );
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    fireEvent.click(toolList);
+    expect(
+      await screen.findByText(tool.name, { selector: "span[title]" }),
+    ).not.toHaveAttribute("aria-current");
+    fireEvent.click(toolList);
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    fireEvent.click(toolList);
+    expect(
+      await screen.findByText(tool.name, { selector: "span[title]" }),
+    ).toHaveAttribute("aria-current", "true");
+    fireEvent.click(toolList);
+
+    fireEvent.click(
+      await screen.findByRole("radio", { name: "toolDevelopment.mine" }),
+    );
+    const card = screen
+      .getByRole("button", { name: tool.name, pressed: true })
+      .closest("li")!;
+    expect(
+      within(card).getByRole("button", { name: "codexHub.actions.publish" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(card).getByRole("button", { name: "toolDevelopment.test" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "toolDevelopment.test",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "toolCenter.verify" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "toolCenter.publish" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "toolCenter.verify" }),
+    );
+    expect(
+      await within(dialog).findByText("toolCenter.verified"),
+    ).toBeInTheDocument();
+    expect(toolProjects.verify).toHaveBeenCalledWith(
+      expect.any(File),
+      tool.development_id,
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.close" }),
+    );
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: "codexHub.actions.publish" }),
+    );
+    const publication = await screen.findByRole("dialog", {
+      name: "toolDevelopment.testAndPublish",
+    });
+    expect(
+      within(publication).getByText("toolCenter.verified"),
+    ).toBeInTheDocument();
+  }, 45_000);
 
   it("uses labeled icon-only buttons to create sessions", async () => {
     render(<NodeWorkspace node={node} />);

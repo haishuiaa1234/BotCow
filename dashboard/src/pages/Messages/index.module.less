@@ -684,6 +684,26 @@
 .taskRowSelected:focus-visible {
   background: var(--fn-color-brand-bg);
 }
+
+.myToolCard {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 8px;
+
+  &[data-selected="true"] {
+    background: var(--fn-color-brand-bg);
+    border-color: var(--fn-color-brand);
+  }
+}
+
+.myToolActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .taskDetails {
   grid-column: 1 / -1;
   display: flex;

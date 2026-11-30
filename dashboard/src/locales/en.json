@@ -8298,6 +8298,12 @@
     "actions": {
       "publish": "Publish",
       "publishAgent": "Publish agent",
+      "publishKind": {
+        "agent": "Agent",
+        "knowledge": "Knowledge base",
+        "skill": "Skill",
+        "tool": "Tool"
+      },
       "submitResult": "Submit result",
       "checkResult": "Check result",
       "pendingPlatform": "Awaiting external platform integration",
