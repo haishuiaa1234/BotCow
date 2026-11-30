@@ -147,12 +147,12 @@
   "toolCenter": {
     "connections": {
       "label": "Tool connections",
-      "openTool": "View details",
       "result": "Validation result"
     },
     "limsExample": {
       "name": "Sample Manifest Check",
       "example": "Example",
+      "previewAvailable": "Example available",
       "description": "Checks for missing sample IDs or storage locations and flags duplicate IDs.",
       "trigger": "LIMS queue trigger",
       "subscription": "Queue subscription",

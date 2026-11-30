@@ -15,10 +15,6 @@
   border-radius: 10px;
   background: var(--fn-bg-primary);
   color: var(--fn-text-primary);
-
-  &:focus-within {
-    border-color: var(--fn-color-primary);
-  }
 }
 
 .cardHeader {
@@ -39,18 +35,20 @@
   line-height: 22px;
   font-weight: 600;
   overflow-wrap: anywhere;
+
+  a {
+    color: inherit;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--fn-color-primary);
+      text-decoration: underline;
+    }
+  }
 }
 
 .cardStatus > * {
   margin-inline-end: 0;
-}
-
-.detailsLink {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 3px;
-  font-weight: 600;
 }
 
 .description {
@@ -101,6 +99,7 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
+  outline: none;
   background: transparent;
   transform: translate(-50%, -18px);
   cursor: pointer;
@@ -129,8 +128,8 @@
     }
   }
 
-  &:focus-visible {
-    outline: 2px solid var(--connection-color);
+  &:focus-visible .connectionIcon {
+    outline: 2px dashed var(--connection-color);
     outline-offset: 3px;
   }
 
@@ -231,17 +230,6 @@
     border-radius: 5px;
     background: var(--fn-bg-primary);
     font-size: 12px;
-  }
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  > * {
-    margin-inline-end: 0;
   }
 }
 

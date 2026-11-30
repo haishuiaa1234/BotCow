@@ -147,12 +147,12 @@
   "toolCenter": {
     "connections": {
       "label": "工具关联图",
-      "openTool": "查看详情",
       "result": "校验结果"
     },
     "limsExample": {
       "name": "样本清单核对",
       "example": "示例",
+      "previewAvailable": "示例可查看",
       "description": "检查样本编号和存放位置是否缺失，标记重复编号。",
       "trigger": "LIMS 队列触发",
       "subscription": "队列订阅",

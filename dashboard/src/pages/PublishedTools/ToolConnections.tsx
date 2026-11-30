@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import styles from "./catalog.module.less";
 
 interface ConnectionNode {
@@ -13,12 +14,14 @@ type Position = "source" | "tool" | "upper" | "lower" | "target";
 
 export default function ToolConnections({
   description,
+  titlePath,
   status,
   source,
   tool,
   targets: [first, second],
 }: {
   description?: string;
+  titlePath?: string;
   status: ReactNode;
   source?: ConnectionNode;
   tool: ConnectionNode;
@@ -42,7 +45,7 @@ export default function ToolConnections({
     <article className={styles.card} aria-labelledby={titleId}>
       <header className={styles.cardHeader}>
         <h2 id={titleId} className={styles.cardTitle}>
-          {tool.label}
+          {titlePath ? <Link to={titlePath}>{tool.label}</Link> : tool.label}
         </h2>
         <div className={styles.cardStatus}>{status}</div>
         {description?.trim() && (

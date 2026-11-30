@@ -19,7 +19,7 @@ vi.mock("../../layouts/PageShell", () => ({
 }));
 vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
 
-it("shows a queue example even with no published tools and downloads its actual report", async () => {
+it("shows the queue, run, and downloadable result directly in the example card", async () => {
   render(
     <MemoryRouter initialEntries={["/tool-center"]}>
       <Routes>
@@ -40,7 +40,9 @@ it("shows a queue example even with no published tools and downloads its actual 
     screen.getByRole("heading", { name: "toolCenter.limsExample.name" }),
   ).toBeVisible();
   expect(screen.getByText("toolCenter.limsExample.description")).toBeVisible();
-  expect(screen.getByText("toolCenter.limsExample.example")).toBeVisible();
+  expect(
+    screen.getByText("toolCenter.limsExample.previewAvailable"),
+  ).toBeVisible();
   expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "toolCenter.limsExample.queue" }),
@@ -48,23 +50,22 @@ it("shows a queue example even with no published tools and downloads its actual 
   expect(screen.getByText("lims.sample-manifest-check")).toBeInTheDocument();
   fireEvent.click(sample);
   expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
+  const run = within(
+    screen.getByRole("region", { name: "toolCenter.limsExample.name" }),
+  );
+  expect(run.getByText("LIMS-DEMO-001")).toBeVisible();
+  expect(run.getByText("toolCenter.limsExample.completed")).toBeVisible();
+  expect(run.queryByRole("link")).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "toolCenter.connections.result" }),
   );
-  expect(
+  const result = within(
     screen.getByRole("region", { name: "toolCenter.connections.result" }),
-  ).toHaveTextContent(/发现 2 项问题/);
-  fireEvent.click(
-    screen.getByRole("link", { name: "toolCenter.connections.openTool" }),
   );
-
   expect(publishedToolsApi.list).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("LIMS-DEMO-001")).toBeInTheDocument();
-  expect(
-    screen.getByText("toolCenter.limsExample.completed"),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/发现 2 项问题/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "manifest-check.csv" }));
+  expect(result.getByText(/发现 2 项问题/)).toBeVisible();
+  expect(result.queryByRole("link")).toBeNull();
+  fireEvent.click(result.getByRole("button", { name: "manifest-check.csv" }));
 
   const [report, filename] = vi.mocked(saveBlobAsFile).mock.calls[0];
   expect(filename).toBe("manifest-check.csv");
@@ -144,11 +145,14 @@ it("shows the tool summary by default and expands only the selected node", async
   }
   expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
   expect(report.queryByRole("region")).toBeNull();
-  expect(report.getByRole("heading", { name: tool.name })).toBeVisible();
+  const heading = report.getByRole("heading", { name: tool.name });
+  expect(heading).toBeVisible();
+  expect(
+    within(heading).getByRole("link", { name: tool.name }),
+  ).toHaveAttribute("href", "/tool-center/report");
   expect(report.getByText(tool.description)).toBeVisible();
   expect(report.queryByText("Routine reports")).toBeNull();
   expect(report.getByText("toolCenter.online")).toBeVisible();
-  expect(report.queryByRole("link")).toBeNull();
 
   fireEvent.click(sources);
   expect(sources).toHaveAttribute("aria-expanded", "true");
@@ -184,9 +188,7 @@ it("shows the tool summary by default and expands only the selected node", async
   const toolDetails = within(report.getByRole("region", { name: tool.name }));
   expect(toolDetails.getByText("Routine reports")).toBeVisible();
   expect(report.getByText(tool.description)).toBeVisible();
-  expect(
-    toolDetails.getByRole("link", { name: "toolCenter.connections.openTool" }),
-  ).toHaveAttribute("href", "/tool-center/report");
+  expect(toolDetails.queryByRole("link")).toBeNull();
   fireEvent.click(toolNode);
   expect(toolNode).toHaveAttribute("aria-expanded", "false");
   expect(report.queryByRole("region")).toBeNull();

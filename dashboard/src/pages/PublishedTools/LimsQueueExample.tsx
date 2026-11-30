@@ -1,11 +1,5 @@
 import { Card, Descriptions, Space, Tag, Typography } from "antd";
-import {
-  ArrowLeft,
-  ChevronRight,
-  FileCheck2,
-  Inbox,
-  ListChecks,
-} from "lucide-react";
+import { ArrowLeft, FileCheck2, Inbox, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
@@ -16,20 +10,13 @@ import sampleResult from "./limsExampleResult.json";
 
 export function LimsQueueExampleCard() {
   const { t } = useTranslation();
-  const detailsLink = (
-    <Link
-      className={styles.detailsLink}
-      to="/tool-center/examples/lims-manifest-check"
-    >
-      {t("toolCenter.connections.openTool")}
-      <ChevronRight size={15} aria-hidden="true" />
-    </Link>
-  );
 
   return (
     <ToolConnections
       description={t("toolCenter.limsExample.description")}
-      status={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
+      status={
+        <Tag color="blue">{t("toolCenter.limsExample.previewAvailable")}</Tag>
+      }
       source={{
         label: t("toolCenter.limsExample.queue"),
         icon: Inbox,
@@ -45,21 +32,53 @@ export function LimsQueueExampleCard() {
       tool={{
         label: t("toolCenter.limsExample.name"),
         icon: ListChecks,
-        details: detailsLink,
+        details: <LimsRunInfo />,
       }}
       targets={[
         {
           label: t("toolCenter.connections.result"),
           icon: FileCheck2,
-          details: (
-            <>
-              <p className={styles.description}>{sampleResult.summary}</p>
-              {detailsLink}
-            </>
+          details: <LimsRunResult />,
+        },
+      ]}
+    />
+  );
+}
+
+function LimsRunInfo() {
+  const { t } = useTranslation();
+  return (
+    <Descriptions
+      size="small"
+      column={1}
+      items={[
+        {
+          key: "request",
+          label: t("toolCenter.limsExample.request"),
+          children: (
+            <Typography.Text code>{sampleResult.request_id}</Typography.Text>
+          ),
+        },
+        {
+          key: "status",
+          label: t("toolCenter.limsExample.status"),
+          children: (
+            <Tag color="green">
+              {t(`toolCenter.limsExample.${sampleResult.status}`)}
+            </Tag>
           ),
         },
       ]}
     />
+  );
+}
+
+function LimsRunResult() {
+  return (
+    <>
+      <p className={styles.description}>{sampleResult.summary}</p>
+      <ToolResultView result={{ files: sampleResult.files }} />
+    </>
   );
 }
 
@@ -106,32 +125,8 @@ export default function LimsQueueExample() {
         </Card>
         <Card size="small" title={t("toolCenter.limsExample.run")}>
           <Space direction="vertical" style={{ width: "100%" }}>
-            <Descriptions
-              size="small"
-              column={{ xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }}
-              items={[
-                {
-                  key: "request",
-                  label: t("toolCenter.limsExample.request"),
-                  children: (
-                    <Typography.Text code>
-                      {sampleResult.request_id}
-                    </Typography.Text>
-                  ),
-                },
-                {
-                  key: "status",
-                  label: t("toolCenter.limsExample.status"),
-                  children: (
-                    <Tag color="green">
-                      {t(`toolCenter.limsExample.${sampleResult.status}`)}
-                    </Tag>
-                  ),
-                },
-              ]}
-            />
-            <Typography.Text>{sampleResult.summary}</Typography.Text>
-            <ToolResultView result={{ files: sampleResult.files }} />
+            <LimsRunInfo />
+            <LimsRunResult />
           </Space>
         </Card>
       </Space>

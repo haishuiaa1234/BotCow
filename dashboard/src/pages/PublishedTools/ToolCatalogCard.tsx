@@ -1,13 +1,5 @@
-import {
-  ChevronRight,
-  Database,
-  Monitor,
-  Plug,
-  Server,
-  Workflow,
-} from "lucide-react";
+import { Database, Monitor, Plug, Server, Workflow } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import type { PublishedTool } from "../../api/modules/publishedTools";
 import ToolConnections from "./ToolConnections";
 import { ToolRuntime, ToolStatus, UninstallTool } from "./ToolInfo";
@@ -26,6 +18,7 @@ export function PublishedToolCard({
   return (
     <ToolConnections
       description={tool.description}
+      titlePath={"/tool-center/" + encodeURIComponent(tool.tool_id)}
       status={<ToolStatus tool={tool} />}
       source={
         tool.data_sources?.length
@@ -57,18 +50,11 @@ export function PublishedToolCard({
               <span>{t("toolCenter.owner", { name: tool.owner_name })}</span>
               <span>{t("toolCenter.version", { version: tool.version })}</span>
             </div>
-            <div className={styles.actions}>
-              <Link
-                className={styles.detailsLink}
-                to={"/tool-center/" + encodeURIComponent(tool.tool_id)}
-              >
-                {t("toolCenter.connections.openTool")}
-                <ChevronRight size={15} aria-hidden="true" />
-              </Link>
-              {tool.can_manage && (
+            {tool.can_manage && (
+              <div>
                 <UninstallTool tool={tool} onRemoved={onRemoved} />
-              )}
-            </div>
+              </div>
+            )}
           </>
         ),
       }}
