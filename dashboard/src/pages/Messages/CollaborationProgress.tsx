@@ -189,7 +189,7 @@ export default function CollaborationProgress(props: Props) {
       ) : view === "requests" ? (
         <ShareRequestPanel />
       ) : view === "tools" ? (
-        <div className={styles.taskList}>{props.myTools}</div>
+        props.myTools
       ) : (
         <div className={styles.taskList}>
           <MessageCenter

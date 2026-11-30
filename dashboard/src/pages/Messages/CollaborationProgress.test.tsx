@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { codexHubApi } from "../../api/modules/codexHub";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
+import MyTools from "../Codex/MyTools";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
 import { responsibleApi } from "../../api/modules/taskCenter";
@@ -74,6 +75,66 @@ it("opens requirements before task progress and distinguishes unavailable assign
     "href",
     "https://requirements.example.test/",
   );
+});
+
+it("switches the My tools list with the development and publication tabs", () => {
+  vi.mocked(codexHubApi.listSubmittedRequirements).mockResolvedValue({
+    items: [],
+    platform_url: null,
+  });
+  const draft = {
+    development_id: "draft",
+    node_id: "node-1",
+    thread_id: "draft-thread",
+    cwd: "D:\\reports\\draft",
+    name: "Draft report tool",
+    kind: "report" as const,
+    data_sources: [],
+    template_id: "template",
+    sample_id: "sample",
+    tool_id: null,
+    fixture: {},
+  };
+  const published = {
+    ...draft,
+    development_id: "published",
+    thread_id: "published-thread",
+    name: "Published report tool",
+    tool_id: "public-tool",
+  };
+  const onOpen = vi.fn();
+  render(
+    <MemoryRouter>
+      <CollaborationProgress
+        threadId={null}
+        experts={[]}
+        myTools={
+          <MyTools
+            tools={[draft, published]}
+            error={undefined}
+            onOpen={onOpen}
+          />
+        }
+      />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole("radio", { name: "mine" }));
+  const developingTab = screen.getByRole("radio", { name: "developing" });
+  const publishedTab = screen.getByRole("radio", { name: "published" });
+  expect(developingTab).toBeChecked();
+  expect(screen.getByRole("button", { name: draft.name })).toBeVisible();
+  expect(screen.queryByRole("button", { name: published.name })).toBeNull();
+
+  fireEvent.click(publishedTab);
+  expect(publishedTab).toBeChecked();
+  expect(screen.queryByRole("button", { name: draft.name })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: published.name }));
+  expect(onOpen).toHaveBeenCalledWith(published);
+
+  fireEvent.click(developingTab);
+  expect(screen.getByRole("button", { name: draft.name })).toBeVisible();
+  expect(screen.queryByRole("button", { name: published.name })).toBeNull();
 });
 
 it("counts delivered assignments and opens the progress of each executor", async () => {
