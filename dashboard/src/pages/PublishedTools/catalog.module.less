@@ -66,6 +66,18 @@
   }
 }
 
+.connectionStatus {
+  position: absolute;
+  top: 8px;
+  inset-inline-start: 8px;
+  max-width: 65%;
+
+  > * {
+    margin-inline-end: 0;
+    white-space: normal;
+  }
+}
+
 .connectionNode {
   position: absolute;
   left: 16.6667%;
@@ -89,10 +101,19 @@
   &:hover,
   &[aria-expanded="true"] {
     color: var(--fn-text-primary);
+  }
 
+  &:hover:not([aria-expanded="true"]) {
     .connectionIcon {
       background: var(--fn-bg-hover);
       box-shadow: 0 0 0 1px var(--connection-color);
+    }
+  }
+
+  &[aria-expanded="true"] {
+    .connectionIcon {
+      background: var(--connection-color);
+      color: var(--fn-color-on-brand);
     }
   }
 

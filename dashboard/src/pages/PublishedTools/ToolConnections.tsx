@@ -12,10 +12,12 @@ interface ConnectionNode {
 type Position = "source" | "tool" | "upper" | "lower" | "target";
 
 export default function ToolConnections({
+  status,
   source,
   tool,
   targets: [first, second],
 }: {
+  status: ReactNode;
   source?: ConnectionNode;
   tool: ConnectionNode;
   targets: [ConnectionNode, ConnectionNode?];
@@ -40,6 +42,7 @@ export default function ToolConnections({
         role="group"
         aria-label={t("toolCenter.connections.label")}
       >
+        <div className={styles.connectionStatus}>{status}</div>
         <svg
           className={styles.connectionLines}
           viewBox="0 0 300 140"

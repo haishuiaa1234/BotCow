@@ -28,6 +28,7 @@ export function LimsQueueExampleCard() {
 
   return (
     <ToolConnections
+      status={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
       source={{
         label: t("toolCenter.limsExample.queue"),
         icon: Inbox,
@@ -45,9 +46,6 @@ export function LimsQueueExampleCard() {
         icon: ListChecks,
         details: (
           <>
-            <div>
-              <Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>
-            </div>
             <p className={styles.description}>
               {t("toolCenter.limsExample.description")}
             </p>

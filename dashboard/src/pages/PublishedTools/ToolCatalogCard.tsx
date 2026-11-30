@@ -25,6 +25,7 @@ export function PublishedToolCard({
 
   return (
     <ToolConnections
+      status={<ToolStatus tool={tool} />}
       source={
         tool.data_sources?.length
           ? {
@@ -77,12 +78,7 @@ export function PublishedToolCard({
         {
           label: t("toolCenter.runtimeMachine"),
           icon: tool.local_service ? Monitor : Server,
-          details: (
-            <div className={styles.actions}>
-              <ToolRuntime tool={tool} />
-              <ToolStatus tool={tool} />
-            </div>
-          ),
+          details: <ToolRuntime tool={tool} />,
         },
         tool.systems?.trim()
           ? {

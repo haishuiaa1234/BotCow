@@ -36,6 +36,7 @@ it("shows a queue example even with no published tools and downloads its actual 
     name: "toolCenter.limsExample.name",
   });
   expect(sample).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("toolCenter.limsExample.example")).toBeVisible();
   expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "toolCenter.limsExample.queue" }),
@@ -43,9 +44,6 @@ it("shows a queue example even with no published tools and downloads its actual 
   expect(screen.getByText("lims.sample-manifest-check")).toBeInTheDocument();
   fireEvent.click(sample);
   expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
-  expect(
-    screen.getByText("toolCenter.limsExample.example"),
-  ).toBeInTheDocument();
   fireEvent.click(
     screen.getByRole("button", { name: "toolCenter.connections.result" }),
   );
@@ -143,7 +141,7 @@ it("shows connected nodes first and expands only the selected node on each card"
   expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
   expect(report.queryByRole("region")).toBeNull();
   expect(report.queryByText("Routine reports")).toBeNull();
-  expect(report.queryByText("toolCenter.online")).toBeNull();
+  expect(report.getByText("toolCenter.online")).toBeVisible();
   expect(report.queryByRole("link")).toBeNull();
 
   fireEvent.click(sources);
@@ -165,13 +163,11 @@ it("shows connected nodes first and expands only the selected node on each card"
     report.getByRole("region", { name: "toolCenter.runtimeMachine" }),
   );
   expect(machineDetails.getByText("toolCenter.host")).toBeVisible();
-  expect(machineDetails.getByText("toolCenter.online")).toBeVisible();
+  expect(report.getByText("toolCenter.online")).toBeVisible();
 
   const offline = within(screen.getByRole("article", { name: "Offline tool" }));
-  fireEvent.click(
-    offline.getByRole("button", { name: "toolCenter.runtimeMachine" }),
-  );
   expect(offline.getByText("toolCenter.offline")).toBeVisible();
+  expect(offline.queryByRole("region")).toBeNull();
   expect(runtime).toHaveAttribute("aria-expanded", "true");
 
   fireEvent.click(systems);
@@ -187,14 +183,16 @@ it("shows connected nodes first and expands only the selected node on each card"
   fireEvent.click(toolNode);
   expect(toolNode).toHaveAttribute("aria-expanded", "false");
   expect(report.queryByRole("region")).toBeNull();
+  expect(report.getByText("toolCenter.online")).toBeVisible();
 
   const paused = within(
     screen.getByRole("article", { name: "Paused sandbox tool" }),
   );
+  expect(paused.getByText("toolCenter.disabled")).toBeVisible();
+  expect(paused.queryByRole("region")).toBeNull();
   fireEvent.click(
     paused.getByRole("button", { name: "toolCenter.runtimeMachine" }),
   );
-  expect(paused.getByText("toolCenter.disabled")).toBeVisible();
   expect(paused.getByText("toolCenter.defaultExecutor")).toBeVisible();
   const pausedDiagram = within(
     paused.getByRole("group", { name: "toolCenter.connections.label" }),
