@@ -20,6 +20,7 @@ import {
   type SessionSharingState,
 } from "../../api/modules/sessionSharing";
 import { discussionDock } from "../Messages/dockStore";
+import styles from "./index.module.less";
 
 const im = vi.hoisted(() => ({
   enabled: false,
@@ -126,7 +127,7 @@ let shareState:
   | undefined;
 let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
-// jsdom has no layout; the conversation auto-scrolls on new items.
+// Focused answers can scroll into view, which jsdom does not implement.
 Element.prototype.scrollIntoView = vi.fn();
 // jsdom has no blob URLs; the file preview offers a download link.
 URL.createObjectURL = vi.fn(() => "blob:preview");
@@ -1249,6 +1250,58 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
   });
 
+  it("follows growing replies at the bottom without interrupting someone reading above it", async () => {
+    const { container } = render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    await screen.findByText("please fix");
+
+    const messages = container.querySelector<HTMLDivElement>(
+      `.${styles.messages}`,
+    )!;
+    const viewport = 300;
+    let height = 800;
+    let top = height - viewport;
+    Object.defineProperties(messages, {
+      clientHeight: { value: viewport },
+      scrollHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(value, height - viewport);
+        },
+      },
+    });
+    const append = (delta: string) => {
+      act(() => {
+        emit({
+          op: "event",
+          method: "item/agentMessage/delta",
+          params: { threadId: "t1", itemId: "a1", delta },
+          thread_id: "t1",
+        });
+      });
+    };
+
+    append("First paragraph.");
+    height += 80;
+    append(" More text in the same reply.");
+    expect(messages.scrollTop).toBe(height - viewport);
+
+    messages.scrollTop -= 40;
+    fireEvent.scroll(messages);
+    const readingPosition = messages.scrollTop;
+    height += 80;
+    append(" Another paragraph.");
+    expect(messages.scrollTop).toBe(readingPosition);
+
+    messages.scrollTop = height - viewport;
+    fireEvent.scroll(messages);
+    height += 80;
+    append(" Final paragraph.");
+    expect(messages.scrollTop).toBe(height - viewport);
+  });
+
   it("offers a copy when the local IDE holds the thread", async () => {
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Web app"));
@@ -1919,7 +1972,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         const input = typeInBox("my draft");
         const panel = openSessionTasks();
         expect(panel.queryByText("Beta reply")).toBeNull();
-        fireEvent.click(panel.getByRole("button", { name: /Beta · review/ }));
+        fireEvent.click(panel.getByRole("button", { name: /@Beta.*review/ }));
         await waitFor(() =>
           expect(beta).toHaveAttribute("aria-expanded", "true"),
         );
@@ -2010,7 +2063,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         await screen.findByText("first page");
         fireEvent.click(
           await openSessionTasks().findByRole("button", {
-            name: /QA · check passage/,
+            name: /@QA.*check passage/,
           }),
         );
         const reply = await screen.findByText("specific reply");

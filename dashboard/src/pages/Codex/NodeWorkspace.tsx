@@ -297,8 +297,8 @@ async function readThreadTurns(
 /** Background refresh of the session list / open session (changes made in the
  * Codex app or IDE do not reach this page as live events). */
 export const AUTO_REFRESH_MS = 8000;
-/** Follow new messages only while the reader is near the bottom. */
-const STICK_PX = 120;
+/** Allow for fractional scroll positions at the bottom. */
+const STICK_PX = 2;
 
 /** Only compared when the session's `updatedAt` moved, not on every tick. */
 function itemsSignature(items: CodexItem[]): string {
@@ -486,7 +486,7 @@ export default function NodeWorkspace({
   const deferredHistory = useRef(false);
   const blockedThread = useRef<string | null>(null);
   const threadRef = useRef<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messageItemsRef = useRef<HTMLDivElement>(null);
   // Auto-refresh bookkeeping: whether the reader follows the bottom, the
   // last `updatedAt` already shown per thread, and what must not be disturbed.
   const stickRef = useRef(true);
@@ -1043,9 +1043,27 @@ export default function NodeWorkspace({
     };
   }, [node.node_id, threadId]);
 
-  useEffect(() => {
-    if (stickRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [items.length, requests.length, experts.groups.length]);
+  const followMessages = useCallback(() => {
+    const messages = messagesRef.current;
+    if (messages && stickRef.current)
+      messages.scrollTop = messages.scrollHeight;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isVisible && tab === "chat") followMessages();
+  });
+
+  useLayoutEffect(() => {
+    const messages = messagesRef.current;
+    const messageItems = messageItemsRef.current;
+    if (!isVisible || tab !== "chat" || !messages || !messageItems) return;
+    if (typeof ResizeObserver === "undefined") return;
+    // Markdown, images and embedded answers can resize after the React commit.
+    const observer = new ResizeObserver(followMessages);
+    observer.observe(messages);
+    observer.observe(messageItems);
+    return () => observer.disconnect();
+  }, [isVisible, tab, online, denied, followMessages]);
 
   busyRef.current =
     sending ||
@@ -1929,7 +1947,7 @@ export default function NodeWorkspace({
         onScroll={(e) => {
           const el = e.currentTarget;
           stickRef.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
+            el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX;
         }}
       >
         {error && (
@@ -2075,7 +2093,7 @@ export default function NodeWorkspace({
               );
             }
             return (
-              <>
+              <div ref={messageItemsRef}>
                 {byAnchor.get("")}
                 {items.map((item) => (
                   <Fragment key={item.id}>
@@ -2083,7 +2101,7 @@ export default function NodeWorkspace({
                     {byAnchor.get(item.id)}
                   </Fragment>
                 ))}
-              </>
+              </div>
             );
           })()}
         </Spin>
@@ -2114,7 +2132,6 @@ export default function NodeWorkspace({
             <Spin size="small" /> {t("codexHub.thread.running")}
           </Text>
         )}
-        <div ref={bottomRef} />
       </div>
       {plan && plan.steps.length > 0 && <PlanCard plan={plan} />}
     </>
