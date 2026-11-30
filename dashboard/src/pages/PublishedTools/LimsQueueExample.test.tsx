@@ -146,7 +146,7 @@ it("shows the tool summary by default and expands only the selected node", async
   for (const node of [sources, runtime, systems, toolNode]) {
     expect(node).toHaveAttribute("aria-expanded", "false");
   }
-  expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
+  expect(diagram.querySelectorAll("svg path[d^='M176 70 C']")).toHaveLength(2);
   expect(report.queryByRole("region")).toBeNull();
   const heading = report.getByRole("heading", { name: tool.name });
   expect(heading).toBeVisible();

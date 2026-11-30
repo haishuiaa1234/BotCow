@@ -59,18 +59,19 @@ export default function ToolConnections({
       >
         <svg
           className={styles.connectionLines}
-          viewBox="0 0 300 140"
+          viewBox="0 0 300 156"
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          {source && <path d="M50 62 H150" />}
+          {source && <path d="M50 70 H150" />}
           {second ? (
             <>
-              <path d="M150 62 C201 62 199 31 250 31" />
-              <path d="M150 62 C201 62 199 93 250 93" />
+              <path d="M150 70 H176" />
+              <path d="M176 70 C205 70 204 35 233 35 H250" />
+              <path d="M176 70 C205 70 204 105 233 105 H250" />
             </>
           ) : (
-            <path d="M150 62 H250" />
+            <path d="M150 70 H250" />
           )}
         </svg>
         {nodes.map(([position, node]) => {
