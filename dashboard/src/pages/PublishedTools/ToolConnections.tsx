@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import { Wrench, type LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -24,7 +24,7 @@ export default function ToolConnections({
   titlePath?: string;
   status: ReactNode;
   source?: ConnectionNode;
-  tool: ConnectionNode;
+  tool: Omit<ConnectionNode, "icon">;
   targets: [ConnectionNode, ConnectionNode?];
 }) {
   const { t } = useTranslation();
@@ -33,7 +33,7 @@ export default function ToolConnections({
   const [activePosition, setActivePosition] = useState<Position | null>(null);
   const nodes: [Position, ConnectionNode | undefined][] = [
     ["source", source],
-    ["tool", tool],
+    ["tool", { ...tool, icon: Wrench }],
     [second ? "upper" : "target", first],
     ["lower", second],
   ];
@@ -99,9 +99,9 @@ export default function ToolConnections({
               >
                 <Icon size={19} aria-hidden="true" />
               </span>
-              {position !== "tool" && (
-                <span className={styles.connectionLabel}>{label}</span>
-              )}
+              <span className={styles.connectionLabel}>
+                {position === "tool" ? t("toolCenter.connections.tool") : label}
+              </span>
             </button>
           );
         })}

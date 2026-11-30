@@ -149,6 +149,7 @@
   "toolCenter": {
     "connections": {
       "label": "工具关联图",
+      "tool": "工具",
       "result": "校验结果"
     },
     "limsExample": {

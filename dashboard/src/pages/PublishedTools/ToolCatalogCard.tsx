@@ -1,4 +1,4 @@
-import { Database, Monitor, Plug, Server, Workflow } from "lucide-react";
+import { Database, Monitor, Plug, Server } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PublishedTool } from "../../api/modules/publishedTools";
 import ToolConnections from "./ToolConnections";
@@ -39,7 +39,6 @@ export function PublishedToolCard({
       }
       tool={{
         label: tool.name,
-        icon: Workflow,
         details: (
           <>
             <dl className={styles.field}>

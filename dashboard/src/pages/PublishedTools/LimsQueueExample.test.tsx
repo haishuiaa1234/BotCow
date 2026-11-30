@@ -140,6 +140,9 @@ it("shows the tool summary by default and expands only the selected node", async
     name: "toolDevelopment.systems",
   });
   const toolNode = nodes.getByRole("button", { name: tool.name });
+  expect(
+    within(toolNode).getByText("toolCenter.connections.tool"),
+  ).toBeVisible();
   for (const node of [sources, runtime, systems, toolNode]) {
     expect(node).toHaveAttribute("aria-expanded", "false");
   }

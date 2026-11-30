@@ -1,5 +1,5 @@
 import { Card, Descriptions, Space, Tag, Typography } from "antd";
-import { ArrowLeft, FileCheck2, Inbox, ListChecks } from "lucide-react";
+import { ArrowLeft, FileCheck2, Inbox } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
@@ -31,7 +31,6 @@ export function LimsQueueExampleCard() {
       }}
       tool={{
         label: t("toolCenter.limsExample.name"),
-        icon: ListChecks,
         details: <LimsRunInfo />,
       }}
       targets={[
