@@ -87,6 +87,7 @@
     "search": "Search preset records",
     "searchField": "Search by",
     "presetHint": "This workflow currently uses preset synthetic templates and samples.",
+    "limsQueryHint": "Use these categories to record what the tool needs to query from LIMS. IT defines available data and access permissions, and develops the query interfaces.",
     "scope": "Applicable scope",
     "systems": "Integrated systems",
     "unspecified": "Not specified",
@@ -97,6 +98,7 @@
     "steps": {
       "setup": "Setup",
       "data": "Data sources",
+      "limsQueries": "LIMS query data",
       "template": "Reference template",
       "sample": "Test sample",
       "review": "Review"
@@ -142,7 +144,7 @@
       "report": "Organize the draft into order and sample details, detection results, quality status, and items for review. Keep missing values missing and cite input records.",
       "lab": "Group findings by batch, sample, quality status, and items for review. Report statuses supplied by the input and leave causes for review."
     },
-    "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nData scope: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nImplement the tool using the selected data sources. Use the preset sample for testing. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
+    "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nLIMS query requirements: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nFirst implement the logic to read JSON input and process the selected data. Use the preset sample above for testing. IT defines and implements the production LIMS fields, query interfaces, and access controls. Integrate with production LIMS once IT provides the interface specification. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
   },
   "toolCenter": {
     "connections": {

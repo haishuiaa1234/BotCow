@@ -31,7 +31,7 @@ const sources: ToolDataSource[] = [
 ];
 const toolKinds: ToolKind[] = ["report", "lab"];
 const searchFields = ["order", "name", "product", "project"] as const;
-const steps = ["setup", "data", "template", "sample", "review"] as const;
+const steps = ["setup", "limsQueries", "template", "sample", "review"] as const;
 
 export default function NewToolModal({
   nodeId,
@@ -188,15 +188,19 @@ export default function NewToolModal({
           </>
         )}
         {step === 1 && (
-          <Checkbox.Group
-            aria-label={reviewLabel("data")}
-            value={dataSources}
-            onChange={setDataSources}
-            options={sources.map((value) => ({
-              value,
-              label: t("toolDevelopment.sources." + value),
-            }))}
-          />
+          <>
+            <Alert type="info" message={t("toolDevelopment.limsQueryHint")} />
+            <div role="group" aria-label={reviewLabel("limsQueries")}>
+              <Checkbox.Group
+                value={dataSources}
+                onChange={setDataSources}
+                options={sources.map((value) => ({
+                  value,
+                  label: t("toolDevelopment.sources." + value),
+                }))}
+              />
+            </div>
+          </>
         )}
         {(step === 2 || step === 3) && (
           <>
@@ -273,7 +277,7 @@ export default function NewToolModal({
               },
               {
                 key: "data",
-                label: reviewLabel("data"),
+                label: reviewLabel("limsQueries"),
                 children: dataSources
                   .map((value) => t("toolDevelopment.sources." + value))
                   .join(" · "),

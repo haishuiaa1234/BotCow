@@ -87,6 +87,7 @@
     "search": "输入关键词搜索预置记录",
     "searchField": "搜索条件",
     "presetHint": "当前使用预置的虚构模板和测试样本。",
+    "limsQueryHint": "以下分类用于登记 LIMS 查询需求。IT 将定义可查数据和访问权限，并开发查询接口。",
     "scope": "适用范围",
     "systems": "对接系统",
     "unspecified": "未填写",
@@ -97,6 +98,7 @@
     "steps": {
       "setup": "基本配置",
       "data": "数据源范围",
+      "limsQueries": "LIMS 查询数据",
       "template": "参考模板",
       "sample": "测试样本",
       "review": "确认开发"
@@ -142,7 +144,7 @@
       "report": "按订单与样本、检测结果、质控状态和待复核事项组织报告初稿。缺失字段保持缺失，标明原始记录引用。",
       "lab": "按批次、样本、质控状态和待复核事项组织异常清单。仅报告输入数据提供的状态，不推断原因。"
     },
-    "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\n数据源范围：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n按照所选数据源实现工具，预置样本只用于测试。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
+    "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\nLIMS 查询需求：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n先实现读取 JSON 输入并处理所选数据的逻辑，使用上面的预置样本试跑。IT 负责定义生产 LIMS 的可查字段和访问权限，并开发查询接口。收到 IT 提供的接口规范后再接入。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
   },
   "toolCenter": {
     "connections": {

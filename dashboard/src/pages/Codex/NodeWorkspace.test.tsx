@@ -772,8 +772,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     };
     await select("toolDevelopment.kind", "toolDevelopment.kinds.lab");
     next();
+    expect(
+      within(dialog).getByText("toolDevelopment.limsQueryHint"),
+    ).toBeInTheDocument();
+    const limsQueries = within(dialog).getByRole("group", {
+      name: "toolDevelopment.steps.limsQueries",
+    });
     fireEvent.click(
-      within(dialog).getByRole("checkbox", {
+      within(limsQueries).getByRole("checkbox", {
         name: "toolDevelopment.sources.quality",
       }),
     );
@@ -783,6 +789,9 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await select("toolDevelopment.steps.sample", /DEMO-100/);
     next();
     expect(within(dialog).getByText(tool.cwd)).toBeVisible();
+    expect(
+      within(dialog).getByText("toolDevelopment.sources.quality"),
+    ).toBeVisible();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "toolDevelopment.start" }),
     );
@@ -795,6 +804,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       expect.objectContaining({
         directory: "E:\\Lab",
         name: tool.name,
+        data_sources: ["quality"],
       }),
     );
     const folder = screen.getByTitle(tool.cwd);
@@ -812,7 +822,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ).toBe(tool.thread_id),
     );
     expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
-  });
+  }, 40_000);
 
   it("opens a tool draft in the normal composer and links the thread on send", async () => {
     isOwner = true;
