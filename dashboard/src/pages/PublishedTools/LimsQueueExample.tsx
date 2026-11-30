@@ -4,34 +4,30 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
 import ToolResultView from "./ToolResultView";
+import { ToolCatalogCard } from "./ToolCatalogCard";
 import sampleResult from "./limsExampleResult.json";
 
 export function LimsQueueExampleCard() {
   const { t } = useTranslation();
 
   return (
-    <Card
-      size="small"
-      title={
-        <Space>
-          <ListChecks size={16} aria-hidden />
-          <Link to="/tool-center/examples/lims-manifest-check">
-            {t("toolCenter.limsExample.name")}
-          </Link>
-        </Space>
-      }
-      extra={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
-    >
-      <Space direction="vertical" size="small">
-        <Typography.Text>
-          {t("toolCenter.limsExample.description")}
-        </Typography.Text>
-        <Space size="small" wrap>
-          <Tag>{t("toolCenter.limsExample.trigger")}</Tag>
-          <Typography.Text code>{sampleResult.queue}</Typography.Text>
-        </Space>
-      </Space>
-    </Card>
+    <ToolCatalogCard
+      name={t("toolCenter.limsExample.name")}
+      to="/tool-center/examples/lims-manifest-check"
+      icon={<ListChecks size={21} />}
+      status={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
+      description={t("toolCenter.limsExample.description")}
+      fields={[
+        {
+          label: t("toolCenter.limsExample.subscription"),
+          value: t("toolCenter.limsExample.trigger"),
+        },
+        {
+          label: t("toolCenter.limsExample.queue"),
+          value: <Typography.Text code>{sampleResult.queue}</Typography.Text>,
+        },
+      ]}
+    />
   );
 }
 

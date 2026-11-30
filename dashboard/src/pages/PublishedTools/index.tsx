@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Alert, Button, Card, List, Space, Spin, Typography } from "antd";
+import { Alert, Button, Spin } from "antd";
 import { Plus } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { publishedToolsApi } from "../../api/modules/publishedTools";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
@@ -10,9 +10,10 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { userCan } from "../../utils/permissions";
 import PublishToolModal from "./PublishToolModal";
 import { useRequest } from "ahooks";
-import { ToolInfo, UninstallTool } from "./ToolInfo";
+import { PublishedToolCard } from "./ToolCatalogCard";
 import ToolDetail from "./ToolDetail";
 import LimsQueueExample, { LimsQueueExampleCard } from "./LimsQueueExample";
+import styles from "./catalog.module.less";
 
 export default function PublishedToolsPage({
   example = false,
@@ -63,46 +64,16 @@ function ToolList() {
       ) : !tools ? (
         <Spin />
       ) : (
-        <List
-          dataSource={[
-            { key: "lims-queue-example", tool: null },
-            ...tools.map((tool) => ({ key: tool.tool_id, tool })),
-          ]}
-          grid={{ gutter: 16, xs: 1, sm: 2, xl: 3 }}
-          renderItem={({ tool }) =>
-            tool ? (
-              <List.Item>
-                <Card
-                  size="small"
-                  title={
-                    <Link to={`/tool-center/${tool.tool_id}`}>{tool.name}</Link>
-                  }
-                  extra={
-                    tool.can_manage && (
-                      <UninstallTool tool={tool} onRemoved={refresh} />
-                    )
-                  }
-                >
-                  <Space
-                    direction="vertical"
-                    size="small"
-                    style={{ width: "100%" }}
-                  >
-                    <Typography.Text>
-                      {tool.description ||
-                        t("toolCenter.version", { version: tool.version })}
-                    </Typography.Text>
-                    <ToolInfo tool={tool} />
-                  </Space>
-                </Card>
-              </List.Item>
-            ) : (
-              <List.Item>
-                <LimsQueueExampleCard />
-              </List.Item>
-            )
-          }
-        />
+        <div className={styles.grid}>
+          <LimsQueueExampleCard />
+          {tools.map((tool) => (
+            <PublishedToolCard
+              key={tool.tool_id}
+              tool={tool}
+              onRemoved={refresh}
+            />
+          ))}
+        </div>
       )}
       {publishing && (
         <PublishToolModal
