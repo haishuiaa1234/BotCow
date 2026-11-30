@@ -21,6 +21,30 @@
   }
 }
 
+.cardHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+
+  .description {
+    grid-column: 1 / -1;
+    white-space: pre-line;
+  }
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardStatus > * {
+  margin-inline-end: 0;
+}
+
 .detailsLink {
   display: inline-flex;
   align-items: center;
@@ -63,18 +87,6 @@
 
   path {
     vector-effect: non-scaling-stroke;
-  }
-}
-
-.connectionStatus {
-  position: absolute;
-  top: 8px;
-  inset-inline-start: 8px;
-  max-width: 65%;
-
-  > * {
-    margin-inline-end: 0;
-    white-space: normal;
   }
 }
 
@@ -124,7 +136,6 @@
 
   &[data-position="tool"] {
     left: 50%;
-    font-weight: 600;
   }
 
   &[data-position="target"],

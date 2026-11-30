@@ -12,11 +12,13 @@ interface ConnectionNode {
 type Position = "source" | "tool" | "upper" | "lower" | "target";
 
 export default function ToolConnections({
+  description,
   status,
   source,
   tool,
   targets: [first, second],
 }: {
+  description?: string;
   status: ReactNode;
   source?: ConnectionNode;
   tool: ConnectionNode;
@@ -24,6 +26,7 @@ export default function ToolConnections({
 }) {
   const { t } = useTranslation();
   const panelId = useId();
+  const titleId = panelId + "-title";
   const [activePosition, setActivePosition] = useState<Position | null>(null);
   const nodes: [Position, ConnectionNode | undefined][] = [
     ["source", source],
@@ -36,13 +39,21 @@ export default function ToolConnections({
   )?.[1];
 
   return (
-    <article className={styles.card} aria-label={tool.label}>
+    <article className={styles.card} aria-labelledby={titleId}>
+      <header className={styles.cardHeader}>
+        <h2 id={titleId} className={styles.cardTitle}>
+          {tool.label}
+        </h2>
+        <div className={styles.cardStatus}>{status}</div>
+        {description?.trim() && (
+          <p className={styles.description}>{description}</p>
+        )}
+      </header>
       <div
         className={styles.connections}
         role="group"
         aria-label={t("toolCenter.connections.label")}
       >
-        <div className={styles.connectionStatus}>{status}</div>
         <svg
           className={styles.connectionLines}
           viewBox="0 0 300 140"
@@ -71,6 +82,7 @@ export default function ToolConnections({
               className={styles.connectionNode}
               data-position={position}
               title={label}
+              aria-label={position === "tool" ? label : undefined}
               aria-expanded={expanded}
               aria-controls={panelId}
               onClick={() => setActivePosition(expanded ? null : position)}
@@ -84,7 +96,9 @@ export default function ToolConnections({
               >
                 <Icon size={19} aria-hidden="true" />
               </span>
-              <span className={styles.connectionLabel}>{label}</span>
+              {position !== "tool" && (
+                <span className={styles.connectionLabel}>{label}</span>
+              )}
             </button>
           );
         })}

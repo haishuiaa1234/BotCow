@@ -36,6 +36,10 @@ it("shows a queue example even with no published tools and downloads its actual 
     name: "toolCenter.limsExample.name",
   });
   expect(sample).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen.getByRole("heading", { name: "toolCenter.limsExample.name" }),
+  ).toBeVisible();
+  expect(screen.getByText("toolCenter.limsExample.description")).toBeVisible();
   expect(screen.getByText("toolCenter.limsExample.example")).toBeVisible();
   expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
   fireEvent.click(
@@ -74,7 +78,7 @@ it("shows a queue example even with no published tools and downloads its actual 
   );
 });
 
-it("shows connected nodes first and expands only the selected node on each card", async () => {
+it("shows the tool summary by default and expands only the selected node", async () => {
   const tool: PublishedTool = {
     tool_id: "report",
     name: "Report builder",
@@ -140,6 +144,8 @@ it("shows connected nodes first and expands only the selected node on each card"
   }
   expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
   expect(report.queryByRole("region")).toBeNull();
+  expect(report.getByRole("heading", { name: tool.name })).toBeVisible();
+  expect(report.getByText(tool.description)).toBeVisible();
   expect(report.queryByText("Routine reports")).toBeNull();
   expect(report.getByText("toolCenter.online")).toBeVisible();
   expect(report.queryByRole("link")).toBeNull();
@@ -177,6 +183,7 @@ it("shows connected nodes first and expands only the selected node on each card"
   fireEvent.click(toolNode);
   const toolDetails = within(report.getByRole("region", { name: tool.name }));
   expect(toolDetails.getByText("Routine reports")).toBeVisible();
+  expect(report.getByText(tool.description)).toBeVisible();
   expect(
     toolDetails.getByRole("link", { name: "toolCenter.connections.openTool" }),
   ).toHaveAttribute("href", "/tool-center/report");

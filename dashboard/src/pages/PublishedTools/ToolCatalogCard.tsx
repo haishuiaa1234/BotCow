@@ -25,6 +25,7 @@ export function PublishedToolCard({
 
   return (
     <ToolConnections
+      description={tool.description}
       status={<ToolStatus tool={tool} />}
       source={
         tool.data_sources?.length
@@ -48,9 +49,6 @@ export function PublishedToolCard({
         icon: Workflow,
         details: (
           <>
-            {tool.description && (
-              <p className={styles.description}>{tool.description}</p>
-            )}
             <dl className={styles.field}>
               <dt>{t("toolDevelopment.scope")}</dt>
               <dd>{tool.applicable_scope || unspecified}</dd>
