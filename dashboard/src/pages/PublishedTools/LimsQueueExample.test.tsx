@@ -115,7 +115,13 @@ it("shows the published tools with their availability, runtime, and business met
   expect(report.getByText("toolCenter.online")).toBeVisible();
   expect(report.getByText("toolDevelopment.scope")).toBeVisible();
   expect(report.getByText("Routine reports")).toBeVisible();
-  expect(report.getByText("toolCenter.runtimeMachine")).toBeVisible();
+  const diagram = report.getByRole("img", {
+    name: /toolCenter.connections.label/,
+  });
+  expect(within(diagram).getByText("toolCenter.runtimeMachine")).toBeVisible();
+  expect(within(diagram).getByText("toolDevelopment.steps.data")).toBeVisible();
+  expect(within(diagram).getByText("toolDevelopment.systems")).toBeVisible();
+  expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
   expect(report.getByText("toolCenter.host")).toBeVisible();
   expect(report.getByText("toolDevelopment.sources.quality")).toBeVisible();
   expect(report.getByText("toolDevelopment.sources.order")).toBeVisible();
@@ -132,6 +138,11 @@ it("shows the published tools with their availability, runtime, and business met
   expect(paused.getByText("toolCenter.disabled")).toBeVisible();
   expect(paused.getByText("toolCenter.defaultExecutor")).toBeVisible();
   expect(paused.getAllByText("toolDevelopment.unspecified")).toHaveLength(3);
+  const pausedDiagram = within(
+    paused.getByRole("img", { name: /toolCenter.connections.label/ }),
+  );
+  expect(pausedDiagram.queryByText("toolDevelopment.steps.data")).toBeNull();
+  expect(pausedDiagram.queryByText("toolDevelopment.systems")).toBeNull();
   expect(
     screen.getByRole("article", { name: "toolCenter.limsExample.name" }),
   ).toBeVisible();

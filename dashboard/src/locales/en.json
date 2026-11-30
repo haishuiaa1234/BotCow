@@ -82,6 +82,7 @@
     "published": "Published tools",
     "empty": "No tools",
     "directory": "Project directory",
+    "projectPath": "Project path",
     "kind": "Tool type",
     "search": "Search preset records",
     "searchField": "Search by",
@@ -144,6 +145,11 @@
     "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nData scope: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nImplement the tool using the selected data sources. Use the preset sample for testing. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
   },
   "toolCenter": {
+    "connections": {
+      "label": "Tool connections",
+      "tool": "Tool processing",
+      "result": "Validation result"
+    },
     "limsExample": {
       "name": "Sample Manifest Check",
       "example": "Example",

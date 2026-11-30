@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.service import CodexHubService
@@ -20,6 +22,8 @@ from octop.infra.utils.ulid import new_short_id
 
 ToolKind = Literal["report", "lab"]
 DataSource = Literal["person", "variants", "quality", "order", "batch"]
+_logger = logging.getLogger(__name__)
+_starting_projects: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 @dataclass(frozen=True)
@@ -130,15 +134,67 @@ class ToolDevelopments:
         )
         if development_id is None:
             raise OctopError.localized(ErrorCode.FORBIDDEN)
-        row = await asyncio.to_thread(self.require, user, development_id)
-        if (
-            row["kind"] != spec.kind
-            or row["template_id"] != spec.template_id
-            or row["sample_id"] != spec.sample_id
-            or json.loads(str(row["data_sources"])) != sources
-        ):
-            raise OctopError.localized(ErrorCode.TOOL_DEVELOPMENT_CONFLICT)
-        return self.payload(row)
+        async with _starting_projects.setdefault(development_id, asyncio.Lock()):
+            row = await asyncio.to_thread(self.require, user, development_id)
+            if (
+                row["kind"] != spec.kind
+                or row["template_id"] != spec.template_id
+                or row["sample_id"] != spec.sample_id
+                or json.loads(str(row["data_sources"])) != sources
+            ):
+                raise OctopError.localized(ErrorCode.TOOL_DEVELOPMENT_CONFLICT)
+            if row["thread_id"] is not None:
+                return self.payload(row)
+            project_id = await self._register_codex_project(
+                relay, spec.node_id, name, cwd, development_id
+            )
+            params: dict[str, Any] = {"cwd": cwd, "ephemeral": False}
+            if project_id is not None:
+                params["projectId"] = project_id
+            response = await relay.call(spec.node_id, "thread/start", params)
+            thread = response.get("thread") if isinstance(response, dict) else None
+            thread_id = thread.get("id") if isinstance(thread, dict) else None
+            if not isinstance(thread_id, str) or not thread_id:
+                raise OctopError(
+                    ErrorCode.INTERNAL_ERROR, "thread/start returned no id", status=502
+                )
+            linked = await asyncio.to_thread(self.bind_thread, user, development_id, thread_id)
+            try:
+                await relay.call(
+                    spec.node_id, "thread/name/set", {"threadId": thread_id, "name": name}
+                )
+            except OctopError:
+                _logger.debug("Could not name Codex tool thread %s", thread_id, exc_info=True)
+            return {**linked, "thread_started": True}
+
+    @staticmethod
+    async def _register_codex_project(
+        relay: CodexRelay, node_id: str, name: str, cwd: str, development_id: str
+    ) -> str | None:
+        try:
+            response = await relay.call(
+                node_id,
+                "project/create",
+                {
+                    "name": name,
+                    "roots": [{"path": cwd}],
+                    "idempotencyKey": f"octop-tool-{development_id}",
+                },
+            )
+        except OctopError as error:
+            if error.status == 502 and re.search(
+                r"method not found|unknown (?:method|variant)|unrecognized method",
+                error.message,
+                re.I,
+            ):
+                # Older app-servers can still open a thread in the directory.
+                return None
+            raise
+        project = response.get("project") if isinstance(response, dict) else None
+        project_id = project.get("id") if isinstance(project, dict) else None
+        if not isinstance(project_id, str) or not project_id:
+            raise OctopError(ErrorCode.INTERNAL_ERROR, "project/create returned no id", status=502)
+        return project_id
 
     def bind_thread(self, user: User, development_id: str, thread_id: str) -> dict[str, Any]:
         self.require(user, development_id)

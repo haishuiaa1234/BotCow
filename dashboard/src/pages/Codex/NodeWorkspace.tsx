@@ -183,6 +183,10 @@ function projectKey(id: string) {
   return `project:${id}`;
 }
 
+function toolProjectId(developmentId: string) {
+  return "tool-development:" + developmentId;
+}
+
 /** Last path segment, for both POSIX and Windows cwd values. */
 export function workspaceLabel(cwd: string): string {
   const parts = cwd.split(/[\\/]+/).filter(Boolean);
@@ -414,6 +418,12 @@ export default function NodeWorkspace({
         (item) => item.development_id !== tool.development_id,
       ),
     ]);
+  const nodeDevelopments = useMemo(
+    () => (developments ?? []).filter((tool) => tool.node_id === node.node_id),
+    [developments, node.node_id],
+  );
+  const nodeDevelopmentsRef = useRef(nodeDevelopments);
+  nodeDevelopmentsRef.current = nodeDevelopments;
   const publishOptions = [];
   if (canPublishAgent)
     publishOptions.push({
@@ -472,14 +482,21 @@ export default function NodeWorkspace({
   );
   const threads = useMemo(() => {
     const summaries = Object.values(threadPages).flatMap(({ items }) => items);
+    const toolThreads = nodeDevelopments.flatMap<ThreadSummary>(
+      ({ thread_id, name, cwd }) =>
+        thread_id ? [{ id: thread_id, name, cwd }] : [],
+    );
     return Array.from(
       new Map(
-        [...localThreads, ...summaries, ...(recentPage?.items ?? [])].map(
-          (thread) => [thread.id, thread],
-        ),
+        [
+          ...toolThreads,
+          ...localThreads,
+          ...summaries,
+          ...(recentPage?.items ?? []),
+        ].map((thread) => [thread.id, thread]),
       ).values(),
     ).filter(isListed);
-  }, [localThreads, threadPages, recentPage, isListed]);
+  }, [nodeDevelopments, localThreads, threadPages, recentPage, isListed]);
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -837,6 +854,28 @@ export default function NodeWorkspace({
     setUsage(null);
   }, []);
 
+  const fillToolPrompt = useCallback(
+    (tool: ToolDevelopment) => {
+      setPrefill({
+        seq: Date.now(),
+        text: t("toolDevelopment.prompt", {
+          name: tool.name,
+          kind: t("toolDevelopment.kinds." + tool.kind),
+          sources: tool.data_sources
+            .map((source) => t("toolDevelopment.sources." + source))
+            .join(" · "),
+          template: t("toolDevelopment.presets.template." + tool.template_id),
+          templateInstructions: t(
+            "toolDevelopment.templateInstructions." + tool.template_id,
+          ),
+          sample: t("toolDevelopment.presets.sample." + tool.sample_id),
+          fixture: JSON.stringify(tool.fixture, null, 2),
+        }),
+      });
+    },
+    [t],
+  );
+
   const openThread = useCallback(
     async (id: string, loadHistory = true) => {
       const session = sessionRef.current;
@@ -875,6 +914,12 @@ export default function NodeWorkspace({
       try {
         const page = await readThreadTurns(session, id);
         if (!isCurrent()) return;
+        if (!page.turns.length) {
+          const tool = nodeDevelopmentsRef.current.find(
+            (item) => item.thread_id === id && !item.tool_id,
+          );
+          if (tool) fillToolPrompt(tool);
+        }
         setHistoryView(
           page.turns.some((turn) => turn.itemsView === "summary")
             ? "summary"
@@ -898,7 +943,7 @@ export default function NodeWorkspace({
         if (request === historyRequest.current) setItemsLoading(false);
       }
     },
-    [resetTurnState],
+    [fillToolPrompt, resetTurnState],
   );
 
   const loadExecutionDetails = useCallback(async () => {
@@ -1189,32 +1234,49 @@ export default function NodeWorkspace({
     };
   }, [ready, canLoadRecent, threadId, historyView, loadThreads]);
 
-  // Like the Codex app: only projects the user created are folders; every
-  // other session is listed under "Recent", newest first.
-  const workspaces = useMemo(
-    () =>
-      (projectPage?.items ?? []).flatMap((project) => {
-        const path = projectRoot(project);
-        return path
-          ? [
-              {
-                id: project.id,
-                path,
-                label: project.name || workspaceLabel(path),
-                threadParams: {
-                  ...recentParams,
-                  limit: PROJECT_THREAD_PAGE,
-                  // Older sessions can have a working directory but no project assignment.
-                  ...(project.recencyAt === null
-                    ? { cwd: path }
-                    : { projectId: project.id }),
-                },
-              },
-            ]
-          : [];
-      }),
-    [projectPage?.items],
-  );
+  const workspaces = useMemo(() => {
+    const matched = new Set<string>();
+    const nativeProjects = (projectPage?.items ?? []).flatMap((project) => {
+      const path = projectRoot(project);
+      if (!path) return [];
+      const tool = nodeDevelopments.find(
+        ({ cwd }) => remotePathWithin(cwd, path) && remotePathWithin(path, cwd),
+      );
+      if (tool) matched.add(tool.development_id);
+      return [
+        {
+          id: tool ? toolProjectId(tool.development_id) : project.id,
+          projectId: project.id,
+          path,
+          label: project.name || workspaceLabel(path),
+          threadParams: {
+            ...recentParams,
+            limit: PROJECT_THREAD_PAGE,
+            // Older sessions can have a working directory but no project assignment.
+            ...(project.recencyAt === null
+              ? { cwd: path }
+              : { projectId: project.id }),
+          },
+        },
+      ];
+    });
+    return [
+      ...nodeDevelopments
+        .filter((tool) => !matched.has(tool.development_id))
+        .map((tool) => ({
+          id: toolProjectId(tool.development_id),
+          projectId: null,
+          path: tool.cwd,
+          label: tool.name,
+          threadParams: {
+            ...recentParams,
+            limit: PROJECT_THREAD_PAGE,
+            cwd: tool.cwd,
+          },
+        })),
+      ...nativeProjects,
+    ];
+  }, [nodeDevelopments, projectPage?.items]);
 
   useEffect(() => {
     if (!ready || sideView !== "projects" || search) return;
@@ -1321,24 +1383,9 @@ export default function NodeWorkspace({
     (tool: ToolDevelopment) => {
       newThread(tool.cwd);
       setDraftDevelopment(tool);
-      setPrefill({
-        seq: Date.now(),
-        text: t("toolDevelopment.prompt", {
-          name: tool.name,
-          kind: t("toolDevelopment.kinds." + tool.kind),
-          sources: tool.data_sources
-            .map((source) => t("toolDevelopment.sources." + source))
-            .join(" · "),
-          template: t("toolDevelopment.presets.template." + tool.template_id),
-          templateInstructions: t(
-            "toolDevelopment.templateInstructions." + tool.template_id,
-          ),
-          sample: t("toolDevelopment.presets.sample." + tool.sample_id),
-          fixture: JSON.stringify(tool.fixture, null, 2),
-        }),
-      });
+      fillToolPrompt(tool);
     },
-    [newThread, t],
+    [fillToolPrompt, newThread],
   );
 
   useEffect(() => {
@@ -1351,7 +1398,7 @@ export default function NodeWorkspace({
     openToolDraft(initialDevelopment);
   }, [initialDevelopment, openToolDraft]);
 
-  const openToolProject = (tool: ToolDevelopment) => {
+  const openToolProject = (tool: ToolDevelopment, justStarted = false) => {
     discussionDock.close();
     if (tool.node_id !== node.node_id) {
       codexChat.select({
@@ -1368,11 +1415,24 @@ export default function NodeWorkspace({
             }
           : { development: tool }),
       });
-    } else if (tool.thread_id) {
-      setWorkspace(tool.cwd);
-      void openThread(tool.thread_id, socketOpen && online);
     } else {
-      openToolDraft(tool);
+      setSideView("projects");
+      setQuery("");
+      setExpanded((previous) =>
+        new Set(previous).add(toolProjectId(tool.development_id)),
+      );
+      if (tool.thread_id) {
+        setWorkspace(tool.cwd);
+        setTab("chat");
+        void openThread(tool.thread_id, !justStarted && socketOpen && online);
+        if (justStarted) {
+          resumedRef.current.add(tool.thread_id);
+          fillToolPrompt(tool);
+          void loadProjects("projects", projectParams);
+        }
+      } else {
+        openToolDraft(tool);
+      }
     }
   };
 
@@ -2265,6 +2325,7 @@ export default function NodeWorkspace({
                   node.owner_user_id === user?.id &&
                   node.platform !== "claude" && (
                     <Button
+                      type="primary"
                       icon={<FlaskConical size={15} />}
                       disabled={!ready || !isOwner || sending}
                       onClick={() => setCreatingTool(true)}
@@ -2287,7 +2348,7 @@ export default function NodeWorkspace({
             onCreated={(tool) => {
               setCreatingTool(false);
               rememberDevelopment(tool);
-              openToolProject(tool);
+              openToolProject(tool, tool.thread_started);
             }}
           />
         )}
@@ -2705,7 +2766,7 @@ export default function NodeWorkspace({
           ) : (
             <Spin
               spinning={
-                !projectPage || (projectPage.loading && !workspaces.length)
+                !workspaces.length && (!projectPage || projectPage.loading)
               }
             >
               {projectPage?.error ? (
@@ -2739,8 +2800,11 @@ export default function NodeWorkspace({
                   ? mergeById(
                       threads.filter(
                         (thread) =>
-                          thread.projectId === id ||
-                          (thread.cwd && remotePathWithin(thread.cwd, path)),
+                          (project.projectId &&
+                            thread.projectId === project.projectId) ||
+                          ((!thread.projectId || !project.projectId) &&
+                            thread.cwd &&
+                            remotePathWithin(thread.cwd, path)),
                       ),
                       (page?.items ?? []).filter(
                         (thread) =>

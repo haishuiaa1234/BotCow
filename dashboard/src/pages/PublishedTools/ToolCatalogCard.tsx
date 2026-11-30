@@ -1,8 +1,16 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Workflow } from "lucide-react";
+import {
+  ChevronRight,
+  Database,
+  Monitor,
+  Plug,
+  Server,
+  Workflow,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import type { PublishedTool } from "../../api/modules/publishedTools";
+import ToolConnections from "./ToolConnections";
 import { ToolRuntime, ToolStatus, UninstallTool } from "./ToolInfo";
 import styles from "./catalog.module.less";
 
@@ -11,6 +19,7 @@ interface CardProps {
   to: string;
   icon: ReactNode;
   status: ReactNode;
+  connections: ReactNode;
   description?: string;
   fields: ReadonlyArray<{ label: string; value: ReactNode; wide?: boolean }>;
   footer?: ReactNode;
@@ -21,6 +30,7 @@ export function ToolCatalogCard({
   to,
   icon,
   status,
+  connections,
   description,
   fields,
   footer,
@@ -39,6 +49,7 @@ export function ToolCatalogCard({
         </h2>
         <span className={styles.status}>{status}</span>
       </header>
+      {connections}
       {description && <p className={styles.description}>{description}</p>}
       <dl className={styles.fields}>
         {fields.map(({ label, value, wide }) => (
@@ -73,6 +84,25 @@ export function PublishedToolCard({
       to={"/tool-center/" + encodeURIComponent(tool.tool_id)}
       icon={<Workflow size={21} />}
       status={<ToolStatus tool={tool} />}
+      connections={
+        <ToolConnections
+          source={
+            tool.data_sources?.length
+              ? { label: t("toolDevelopment.steps.data"), icon: Database }
+              : undefined
+          }
+          tool={{ label: t("toolCenter.connections.tool"), icon: Workflow }}
+          targets={[
+            {
+              label: t("toolCenter.runtimeMachine"),
+              icon: tool.local_service ? Monitor : Server,
+            },
+            tool.systems?.trim()
+              ? { label: t("toolDevelopment.systems"), icon: Plug }
+              : undefined,
+          ]}
+        />
+      }
       description={tool.description}
       fields={[
         {

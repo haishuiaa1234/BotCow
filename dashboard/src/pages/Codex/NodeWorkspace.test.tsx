@@ -61,6 +61,7 @@ const user = vi.hoisted(() => ({
 const toolProjects = vi.hoisted(() => ({
   list: vi.fn(),
   catalog: vi.fn(),
+  create: vi.fn(),
   bind: vi.fn(),
 }));
 vi.mock("../../api/modules/publishedTools", async (importOriginal) => ({
@@ -564,6 +565,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       .mockReset()
       .mockResolvedValue({ templates: [], samples: [] });
     toolProjects.bind.mockReset();
+    toolProjects.create.mockReset();
     user.permissions = [
       "codex_requirement",
       "codex_discussion",
@@ -708,9 +710,34 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
   });
 
-  it("places tool creation next to project creation in the new-chat view", async () => {
+  it("starts a tool conversation in the new project and opens it in the project tree", async () => {
     isOwner = true;
     user.permissions = ["codex_hub", "tool_publish"];
+    const record = {
+      order: "DEMO-100",
+      name: "Demo",
+      product: "Lab",
+      project: "Checks",
+    };
+    toolProjects.catalog.mockResolvedValue({
+      templates: [{ ...record, id: "lab" }],
+      samples: [{ ...record, id: "review" }],
+    });
+    const tool = {
+      development_id: "new-tool",
+      node_id: node.node_id,
+      thread_id: "new-tool-session",
+      thread_started: true,
+      cwd: "E:\\Lab\\QC Helper",
+      name: "QC Helper",
+      kind: "lab",
+      data_sources: ["quality"],
+      template_id: "lab",
+      sample_id: "review",
+      tool_id: null,
+      fixture: {},
+    };
+    toolProjects.create.mockResolvedValue(tool);
     render(<NodeWorkspace node={{ ...node, platform: "Windows AMD64" }} />);
     const create = screen.getByRole("button", {
       name: "toolDevelopment.create",
@@ -721,12 +748,70 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
     fireEvent.click(create);
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByRole("textbox", {
-        name: "toolDevelopment.directory",
+    const directory = within(dialog).getByRole("textbox", {
+      name: "toolDevelopment.directory",
+    });
+    expect(directory).toHaveValue("D:\\alice");
+    fireEvent.change(directory, { target: { value: "E:\\Lab" } });
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "toolCenter.name" }),
+      { target: { value: tool.name } },
+    );
+    const next = () =>
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "toolDevelopment.next" }),
+      );
+    const select = async (name: string, choice: string | RegExp) => {
+      const input = within(dialog).getByRole("combobox", { name });
+      fireEvent.mouseDown(input);
+      fireEvent.click(
+        await screen.findByText(choice, {
+          selector: ".ant-select-item-option-content",
+        }),
+      );
+    };
+    await select("toolDevelopment.kind", "toolDevelopment.kinds.lab");
+    next();
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: "toolDevelopment.sources.quality",
       }),
-    ).toHaveValue("D:\\alice");
+    );
+    next();
+    await select("toolDevelopment.steps.template", /DEMO-100/);
+    next();
+    await select("toolDevelopment.steps.sample", /DEMO-100/);
+    next();
+    expect(within(dialog).getByText(tool.cwd)).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "toolDevelopment.start" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      ).toHaveValue("toolDevelopment.prompt"),
+    );
+    expect(toolProjects.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        directory: "E:\\Lab",
+        name: tool.name,
+      }),
+    );
+    const folder = screen.getByTitle(tool.cwd);
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(folder.parentElement!)
+        .getAllByRole("button", { name: /QC Helper/ })
+        .find((row) => row !== folder),
+    ).toBeVisible();
     expect(calls.some(({ method }) => method === "turn/start")).toBe(false);
+    pressEnter();
+    await waitFor(() =>
+      expect(
+        calls.find(({ method }) => method === "turn/start")?.params.threadId,
+      ).toBe(tool.thread_id),
+    );
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
   });
 
   it("opens a tool draft in the normal composer and links the thread on send", async () => {

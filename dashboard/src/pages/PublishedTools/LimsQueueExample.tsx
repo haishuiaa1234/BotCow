@@ -1,10 +1,11 @@
 import { Card, Descriptions, Space, Tag, Typography } from "antd";
-import { ArrowLeft, ListChecks } from "lucide-react";
+import { ArrowLeft, FileCheck2, Inbox, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
 import ToolResultView from "./ToolResultView";
 import { ToolCatalogCard } from "./ToolCatalogCard";
+import ToolConnections from "./ToolConnections";
 import sampleResult from "./limsExampleResult.json";
 
 export function LimsQueueExampleCard() {
@@ -16,6 +17,15 @@ export function LimsQueueExampleCard() {
       to="/tool-center/examples/lims-manifest-check"
       icon={<ListChecks size={21} />}
       status={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
+      connections={
+        <ToolConnections
+          source={{ label: t("toolCenter.limsExample.queue"), icon: Inbox }}
+          tool={{ label: t("toolCenter.limsExample.name"), icon: ListChecks }}
+          targets={[
+            { label: t("toolCenter.connections.result"), icon: FileCheck2 },
+          ]}
+        />
+      }
       description={t("toolCenter.limsExample.description")}
       fields={[
         {

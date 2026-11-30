@@ -82,6 +82,7 @@
     "published": "已发布工具",
     "empty": "暂无工具",
     "directory": "项目存放目录",
+    "projectPath": "项目地址",
     "kind": "工具类型",
     "search": "输入关键词搜索预置记录",
     "searchField": "搜索条件",
@@ -144,6 +145,11 @@
     "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\n数据源范围：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n按照所选数据源实现工具，预置样本只用于测试。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
   },
   "toolCenter": {
+    "connections": {
+      "label": "工具关联图",
+      "tool": "工具处理",
+      "result": "校验结果"
+    },
     "limsExample": {
       "name": "样本清单核对",
       "example": "示例",

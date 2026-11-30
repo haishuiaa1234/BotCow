@@ -107,6 +107,12 @@ class DevelopmentSummary(BaseModel):
     )
 
 
+class CreatedDevelopment(DevelopmentSummary):
+    thread_started: bool = Field(
+        default=False, description="Whether this request opened a new live Codex session."
+    )
+
+
 class DevelopmentThread(BaseModel):
     thread_id: str = Field(min_length=1, max_length=120)
 
@@ -227,14 +233,18 @@ def list_developments(
     return [DevelopmentSummary(**item) for item in developments.list(user)]
 
 
-@router.post("/tool-developments", status_code=201, summary="Create a business-tool project")
+@router.post(
+    "/tool-developments",
+    status_code=201,
+    summary="Create a business-tool project and Codex session",
+)
 async def create_development(
     body: DevelopmentSettings,
     user: User = Depends(_publisher),
     developments: ToolDevelopments = Depends(_developments),
     relay: CodexRelay = Depends(_relay),
-) -> DevelopmentSummary:
-    return DevelopmentSummary(
+) -> CreatedDevelopment:
+    return CreatedDevelopment(
         **await developments.create(user, DevelopmentSpec(**body.model_dump()), relay)
     )
 

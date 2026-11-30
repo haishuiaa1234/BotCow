@@ -12,11 +12,12 @@ import {
 } from "antd";
 import { useRequest } from "ahooks";
 import { useTranslation } from "react-i18next";
+import { joinRemotePath } from "../../api/modules/codexHub";
 import {
   toolDevelopmentsApi,
+  type CreatedToolDevelopment,
   type ToolCatalogRecord,
   type ToolDataSource,
-  type ToolDevelopment,
   type ToolKind,
 } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -41,7 +42,7 @@ export default function NewToolModal({
   nodeId: string;
   defaultDirectory: string;
   onClose: () => void;
-  onCreated: (tool: ToolDevelopment) => void;
+  onCreated: (tool: CreatedToolDevelopment) => void;
 }) {
   const { t } = useTranslation();
   const {
@@ -262,8 +263,8 @@ export default function NewToolModal({
               { key: "name", label: t("toolCenter.name"), children: name },
               {
                 key: "dir",
-                label: t("toolDevelopment.directory"),
-                children: directory,
+                label: t("toolDevelopment.projectPath"),
+                children: joinRemotePath(directory.trim(), name.trim()),
               },
               {
                 key: "kind",

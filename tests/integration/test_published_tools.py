@@ -9,7 +9,7 @@ from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 from zipfile import ZipFile
 
 import httpx
@@ -69,7 +69,15 @@ async def test_develop_and_publish_tool_from_codex(
     server.services.codex_hub_repo.touch_node(
         node_id, hostname="lab-pc", platform="Windows", codex_version=None
     )
-    connector_call = AsyncMock(return_value={})
+
+    def codex_rpc(_node: str, method: str, _params: dict[str, Any]) -> dict[str, Any]:
+        if method == "project/create":
+            return {"project": {"id": "codex-project"}}
+        if method == "thread/start":
+            return {"thread": {"id": "codex-session"}}
+        return {}
+
+    connector_call = AsyncMock(side_effect=codex_rpc)
     monkeypatch.setattr(server.codex_relay, "call", connector_call)
     catalog = await client.get(f"{DEVELOPMENTS}/catalog", headers=author)
     assert catalog.json()["samples"][1]["order"] == "DEMO-S002"
@@ -88,24 +96,43 @@ async def test_develop_and_publish_tool_from_codex(
     assert created.status_code == 201, created.text
     info = created.json()
     development_id = info["development_id"]
-    assert info["thread_id"] is None and info["tool_id"] is None
+    assert info["thread_id"] == "codex-session" and info["tool_id"] is None
+    assert info["thread_started"] is True
     assert info["cwd"] == r"D:\tool-author\Quality review"
     assert info["fixture"] == {"quality": {"status": "review"}}
-    connector_call.assert_awaited_once_with(
-        node_id, "fs/createDirectory", {"path": info["cwd"], "recursive": True}
-    )
+    assert connector_call.await_args_list == [
+        call(node_id, "fs/createDirectory", {"path": info["cwd"], "recursive": True}),
+        call(
+            node_id,
+            "project/create",
+            {
+                "name": config["name"],
+                "roots": [{"path": info["cwd"]}],
+                "idempotencyKey": f"octop-tool-{development_id}",
+            },
+        ),
+        call(
+            node_id,
+            "thread/start",
+            {"cwd": info["cwd"], "ephemeral": False, "projectId": "codex-project"},
+        ),
+        call(node_id, "thread/name/set", {"threadId": "codex-session", "name": config["name"]}),
+    ]
     duplicate = await client.post(DEVELOPMENTS, headers=author, json=config)
     assert duplicate.json()["development_id"] == development_id
+    assert duplicate.json()["thread_id"] == "codex-session"
+    assert duplicate.json()["thread_started"] is False
+    assert connector_call.await_args_list[-1].args[1] == "fs/createDirectory"
+    assert connector_call.await_count == 5
     assert (await client.get(DEVELOPMENTS, headers=colleague)).json() == []
 
     session = f"{DEVELOPMENTS}/{development_id}/session"
     assert (
         await client.put(session, headers=colleague, json={"thread_id": "other"})
     ).status_code == 404
-    wrong_state = await client.post(
-        f"{TOOLS}/verify", headers=author, data={"development_id": development_id}, files=_package()
-    )
-    assert wrong_state.status_code == 409
+    assert (
+        await client.put(session, headers=author, json={"thread_id": "other"})
+    ).status_code == 409
     bound = await client.put(session, headers=author, json={"thread_id": "codex-session"})
     assert bound.json()["thread_id"] == "codex-session"
 

@@ -50,6 +50,10 @@ export interface ToolDevelopment
   fixture: Record<string, unknown>;
 }
 
+export type CreatedToolDevelopment = ToolDevelopment & {
+  thread_started: boolean;
+};
+
 export interface ToolCatalogRecord {
   id: string;
   order: string;
@@ -65,7 +69,7 @@ export const toolDevelopmentsApi = {
       "/tool-developments/catalog",
     ),
   create: (values: ToolDevelopmentSettings) =>
-    request<ToolDevelopment>("/tool-developments", {
+    request<CreatedToolDevelopment>("/tool-developments", {
       method: "POST",
       body: JSON.stringify(values),
     }),
