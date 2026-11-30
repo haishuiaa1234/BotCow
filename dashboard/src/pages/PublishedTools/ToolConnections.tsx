@@ -1,11 +1,15 @@
 import type { LucideIcon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./catalog.module.less";
 
 interface ConnectionNode {
   label: string;
   icon: LucideIcon;
+  details: ReactNode;
 }
+
+type Position = "source" | "tool" | "upper" | "lower" | "target";
 
 export default function ToolConnections({
   source,
@@ -17,65 +21,81 @@ export default function ToolConnections({
   targets: [ConnectionNode, ConnectionNode?];
 }) {
   const { t } = useTranslation();
-  return (
-    <div
-      className={styles.connections}
-      role="img"
-      aria-label={[
-        t("toolCenter.connections.label"),
-        source?.label,
-        tool.label,
-        first.label,
-        second?.label,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    >
-      <svg
-        className={styles.connectionLines}
-        viewBox="0 0 300 140"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        {source && <path d="M50 62 H150" />}
-        {second ? (
-          <>
-            <path d="M150 62 C201 62 199 31 250 31" />
-            <path d="M150 62 C201 62 199 93 250 93" />
-          </>
-        ) : (
-          <path d="M150 62 H250" />
-        )}
-      </svg>
-      {source && <Node node={source} position="source" outgoing />}
-      <Node node={tool} position="tool" incoming={!!source} outgoing />
-      <Node node={first} position={second ? "upper" : "target"} incoming />
-      {second && <Node node={second} position="lower" incoming />}
-    </div>
-  );
-}
+  const panelId = useId();
+  const [activePosition, setActivePosition] = useState<Position | null>(null);
+  const nodes: [Position, ConnectionNode | undefined][] = [
+    ["source", source],
+    ["tool", tool],
+    [second ? "upper" : "target", first],
+    ["lower", second],
+  ];
+  const activeNode = nodes.find(
+    ([position]) => position === activePosition,
+  )?.[1];
 
-function Node({
-  node: { label, icon: Icon },
-  position,
-  incoming,
-  outgoing,
-}: {
-  node: ConnectionNode;
-  position: "source" | "tool" | "upper" | "lower" | "target";
-  incoming?: boolean;
-  outgoing?: boolean;
-}) {
   return (
-    <div className={styles.connectionNode} data-position={position}>
+    <article className={styles.card} aria-label={tool.label}>
       <div
-        className={styles.connectionIcon}
-        data-incoming={incoming}
-        data-outgoing={outgoing}
+        className={styles.connections}
+        role="group"
+        aria-label={t("toolCenter.connections.label")}
       >
-        <Icon size={19} aria-hidden="true" />
+        <svg
+          className={styles.connectionLines}
+          viewBox="0 0 300 140"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {source && <path d="M50 62 H150" />}
+          {second ? (
+            <>
+              <path d="M150 62 C201 62 199 31 250 31" />
+              <path d="M150 62 C201 62 199 93 250 93" />
+            </>
+          ) : (
+            <path d="M150 62 H250" />
+          )}
+        </svg>
+        {nodes.map(([position, node]) => {
+          if (!node) return null;
+          const { icon: Icon, label } = node;
+          const expanded = activePosition === position;
+          return (
+            <button
+              key={position}
+              type="button"
+              id={panelId + "-" + position}
+              className={styles.connectionNode}
+              data-position={position}
+              title={label}
+              aria-expanded={expanded}
+              aria-controls={panelId}
+              onClick={() => setActivePosition(expanded ? null : position)}
+            >
+              <span
+                className={styles.connectionIcon}
+                data-incoming={
+                  position !== "source" && (position !== "tool" || !!source)
+                }
+                data-outgoing={position === "source" || position === "tool"}
+              >
+                <Icon size={19} aria-hidden="true" />
+              </span>
+              <span className={styles.connectionLabel}>{label}</span>
+            </button>
+          );
+        })}
       </div>
-      <span>{label}</span>
-    </div>
+      <section
+        id={panelId}
+        className={styles.details}
+        aria-labelledby={
+          activeNode ? panelId + "-" + activePosition : undefined
+        }
+        hidden={!activeNode}
+      >
+        {activeNode?.details}
+      </section>
+    </article>
   );
 }

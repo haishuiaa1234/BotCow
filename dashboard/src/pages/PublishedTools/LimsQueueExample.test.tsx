@@ -32,14 +32,29 @@ it("shows a queue example even with no published tools and downloads its actual 
     </MemoryRouter>,
   );
 
-  const sample = await screen.findByRole("link", {
+  const sample = await screen.findByRole("button", {
     name: "toolCenter.limsExample.name",
   });
+  expect(sample).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "toolCenter.limsExample.queue" }),
+  );
   expect(screen.getByText("lims.sample-manifest-check")).toBeInTheDocument();
+  fireEvent.click(sample);
+  expect(screen.queryByText("lims.sample-manifest-check")).toBeNull();
   expect(
     screen.getByText("toolCenter.limsExample.example"),
   ).toBeInTheDocument();
-  fireEvent.click(sample);
+  fireEvent.click(
+    screen.getByRole("button", { name: "toolCenter.connections.result" }),
+  );
+  expect(
+    screen.getByRole("region", { name: "toolCenter.connections.result" }),
+  ).toHaveTextContent(/发现 2 项问题/);
+  fireEvent.click(
+    screen.getByRole("link", { name: "toolCenter.connections.openTool" }),
+  );
 
   expect(publishedToolsApi.list).toHaveBeenCalledTimes(1);
   expect(screen.getByText("LIMS-DEMO-001")).toBeInTheDocument();
@@ -61,7 +76,7 @@ it("shows a queue example even with no published tools and downloads its actual 
   );
 });
 
-it("shows the published tools with their availability, runtime, and business metadata", async () => {
+it("shows connected nodes first and expands only the selected node on each card", async () => {
   const tool: PublishedTool = {
     tool_id: "report",
     name: "Report builder",
@@ -108,38 +123,81 @@ it("shows the published tools with their availability, runtime, and business met
   const report = within(
     await screen.findByRole("article", { name: tool.name }),
   );
-  expect(report.getByRole("link", { name: tool.name })).toHaveAttribute(
-    "href",
-    "/tool-center/report",
-  );
-  expect(report.getByText("toolCenter.online")).toBeVisible();
-  expect(report.getByText("toolDevelopment.scope")).toBeVisible();
-  expect(report.getByText("Routine reports")).toBeVisible();
-  const diagram = report.getByRole("img", {
-    name: /toolCenter.connections.label/,
+  const diagram = report.getByRole("group", {
+    name: "toolCenter.connections.label",
   });
-  expect(within(diagram).getByText("toolCenter.runtimeMachine")).toBeVisible();
-  expect(within(diagram).getByText("toolDevelopment.steps.data")).toBeVisible();
-  expect(within(diagram).getByText("toolDevelopment.systems")).toBeVisible();
+  const nodes = within(diagram);
+  const sources = nodes.getByRole("button", {
+    name: "toolDevelopment.steps.data",
+  });
+  const runtime = nodes.getByRole("button", {
+    name: "toolCenter.runtimeMachine",
+  });
+  const systems = nodes.getByRole("button", {
+    name: "toolDevelopment.systems",
+  });
+  const toolNode = nodes.getByRole("button", { name: tool.name });
+  for (const node of [sources, runtime, systems, toolNode]) {
+    expect(node).toHaveAttribute("aria-expanded", "false");
+  }
   expect(diagram.querySelectorAll("svg path[d^='M150 62 C']")).toHaveLength(2);
-  expect(report.getByText("toolCenter.host")).toBeVisible();
-  expect(report.getByText("toolDevelopment.sources.quality")).toBeVisible();
-  expect(report.getByText("toolDevelopment.sources.order")).toBeVisible();
-  expect(report.getByText("LIMS")).toBeVisible();
+  expect(report.queryByRole("region")).toBeNull();
+  expect(report.queryByText("Routine reports")).toBeNull();
+  expect(report.queryByText("toolCenter.online")).toBeNull();
+  expect(report.queryByRole("link")).toBeNull();
 
+  fireEvent.click(sources);
+  expect(sources).toHaveAttribute("aria-expanded", "true");
+  const sourceDetails = within(
+    report.getByRole("region", { name: "toolDevelopment.steps.data" }),
+  );
   expect(
-    within(screen.getByRole("article", { name: "Offline tool" })).getByText(
-      "toolCenter.offline",
-    ),
+    sourceDetails.getByText("toolDevelopment.sources.quality"),
   ).toBeVisible();
+  expect(
+    sourceDetails.getByText("toolDevelopment.sources.order"),
+  ).toBeVisible();
+
+  fireEvent.click(runtime);
+  expect(sources).toHaveAttribute("aria-expanded", "false");
+  expect(report.queryByText("toolDevelopment.sources.quality")).toBeNull();
+  const machineDetails = within(
+    report.getByRole("region", { name: "toolCenter.runtimeMachine" }),
+  );
+  expect(machineDetails.getByText("toolCenter.host")).toBeVisible();
+  expect(machineDetails.getByText("toolCenter.online")).toBeVisible();
+
+  const offline = within(screen.getByRole("article", { name: "Offline tool" }));
+  fireEvent.click(
+    offline.getByRole("button", { name: "toolCenter.runtimeMachine" }),
+  );
+  expect(offline.getByText("toolCenter.offline")).toBeVisible();
+  expect(runtime).toHaveAttribute("aria-expanded", "true");
+
+  fireEvent.click(systems);
+  expect(
+    report.getByRole("region", { name: "toolDevelopment.systems" }),
+  ).toHaveTextContent("LIMS");
+  fireEvent.click(toolNode);
+  const toolDetails = within(report.getByRole("region", { name: tool.name }));
+  expect(toolDetails.getByText("Routine reports")).toBeVisible();
+  expect(
+    toolDetails.getByRole("link", { name: "toolCenter.connections.openTool" }),
+  ).toHaveAttribute("href", "/tool-center/report");
+  fireEvent.click(toolNode);
+  expect(toolNode).toHaveAttribute("aria-expanded", "false");
+  expect(report.queryByRole("region")).toBeNull();
+
   const paused = within(
     screen.getByRole("article", { name: "Paused sandbox tool" }),
   );
+  fireEvent.click(
+    paused.getByRole("button", { name: "toolCenter.runtimeMachine" }),
+  );
   expect(paused.getByText("toolCenter.disabled")).toBeVisible();
   expect(paused.getByText("toolCenter.defaultExecutor")).toBeVisible();
-  expect(paused.getAllByText("toolDevelopment.unspecified")).toHaveLength(3);
   const pausedDiagram = within(
-    paused.getByRole("img", { name: /toolCenter.connections.label/ }),
+    paused.getByRole("group", { name: "toolCenter.connections.label" }),
   );
   expect(pausedDiagram.queryByText("toolDevelopment.steps.data")).toBeNull();
   expect(pausedDiagram.queryByText("toolDevelopment.systems")).toBeNull();

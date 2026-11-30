@@ -147,7 +147,7 @@
   "toolCenter": {
     "connections": {
       "label": "工具关联图",
-      "tool": "工具处理",
+      "openTool": "查看详情",
       "result": "校验结果"
     },
     "limsExample": {

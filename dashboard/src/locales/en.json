@@ -147,7 +147,7 @@
   "toolCenter": {
     "connections": {
       "label": "Tool connections",
-      "tool": "Tool processing",
+      "openTool": "View details",
       "result": "Validation result"
     },
     "limsExample": {

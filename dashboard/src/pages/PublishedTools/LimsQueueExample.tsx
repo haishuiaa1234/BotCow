@@ -1,40 +1,70 @@
 import { Card, Descriptions, Space, Tag, Typography } from "antd";
-import { ArrowLeft, FileCheck2, Inbox, ListChecks } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  FileCheck2,
+  Inbox,
+  ListChecks,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
 import ToolResultView from "./ToolResultView";
-import { ToolCatalogCard } from "./ToolCatalogCard";
 import ToolConnections from "./ToolConnections";
+import styles from "./catalog.module.less";
 import sampleResult from "./limsExampleResult.json";
 
 export function LimsQueueExampleCard() {
   const { t } = useTranslation();
+  const detailsLink = (
+    <Link
+      className={styles.detailsLink}
+      to="/tool-center/examples/lims-manifest-check"
+    >
+      {t("toolCenter.connections.openTool")}
+      <ChevronRight size={15} aria-hidden="true" />
+    </Link>
+  );
 
   return (
-    <ToolCatalogCard
-      name={t("toolCenter.limsExample.name")}
-      to="/tool-center/examples/lims-manifest-check"
-      icon={<ListChecks size={21} />}
-      status={<Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>}
-      connections={
-        <ToolConnections
-          source={{ label: t("toolCenter.limsExample.queue"), icon: Inbox }}
-          tool={{ label: t("toolCenter.limsExample.name"), icon: ListChecks }}
-          targets={[
-            { label: t("toolCenter.connections.result"), icon: FileCheck2 },
-          ]}
-        />
-      }
-      description={t("toolCenter.limsExample.description")}
-      fields={[
+    <ToolConnections
+      source={{
+        label: t("toolCenter.limsExample.queue"),
+        icon: Inbox,
+        details: (
+          <>
+            <Typography.Text code>{sampleResult.queue}</Typography.Text>
+            <p className={styles.description}>
+              {t("toolCenter.limsExample.triggerDescription")}
+            </p>
+          </>
+        ),
+      }}
+      tool={{
+        label: t("toolCenter.limsExample.name"),
+        icon: ListChecks,
+        details: (
+          <>
+            <div>
+              <Tag color="blue">{t("toolCenter.limsExample.example")}</Tag>
+            </div>
+            <p className={styles.description}>
+              {t("toolCenter.limsExample.description")}
+            </p>
+            {detailsLink}
+          </>
+        ),
+      }}
+      targets={[
         {
-          label: t("toolCenter.limsExample.subscription"),
-          value: t("toolCenter.limsExample.trigger"),
-        },
-        {
-          label: t("toolCenter.limsExample.queue"),
-          value: <Typography.Text code>{sampleResult.queue}</Typography.Text>,
+          label: t("toolCenter.connections.result"),
+          icon: FileCheck2,
+          details: (
+            <>
+              <p className={styles.description}>{sampleResult.summary}</p>
+              {detailsLink}
+            </>
+          ),
         },
       ]}
     />
