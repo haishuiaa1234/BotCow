@@ -18,7 +18,66 @@ export interface PublishedTool extends ToolSettings {
   version: number;
   can_manage: boolean;
   api_enabled: boolean;
+  applicable_scope?: string;
+  systems?: string;
+  data_sources?: ToolDataSource[];
 }
+
+export type ToolDataSource =
+  | "person"
+  | "variants"
+  | "quality"
+  | "order"
+  | "batch";
+export type ToolKind = "report" | "lab";
+
+export interface ToolDevelopmentSettings {
+  node_id: string;
+  directory: string;
+  name: string;
+  kind: ToolKind;
+  data_sources: ToolDataSource[];
+  template_id: string;
+  sample_id: string;
+}
+
+export interface ToolDevelopment
+  extends Omit<ToolDevelopmentSettings, "directory"> {
+  development_id: string;
+  thread_id: string | null;
+  cwd: string;
+  tool_id: string | null;
+  fixture: Record<string, unknown>;
+}
+
+export interface ToolCatalogRecord {
+  id: string;
+  order: string;
+  name: string;
+  product: string;
+  project: string;
+}
+
+export const toolDevelopmentsApi = {
+  list: () => request<ToolDevelopment[]>("/tool-developments"),
+  catalog: () =>
+    request<{ templates: ToolCatalogRecord[]; samples: ToolCatalogRecord[] }>(
+      "/tool-developments/catalog",
+    ),
+  create: (values: ToolDevelopmentSettings) =>
+    request<ToolDevelopment>("/tool-developments", {
+      method: "POST",
+      body: JSON.stringify(values),
+    }),
+  bind: (id: string, threadId: string) =>
+    request<ToolDevelopment>(
+      "/tool-developments/" + encodeURIComponent(id) + "/session",
+      {
+        method: "PUT",
+        body: JSON.stringify({ thread_id: threadId }),
+      },
+    ),
+};
 
 export interface ToolRun {
   version: number;
@@ -60,12 +119,25 @@ export const publishedToolsApi = {
     request<void>(`${tools}/${id}`, { method: "DELETE" }),
   list: () => request<PublishedTool[]>(tools),
   get: (id: string) => request<PublishedTool>(`${tools}/${id}`),
-  verify: (file: File) =>
-    requestUpload<unknown>(`${tools}/verify`, fileBody("package", file)),
-  publish: (file: File, name: string, description: string) => {
+  verify: (file: File, developmentId?: string) => {
+    const body = fileBody("package", file);
+    if (developmentId) body.set("development_id", developmentId);
+    return requestUpload<unknown>(`${tools}/verify`, body);
+  },
+  publish: (
+    file: File,
+    name: string,
+    description: string,
+    development?: { id: string; scope: string; systems: string },
+  ) => {
     const body = fileBody("package", file);
     body.set("name", name);
     body.set("description", description);
+    if (development) {
+      body.set("development_id", development.id);
+      body.set("applicable_scope", development.scope);
+      body.set("systems", development.systems);
+    }
     return requestUpload<PublishedTool>(tools, body);
   },
   update: (id: string, values: ToolSettings) =>

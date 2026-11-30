@@ -9,6 +9,7 @@ from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from zipfile import ZipFile
 
 import httpx
@@ -27,6 +28,7 @@ from tests.support.fakes import fake_bin_path
 Env = tuple[httpx.AsyncClient, OctopServer, dict[str, str]]
 TOOLS = "/api/published-tools"
 EXECUTORS = "/api/tool-executors"
+DEVELOPMENTS = "/api/tool-developments"
 
 
 def _package(expected: str = '{"issues": []}') -> dict[str, tuple[str, bytes]]:
@@ -45,6 +47,99 @@ def _zip_upload(entries: dict[str, str | bytes]) -> dict[str, tuple[str, bytes]]
         for name, data in entries.items():
             archive.writestr(name, data)
     return {"package": ("tool.zip", content.getvalue())}
+
+
+@pytest.mark.asyncio
+async def test_develop_and_publish_tool_from_codex(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    permissions = ["tool_publish", "codex_hub"]
+    author = await create_user(client, admin, username="tool-author", permissions=permissions)
+    colleague = await create_user(client, admin, username="tool-peer", permissions=permissions)
+    team = (await client.post("/api/codex/teams", headers=author, json={"name": "Tools"})).json()
+    machine = await client.post(
+        f"/api/codex/teams/{team['team_id']}/nodes",
+        headers=author,
+        json={"name": "Lab computer", "shared": False},
+    )
+    assert machine.status_code == 200
+    node_id = machine.json()["node"]["node_id"]
+    assert server.services is not None
+    server.services.codex_hub_repo.touch_node(
+        node_id, hostname="lab-pc", platform="Windows", codex_version=None
+    )
+    connector_call = AsyncMock(return_value={})
+    monkeypatch.setattr(server.codex_relay, "call", connector_call)
+    catalog = await client.get(f"{DEVELOPMENTS}/catalog", headers=author)
+    assert catalog.json()["samples"][1]["order"] == "DEMO-S002"
+    config = {
+        "node_id": node_id,
+        "directory": r"D:\tool-author",
+        "name": "Quality review",
+        "kind": "lab",
+        "data_sources": ["quality"],
+        "template_id": "lab",
+        "sample_id": "review",
+    }
+    denied = await client.post(DEVELOPMENTS, headers=colleague, json=config)
+    assert denied.status_code in {403, 404}
+    created = await client.post(DEVELOPMENTS, headers=author, json=config)
+    assert created.status_code == 201, created.text
+    info = created.json()
+    development_id = info["development_id"]
+    assert info["thread_id"] is None and info["tool_id"] is None
+    assert info["cwd"] == r"D:\tool-author\Quality review"
+    assert info["fixture"] == {"quality": {"status": "review"}}
+    connector_call.assert_awaited_once_with(
+        node_id, "fs/createDirectory", {"path": info["cwd"], "recursive": True}
+    )
+    duplicate = await client.post(DEVELOPMENTS, headers=author, json=config)
+    assert duplicate.json()["development_id"] == development_id
+    assert (await client.get(DEVELOPMENTS, headers=colleague)).json() == []
+
+    session = f"{DEVELOPMENTS}/{development_id}/session"
+    assert (
+        await client.put(session, headers=colleague, json={"thread_id": "other"})
+    ).status_code == 404
+    wrong_state = await client.post(
+        f"{TOOLS}/verify", headers=author, data={"development_id": development_id}, files=_package()
+    )
+    assert wrong_state.status_code == 409
+    bound = await client.put(session, headers=author, json={"thread_id": "codex-session"})
+    assert bound.json()["thread_id"] == "codex-session"
+
+    def run_preset(_script: bytes, sample: bytes, filename: str | None) -> dict[str, str]:
+        assert filename == "sample.json"
+        assert json.loads(sample) == {"quality": {"status": "review"}}
+        return {"status": "review"}
+
+    monkeypatch.setattr(published_tools, "run_script", run_preset)
+    publish = {
+        "name": "Quality review",
+        "development_id": development_id,
+        "applicable_scope": "Lab batches",
+        "systems": "Lab system",
+    }
+    missing_expectation = await client.post(
+        f"{TOOLS}/verify", headers=author, data=publish, files=_zip_upload({"tool.py": "pass"})
+    )
+    assert missing_expectation.status_code == 400
+    mismatch = await client.post(TOOLS, headers=author, data=publish, files=_package())
+    assert mismatch.status_code == 422
+    package = _package('{"status": "review"}')
+    verified = await client.post(f"{TOOLS}/verify", headers=author, data=publish, files=package)
+    assert verified.json() == {"status": "review"}
+    published = await client.post(TOOLS, headers=author, data=publish, files=package)
+    assert published.status_code == 201, published.text
+    tool = published.json()
+    assert tool["data_sources"] == ["quality"]
+    assert tool["applicable_scope"] == "Lab batches"
+    assert tool["systems"] == "Lab system"
+    tracked = (await client.get(DEVELOPMENTS, headers=author)).json()
+    assert [(row["thread_id"], row["tool_id"]) for row in tracked] == [
+        ("codex-session", tool["tool_id"])
+    ]
 
 
 @pytest.mark.asyncio

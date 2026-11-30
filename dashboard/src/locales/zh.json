@@ -71,6 +71,78 @@
     "collaborationHint": "回复会发到对应协作群，需要你是该群成员。",
     "replyFailed": "发送失败"
   },
+  "toolDevelopment": {
+    "create": "新建工具",
+    "start": "开始开发",
+    "next": "下一步",
+    "previous": "上一步",
+    "retry": "重试",
+    "mine": "我的工具",
+    "developing": "开发中工具",
+    "published": "已发布工具",
+    "empty": "暂无工具",
+    "directory": "项目存放目录",
+    "kind": "工具类型",
+    "search": "输入关键词搜索预置记录",
+    "searchField": "搜索条件",
+    "presetHint": "当前使用预置的虚构模板和测试样本。",
+    "scope": "适用范围",
+    "systems": "对接系统",
+    "unspecified": "未填写",
+    "test": "测试",
+    "testAndPublish": "测试并发布工具",
+    "testingSample": "使用预置样本「{{sample}}」试跑。ZIP 需包含 tool.py 和预期输出 expected.json 或 expected.txt。",
+    "failed": "工具开发操作失败，请重试。",
+    "steps": {
+      "setup": "基本配置",
+      "data": "数据源范围",
+      "template": "参考模板",
+      "sample": "测试样本",
+      "review": "确认开发"
+    },
+    "kinds": {
+      "report": "报告自动化工具",
+      "lab": "实验室异常排查工具"
+    },
+    "sources": {
+      "person": "人员基本信息",
+      "variants": "突变结果信息",
+      "quality": "样本质控信息",
+      "order": "订单与项目信息",
+      "batch": "实验批次信息"
+    },
+    "fields": {
+      "order": "订单号",
+      "name": "姓名",
+      "product": "产品",
+      "project": "项目"
+    },
+    "presets": {
+      "template": {
+        "report": "检测报告初稿模板",
+        "lab": "实验批次异常清单模板"
+      },
+      "sample": {
+        "routine": "常规检测样本",
+        "review": "待复核质控样本"
+      }
+    },
+    "catalogValues": {
+      "Detection": "分子检测",
+      "Quality": "实验质控",
+      "Report": "报告生成",
+      "Batch review": "批次复核",
+      "DEMO-A": "示例甲",
+      "DEMO-B": "示例乙",
+      "DEMO-C": "示例丙",
+      "DEMO-D": "示例丁"
+    },
+    "templateInstructions": {
+      "report": "按订单与样本、检测结果、质控状态和待复核事项组织报告初稿。缺失字段保持缺失，标明原始记录引用。",
+      "lab": "按批次、样本、质控状态和待复核事项组织异常清单。仅报告输入数据提供的状态，不推断原因。"
+    },
+    "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\n数据源范围：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n按照所选数据源实现工具，预置样本只用于测试。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
+  },
   "toolCenter": {
     "add": "添加工具",
     "uninstall": "卸载",
@@ -333,6 +405,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "不支持此文件类型。",
     "ATTACHMENT_TOO_LARGE": "附件超过 {{max_mb}} MB 大小限制。",
     "TOOL_PACKAGE_INVALID": "ZIP 根目录必须包含 tool.py，可附一份样例和一份预期结果。",
+    "TOOL_DEVELOPMENT_INVALID": "请检查工具开发配置、项目目录和发布信息。",
+    "TOOL_DEVELOPMENT_CONFLICT": "该工具项目已存在，或会话和发布状态已变更。请从「我的工具」重新打开项目。",
     "TOOL_SAMPLE_MISMATCH": "样例输出与预期结果不一致。",
     "TOOL_RUNNER_UNAVAILABLE": "工具执行服务不可用，请联系 Octop 管理员。",
     "TASK_DISPATCH_CONFLICT": "此业务任务号已用于其他编排或输入。",

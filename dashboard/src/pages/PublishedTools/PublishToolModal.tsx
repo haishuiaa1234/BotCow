@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import {
   publishedToolsApi,
   type PublishedTool,
+  type ToolDevelopment,
 } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
 import { useRequest } from "ahooks";
@@ -25,6 +26,7 @@ interface Props {
   onSaved: (tool: PublishedTool) => void;
   tool?: PublishedTool;
   initialNodeId?: string;
+  development?: ToolDevelopment;
   readWorkspacePackage?: (path: string) => Promise<File>;
 }
 
@@ -34,10 +36,11 @@ export default function PublishToolModal({
   tool,
   readWorkspacePackage,
   initialNodeId,
+  development,
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<"service" | "package">(
-    tool ? "package" : "service",
+    tool || development ? "package" : "service",
   );
   const local = mode === "service";
   const {
@@ -46,7 +49,7 @@ export default function PublishToolModal({
     loading: loadingHosts,
   } = useRequest(publishedToolsApi.hosts, { ready: local });
   const [file, setFile] = useState<File>();
-  const [path, setPath] = useState("");
+  const [path, setPath] = useState(development ? "tool.zip" : "");
   const [verified, setVerified] = useState<{
     file: File;
     result: unknown;
@@ -58,6 +61,8 @@ export default function PublishToolModal({
     description: string;
     node_id: string;
     port: number;
+    applicable_scope?: string;
+    systems?: string;
   }>();
 
   async function verify() {
@@ -67,7 +72,9 @@ export default function PublishToolModal({
     try {
       const selected = file ?? (await readWorkspacePackage?.(path.trim()));
       if (!selected) return;
-      const result = await publishedToolsApi.verify(selected);
+      const result = development
+        ? await publishedToolsApi.verify(selected, development.development_id)
+        : await publishedToolsApi.verify(selected);
       setVerified({ file: selected, result });
     } catch (cause) {
       setError(apiErrorMessage(cause, t("toolCenter.failed"), t));
@@ -92,11 +99,22 @@ export default function PublishToolModal({
           port: values.port,
         });
       } else if (verified && values) {
-        saved = await publishedToolsApi.publish(
-          verified.file,
-          values.name.trim(),
-          values.description ?? "",
-        );
+        saved = development
+          ? await publishedToolsApi.publish(
+              verified.file,
+              values.name.trim(),
+              values.description ?? "",
+              {
+                id: development.development_id,
+                scope: values.applicable_scope ?? "",
+                systems: values.systems ?? "",
+              },
+            )
+          : await publishedToolsApi.publish(
+              verified.file,
+              values.name.trim(),
+              values.description ?? "",
+            );
       } else if (verified && tool) {
         saved = await publishedToolsApi.replace(tool.tool_id, verified.file);
       } else return;
@@ -111,7 +129,13 @@ export default function PublishToolModal({
   return (
     <Modal
       open
-      title={t(tool ? "toolCenter.newVersion" : "toolCenter.publish")}
+      title={t(
+        development
+          ? "toolDevelopment.testAndPublish"
+          : tool
+          ? "toolCenter.newVersion"
+          : "toolCenter.publish",
+      )}
       onCancel={onClose}
       closable={!pending}
       maskClosable={!pending}
@@ -127,7 +151,7 @@ export default function PublishToolModal({
       onOk={() => void publish()}
     >
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-        {!tool && (
+        {!tool && !development && (
           <Segmented
             value={mode}
             disabled={!!pending}
@@ -141,20 +165,31 @@ export default function PublishToolModal({
             }}
           />
         )}
-        <Typography.Paragraph
-          copyable={{
-            text: t(
-              local ? "toolCenter.servicePrompt" : "toolCenter.codexPrompt",
-            ),
-          }}
-          style={{ margin: 0 }}
-        >
-          {t(local ? "toolCenter.serviceHint" : "toolCenter.packageHint")}
-        </Typography.Paragraph>
+        {development ? (
+          <Alert
+            type="info"
+            message={t("toolDevelopment.testingSample", {
+              sample: t(
+                "toolDevelopment.presets.sample." + development.sample_id,
+              ),
+            })}
+          />
+        ) : (
+          <Typography.Paragraph
+            copyable={{
+              text: t(
+                local ? "toolCenter.servicePrompt" : "toolCenter.codexPrompt",
+              ),
+            }}
+            style={{ margin: 0 }}
+          >
+            {t(local ? "toolCenter.serviceHint" : "toolCenter.packageHint")}
+          </Typography.Paragraph>
+        )}
         {!tool && (
           <Form
             form={form}
-            initialValues={{ node_id: initialNodeId }}
+            initialValues={{ node_id: initialNodeId, name: development?.name }}
             layout="vertical"
             disabled={!!pending}
           >
@@ -221,6 +256,20 @@ export default function PublishToolModal({
             >
               <Input.TextArea maxLength={1000} rows={2} />
             </Form.Item>
+            {development && (
+              <>
+                <Form.Item
+                  name="applicable_scope"
+                  label={t("toolDevelopment.scope")}
+                  rules={[{ required: true, whitespace: true, max: 500 }]}
+                >
+                  <Input maxLength={500} />
+                </Form.Item>
+                <Form.Item name="systems" label={t("toolDevelopment.systems")}>
+                  <Input maxLength={500} />
+                </Form.Item>
+              </>
+            )}
           </Form>
         )}
         {!local && (

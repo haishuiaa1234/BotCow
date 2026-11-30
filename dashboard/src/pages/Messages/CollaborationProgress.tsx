@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
 import { useRequest } from "ahooks";
-import { Bell, ClipboardList, ListChecks, Share2 } from "lucide-react";
+import { Bell, ClipboardList, ListChecks, Share2, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { openBotTask } from "../Codex/codexChat";
@@ -28,6 +28,7 @@ import styles from "./index.module.less";
 const PAGE_SIZE = 10;
 
 type Props = {
+  myTools?: ReactNode;
   mode?: "codex" | "chat";
   nodeId?: string;
   threadId: string | null;
@@ -45,7 +46,7 @@ type Props = {
 };
 
 type Scope = "mine" | "node" | "session";
-type View = "requirements" | "tasks" | "messages" | "requests";
+type View = "requirements" | "tasks" | "messages" | "tools" | "requests";
 
 /** Task progress and the message center beside a conversation. */
 export default function CollaborationProgress(props: Props) {
@@ -107,6 +108,19 @@ export default function CollaborationProgress(props: Props) {
                 </span>
               ),
             },
+            ...(mode === "codex" && props.myTools
+              ? [
+                  {
+                    value: "tools" as const,
+                    label: (
+                      <span className={styles.panelTab}>
+                        <Wrench size={14} />
+                        {t("toolDevelopment.mine")}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(mode === "codex"
               ? [
                   {
@@ -174,6 +188,8 @@ export default function CollaborationProgress(props: Props) {
         </>
       ) : view === "requests" ? (
         <ShareRequestPanel />
+      ) : view === "tools" ? (
+        <div className={styles.taskList}>{props.myTools}</div>
       ) : (
         <div className={styles.taskList}>
           <MessageCenter

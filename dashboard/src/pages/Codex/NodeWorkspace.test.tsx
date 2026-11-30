@@ -20,6 +20,7 @@ import {
   type SessionSharingState,
 } from "../../api/modules/sessionSharing";
 import { discussionDock } from "../Messages/dockStore";
+import type { ToolDevelopment } from "../../api/modules/publishedTools";
 import styles from "./index.module.less";
 
 const im = vi.hoisted(() => ({
@@ -53,8 +54,20 @@ const im = vi.hoisted(() => ({
 }));
 const user = vi.hoisted(() => ({
   id: 1,
+  username: "alice",
   role: "user",
   permissions: ["codex_requirement", "codex_discussion", "codex_file_pool"],
+}));
+const toolProjects = vi.hoisted(() => ({
+  list: vi.fn(),
+  catalog: vi.fn(),
+  bind: vi.fn(),
+}));
+vi.mock("../../api/modules/publishedTools", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../api/modules/publishedTools")
+  >()),
+  toolDevelopmentsApi: toolProjects,
 }));
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
@@ -546,6 +559,11 @@ const expandProcessSummary = () => {
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    toolProjects.list.mockReset().mockResolvedValue([]);
+    toolProjects.catalog
+      .mockReset()
+      .mockResolvedValue({ templates: [], samples: [] });
+    toolProjects.bind.mockReset();
     user.permissions = [
       "codex_requirement",
       "codex_discussion",
@@ -687,6 +705,67 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ).toEqual({
         cwd: "D:\\source\\my project",
       }),
+    );
+  });
+
+  it("places tool creation next to project creation in the new-chat view", async () => {
+    isOwner = true;
+    user.permissions = ["codex_hub", "tool_publish"];
+    render(<NodeWorkspace node={{ ...node, platform: "Windows AMD64" }} />);
+    const create = screen.getByRole("button", {
+      name: "toolDevelopment.create",
+    });
+    await waitFor(() => expect(create).toBeEnabled(), { timeout: 5000 });
+    expect(create.parentElement?.parentElement).toContainElement(
+      screen.getByRole("button", { name: "codexHub.project.create" }),
+    );
+    fireEvent.click(create);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("textbox", {
+        name: "toolDevelopment.directory",
+      }),
+    ).toHaveValue("D:\\alice");
+    expect(calls.some(({ method }) => method === "turn/start")).toBe(false);
+  });
+
+  it("opens a tool draft in the normal composer and links the thread on send", async () => {
+    isOwner = true;
+    user.permissions = ["codex_hub", "tool_publish"];
+    const draft: ToolDevelopment = {
+      development_id: "report-tool",
+      node_id: node.node_id,
+      cwd: "D:\\alice\\report",
+      name: "Report automation",
+      kind: "report",
+      data_sources: ["order"],
+      template_id: "report",
+      sample_id: "routine",
+      tool_id: null,
+      thread_id: null,
+      fixture: { order: { id: "DEMO-S001" } },
+    };
+    toolProjects.list.mockResolvedValue([draft]);
+    toolProjects.bind.mockResolvedValue({ ...draft, thread_id: "new-thread" });
+    render(<NodeWorkspace node={node} initialDevelopment={draft} />);
+    const input = screen.getByPlaceholderText(
+      "codexHub.thread.inputPlaceholder",
+    );
+    await waitFor(() => {
+      expect(input).toBeEnabled();
+      expect(input).toHaveValue("toolDevelopment.prompt");
+    });
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.some(({ method }) => method === "turn/start")).toBe(true),
+    );
+    expect(
+      calls.find(({ method }) => method === "thread/start")?.params,
+    ).toEqual({ cwd: draft.cwd });
+    expect(toolProjects.bind).toHaveBeenCalledWith(
+      draft.development_id,
+      "new-thread",
     );
   });
 

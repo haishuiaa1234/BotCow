@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { Alert, Button, Empty, List, Space, Spin } from "antd";
+import {
+  Alert,
+  Button,
+  Card,
+  Empty,
+  List,
+  Space,
+  Spin,
+  Typography,
+} from "antd";
 import { Plus } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -59,6 +68,7 @@ function ToolList() {
       ) : (
         <List
           dataSource={tools}
+          grid={{ gutter: 16, xs: 1, sm: 2, xl: 3 }}
           locale={{
             emptyText: (
               <Empty
@@ -68,26 +78,30 @@ function ToolList() {
             ),
           }}
           renderItem={(tool) => (
-            <List.Item
-              key={tool.tool_id}
-              extra={
-                tool.can_manage && (
-                  <UninstallTool tool={tool} onRemoved={refresh} />
-                )
-              }
-            >
-              <List.Item.Meta
+            <List.Item key={tool.tool_id}>
+              <Card
+                size="small"
                 title={
                   <Link to={`/tool-center/${tool.tool_id}`}>{tool.name}</Link>
                 }
-                description={
-                  <Space direction="vertical" size={2}>
+                extra={
+                  tool.can_manage && (
+                    <UninstallTool tool={tool} onRemoved={refresh} />
+                  )
+                }
+              >
+                <Space
+                  direction="vertical"
+                  size="small"
+                  style={{ width: "100%" }}
+                >
+                  <Typography.Text>
                     {tool.description ||
                       t("toolCenter.version", { version: tool.version })}
-                    <ToolInfo tool={tool} />
-                  </Space>
-                }
-              />
+                  </Typography.Text>
+                  <ToolInfo tool={tool} />
+                </Space>
+              </Card>
             </List.Item>
           )}
         />

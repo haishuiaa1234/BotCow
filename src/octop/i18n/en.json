@@ -504,6 +504,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "This file type is not supported.",
     "ATTACHMENT_TOO_LARGE": "This attachment exceeds the {max_mb} MB size limit.",
     "TOOL_PACKAGE_INVALID": "The ZIP must contain tool.py at its root and can include one sample file and one expected result.",
+    "TOOL_DEVELOPMENT_INVALID": "Check the tool development settings, project directory, and publication details.",
+    "TOOL_DEVELOPMENT_CONFLICT": "The project already exists or its session or publication state has changed. Reopen it from My tools.",
     "TOOL_SAMPLE_MISMATCH": "The sample output differs from the expected result.",
     "TOOL_RUNNER_UNAVAILABLE": "The tool runner is unavailable. Contact your Octop administrator.",
     "TASK_DISPATCH_CONFLICT": "This business task number was already used with a different workflow or input.",

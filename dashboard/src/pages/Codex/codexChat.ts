@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { CodexNode, CodexTeam } from "../../api/modules/codexHub";
 import type { InitialThread } from "./NodeWorkspace";
+import type { ToolDevelopment } from "../../api/modules/publishedTools";
 import { imApi } from "../../api/modules/im";
 import { discussionDock } from "../Messages/dockStore";
 
@@ -9,6 +10,7 @@ export type CodexSelection = {
   kind: "node";
   nodeId: string;
   thread?: InitialThread | null;
+  development?: ToolDevelopment;
   shareRequestId?: string | null;
 };
 

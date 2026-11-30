@@ -26,6 +26,7 @@ export default function CodexConversations({
             onSidebarChatSelect={onSidebarChatSelect}
             useCatalogAccess
             initialThread={selection.thread ?? null}
+            initialDevelopment={selection.development}
             shareRequestId={selection.shareRequestId}
           />
         ) : nodes.length > 0 ? (

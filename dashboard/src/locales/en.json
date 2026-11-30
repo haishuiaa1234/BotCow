@@ -71,6 +71,78 @@
     "collaborationHint": "Replies go to the collaboration group; you must be a member.",
     "replyFailed": "Could not send"
   },
+  "toolDevelopment": {
+    "create": "New tool",
+    "start": "Start development",
+    "next": "Next",
+    "previous": "Back",
+    "retry": "Retry",
+    "mine": "My tools",
+    "developing": "In development",
+    "published": "Published tools",
+    "empty": "No tools",
+    "directory": "Project directory",
+    "kind": "Tool type",
+    "search": "Search preset records",
+    "searchField": "Search by",
+    "presetHint": "This workflow currently uses preset synthetic templates and samples.",
+    "scope": "Applicable scope",
+    "systems": "Integrated systems",
+    "unspecified": "Not specified",
+    "test": "Test",
+    "testAndPublish": "Test and publish tool",
+    "testingSample": "Run the tool with the preset sample “{{sample}}”. Include tool.py and expected.json or expected.txt in the ZIP.",
+    "failed": "The tool development action failed. Try again.",
+    "steps": {
+      "setup": "Setup",
+      "data": "Data sources",
+      "template": "Reference template",
+      "sample": "Test sample",
+      "review": "Review"
+    },
+    "kinds": {
+      "report": "Report automation",
+      "lab": "Laboratory anomaly review"
+    },
+    "sources": {
+      "person": "Basic personal information",
+      "variants": "Reviewed variant results",
+      "quality": "Sample quality control",
+      "order": "Orders and projects",
+      "batch": "Laboratory batches"
+    },
+    "fields": {
+      "order": "Order number",
+      "name": "Name",
+      "product": "Product",
+      "project": "Project"
+    },
+    "presets": {
+      "template": {
+        "report": "Draft detection report template",
+        "lab": "Laboratory batch exception list template"
+      },
+      "sample": {
+        "routine": "Routine detection sample",
+        "review": "Quality control sample for review"
+      }
+    },
+    "catalogValues": {
+      "Detection": "Detection",
+      "Quality": "Quality",
+      "Report": "Report",
+      "Batch review": "Batch review",
+      "DEMO-A": "Demo A",
+      "DEMO-B": "Demo B",
+      "DEMO-C": "Demo C",
+      "DEMO-D": "Demo D"
+    },
+    "templateInstructions": {
+      "report": "Organize the draft into order and sample details, detection results, quality status, and items for review. Keep missing values missing and cite input records.",
+      "lab": "Group findings by batch, sample, quality status, and items for review. Report statuses supplied by the input and leave causes for review."
+    },
+    "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nData scope: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nImplement the tool using the selected data sources. Use the preset sample for testing. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
+  },
   "toolCenter": {
     "add": "Add tool",
     "uninstall": "Uninstall",
@@ -333,6 +405,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "This file type is not supported.",
     "ATTACHMENT_TOO_LARGE": "This attachment exceeds the {{max_mb}} MB size limit.",
     "TOOL_PACKAGE_INVALID": "The ZIP must contain tool.py at its root and can include one sample file and one expected result.",
+    "TOOL_DEVELOPMENT_INVALID": "Check the tool development settings, project directory, and publication details.",
+    "TOOL_DEVELOPMENT_CONFLICT": "The project already exists or its session or publication state has changed. Reopen it from My tools.",
     "TOOL_SAMPLE_MISMATCH": "The sample output differs from the expected result.",
     "TOOL_RUNNER_UNAVAILABLE": "The tool runner is unavailable. Contact your Octop administrator.",
     "TASK_DISPATCH_CONFLICT": "This business task number was already used with a different workflow or input.",

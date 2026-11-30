@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useRequest } from "ahooks";
 import {
   Alert,
   Badge,
@@ -30,6 +31,7 @@ import {
   ChevronRight,
   Folder,
   FolderTree,
+  FlaskConical,
   GitBranch,
   GitFork,
   MessageSquare,
@@ -56,6 +58,10 @@ import {
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import {
+  toolDevelopmentsApi,
+  type ToolDevelopment,
+} from "../../api/modules/publishedTools";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { userCan } from "../../utils/permissions";
 import { message } from "@/utils/antdMessage";
@@ -119,6 +125,8 @@ import {
   type TokenUsageInfo,
 } from "./chatUtils";
 import WorkingDirectoryPicker from "./WorkingDirectoryPicker";
+import NewToolModal from "./NewToolModal";
+import MyTools from "./MyTools";
 import type { ProcessListener } from "./WorkspaceTerminal";
 import { mergeById, usePagedCodexList } from "./usePagedCodexList";
 import styles from "./index.module.less";
@@ -347,6 +355,7 @@ export default function NodeWorkspace({
   sidebarTarget,
   onSidebarChatSelect,
   initialThread,
+  initialDevelopment,
   shareRequestId,
   useCatalogAccess = false,
   onViewShare,
@@ -358,6 +367,7 @@ export default function NodeWorkspace({
   sidebarTarget?: HTMLElement | null;
   onSidebarChatSelect?: () => void;
   initialThread?: InitialThread | null;
+  initialDevelopment?: ToolDevelopment;
   shareRequestId?: string | null;
   useCatalogAccess?: boolean;
   /** Show a shared session in the shared-sessions view. */
@@ -380,9 +390,31 @@ export default function NodeWorkspace({
   const canDiscuss = userCan(user, "codex_discussion");
   const canPublishTool = userCan(user, "tool_publish");
   const canPublishAgent = userCan(user, "codex_publish_agent");
+  const canUseMyTools = canPublishTool && userCan(user, "codex_hub");
+  const [creatingTool, setCreatingTool] = useState(false);
+  const [draftDevelopment, setDraftDevelopment] =
+    useState<ToolDevelopment | null>(null);
+  const pendingDevelopmentThread = useRef<{
+    developmentId: string;
+    id: string;
+  } | null>(null);
+  const initialDevelopmentRef = useRef<ToolDevelopment>();
+  const {
+    data: developments,
+    error: developmentsError,
+    mutate: setDevelopments,
+  } = useRequest(toolDevelopmentsApi.list, {
+    ready: isVisible && canUseMyTools,
+    refreshOnWindowFocus: true,
+  });
+  const rememberDevelopment = (tool: ToolDevelopment) =>
+    setDevelopments((items) => [
+      tool,
+      ...(items ?? []).filter(
+        (item) => item.development_id !== tool.development_id,
+      ),
+    ]);
   const publishOptions = [];
-  if (canPublishTool)
-    publishOptions.push({ key: "tool", label: t("toolCenter.publish") });
   if (canPublishAgent)
     publishOptions.push({
       key: "agent",
@@ -500,6 +532,13 @@ export default function NodeWorkspace({
   const sharing = useBotShareState(node, shareThreadId);
   const machineAccess = useCatalogAccess ? node.access : access;
   const canOperateMachine = machineAccess === "operate";
+  const activeDevelopment = threadId
+    ? developments?.find(
+        (tool) => tool.node_id === node.node_id && tool.thread_id === threadId,
+      )
+    : draftDevelopment;
+  if (canPublishTool && !activeDevelopment)
+    publishOptions.unshift({ key: "tool", label: t("toolCenter.publish") });
   const catalogScope = JSON.stringify([
     node.node_id,
     node.access,
@@ -787,7 +826,7 @@ export default function NodeWorkspace({
     }
   };
 
-  const resetTurnState = () => {
+  const resetTurnState = useCallback(() => {
     runningTurnRef.current = null;
     setRunningTurn(null);
     setPlan(null);
@@ -796,66 +835,71 @@ export default function NodeWorkspace({
     setEffort(null);
     setActiveEffort(null);
     setUsage(null);
-  };
-
-  const openThread = useCallback(async (id: string, loadHistory = true) => {
-    const session = sessionRef.current;
-    if (!session) return;
-    const request = ++historyRequest.current;
-    const isCurrent = () =>
-      session === sessionRef.current &&
-      request === historyRequest.current &&
-      id === threadRef.current;
-    threadRef.current = id;
-    setPublishing(null);
-    setThreadId(id);
-    setItems([]);
-    setHistoryView(null);
-    setOlderHistory(null);
-    setOlderLoading(false);
-    prependAnchor.current = null;
-    setError(null);
-    resetTurnState();
-    setLocked(false);
-    setItemsLoading(loadHistory);
-    if (!loadHistory) return;
-    if (!threadsRef.current.some((thread) => thread.id === id)) {
-      // A direct link can open a conversation outside the loaded sidebar pages.
-      void session
-        .call<{ thread?: ThreadSummary }>("thread/read", { threadId: id })
-        .then(({ thread }) => {
-          if (isCurrent() && thread?.id === id) {
-            setLocalThreads((prev) => mergeById([thread], prev));
-          }
-        })
-        .catch(() => undefined);
-    }
-    try {
-      const page = await readThreadTurns(session, id);
-      if (!isCurrent()) return;
-      setHistoryView(
-        page.turns.some((turn) => turn.itemsView === "summary")
-          ? "summary"
-          : null,
-      );
-      setItems((live) => {
-        const history = turnItems(page.turns);
-        const known = new Set(history.map(({ id }) => id));
-        return [...history, ...live.filter(({ id }) => !known.has(id))];
-      });
-      setOlderHistory(page.older);
-      stickRef.current = true;
-      seenUpdateRef.current.set(
-        id,
-        threadsRef.current.find((x) => x.id === id)?.updatedAt ?? null,
-      );
-    } catch (err) {
-      if (isCurrent())
-        setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (request === historyRequest.current) setItemsLoading(false);
-    }
   }, []);
+
+  const openThread = useCallback(
+    async (id: string, loadHistory = true) => {
+      const session = sessionRef.current;
+      if (!session) return;
+      const request = ++historyRequest.current;
+      const isCurrent = () =>
+        session === sessionRef.current &&
+        request === historyRequest.current &&
+        id === threadRef.current;
+      threadRef.current = id;
+      setDraftDevelopment(null);
+      setPrefill(null);
+      setPublishing(null);
+      setThreadId(id);
+      setItems([]);
+      setHistoryView(null);
+      setOlderHistory(null);
+      setOlderLoading(false);
+      prependAnchor.current = null;
+      setError(null);
+      resetTurnState();
+      setLocked(false);
+      setItemsLoading(loadHistory);
+      if (!loadHistory) return;
+      if (!threadsRef.current.some((thread) => thread.id === id)) {
+        // A direct link can open a conversation outside the loaded sidebar pages.
+        void session
+          .call<{ thread?: ThreadSummary }>("thread/read", { threadId: id })
+          .then(({ thread }) => {
+            if (isCurrent() && thread?.id === id) {
+              setLocalThreads((prev) => mergeById([thread], prev));
+            }
+          })
+          .catch(() => undefined);
+      }
+      try {
+        const page = await readThreadTurns(session, id);
+        if (!isCurrent()) return;
+        setHistoryView(
+          page.turns.some((turn) => turn.itemsView === "summary")
+            ? "summary"
+            : null,
+        );
+        setItems((live) => {
+          const history = turnItems(page.turns);
+          const known = new Set(history.map(({ id }) => id));
+          return [...history, ...live.filter(({ id }) => !known.has(id))];
+        });
+        setOlderHistory(page.older);
+        stickRef.current = true;
+        seenUpdateRef.current.set(
+          id,
+          threadsRef.current.find((x) => x.id === id)?.updatedAt ?? null,
+        );
+      } catch (err) {
+        if (isCurrent())
+          setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (request === historyRequest.current) setItemsLoading(false);
+      }
+    },
+    [resetTurnState],
+  );
 
   const loadExecutionDetails = useCallback(async () => {
     const session = sessionRef.current;
@@ -963,6 +1007,7 @@ export default function NodeWorkspace({
     const connected = socketOpen && online;
     if (initialThread.existing) {
       setTab("chat");
+      if (initialThread.cwd) setWorkspace(initialThread.cwd);
       if (
         threadRef.current !== initialThread.id ||
         (connected && deferredHistory.current)
@@ -1249,22 +1294,86 @@ export default function NodeWorkspace({
     if (needsRequirements) loadRequirements();
   };
 
-  const newThread = (path?: string) => {
-    const target = path ?? (workspace === ALL_WORKSPACES ? "" : workspace);
-    if (path && path !== NO_CWD) setWorkspace(path);
-    ++historyRequest.current;
-    threadRef.current = null;
-    setThreadId(null);
-    setItems([]);
-    setHistoryView(null);
-    setItemsLoading(false);
-    setOlderHistory(null);
-    setOlderLoading(false);
-    setError(null);
-    resetTurnState();
-    setLocked(false);
-    setTab("chat");
-    setCwd(target === NO_CWD ? "" : target);
+  const newThread = useCallback(
+    (path?: string) => {
+      const target = path ?? (workspace === ALL_WORKSPACES ? "" : workspace);
+      if (path && path !== NO_CWD) setWorkspace(path);
+      ++historyRequest.current;
+      threadRef.current = null;
+      setDraftDevelopment(null);
+      setPrefill(null);
+      setThreadId(null);
+      setItems([]);
+      setHistoryView(null);
+      setItemsLoading(false);
+      setOlderHistory(null);
+      setOlderLoading(false);
+      setError(null);
+      resetTurnState();
+      setLocked(false);
+      setTab("chat");
+      setCwd(target === NO_CWD ? "" : target);
+    },
+    [workspace, resetTurnState],
+  );
+
+  const openToolDraft = useCallback(
+    (tool: ToolDevelopment) => {
+      newThread(tool.cwd);
+      setDraftDevelopment(tool);
+      setPrefill({
+        seq: Date.now(),
+        text: t("toolDevelopment.prompt", {
+          name: tool.name,
+          kind: t("toolDevelopment.kinds." + tool.kind),
+          sources: tool.data_sources
+            .map((source) => t("toolDevelopment.sources." + source))
+            .join(" · "),
+          template: t("toolDevelopment.presets.template." + tool.template_id),
+          templateInstructions: t(
+            "toolDevelopment.templateInstructions." + tool.template_id,
+          ),
+          sample: t("toolDevelopment.presets.sample." + tool.sample_id),
+          fixture: JSON.stringify(tool.fixture, null, 2),
+        }),
+      });
+    },
+    [newThread, t],
+  );
+
+  useEffect(() => {
+    if (
+      !initialDevelopment ||
+      initialDevelopmentRef.current === initialDevelopment
+    )
+      return;
+    initialDevelopmentRef.current = initialDevelopment;
+    openToolDraft(initialDevelopment);
+  }, [initialDevelopment, openToolDraft]);
+
+  const openToolProject = (tool: ToolDevelopment) => {
+    discussionDock.close();
+    if (tool.node_id !== node.node_id) {
+      codexChat.select({
+        kind: "node",
+        nodeId: tool.node_id,
+        ...(tool.thread_id
+          ? {
+              thread: {
+                id: tool.thread_id,
+                name: tool.name,
+                cwd: tool.cwd,
+                existing: true,
+              },
+            }
+          : { development: tool }),
+      });
+    } else if (tool.thread_id) {
+      setWorkspace(tool.cwd);
+      void openThread(tool.thread_id, socketOpen && online);
+    } else {
+      openToolDraft(tool);
+    }
   };
 
   const toggleProject = ({
@@ -1367,16 +1476,45 @@ export default function NodeWorkspace({
       const known = threads.find((x) => x.id === threadId)?.cwd ?? null;
       return { id: threadId, cwd: known };
     }
-    const res = await session.call<{
-      thread?: { id?: string; cwd?: string | null };
-    }>("thread/start", cwd.trim() ? { cwd: cwd.trim() } : {});
-    const id = res?.thread?.id ?? null;
-    if (!id) throw new Error("thread/start returned no id");
-    applyThreadSettings(res);
+    const directory = draftDevelopment?.cwd ?? cwd.trim();
+    const pending = pendingDevelopmentThread.current;
+    let id =
+      pending?.developmentId === draftDevelopment?.development_id
+        ? pending?.id
+        : undefined;
+    let resolvedDirectory = directory || null;
+    if (!id) {
+      const res = await session.call<{
+        thread?: { id?: string; cwd?: string | null };
+      }>("thread/start", directory ? { cwd: directory } : {});
+      id = res?.thread?.id;
+      if (!id) throw new Error("thread/start returned no id");
+      resolvedDirectory = res.thread?.cwd ?? resolvedDirectory;
+      applyThreadSettings(res);
+    }
+    if (draftDevelopment) {
+      pendingDevelopmentThread.current = {
+        developmentId: draftDevelopment.development_id,
+        id,
+      };
+      const linked = await toolDevelopmentsApi.bind(
+        draftDevelopment.development_id,
+        id,
+      );
+      pendingDevelopmentThread.current = null;
+      rememberDevelopment(linked);
+      setLocalThreads((items) =>
+        mergeById([{ id, name: linked.name, cwd: linked.cwd }], items),
+      );
+      void session
+        .call("thread/name/set", { threadId: id, name: linked.name })
+        .catch(() => undefined);
+      refreshSidebar();
+    }
     resumedRef.current.add(id);
     setThreadId(id);
     threadRef.current = id;
-    return { id, cwd: res?.thread?.cwd ?? (cwd.trim() || null) };
+    return { id, cwd: resolvedDirectory };
   };
 
   /** Write uploads under `<cwd>/.codex-uploads/` on the machine (owner only). */
@@ -1710,9 +1848,11 @@ export default function NodeWorkspace({
   );
 
   const currentThread = threads.find((x) => x.id === threadId);
-  const title = threadId
-    ? currentThread?.name || currentThread?.preview || threadId
-    : t("codexHub.thread.draft");
+  const title =
+    activeDevelopment?.name ??
+    (threadId
+      ? currentThread?.name || currentThread?.preview || threadId
+      : t("codexHub.thread.draft"));
   const processGroups = useMemo(() => {
     const groups = new Map<string, CodexItem[]>();
     items.forEach((item) => {
@@ -2105,18 +2245,51 @@ export default function NodeWorkspace({
             );
           })()}
         </Spin>
-        {canOperate && !threadId && items.length === 0 && !itemsLoading && (
-          <div className={styles.draftProject}>
-            <WorkingDirectoryPicker
-              session={session}
-              roots={directoryRoots}
-              ownerHost={isOwner ? node : null}
-              canDeleteDirectories={canDeleteDirectories}
-              value={cwd}
-              onChange={setCwd}
-              disabled={!socketOpen || sending}
-            />
-          </div>
+        {canOperate &&
+          !threadId &&
+          !draftDevelopment &&
+          items.length === 0 &&
+          !itemsLoading && (
+            <div className={styles.draftProject}>
+              <Space wrap>
+                <WorkingDirectoryPicker
+                  session={session}
+                  roots={directoryRoots}
+                  ownerHost={isOwner ? node : null}
+                  canDeleteDirectories={canDeleteDirectories}
+                  value={cwd}
+                  onChange={setCwd}
+                  disabled={!socketOpen || sending}
+                />
+                {canUseMyTools &&
+                  node.owner_user_id === user?.id &&
+                  node.platform !== "claude" && (
+                    <Button
+                      icon={<FlaskConical size={15} />}
+                      disabled={!ready || !isOwner || sending}
+                      onClick={() => setCreatingTool(true)}
+                    >
+                      {t("toolDevelopment.create")}
+                    </Button>
+                  )}
+              </Space>
+            </div>
+          )}
+        {creatingTool && user && (
+          <NewToolModal
+            nodeId={node.node_id}
+            defaultDirectory={
+              /^(windows|win32)\b/i.test(node.platform ?? "")
+                ? "D:\\" + user.username
+                : cwd.trim() || directoryRoots[0] || "/"
+            }
+            onClose={() => setCreatingTool(false)}
+            onCreated={(tool) => {
+              setCreatingTool(false);
+              rememberDevelopment(tool);
+              openToolProject(tool);
+            }}
+          />
         )}
         {visibleRequests.map((req) => (
           <RequestCard
@@ -2158,10 +2331,11 @@ export default function NodeWorkspace({
           onChange={(event) => setCwd(event.target.value)}
           placeholder={t("codexHub.thread.cwdPlaceholder")}
           aria-label={t("codexHub.directory.label")}
-          disabled={!socketOpen || sending}
+          disabled={!socketOpen || sending || !!draftDevelopment}
         />
       )}
       <ChatComposer
+        key={draftDevelopment?.development_id ?? "chat"}
         models={models}
         model={model}
         effort={effort}
@@ -2254,6 +2428,22 @@ export default function NodeWorkspace({
                   </Button>
                 </Dropdown>
               )}
+              {canOperateMachine &&
+                canPublishTool &&
+                activeDevelopment &&
+                !activeDevelopment.tool_id && (
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<FlaskConical size={15} />}
+                    disabled={!socketOpen || !!runningTurn}
+                    onClick={() =>
+                      setPublishing({ kind: "tool", thread: threadId })
+                    }
+                  >
+                    {t("toolDevelopment.test")}
+                  </Button>
+                )}
               {(["codex_submit_result", "codex_check_result"] as const).map(
                 (key) =>
                   userCan(user, key) && (
@@ -2311,6 +2501,7 @@ export default function NodeWorkspace({
         threadId === publishing.thread && (
           <Suspense fallback={<Spin size="small" />}>
             <PublishToolModal
+              development={activeDevelopment ?? undefined}
               initialNodeId={isOwner ? node.node_id : undefined}
               readWorkspacePackage={
                 socketOpen && searchRoot ? readWorkspacePackage : undefined
@@ -2319,6 +2510,12 @@ export default function NodeWorkspace({
               onSaved={(tool) => {
                 setPublishing(null);
                 setPublishedToolId(tool.tool_id);
+                if (activeDevelopment) {
+                  rememberDevelopment({
+                    ...activeDevelopment,
+                    tool_id: tool.tool_id,
+                  });
+                }
               }}
             />
           </Suspense>
@@ -2803,6 +3000,15 @@ export default function NodeWorkspace({
               {!collaborationOpen && !denied && <DiscussionDock kind="codex" />}
               {isVisible && tab === "chat" && (
                 <CollaborationProgress
+                  myTools={
+                    canUseMyTools ? (
+                      <MyTools
+                        tools={developments}
+                        error={developmentsError}
+                        onOpen={openToolProject}
+                      />
+                    ) : undefined
+                  }
                   threadId={denied ? null : threadId}
                   nodeId={node.node_id}
                   experts={denied ? [] : experts.groups}

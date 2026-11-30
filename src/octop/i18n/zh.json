@@ -504,6 +504,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "不支持此文件类型。",
     "ATTACHMENT_TOO_LARGE": "附件超过 {max_mb} MB 大小限制。",
     "TOOL_PACKAGE_INVALID": "ZIP 根目录必须包含 tool.py，可附一份样例和一份预期结果。",
+    "TOOL_DEVELOPMENT_INVALID": "请检查工具开发配置、项目目录和发布信息。",
+    "TOOL_DEVELOPMENT_CONFLICT": "该工具项目已存在，或会话和发布状态已变更。请从「我的工具」重新打开项目。",
     "TOOL_SAMPLE_MISMATCH": "样例输出与预期结果不一致。",
     "TOOL_RUNNER_UNAVAILABLE": "工具执行服务不可用，请联系 Octop 管理员。",
     "TASK_DISPATCH_CONFLICT": "此业务任务号已用于其他编排或输入。",

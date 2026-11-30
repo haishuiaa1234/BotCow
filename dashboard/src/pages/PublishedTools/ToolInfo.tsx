@@ -1,4 +1,12 @@
-import { App, Button, Popconfirm, Space, Tag, Typography } from "antd";
+import {
+  App,
+  Button,
+  Descriptions,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography,
+} from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -15,15 +23,41 @@ export function ToolInfo({ tool }: { tool: PublishedTool }) {
     ? "online"
     : "offline";
   return (
-    <Space wrap>
-      <Tag
-        color={tool.available ? "green" : tool.enabled ? "orange" : undefined}
-      >
-        {t(`toolCenter.${status}`)}
-      </Tag>
-      <Typography.Text type="secondary">
-        {t("toolCenter.owner", { name: tool.owner_name })}
-      </Typography.Text>
+    <Space direction="vertical" size={4}>
+      <Space wrap>
+        <Tag
+          color={tool.available ? "green" : tool.enabled ? "orange" : undefined}
+        >
+          {t(`toolCenter.${status}`)}
+        </Tag>
+        <Typography.Text type="secondary">
+          {t("toolCenter.owner", { name: tool.owner_name })}
+        </Typography.Text>
+      </Space>
+      <Descriptions
+        column={1}
+        size="small"
+        items={[
+          {
+            key: "scope",
+            label: t("toolDevelopment.scope"),
+            children: tool.applicable_scope || t("toolDevelopment.unspecified"),
+          },
+          {
+            key: "sources",
+            label: t("toolDevelopment.steps.data"),
+            children:
+              tool.data_sources
+                ?.map((source) => t("toolDevelopment.sources." + source))
+                .join(" · ") || t("toolDevelopment.unspecified"),
+          },
+          {
+            key: "systems",
+            label: t("toolDevelopment.systems"),
+            children: tool.systems || t("toolDevelopment.unspecified"),
+          },
+        ]}
+      />
       <Typography.Text type="secondary">
         {tool.local_service
           ? t("toolCenter.host", {
