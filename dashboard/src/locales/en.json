@@ -144,6 +144,19 @@
     "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nData scope: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nImplement the tool using the selected data sources. Use the preset sample for testing. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
   },
   "toolCenter": {
+    "limsExample": {
+      "name": "Sample Manifest Check",
+      "example": "Example",
+      "description": "Checks for missing sample IDs or storage locations and flags duplicate IDs.",
+      "trigger": "LIMS queue trigger",
+      "subscription": "Queue subscription",
+      "triggerDescription": "LIMS polls for eligible tasks and sends them to the matching queue.",
+      "queue": "Subscribed queue",
+      "run": "Example run",
+      "request": "LIMS request ID",
+      "status": "Run status",
+      "completed": "Completed"
+    },
     "add": "Add tool",
     "uninstall": "Uninstall",
     "uninstallConfirm": "Uninstall “{{name}}”?",

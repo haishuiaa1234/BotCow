@@ -1,0 +1,8 @@
+{
+  "request_id": "LIMS-DEMO-001",
+  "samples": [
+    { "sample_id": "DEMO-01", "location": "A-01" },
+    { "sample_id": "DEMO-02", "location": "" },
+    { "sample_id": "DEMO-01", "location": "A-03" }
+  ]
+}

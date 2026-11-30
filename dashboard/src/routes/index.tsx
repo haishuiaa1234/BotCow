@@ -225,6 +225,10 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/codex", element: null },
   { path: "/task-center", element: <TaskCenterPage /> },
   { path: "/tool-center", element: <PublishedToolsPage /> },
+  {
+    path: "/tool-center/examples/lims-manifest-check",
+    element: <PublishedToolsPage example />,
+  },
   { path: "/tool-center/:toolId", element: <PublishedToolsPage /> },
   { path: "/tool-executors", element: <ToolExecutorsPage /> },
   {

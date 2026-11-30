@@ -144,6 +144,19 @@
     "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\n数据源范围：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n按照所选数据源实现工具，预置样本只用于测试。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
   },
   "toolCenter": {
+    "limsExample": {
+      "name": "样本清单核对",
+      "example": "示例",
+      "description": "检查样本编号和存放位置是否缺失，标记重复编号。",
+      "trigger": "LIMS 队列触发",
+      "subscription": "队列订阅",
+      "triggerDescription": "LIMS 轮询并把符合条件的任务投递到同名队列。",
+      "queue": "订阅队列",
+      "run": "示例执行记录",
+      "request": "LIMS 任务编号",
+      "status": "执行状态",
+      "completed": "已完成"
+    },
     "add": "添加工具",
     "uninstall": "卸载",
     "uninstallConfirm": "卸载“{{name}}”？",
