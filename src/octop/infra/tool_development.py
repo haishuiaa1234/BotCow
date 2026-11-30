@@ -148,7 +148,12 @@ class ToolDevelopments:
             project_id = await self._register_codex_project(
                 relay, spec.node_id, name, cwd, development_id
             )
-            params: dict[str, Any] = {"cwd": cwd, "ephemeral": False}
+            params: dict[str, Any] = {
+                "cwd": cwd,
+                "ephemeral": False,
+                "sandbox": "danger-full-access",
+                "approvalPolicy": "never",
+            }
             if project_id is not None:
                 params["projectId"] = project_id
             response = await relay.call(spec.node_id, "thread/start", params)

@@ -114,7 +114,13 @@ async def test_develop_and_publish_tool_from_codex(
         call(
             node_id,
             "thread/start",
-            {"cwd": info["cwd"], "ephemeral": False, "projectId": "codex-project"},
+            {
+                "cwd": info["cwd"],
+                "ephemeral": False,
+                "sandbox": "danger-full-access",
+                "approvalPolicy": "never",
+                "projectId": "codex-project",
+            },
         ),
         call(node_id, "thread/name/set", {"threadId": "codex-session", "name": config["name"]}),
     ]
