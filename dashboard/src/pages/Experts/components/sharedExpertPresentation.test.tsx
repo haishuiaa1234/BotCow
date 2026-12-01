@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OctopAgent } from "../../../context/AgentContext";
 
@@ -95,6 +95,32 @@ afterEach(() => {
   vi.mocked(window.getComputedStyle).mockRestore();
   vi.useRealTimers();
 });
+
+it.each([views[0], views[1]])(
+  "shows the delete failure for the %s",
+  async (_label, view) => {
+    request.mockRejectedValueOnce(
+      new Error('409 - {"error":{"code":"TEAM_MEMBER_BUSY"}}'),
+    );
+    render(view({ ...expert, state: "stopped", is_owner: true }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirmation = await screen.findByRole("tooltip");
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This expert has an in-flight team job. Wait until it finishes.",
+      ),
+    ).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith(`/agents/${expert.agent_id}`, {
+      method: "DELETE",
+    });
+    expect(callbacks.onDeleted).not.toHaveBeenCalled();
+  },
+);
 
 describe.each(views)("%s shared access", (_label, view) => {
   it.each([true, false])(

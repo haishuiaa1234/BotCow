@@ -252,8 +252,8 @@ export const AgentCard = memo(function AgentCard({
       await request(`/agents/${agent.agent_id}`, { method: "DELETE" });
       message.success(t("experts.agentDeleted", { name: agent.name }));
       onDeleted(agent.agent_id);
-    } catch {
-      message.error(t("experts.agentDeleteFailed"));
+    } catch (error) {
+      message.error(apiErrorMessage(error, t("experts.agentDeleteFailed"), t));
     }
   }, [agent.agent_id, agent.name, t, onDeleted]);
 
