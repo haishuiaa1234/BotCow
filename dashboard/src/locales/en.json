@@ -8337,6 +8337,17 @@
       "scoreButton": "Score",
       "acceptanceButton": "Acceptance",
       "acceptanceResult": "Acceptance result",
+      "deliveryInvalidated": "This delivery is no longer current. New materials and acceptance are required.",
+      "acceptanceNote": "Acceptance feedback (required when rejecting)",
+      "acceptPassed": "Accept delivery",
+      "acceptRejected": "Reject delivery",
+      "confirmAcceptance": "Does this delivery meet the acceptance criteria?",
+      "acceptanceSaved": "Acceptance decision saved",
+      "rejectionReasonRequired": "Enter a reason for rejecting this delivery",
+      "decisions": {
+        "passed": "Accepted",
+        "rejected": "Rejected; awaiting a fix"
+      },
       "noAcceptanceResult": "No acceptance result yet",
       "scoreLabel": "Score",
       "scoreEvent": "Scoring result",
@@ -8409,7 +8420,7 @@
       "updated": "Requirement updated",
       "withdraw": "Withdraw",
       "withdrawConfirm": "Withdraw requirement {{number}}?",
-      "withdrawHint": "The record is removed from workspace and the session can submit again; the ticket on the requirement platform is not withdrawn.",
+      "withdrawHint": "Withdraw the ticket on the requirement platform and remove its workspace record. The session can submit again.",
       "withdrawn": "Requirement withdrawn",
       "viewProgress": "View progress and result",
       "detailTitle": "Requirement {{number}}",
@@ -8421,14 +8432,15 @@
       "createdBy": "Submitted by",
       "updatedAt": "Last updated",
       "history": "History",
-      "platformPending": "The number and score come from the requirement platform. Updates synchronize the original ticket and new attachments; progress is tracked here for now.",
+      "platformPending": "The requirement platform provides scoring, development progress, delivery materials and acceptance results.",
       "statuses": {
         "submitted": "Submitted",
         "accepted": "Accepted",
         "developing": "In development",
         "testing": "Testing",
         "done": "Done",
-        "rejected": "Rejected"
+        "rejected": "Rejected",
+        "withdrawn": "Withdrawn"
       },
       "events": {
         "submitted": "Submitted",

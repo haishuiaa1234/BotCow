@@ -9,4 +9,5 @@ export const REQUIREMENT_STATUS_COLOR: Record<CodexRequirementStatus, string> =
     testing: "purple",
     done: "success",
     rejected: "error",
+    withdrawn: "default",
   };

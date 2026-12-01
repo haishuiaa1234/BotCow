@@ -78,7 +78,8 @@ export type CodexRequirementStatus =
   | "developing"
   | "testing"
   | "done"
-  | "rejected";
+  | "rejected"
+  | "withdrawn";
 
 /** Requirement ticket submitted from a Codex thread (one per thread). */
 export interface CodexRequirement {
@@ -109,6 +110,26 @@ export interface CodexRequirement {
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  platform_status?: string | null;
+  owner?: string | null;
+  developer?: string | null;
+  can_accept?: boolean;
+  delivery?: {
+    deliveryId?: string;
+    invalidated?: boolean;
+    acceptance?: {
+      url?: string | null;
+      packageUrl?: string | null;
+      note?: string;
+      package?: {
+        fileId: string;
+        fileName: string;
+        size: number;
+        downloadUrl?: string | null;
+      } | null;
+    } | null;
+    decisions?: Record<string, { decision: string; note?: string }>;
+  } | null;
 }
 
 export type CodexSubmittedRequirement = Pick<
@@ -328,6 +349,29 @@ export const codexHubApi = {
     ),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  downloadAcceptancePackage: (
+    nodeId: string,
+    threadId: string,
+    fileId: string,
+  ) =>
+    requestBlob(
+      `${requirementPath(nodeId, threadId)}/delivery/${encodeURIComponent(
+        fileId,
+      )}`,
+    ),
+  acceptRequirementDelivery: (
+    nodeId: string,
+    threadId: string,
+    body: {
+      delivery_id: string;
+      decision: "passed" | "rejected";
+      note: string;
+    },
+  ) =>
+    request<CodexRequirement>(
+      `${requirementPath(nodeId, threadId)}/acceptance`,
+      json(body),
+    ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(
       `/codex/nodes/${nodeId}/requirements/hospitals`,

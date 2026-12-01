@@ -19,10 +19,10 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
@@ -38,6 +38,7 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
+from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
     HospitalDirectory,
@@ -341,10 +342,31 @@ class RequirementOut(BaseModel):
     created_by: str | None
     created_at: int
     updated_at: int
+    platform_status: str | None = Field(
+        default=None, description="Current requirement platform status"
+    )
+    owner: str | None = Field(default=None, description="Requirement platform owner")
+    developer: str | None = Field(default=None, description="Current workbench developer")
+    can_accept: bool = Field(
+        default=False, description="Whether the caller is the original submitter"
+    )
+    delivery: RequirementDelivery | None = Field(
+        default=None, description="Delivery and acceptance package"
+    )
 
 
 class OkOut(BaseModel):
     ok: bool = True
+
+
+class RequirementAcceptanceBody(BaseModel):
+    delivery_id: str = Field(
+        min_length=1, max_length=80, description="Delivery version being reviewed"
+    )
+    decision: Literal["passed", "rejected"]
+    note: str = Field(
+        default="", max_length=4000, description="Acceptance feedback; required when rejecting"
+    )
 
 
 class ShareBody(BaseModel):
@@ -870,8 +892,8 @@ async def list_submitted_requirements(
 @router.get(
     _REQ_PATH,
     summary="Get the requirement submitted from a thread",
-    description="Returns null when the thread has no requirement yet. Refreshes pending scoring "
-    "from the original platform and content revision; returns cached data when unavailable.",
+    description="Returns null when the thread has no requirement yet. Refreshes scoring, progress "
+    "and acceptance materials from the original platform and revision; returns cached data when unavailable.",
     response_model=RequirementOut | None,
 )
 async def get_requirement(
@@ -882,7 +904,68 @@ async def get_requirement(
 ) -> RequirementOut | None:
     service = _requirements(server)
     req = await service.refresh_score(user, node_id, thread_id)
+    if req:
+        req["can_accept"] = req["created_by"] == user.username
     return RequirementOut(**req) if req else None
+
+
+@router.get(
+    _REQ_PATH + "/delivery/{file_id}",
+    summary="Download a delivery acceptance package",
+    description="Downloads the package from the configured requirement platform after checking "
+    "the caller's session access.",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Acceptance package bytes",
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def download_delivery_file(
+    node_id: str,
+    thread_id: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_delivery_file(
+        user, node_id, thread_id, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    _REQ_PATH + "/acceptance",
+    summary="Accept or reject the current delivery",
+    description="Only the original workspace submitter with operate access can record a decision. "
+    "The requirement platform rejects stale delivery versions.",
+    response_model=RequirementOut | None,
+)
+async def accept_requirement_delivery(
+    node_id: str,
+    thread_id: str,
+    body: RequirementAcceptanceBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).accept_delivery(
+        user, node_id, thread_id, body.delivery_id, body.decision, body.note
+    )
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
 
 
 @router.get(
@@ -1047,7 +1130,7 @@ async def update_requirement(
     _REQ_PATH,
     summary="Withdraw a thread's requirement",
     description="Operate access required. Removes the requirement from workspace so the thread "
-    "can submit a new one; the requirement platform is not notified. 404 "
+    "can submit a new one after the requirement platform confirms withdrawal. 404 "
     "`CODEX_REQUIREMENT_NOT_FOUND` when the thread has none.",
     response_model=OkOut,
 )
@@ -1058,7 +1141,7 @@ async def withdraw_requirement(
     _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> OkOut:
-    RequirementService(server.services).withdraw(user, node_id, thread_id)
+    await _requirements(server).withdraw_from_platform(user, node_id, thread_id)
     return OkOut()
 
 

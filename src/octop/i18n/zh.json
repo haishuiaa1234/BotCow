@@ -1,4 +1,7 @@
 {
+  "requirements": {
+    "withdraw_reason": "提交人从工作台撤回需求"
+  },
   "benchmark": {
     "errors": {
       "revision_conflict": "该用例已被其他操作修改，请刷新后重试。",

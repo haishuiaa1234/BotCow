@@ -3,6 +3,9 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { codexHubApi, type CodexRequirement } from "../../api/modules/codexHub";
 import RequirementCenter from "./RequirementCenter";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+
+vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -27,6 +30,8 @@ vi.mock("../../api/modules/codexHub", async () => {
       getRequirement: vi.fn(),
       listBots: vi.fn(),
       withdrawRequirement: vi.fn(),
+      downloadAcceptancePackage: vi.fn(),
+      acceptRequirementDelivery: vi.fn(),
     },
   };
 });
@@ -99,6 +104,72 @@ beforeEach(() => {
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
   vi.mocked(codexHubApi.listBots).mockResolvedValue([machine]);
   vi.mocked(codexHubApi.withdrawRequirement).mockResolvedValue({ ok: true });
+});
+
+it("downloads the authenticated delivery package and submits feedback for the current version", async () => {
+  const ready: CodexRequirement = {
+    ...detail,
+    status: "testing",
+    platform_status: "ReadyForAcceptance",
+    can_accept: true,
+    delivery: {
+      deliveryId: "delivery-1",
+      acceptance: {
+        note: "Check sample A",
+        package: { fileId: "file-1", fileName: "acceptance.zip", size: 12 },
+      },
+      decisions: {},
+    },
+  };
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue(ready);
+  const blob = new Blob(["package"]);
+  vi.mocked(codexHubApi.downloadAcceptancePackage).mockResolvedValue(blob);
+  vi.mocked(codexHubApi.acceptRequirementDelivery).mockResolvedValue({
+    ...ready,
+    platform_status: "Claimed",
+    status: "developing",
+    delivery: {
+      ...ready.delivery!,
+      decisions: {
+        "REQ-001": { decision: "rejected", note: "Sample A differs" },
+      },
+    },
+  });
+  render(
+    <MemoryRouter>
+      <RequirementCenter />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptance.zip" }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.downloadAcceptancePackage).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      "file-1",
+    ),
+  );
+  expect(saveBlobAsFile).toHaveBeenCalledWith(blob, "acceptance.zip");
+  fireEvent.change(screen.getByRole("textbox", { name: "acceptanceNote" }), {
+    target: { value: "Sample A differs" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "acceptRejected" }));
+  await waitFor(() =>
+    expect(codexHubApi.acceptRequirementDelivery).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      {
+        delivery_id: "delivery-1",
+        decision: "rejected",
+        note: "Sample A differs",
+      },
+    ),
+  );
+  expect(await screen.findByText("Sample A differs")).toBeVisible();
 });
 
 function renderCenter() {

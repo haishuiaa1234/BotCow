@@ -33,6 +33,7 @@ import {
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
@@ -80,6 +81,8 @@ function RequirementCard({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptanceNote, setAcceptanceNote] = useState("");
   const {
     data: req,
     loading,
@@ -92,10 +95,20 @@ function RequirementCard({
       codexHubApi.getRequirement
         ? codexHubApi.getRequirement(item.node_id, item.thread_id)
         : null,
-    { pollingInterval: DETAIL_REFRESH_MS, pollingWhenHidden: false },
+    {
+      pollingInterval: DETAIL_REFRESH_MS,
+      pollingWhenHidden: false,
+      onSuccess: (value) => {
+        if (value && value.status !== item.status) onUpdated();
+      },
+    },
   );
   const title = req?.title ?? item.title;
   const status = req?.status ?? item.status;
+  const acceptance = req?.delivery?.acceptance;
+  const decision = !req?.delivery?.invalidated
+    ? req?.delivery?.decisions?.[item.number]
+    : undefined;
   const statusLabel = (value: CodexRequirementStatus) =>
     t(`codexHub.requirement.statuses.${value}`);
   const events = [...(req?.events ?? [])].reverse();
@@ -166,6 +179,46 @@ function RequirementCard({
     message.success(t("codexHub.requirement.withdrawn"));
   };
 
+  const downloadPackage = async () => {
+    if (!acceptance?.package) return;
+    try {
+      const blob = await codexHubApi.downloadAcceptancePackage(
+        item.node_id,
+        item.thread_id,
+        acceptance.package.fileId,
+      );
+      await saveBlobAsFile(blob, acceptance.package.fileName);
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
+  };
+  const acceptDelivery = async (value: "passed" | "rejected") => {
+    if (!req?.delivery?.deliveryId) return;
+    if (value === "rejected" && !acceptanceNote.trim()) {
+      message.error(t("codexHub.requirement.rejectionReasonRequired"));
+      return;
+    }
+    setAccepting(true);
+    try {
+      const updated = await codexHubApi.acceptRequirementDelivery(
+        item.node_id,
+        item.thread_id,
+        {
+          delivery_id: req.delivery.deliveryId,
+          decision: value,
+          note: acceptanceNote.trim(),
+        },
+      );
+      mutate(updated);
+      onUpdated();
+      message.success(t("codexHub.requirement.acceptanceSaved"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setAccepting(false);
+    }
+  };
+
   return (
     <article
       className={styles.requirementCard}
@@ -198,7 +251,11 @@ function RequirementCard({
         </div>
         <div>
           <dt>{t("codexHub.requirement.owner")}</dt>
-          <dd>{t("codexHub.requirement.unassigned")}</dd>
+          <dd>
+            {req?.owner ??
+              req?.developer ??
+              t("codexHub.requirement.unassigned")}
+          </dd>
         </div>
       </dl>
       <div className={styles.requirementActions}>
@@ -363,10 +420,22 @@ function RequirementCard({
             <>
               <div>
                 <strong>{t("codexHub.requirement.acceptanceResult")}</strong>
+                {req.delivery?.invalidated && (
+                  <Alert
+                    type="warning"
+                    message={t("codexHub.requirement.deliveryInvalidated")}
+                  />
+                )}
                 <p className={styles.requirementText}>
-                  {req.result?.trim() ||
+                  {(decision
+                    ? t(`codexHub.requirement.decisions.${decision.decision}`)
+                    : null) ||
+                    req?.result?.trim() ||
                     t("codexHub.requirement.noAcceptanceResult")}
                 </p>
+                {decision?.note && (
+                  <p className={styles.requirementText}>{decision.note}</p>
+                )}
               </div>
               <div>
                 <strong>
@@ -379,15 +448,78 @@ function RequirementCard({
               <div>
                 <strong>{t("codexHub.requirement.reportSource")}</strong>
                 <p className={styles.requirementText}>
-                  {t("codexHub.requirement.noReportSource")}
+                  {acceptance?.url || acceptance?.packageUrl ? (
+                    <>
+                      {acceptance.url && (
+                        <a
+                          href={acceptance.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {acceptance.url}
+                        </a>
+                      )}
+                      {acceptance.packageUrl && (
+                        <a
+                          href={acceptance.packageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {acceptance.packageUrl}
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    t("codexHub.requirement.noReportSource")
+                  )}
                 </p>
               </div>
               <div>
                 <strong>{t("codexHub.requirement.acceptanceDocuments")}</strong>
-                <p className={styles.requirementText}>
-                  {t("codexHub.requirement.noAttachments")}
-                </p>
+                {acceptance?.package ? (
+                  <Button type="link" onClick={downloadPackage}>
+                    {acceptance.package.fileName}
+                  </Button>
+                ) : (
+                  <p className={styles.requirementText}>
+                    {t("codexHub.requirement.noAttachments")}
+                  </p>
+                )}
               </div>
+              {acceptance?.note && (
+                <p className={styles.requirementText}>{acceptance.note}</p>
+              )}
+              {canOperate &&
+                req.can_accept &&
+                req.platform_status === "ReadyForAcceptance" &&
+                !decision && (
+                  <div>
+                    <Input.TextArea
+                      aria-label={t("codexHub.requirement.acceptanceNote")}
+                      placeholder={t("codexHub.requirement.acceptanceNote")}
+                      value={acceptanceNote}
+                      onChange={(event) =>
+                        setAcceptanceNote(event.target.value)
+                      }
+                      maxLength={4000}
+                    />
+                    <Popconfirm
+                      title={t("codexHub.requirement.confirmAcceptance")}
+                      onConfirm={() => acceptDelivery("passed")}
+                    >
+                      <Button type="primary" loading={accepting}>
+                        {t("codexHub.requirement.acceptPassed")}
+                      </Button>
+                    </Popconfirm>
+                    <Button
+                      danger
+                      disabled={accepting}
+                      onClick={() => acceptDelivery("rejected")}
+                    >
+                      {t("codexHub.requirement.acceptRejected")}
+                    </Button>
+                  </div>
+                )}
               {attachmentNames.length > 0 && (
                 <div>
                   <strong>
@@ -550,7 +682,7 @@ export default function RequirementCenter({
               )
             }
           />
-        ) : loading || hospitalQuery !== hospital.trim() ? (
+        ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (
           <Alert

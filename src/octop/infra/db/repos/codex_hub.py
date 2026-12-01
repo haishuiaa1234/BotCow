@@ -557,19 +557,26 @@ class CodexHubRepo:
         with self._db.transaction() as conn:
             conn.execute(
                 "UPDATE codex_requirements SET title = ?, content = ?, events = ?, status = ?, "
-                "updated_at = ? WHERE requirement_id = ?",
+                "updated_at = ?, progress = 0, result = NULL WHERE requirement_id = ?",
                 (title, content, events, status, now_ts(), requirement_id),
             )
 
     def update_requirement_score(
-        self, requirement_id: str, *, expected_events: str, events: str, status: str
+        self,
+        requirement_id: str,
+        *,
+        expected_events: str,
+        events: str,
+        status: str,
+        progress: int,
+        result: str | None,
     ) -> None:
         """Do not overwrite an edit/withdrawal made while the platform GET was pending."""
         with self._db.transaction() as conn:
             conn.execute(
-                "UPDATE codex_requirements SET events = ?, status = ?, updated_at = ? "
+                "UPDATE codex_requirements SET events = ?, status = ?, updated_at = ?, progress = ?, result = ? "
                 "WHERE requirement_id = ? AND events = ?",
-                (events, status, now_ts(), requirement_id, expected_events),
+                (events, status, now_ts(), progress, result, requirement_id, expected_events),
             )
 
     def delete_requirement(self, requirement_id: str) -> None:

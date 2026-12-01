@@ -192,7 +192,7 @@ async def test_http_platform_posts_the_documented_request() -> None:
     assert receipt.score_summary == "缺少关键验收材料"
     assert receipt.score_suggestions == ("补充阳性示例", "明确异常分支")
     req = seen[0]
-    assert str(req.url) == "https://req.example/api/v1/requirements"
+    assert str(req.url) == "https://req.example/api/v1/external/workbench/requirements"
     assert req.headers["Authorization"] == "Bearer rfp_secret"
     assert req.headers["Idempotency-Key"] == "octop-k1"
     assert req.headers["Content-Type"] == "application/json"
@@ -201,7 +201,7 @@ async def test_http_platform_posts_the_documented_request() -> None:
         "title": "标题",
         "description": "原文",
         "acceptanceCriteria": "验收",
-        "deliveryMode": "archive",
+        "deliveryMode": "publish",
         "conversationId": "01a21acf-3be4-72d1-9003-7a2eaadc02a6",
     }
 

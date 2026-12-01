@@ -1072,7 +1072,7 @@ async def test_requirement_async_score_refresh_keeps_origin_and_revision(
 
     platform.url = "https://another.example"
     before = len(calls)
-    assert (await client.get(path, headers=ctx["bob"])).json() == failed
+    assert (await client.get(path, headers=ctx["bob"])).json() == {**failed, "can_accept": True}
     assert (await client.get(path + "/edit", headers=ctx["bob"])).status_code == 502
     assert len(calls) == before  # Never look up a test number in a different environment.
     platform.url = "https://req.example"
@@ -1083,8 +1083,8 @@ async def test_requirement_async_score_refresh_keeps_origin_and_revision(
     assert final["events"][-1]["score_summary"] == "材料完整"
     assert final["events"][-1]["score_suggestions"] == ["补充异常分支"]
     before = len(calls)
-    assert (await client.get(path, headers=ctx["bob"])).json() == final
-    assert len(calls) == before  # Completed scores are served from the archive.
+    assert (await client.get(path, headers=ctx["bob"])).json() == {**final, "can_accept": True}
+    assert len(calls) == before + 1  # Completed scores are refreshed for delivery state.
 
     # Updating invalidates the old passing score and persists the new pending revision.
     result.update(

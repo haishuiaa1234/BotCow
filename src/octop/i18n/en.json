@@ -1,4 +1,7 @@
 {
+  "requirements": {
+    "withdraw_reason": "Withdrawn by the submitter from the workspace"
+  },
   "benchmark": {
     "errors": {
       "revision_conflict": "This case changed while saving. Refresh and try again.",
