@@ -817,8 +817,8 @@ async def test_thread_requirement_submit_update_and_view(
                 "title": "Export CSV",
                 "description": "Add CSV export",
                 "acceptanceCriteria": "A CSV file downloads",
-                "files": [{"name": "original.docx"}],
-                "images": [],
+                "files": [{"fileName": "original.docx"}],
+                "images": [{"name": "screenshot.png"}],
             }
 
         async def update(
@@ -894,7 +894,7 @@ async def test_thread_requirement_submit_update_and_view(
     assert r.status_code == 200, r.text
     assert r.json()["expected_revision"] == 1
     assert r.json()["description"] == "Add CSV export"
-    assert r.json()["existing_attachments"] == ["original.docx"]
+    assert r.json()["existing_attachments"] == ["original.docx", "screenshot.png"]
     r = await client.get(f"{path}/edit", headers=ctx["carol"])
     assert r.status_code == 403
     r = await client.put(path, json=edit_body, headers=ctx["carol"])

@@ -770,7 +770,8 @@ class RequirementService:
             "description": data.get("description", ""),
             "acceptance_criteria": data.get("acceptanceCriteria", ""),
             "existing_attachments": [
-                f["name"] for f in [*data.get("files", []), *data.get("images", [])]
+                file.get("fileName") or file["name"]
+                for file in [*data.get("files", []), *data.get("images", [])]
             ],
         }
 
