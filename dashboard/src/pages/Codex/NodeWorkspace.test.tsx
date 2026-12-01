@@ -687,11 +687,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     };
     toolProjects.list.mockResolvedValue([tool]);
     render(<NodeWorkspace node={node} />);
-    const toolList = screen.getByRole("button", {
-      name: "toolDevelopment.mine",
-    });
-    fireEvent.click(toolList);
-    fireEvent.click(await screen.findByRole("menuitem", { name: tool.name }));
+    expect(
+      screen.queryByRole("button", { name: "toolDevelopment.mine" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("radio", { name: "codexHub.project.recent" }),
+    );
+    fireEvent.click(await screen.findByText("Fix the login bug"));
 
     const publish = await screen.findByRole("button", {
       name: "codexHub.actions.publish",
@@ -721,27 +723,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(navigate).toHaveBeenLastCalledWith("/skill-packages?publish=1");
 
     fireEvent.click(
-      screen.getByRole("radio", { name: "codexHub.project.recent" }),
-    );
-    fireEvent.click(await screen.findByText("Tune the importer"));
-    fireEvent.click(toolList);
-    expect(
-      await screen.findByText(tool.name, { selector: "span[title]" }),
-    ).not.toHaveAttribute("aria-current");
-    fireEvent.click(toolList);
-    fireEvent.click(await screen.findByText("Fix the login bug"));
-    fireEvent.click(toolList);
-    expect(
-      await screen.findByText(tool.name, { selector: "span[title]" }),
-    ).toHaveAttribute("aria-current", "true");
-    fireEvent.click(toolList);
-
-    fireEvent.click(
       await screen.findByRole("radio", { name: "toolDevelopment.mine" }),
     );
-    const card = screen
-      .getByRole("button", { name: tool.name, pressed: true })
-      .closest("li")!;
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    await screen.findByRole("button", { name: tool.name, pressed: false });
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    const card = (
+      await screen.findByRole("button", { name: tool.name, pressed: true })
+    ).closest("li")!;
     expect(
       within(card).getByRole("button", { name: "codexHub.actions.publish" }),
     ).toBeInTheDocument();

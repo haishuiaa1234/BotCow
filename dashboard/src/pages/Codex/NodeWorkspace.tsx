@@ -40,7 +40,6 @@ import {
   Search,
   SquareTerminal,
   Upload,
-  Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
@@ -2684,59 +2683,6 @@ export default function NodeWorkspace({
     <div className={styles.app}>
       <WorkspaceSidebar target={sidebarTarget}>
         {sidebarTop}
-        {canUseMyTools && (
-          <div className={styles.sideSection}>
-            <Dropdown
-              trigger={["click"]}
-              menu={{
-                selectable: true,
-                selectedKeys: selectedToolId ? [selectedToolId] : [],
-                items: developments?.length
-                  ? developments.map((tool) => ({
-                      key: tool.development_id,
-                      label: (
-                        <span
-                          aria-current={
-                            tool.development_id === selectedToolId
-                              ? "true"
-                              : undefined
-                          }
-                          title={tool.cwd}
-                        >
-                          {tool.name}
-                        </span>
-                      ),
-                    }))
-                  : [
-                      {
-                        key: "empty",
-                        label: t("toolDevelopment.empty"),
-                        disabled: true,
-                      },
-                    ],
-                onClick: ({ key }) => {
-                  const tool = developments?.find(
-                    (entry) => entry.development_id === key,
-                  );
-                  if (tool) {
-                    openToolProject(tool);
-                    onSidebarChatSelect?.();
-                  }
-                },
-              }}
-            >
-              <Button
-                block
-                size="small"
-                icon={<Wrench size={14} />}
-                title={selectedToolId ? activeDevelopment?.name : undefined}
-              >
-                {t("toolDevelopment.mine")}{" "}
-                <ChevronDown size={12} aria-hidden="true" />
-              </Button>
-            </Dropdown>
-          </div>
-        )}
         <div className={styles.sideSection}>
           <div className={styles.sideHead}>
             <Segmented<"projects" | "recent">
