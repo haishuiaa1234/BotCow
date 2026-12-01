@@ -101,6 +101,8 @@ export interface CodexRequirement {
     hospital_project_id?: string | null;
     /** Platform scoring total (scorePassed / scoreRejected events). */
     score?: number | null;
+    score_summary?: string | null;
+    score_suggestions?: string[] | null;
     /** Attached file names (submitted event). */
     attachments?: string[] | null;
   }[];

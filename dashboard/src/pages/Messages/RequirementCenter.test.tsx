@@ -61,7 +61,14 @@ const detail: CodexRequirement = {
       hospital_project_id: "J147",
       attachments: ["report-template.xlsx"],
     },
-    { at: 1_700_000_050, kind: "scorePassed", by: "reviewer", score: 92 },
+    {
+      at: 1_700_000_050,
+      kind: "scorePassed",
+      by: "reviewer",
+      score: 92,
+      score_summary: "Acceptance criteria are clear",
+      score_suggestions: ["Add an empty-data example"],
+    },
     { at: 1_700_000_100, kind: "status:developing", by: "reviewer" },
   ],
 };
@@ -208,6 +215,9 @@ it("shows score qualification and acceptance data without a duplicate edit butto
   await screen.findByRole("link", { name: /Export CSV/ });
   fireEvent.click(screen.getByRole("button", { name: /scoreButton/ }));
   expect(await screen.findByText("score 92")).toBeVisible();
+  expect(screen.getByText("Acceptance criteria are clear")).toBeVisible();
+  expect(screen.getByText("Add an empty-data example")).toBeVisible();
+  expect(screen.queryByText("noScoreAdvice")).not.toBeInTheDocument();
   expect(screen.getByText("qualified")).toBeVisible();
   expect(screen.getByRole("button", { name: /92 · qualified/ })).toBeVisible();
   expect(
@@ -239,6 +249,31 @@ it("shows the completed requirement's result in the acceptance panel", async () 
       .textContent,
   ).toBe(result);
   expect(screen.queryByText("noAcceptanceResult")).not.toBeInTheDocument();
+});
+
+it("does not show the previous revision's score while a new revision is being scored", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    events: [
+      ...detail.events,
+      { at: 1_700_000_101, kind: "updated", by: "alice" },
+      {
+        at: 1_700_000_102,
+        kind: "scorePending",
+        by: null,
+        score_summary: "Waiting for review",
+      },
+    ],
+  });
+  renderCenter();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /scoreButton.*scorePending/ }),
+  );
+  expect(await screen.findByText("Waiting for review")).toBeVisible();
+  expect(screen.queryByText("score 92")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Acceptance criteria are clear"),
+  ).not.toBeInTheDocument();
 });
 
 it("shows explicit empty states when a requirement has no score, result or attachments", async () => {

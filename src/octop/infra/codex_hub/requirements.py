@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
 # Stored ``content`` = description, then this header and the acceptance criteria.
 CRITERIA_HEADER = "【验收条件】"
-# The platform scores synchronously before answering; that took over a minute in testing.
+# The platform may finish scoring asynchronously after accepting the submission.
 _TIMEOUT = 300.0
 # Appended to the description: a link back to the conversation it came from.
 SOURCE_LABEL = "需求原文："
@@ -110,6 +110,7 @@ class RequirementDraft:
     description: str
     acceptance_criteria: str = ""
     attachments: dict[str, tuple[Attachment, ...]] = field(default_factory=dict)
+    conversation_id: str = ""
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -120,6 +121,8 @@ class RequirementDraft:
         }
         if self.acceptance_criteria:
             body["acceptanceCriteria"] = self.acceptance_criteria
+        if self.conversation_id:
+            body["conversationId"] = self.conversation_id
         for slot, files in self.attachments.items():
             if not files:
                 continue
@@ -138,6 +141,10 @@ class PlatformReceipt:
     number: str
     scoring_passed: bool | None = None
     score: float | None = None
+    score_summary: str | None = None
+    score_suggestions: tuple[str, ...] = ()
+    score_status: str | None = None
+    revision: int | None = None
 
 
 class Hospital(BaseModel):
@@ -189,6 +196,7 @@ class HttpRequirementPlatform:
     def __init__(
         self, url: str, token: str, *, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
+        self.url = url.rstrip("/")
         self._external_url = url.rstrip("/") + "/api/v1/external"
         self._url = url.rstrip("/") + "/api/v1/requirements"
         self._token = token
@@ -209,7 +217,9 @@ class HttpRequirementPlatform:
 
     async def get(self, number: str) -> dict[str, Any]:
         url = self._external_url + "/requirements/" + quote(number, safe="")
-        data = await self._request("GET", url)
+        data = await self._request("GET", url, timeout=15.0)
+        if data.get("requirementNo") != number:
+            raise _platform_error("response requirementNo does not match the requested ticket")
         revision = data.get("revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
             raise _platform_error("response has no valid revision")
@@ -239,6 +249,7 @@ class HttpRequirementPlatform:
         key: str = "",
         *,
         params: dict[str, str] | None = None,
+        timeout: float = _TIMEOUT,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._token}",
@@ -246,7 +257,7 @@ class HttpRequirementPlatform:
         if key:
             headers["Idempotency-Key"] = key
         try:
-            async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
+            async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
                 resp = await client.request(method, url, json=body, headers=headers, params=params)
         except httpx.HTTPError as exc:
             raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
@@ -266,11 +277,38 @@ class HttpRequirementPlatform:
         if not isinstance(number, str) or not number:
             raise _platform_error("response has no requirementNo")
         passed = data.get("scoringPassed")
-        total = ((data.get("assessment") or {}).get("score") or {}).get("total")
+        assessment = data.get("assessment")
+        if not isinstance(assessment, dict):
+            assessment = {}
+        score_data = assessment.get("score")
+        if not isinstance(score_data, dict):
+            score_data = {}
+        total = score_data.get("total")
+        summary = score_data.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            summary = assessment.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            summary = None
+        raw_suggestions = assessment.get("improvements")
+        if not isinstance(raw_suggestions, list):
+            raw_suggestions = assessment.get("suggestions")
+        suggestions = tuple(
+            str(value).strip()
+            for value in (raw_suggestions if isinstance(raw_suggestions, list) else [])
+            if isinstance(value, str) and value.strip()
+        )
         return PlatformReceipt(
             number=number,
             scoring_passed=passed if isinstance(passed, bool) else None,
-            score=float(total) if isinstance(total, int | float) else None,
+            score=float(total)
+            if isinstance(total, int | float) and not isinstance(total, bool)
+            else None,
+            score_summary=summary,
+            score_suggestions=suggestions,
+            score_status=assessment.get("status")
+            if isinstance(assessment.get("status"), str)
+            else None,
+            revision=data.get("revision") if isinstance(data.get("revision"), int) else None,
         )
 
 
@@ -302,6 +340,51 @@ class RequirementService:
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(row) if row else None
 
+    async def refresh_score(
+        self, user: User, node_id: str, thread_id: str
+    ) -> dict[str, Any] | None:
+        """Refresh an asynchronously produced platform score, if available."""
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            return self._dict(row) if row else None
+        events = _events(row)
+        submission = next(
+            (e for e in reversed(events) if e.get("kind") in ("submitted", "updated")), {}
+        )
+        # Old tickets have no recorded origin. Never query them by number against
+        # a new environment: production and test allocate numbers independently.
+        if submission.get("platform_url") != self._platform.url:
+            return self._dict(row)
+        latest_score = _latest_score(events)
+        if latest_score and latest_score.get("kind") in ("scorePassed", "scoreRejected"):
+            return self._dict(row)
+        try:
+            receipt = self._platform._receipt(await self._platform.get(row.number))
+        except OctopError:
+            logger.warning("platform scoring refresh failed requirement=%s", row.requirement_id)
+            return self._dict(row)
+        if receipt.revision != submission.get("revision"):
+            return self._dict(row)
+        event = _score_event(receipt)
+        if event is None or (latest_score and {**latest_score, "at": event["at"]} == event):
+            return self._dict(row)
+        if latest_score:
+            events.remove(latest_score)
+        events.append(event)
+        status = row.status
+        if status in ("submitted", "rejected") and receipt.scoring_passed is not None:
+            status = "rejected" if receipt.scoring_passed is False else "submitted"
+        self._services.codex_hub_repo.update_requirement_score(
+            row.requirement_id,
+            expected_events=row.events,
+            events=json.dumps(events, ensure_ascii=False),
+            status=status,
+        )
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        return self._dict(fresh) if fresh else None
+
     def list_for_node(self, user: User, node_id: str) -> list[dict[str, Any]]:
         """Every requirement on a machine — the session list shows their progress."""
         access = self.session_access(user, node_id)
@@ -320,10 +403,7 @@ class RequirementService:
                 (e["hospital_project_id"] for e in events if e.get("hospital_project_id")),
                 None,
             )
-            score = next(
-                (e["kind"] for e in events if e.get("kind") in ("scorePassed", "scoreRejected")),
-                None,
-            )
+            score = _latest_score(_events(row))
             summaries.append(
                 {
                     "requirement_id": row.requirement_id,
@@ -332,7 +412,9 @@ class RequirementService:
                     "thread_id": row.thread_id,
                     "title": row.title,
                     "status": row.status,
-                    "score_passed": score == "scorePassed" if score is not None else None,
+                    "score_passed": score["kind"] == "scorePassed"
+                    if score and score["kind"] in ("scorePassed", "scoreRejected")
+                    else None,
                     "hospital_project_id": project_id,
                 }
             )
@@ -529,6 +611,7 @@ class RequirementService:
             description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
             attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
+            conversation_id=thread_id,
         )
         receipt = await self._platform.submit(
             draft, idempotency_key=idempotency_key(node_id, thread_id, draft)
@@ -539,16 +622,15 @@ class RequirementService:
                 user,
                 hospital_project_id=draft.hospital_project_id,
                 attachments=draft.attachment_names() or None,
+                platform_url=self._platform.url
+                if isinstance(self._platform, HttpRequirementPlatform)
+                else None,
+                revision=receipt.revision,
             )
         ]
-        if receipt.scoring_passed is not None:
-            events.append(
-                _event(
-                    "scorePassed" if receipt.scoring_passed else "scoreRejected",
-                    None,
-                    score=receipt.score,
-                )
-            )
+        score_event = _score_event(receipt)
+        if score_event:
+            events.append(score_event)
         row = repo.create_requirement(
             requirement_id=new_short_id(),
             number=receipt.number,
@@ -568,6 +650,7 @@ class RequirementService:
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        self._require_original_platform(row)
         data = await self._platform.get(row.number)
         return {
             "expected_revision": data["revision"],
@@ -601,12 +684,14 @@ class RequirementService:
         row = repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        self._require_original_platform(row)
         draft = RequirementDraft(
             hospital_project_id=_clean(hospital_project_id, 64),
             title=_clean(title, TITLE_MAX),
             description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
             attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
+            conversation_id=thread_id,
         )
         key = idempotency_key(node_id, thread_id, draft)
         edit_key = (
@@ -618,24 +703,25 @@ class RequirementService:
         )
         events = [
             *_events(row),
-            _event("updated", user, attachments=draft.attachment_names() or None),
+            _event(
+                "updated",
+                user,
+                attachments=draft.attachment_names() or None,
+                platform_url=self._platform.url
+                if isinstance(self._platform, HttpRequirementPlatform)
+                else None,
+                revision=receipt.revision,
+            ),
         ]
-        if receipt.scoring_passed is not None:
-            events.append(
-                _event(
-                    "scorePassed" if receipt.scoring_passed else "scoreRejected",
-                    None,
-                    score=receipt.score,
-                )
-            )
+        score_event = _score_event(receipt)
+        if score_event:
+            events.append(score_event)
         repo.update_requirement(
             row.requirement_id,
             title=draft.title,
             content=compose_content(draft.description, draft.acceptance_criteria),
             events=json.dumps(events, ensure_ascii=False),
-            status=("rejected" if receipt.scoring_passed is False else "submitted")
-            if receipt.scoring_passed is not None
-            else row.status,
+            status="rejected" if receipt.scoring_passed is False else "submitted",
         )
         fresh = repo.get_requirement(node_id, thread_id)
         assert fresh is not None  # noqa: S101
@@ -654,6 +740,16 @@ class RequirementService:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
         repo.delete_requirement(row.requirement_id)
         self._audit(user, "withdraw", row)
+
+    def _require_original_platform(self, row: CodexRequirementRow) -> None:
+        if isinstance(self._platform, HttpRequirementPlatform):
+            submission = next(
+                (e for e in reversed(_events(row)) if e.get("kind") in ("submitted", "updated")), {}
+            )
+            if submission.get("platform_url") != self._platform.url:
+                raise _platform_error(
+                    "original platform is unknown or differs from the configured platform; verify the original record before editing"
+                )
 
     def _audit(self, user: User, action: str, row: CodexRequirementRow) -> None:
         self._services.audit_repo.write(
@@ -776,6 +872,31 @@ def _events(row: CodexRequirementRow) -> list[dict[str, Any]]:
     except ValueError:
         return []
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
+def _latest_score(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for event in reversed(events):
+        if event.get("kind") in ("submitted", "updated"):
+            return None
+        if event.get("kind") in ("scorePassed", "scoreRejected", "scorePending", "scoreFailed"):
+            return event
+    return None
+
+
+def _score_event(receipt: PlatformReceipt) -> dict[str, Any] | None:
+    if receipt.scoring_passed is not None:
+        kind = "scorePassed" if receipt.scoring_passed else "scoreRejected"
+    elif receipt.score_status in ("SCORING", "FAILED"):
+        kind = "scoreFailed" if receipt.score_status == "FAILED" else "scorePending"
+    else:
+        return None
+    return _event(
+        kind,
+        None,
+        score=receipt.score,
+        score_summary=receipt.score_summary,
+        score_suggestions=list(receipt.score_suggestions) or None,
+    )
 
 
 def _response_error(resp: httpx.Response) -> OctopError:

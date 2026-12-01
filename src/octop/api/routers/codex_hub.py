@@ -316,7 +316,15 @@ class RequirementEventOut(BaseModel):
     by: str | None = None
     hospital_project_id: str | None = None
     score: float | None = Field(default=None, description="Platform scoring total")
+    score_summary: str | None = Field(default=None, description="Platform scoring explanation")
+    score_suggestions: list[str] | None = Field(
+        default=None, description="Platform suggestions for improving the requirement"
+    )
     attachments: list[str] | None = Field(default=None, description="Attached file names")
+    platform_url: str | None = Field(
+        default=None, description="Platform that accepted this submission"
+    )
+    revision: int | None = Field(default=None, description="Platform content revision")
 
 
 class RequirementOut(BaseModel):
@@ -862,7 +870,8 @@ async def list_submitted_requirements(
 @router.get(
     _REQ_PATH,
     summary="Get the requirement submitted from a thread",
-    description="Returns null when the thread has no requirement yet.",
+    description="Returns null when the thread has no requirement yet. Refreshes pending scoring "
+    "from the original platform and content revision; returns cached data when unavailable.",
     response_model=RequirementOut | None,
 )
 async def get_requirement(
@@ -871,7 +880,8 @@ async def get_requirement(
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementOut | None:
-    req = RequirementService(server.services).get(user, node_id, thread_id)
+    service = _requirements(server)
+    req = await service.refresh_score(user, node_id, thread_id)
     return RequirementOut(**req) if req else None
 
 
@@ -1003,7 +1013,7 @@ async def submit_requirement(
     _REQ_PATH,
     summary="Update a thread's requirement",
     description="Operate access and a configured platform token required. Updates the original "
-    "platform ticket and re-scores it before saving locally. Supply expected_revision from "
+    "platform ticket and schedules re-scoring. Supply expected_revision from "
     "/edit; stale revisions and claimed tickets are rejected. New attachments replace their "
     "category; categories with no new files and existing inline image references are preserved. "
     "The hospital project cannot be changed.",

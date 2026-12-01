@@ -8434,7 +8434,9 @@
         "submitted": "Submitted",
         "updated": "Updated",
         "scorePassed": "Scoring passed",
-        "scoreRejected": "Scoring failed"
+        "scoreRejected": "Scoring failed",
+        "scorePending": "Scoring in progress",
+        "scoreFailed": "Scoring service failed"
       },
       "aiFailed": "The AI summary failed ({{reason}}); the candidates below come straight from the conversation.",
       "aiUnavailable": "No model is configured; the candidates below come straight from the conversation.",

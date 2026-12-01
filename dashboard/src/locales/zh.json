@@ -8434,7 +8434,9 @@
         "submitted": "提交需求",
         "updated": "更新需求",
         "scorePassed": "评分通过",
-        "scoreRejected": "评分未通过"
+        "scoreRejected": "评分未通过",
+        "scorePending": "正在评分",
+        "scoreFailed": "评分服务失败"
       },
       "aiFailed": "AI 总结失败（{{reason}}），以下候选直接取自会话内容。",
       "aiUnavailable": "未配置可用模型，以下候选直接取自会话内容。",

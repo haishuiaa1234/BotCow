@@ -101,14 +101,23 @@ function RequirementCard({
   const events = [...(req?.events ?? [])].reverse();
   const hospital = events.find((event) => event.hospital_project_id)
     ?.hospital_project_id;
-  const score = events.find(
-    (event) => event.kind === "scorePassed" || event.kind === "scoreRejected",
+  const currentScoreIndex = events.findIndex((event) =>
+    ["submitted", "updated"].includes(event.kind),
   );
+  const score = events
+    .slice(0, currentScoreIndex < 0 ? events.length : currentScoreIndex)
+    .find((event) =>
+      ["scorePassed", "scoreRejected", "scorePending", "scoreFailed"].includes(
+        event.kind,
+      ),
+    );
   const rejected = status === "rejected";
   const failedScore = score?.kind === "scoreRejected";
   const qualification = score
     ? t(
-        score.kind === "scorePassed"
+        score.kind === "scorePending" || score.kind === "scoreFailed"
+          ? `codexHub.requirement.events.${score.kind}`
+          : score.kind === "scorePassed"
           ? "codexHub.requirement.qualified"
           : "codexHub.requirement.notQualified",
       )
@@ -316,16 +325,39 @@ function RequirementCard({
                       {t("codexHub.requirement.score", { score: score.score })}{" "}
                     </strong>
                   )}
-                  <Tag color={score.kind === "scorePassed" ? "green" : "red"}>
+                  <Tag
+                    color={
+                      score.kind === "scorePassed"
+                        ? "green"
+                        : score.kind === "scorePending"
+                        ? "blue"
+                        : "red"
+                    }
+                  >
                     {qualification}
                   </Tag>
+                  {score.score_summary && (
+                    <p className={styles.requirementText}>
+                      {score.score_summary}
+                    </p>
+                  )}
+                  {score.score_suggestions &&
+                    score.score_suggestions.length > 0 && (
+                      <ul className={styles.requirementFiles}>
+                        {score.score_suggestions.map((suggestion) => (
+                          <li key={suggestion}>{suggestion}</li>
+                        ))}
+                      </ul>
+                    )}
                 </div>
               ) : (
                 <span>{t("codexHub.requirement.noScore")}</span>
               )}
-              <p className={styles.requirementText}>
-                {t("codexHub.requirement.noScoreAdvice")}
-              </p>
+              {!score?.score_suggestions?.length && (
+                <p className={styles.requirementText}>
+                  {t("codexHub.requirement.noScoreAdvice")}
+                </p>
+              )}
             </>
           ) : (
             <>

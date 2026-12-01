@@ -184,7 +184,9 @@ class RequirementPlatformConfig:
     get a local placeholder number and never leave Octop.
     """
 
-    url: str = "https://testreqflow.geneseeq.com"
+    # Production is the default for deployed Octop instances. Tests and local
+    # development must opt into the test endpoint explicitly.
+    url: str = "https://reqflow.geneseeq.com"
     token: str = ""
 
     @property
