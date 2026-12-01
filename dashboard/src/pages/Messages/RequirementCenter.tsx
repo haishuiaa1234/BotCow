@@ -272,8 +272,10 @@ function RequirementCard({
               setPanel((current) => (current === key ? null : key))
             }
           >
-            {label}
-            {summary && ` · ${summary}`}
+            <span>
+              {label}
+              {summary && ` · ${summary}`}
+            </span>
           </Button>
         ))}
       </div>

@@ -512,6 +512,15 @@
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: start;
+    > :global(span:not(.ant-btn-icon)) {
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    :global(.ant-btn-icon) {
+      flex-shrink: 0;
+    }
   }
 }
 
