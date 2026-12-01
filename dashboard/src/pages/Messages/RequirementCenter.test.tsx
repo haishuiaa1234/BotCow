@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ConfigProvider } from "antd";
 import { beforeEach, expect, it, vi } from "vitest";
 import { codexHubApi, type CodexRequirement } from "../../api/modules/codexHub";
 import RequirementCenter from "./RequirementCenter";
@@ -174,9 +175,11 @@ it("downloads the authenticated delivery package and submits feedback for the cu
 
 function renderCenter() {
   return render(
-    <MemoryRouter>
-      <RequirementCenter />
-    </MemoryRouter>,
+    <ConfigProvider prefixCls="octop">
+      <MemoryRouter>
+        <RequirementCenter />
+      </MemoryRouter>
+    </ConfigProvider>,
   );
 }
 
@@ -225,17 +228,17 @@ it("combines hospital and rejection filters across pages without treating unscor
   const quickFilter = screen.getByRole("combobox", { name: "status" });
   const progressFilter = screen.getByRole("combobox", { name: "progress" });
   const hospital = screen.getByRole("textbox", { name: "hospital" });
-  expect(hospital.closest(".ant-input-affix-wrapper")?.parentElement).toBe(
-    quickFilter.closest(".ant-select")?.parentElement,
+  expect(hospital.closest(".octop-input-affix-wrapper")?.parentElement).toBe(
+    quickFilter.closest(".octop-select")?.parentElement,
   );
-  expect(progressFilter.closest(".ant-select")?.parentElement).toBe(
-    quickFilter.closest(".ant-select")?.parentElement,
+  expect(progressFilter.closest(".octop-select")?.parentElement).toBe(
+    quickFilter.closest(".octop-select")?.parentElement,
   );
   const pickOption = async (select: HTMLElement, option: string) => {
     fireEvent.mouseDown(select);
     fireEvent.click(
       await screen.findByText(option, {
-        selector: ".ant-select-item-option-content",
+        selector: ".octop-select-item-option-content",
       }),
     );
   };
@@ -373,10 +376,10 @@ it("emphasizes rejection alongside progress and keeps failure in the score summa
   const progress = await screen.findByRole("button", {
     name: /progress.*rejected/,
   });
-  expect(progress).toHaveClass("ant-btn-dangerous");
+  expect(progress).toHaveClass("octop-btn-dangerous");
   expect(
     screen.getByRole("button", { name: /scoreButton.*48.*notQualified/ }),
-  ).toHaveClass("ant-btn-dangerous");
+  ).toHaveClass("octop-btn-dangerous");
 });
 
 it("groups card actions into two rows and opens the editor without expanding a panel", async () => {
