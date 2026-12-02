@@ -198,9 +198,10 @@ async def test_manual_handling_sync_permissions_and_platform_failure(
             return httpx.Response(503, json={"message": "unavailable"})
         if request.url.path.endswith("/handling"):
             assert request.method == "POST"
-            assert json.loads(request.content) == {"mode": "manual"}
-            assert request.headers["idempotency-key"].startswith("octop-manual-")
-            data["handlingMode"] = "manual"
+            mode = json.loads(request.content)["mode"]
+            assert mode in {"agent", "manual"}
+            assert request.headers["idempotency-key"].startswith("octop-handling-")
+            data["handlingMode"] = mode
         return httpx.Response(200, json=data)
 
     platform = HttpRequirementPlatform(
@@ -234,3 +235,19 @@ async def test_manual_handling_sync_permissions_and_platform_failure(
     offline = True
     cached = (await client.get(path, headers=ctx["bob"])).json()
     assert cached["handling_mode"] == "manual"
+    failed = await client.post(path + "/handling", headers=ctx["bob"], json={"mode": "agent"})
+    assert failed.status_code == 502
+    for mode in ("agent", "manual", "agent"):
+        offline = False
+        updated = await client.post(path + "/handling", headers=ctx["bob"], json={"mode": mode})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["handling_mode"] == mode
+        assert data["handlingMode"] == mode
+        assert (await client.get(path, headers=ctx["bob"])).json()["handling_mode"] == mode
+        offline = True
+        assert (await client.get(path, headers=ctx["bob"])).json()["handling_mode"] == mode
+    keys = [r.headers["idempotency-key"] for r in calls if r.url.path.endswith("/handling")]
+    assert len(set(keys)) == len(keys)
+    assert (
+        await client.post(path + "/handling", headers=ctx["bob"], json={"mode": "invalid"})
+    ).status_code == 422

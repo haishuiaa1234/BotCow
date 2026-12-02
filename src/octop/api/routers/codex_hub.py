@@ -372,6 +372,10 @@ class RequirementAcceptanceBody(BaseModel):
     )
 
 
+class RequirementHandlingBody(BaseModel):
+    mode: Literal["agent", "manual"] = Field(description="Requested requirement handling mode")
+
+
 class ShareBody(BaseModel):
     node_id: str = Field(..., description="Machine the thread lives on (must be yours)")
     thread_id: str = Field(..., min_length=1, description="Codex thread id on that machine")
@@ -984,7 +988,28 @@ async def mark_requirement_manual_handling(
     _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> RequirementOut | None:
-    value = await _requirements(server).mark_manual(user, node_id, thread_id)
+    value = await _requirements(server).set_handling_mode(user, node_id, thread_id, "manual")
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/handling",
+    summary="Switch between Agent and manual requirement handling",
+    description="Only the original submitter with operate access can change handling mode. "
+    "The original requirement platform must confirm the change before it is saved locally.",
+    response_model=RequirementOut | None,
+)
+async def set_requirement_handling_mode(
+    node_id: str,
+    thread_id: str,
+    body: RequirementHandlingBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).set_handling_mode(user, node_id, thread_id, body.mode)
     if value:
         value["can_accept"] = value["created_by"] == user.username
     return RequirementOut(**value) if value else None

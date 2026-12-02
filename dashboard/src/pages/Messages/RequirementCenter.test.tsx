@@ -33,7 +33,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       withdrawRequirement: vi.fn(),
       downloadAcceptancePackage: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
-      markRequirementManualHandling: vi.fn(),
+      setRequirementHandlingMode: vi.fn(),
     },
   };
 });
@@ -435,30 +435,81 @@ it("leaves read-only requirements visible without update or withdrawal actions",
   ).not.toBeInTheDocument();
 });
 
-it("marks the requirement for manual handling after the platform confirms it", async () => {
-  const manual = {
-    ...detail,
-    can_accept: true,
-    handling_mode: "manual" as const,
-  };
+it("confirms and cancels handling changes and can return to Agent handling", async () => {
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
     ...detail,
     can_accept: true,
   });
-  vi.mocked(codexHubApi.markRequirementManualHandling).mockResolvedValue(
-    manual,
+  vi.mocked(codexHubApi.setRequirementHandlingMode).mockImplementation(
+    async (_node, _thread, mode) => {
+      const updated = { ...detail, can_accept: true, handling_mode: mode };
+      vi.mocked(codexHubApi.getRequirement).mockResolvedValue(updated);
+      return updated;
+    },
   );
   renderCenter();
-  expect(await screen.findByText("agentHandling")).toBeVisible();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "manualHandling" }),
+  const manualButton = await screen.findByRole("button", {
+    name: "manualHandling",
+  });
+  fireEvent.click(manualButton);
+  await waitFor(
+    () => expect(screen.getByText("confirmManualHandling")).toBeVisible(),
+    { timeout: 3000 },
   );
-  await waitFor(() =>
-    expect(codexHubApi.markRequirementManualHandling).toHaveBeenCalledWith(
+  expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "cancel" }));
+  expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
+  for (const [label, confirmation, mode, nextLabel] of [
+    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
+    ["returnToAgent", "confirmAgentHandling", "agent", "manualHandling"],
+    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
+  ] as const) {
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    await waitFor(() => expect(screen.getByText(confirmation)).toBeVisible(), {
+      timeout: 3000,
+    });
+    const calls = vi.mocked(codexHubApi.setRequirementHandlingMode).mock.calls
+      .length;
+    fireEvent.click(screen.getByRole("button", { name: "confirm" }));
+    await waitFor(() =>
+      expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledTimes(
+        calls + 1,
+      ),
+    );
+    expect(codexHubApi.setRequirementHandlingMode).toHaveBeenLastCalledWith(
       "node-1",
       "thread-1",
+      mode,
+    );
+    expect(
+      await screen.findByRole("button", { name: nextLabel }),
+    ).toBeVisible();
+  }
+});
+
+it("keeps the current handling mode when the platform rejects the change", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    can_accept: true,
+    handling_mode: "manual",
+  });
+  vi.mocked(codexHubApi.setRequirementHandlingMode).mockRejectedValue(
+    new Error("Platform unavailable"),
+  );
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "returnToAgent" }));
+  await waitFor(
+    () => expect(screen.getByText("confirmAgentHandling")).toBeVisible(),
+    { timeout: 3000 },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "confirm" }));
+  await waitFor(() =>
+    expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      "agent",
     ),
   );
-  expect(await screen.findByText("manualHandling")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "manualHandling" })).toBeNull();
+  expect(screen.getByRole("button", { name: "returnToAgent" })).toBeVisible();
+  expect(screen.queryByText("agentHandling")).toBeNull();
 });

@@ -81,7 +81,7 @@ function RequirementCard({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [markingManual, setMarkingManual] = useState(false);
+  const [changingHandling, setChangingHandling] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
   const {
@@ -181,21 +181,29 @@ function RequirementCard({
     message.success(t("codexHub.requirement.withdrawn"));
   };
 
-  const markManual = async () => {
-    if (!canOperate || markingManual || itemHandlingMode === "manual") return;
-    setMarkingManual(true);
+  const changeHandling = async () => {
+    if (!canOperate || changingHandling) return;
+    const mode = itemHandlingMode === "manual" ? "agent" : "manual";
+    setChangingHandling(true);
     try {
-      const updated = await codexHubApi.markRequirementManualHandling(
+      const updated = await codexHubApi.setRequirementHandlingMode(
         item.node_id,
         item.thread_id,
+        mode,
       );
       if (updated) mutate(updated);
       onUpdated();
-      message.success(t("codexHub.requirement.manualHandlingSaved"));
+      message.success(
+        t(
+          `codexHub.requirement.${
+            mode === "manual" ? "manualHandlingSaved" : "agentHandlingSaved"
+          }`,
+        ),
+      );
     } catch (err) {
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
     } finally {
-      setMarkingManual(false);
+      setChangingHandling(false);
     }
   };
 
@@ -323,18 +331,35 @@ function RequirementCard({
         </Button>
         {canOperate && (
           <>
-            {req?.can_accept &&
-              itemHandlingMode === "agent" &&
-              status !== "withdrawn" && (
+            {req?.can_accept && status !== "withdrawn" && (
+              <Popconfirm
+                title={t(
+                  `codexHub.requirement.${
+                    itemHandlingMode === "manual"
+                      ? "confirmAgentHandling"
+                      : "confirmManualHandling"
+                  }`,
+                )}
+                okText={t("common.confirm")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ loading: changingHandling }}
+                onConfirm={changeHandling}
+              >
                 <Button
                   className={styles.requirementManualButton}
                   size="small"
-                  loading={markingManual}
-                  onClick={() => void markManual()}
+                  loading={changingHandling}
                 >
-                  {t("codexHub.requirement.manualHandling")}
+                  {t(
+                    `codexHub.requirement.${
+                      itemHandlingMode === "manual"
+                        ? "returnToAgent"
+                        : "manualHandling"
+                    }`,
+                  )}
                 </Button>
-              )}
+              </Popconfirm>
+            )}
             <Button
               size="small"
               icon={<Pencil size={14} />}

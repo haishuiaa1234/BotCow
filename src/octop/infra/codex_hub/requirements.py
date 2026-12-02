@@ -26,7 +26,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import quote, unquote
 
 import httpx
@@ -269,16 +269,18 @@ class HttpRequirementPlatform:
             key,
         )
 
-    async def mark_manual(self, number: str) -> dict[str, Any]:
-        key = "octop-manual-" + hashlib.sha256(number.encode()).hexdigest()
+    async def set_handling_mode(
+        self, number: str, mode: Literal["agent", "manual"]
+    ) -> dict[str, Any]:
+        key = "octop-handling-" + secrets.token_hex(16)
         data = await self._request(
             "POST",
             self._external_url + "/requirements/" + quote(number, safe="") + "/handling",
-            {"mode": "manual"},
+            {"mode": mode},
             key,
         )
-        if data.get("requirementNo") != number or data.get("handlingMode") != "manual":
-            raise _platform_error("platform did not confirm manual handling for this requirement")
+        if data.get("requirementNo") != number or data.get("handlingMode") != mode:
+            raise _platform_error("platform did not confirm handling mode for this requirement")
         return data
 
     async def withdraw(self, number: str, revision: int, reason: str) -> None:
@@ -435,24 +437,34 @@ class RequirementService:
         self._audit(user, "acceptance", row)
         return await self.refresh_score(user, node_id, thread_id)
 
-    async def mark_manual(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+    async def set_handling_mode(
+        self, user: User, node_id: str, thread_id: str, mode: Literal["agent", "manual"]
+    ) -> dict[str, Any] | None:
         self.require_operate(user, node_id)
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         if row is None or not isinstance(self._platform, HttpRequirementPlatform):
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
         if row.created_by != user.id:
             raise OctopError(
-                ErrorCode.FORBIDDEN, "only the original submitter may mark manual handling"
+                ErrorCode.FORBIDDEN, "only the original submitter may change handling mode"
             )
         self._require_original_platform(row)
-        await self._platform.mark_manual(row.number)
+        await self._platform.set_handling_mode(row.number, mode)
         fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         if fresh is None or fresh.requirement_id != row.requirement_id:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
         row = fresh
         events = _events(row)
-        if not any(e.get("kind") == "manualHandling" for e in events):
-            events.append(_event("manualHandling", user))
+        kind = "manualHandling" if mode == "manual" else "agentHandling"
+        latest = next(
+            (e for e in reversed(events) if e.get("kind") in {"manualHandling", "agentHandling"}),
+            None,
+        )
+        if latest is None or latest.get("kind") != kind:
+            events.append(_event(kind, user))
+        for event in events:
+            if event.get("kind") == "platformSync":
+                event["snapshot"]["handling_mode"] = mode
         self._services.codex_hub_repo.update_requirement_score(
             row.requirement_id,
             expected_events=row.events,
@@ -461,7 +473,7 @@ class RequirementService:
             progress=row.progress,
             result=row.result,
         )
-        self._audit(user, "manual_handling", row)
+        self._audit(user, "handling_" + mode, row)
         fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(fresh) if fresh else None
 
@@ -925,6 +937,10 @@ class RequirementService:
             (e.get("snapshot") for e in reversed(events) if e.get("kind") == "platformSync"), None
         )
         snapshot = RequirementSnapshot.model_validate(synced) if synced else None
+        handling_event = next(
+            (e for e in reversed(events) if e.get("kind") in {"manualHandling", "agentHandling"}),
+            None,
+        )
         return {
             "requirement_id": row.requirement_id,
             "number": row.number,
@@ -945,11 +961,13 @@ class RequirementService:
             "delivery": snapshot.delivery.model_dump(mode="json")
             if snapshot and snapshot.delivery
             else None,
-            "handling_mode": "manual"
-            if any(e.get("kind") == "manualHandling" for e in events)
-            else snapshot.handling_mode
+            "handling_mode": snapshot.handling_mode
             if snapshot
-            else "agent",
+            else (
+                "manual"
+                if handling_event and handling_event.get("kind") == "manualHandling"
+                else "agent"
+            ),
         }
 
 

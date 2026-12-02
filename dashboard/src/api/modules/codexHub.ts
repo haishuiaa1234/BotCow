@@ -373,10 +373,14 @@ export const codexHubApi = {
       `${requirementPath(nodeId, threadId)}/acceptance`,
       json(body),
     ),
-  markRequirementManualHandling: (nodeId: string, threadId: string) =>
+  setRequirementHandlingMode: (
+    nodeId: string,
+    threadId: string,
+    mode: "agent" | "manual",
+  ) =>
     request<CodexRequirement | null>(
-      `${requirementPath(nodeId, threadId)}/manual-handling`,
-      { method: "POST" },
+      `${requirementPath(nodeId, threadId)}/handling`,
+      json({ mode }),
     ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(

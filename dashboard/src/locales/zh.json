@@ -8334,6 +8334,10 @@
       "agentHandling": "Agent处理",
       "manualHandling": "人工处理",
       "manualHandlingSaved": "已标记为人工处理",
+      "returnToAgent": "返回Agent处理",
+      "confirmManualHandling": "确认转为人工处理？转为人工后，Agent 将无法再次领取此需求。",
+      "confirmAgentHandling": "确认返回 Agent 处理？符合领取条件后，Agent 可重新领取此需求。",
+      "agentHandlingSaved": "已返回Agent处理",
       "unassigned": "未分配",
       "notProvided": "未填写",
       "progressButton": "进度",
@@ -8448,6 +8452,7 @@
         "scorePassed": "评分通过",
         "scoreRejected": "评分未通过",
         "manualHandling": "标记为人工处理",
+        "agentHandling": "返回Agent处理",
         "scorePending": "正在评分",
         "scoreFailed": "评分服务失败"
       },

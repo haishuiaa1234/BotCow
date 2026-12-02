@@ -8334,6 +8334,10 @@
       "agentHandling": "Agent handling",
       "manualHandling": "Manual handling",
       "manualHandlingSaved": "Marked for manual handling",
+      "returnToAgent": "Return to Agent handling",
+      "confirmManualHandling": "Switch to manual handling? Agent will no longer be able to claim this requirement.",
+      "confirmAgentHandling": "Return to Agent handling? Agent can claim this requirement again when it meets the claim criteria.",
+      "agentHandlingSaved": "Returned to Agent handling",
       "unassigned": "Unassigned",
       "notProvided": "Not provided",
       "progressButton": "Progress",
@@ -8451,6 +8455,7 @@
         "scorePassed": "Scoring passed",
         "scoreRejected": "Scoring failed",
         "manualHandling": "Marked for manual handling",
+        "agentHandling": "Returned to Agent handling",
         "scorePending": "Scoring in progress",
         "scoreFailed": "Scoring service failed"
       },
