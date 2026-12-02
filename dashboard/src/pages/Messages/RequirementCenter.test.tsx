@@ -399,6 +399,10 @@ it("groups card actions into two rows and opens the editor without expanding a p
   const score = screen.getByRole("button", { name: /^scoreButton/ });
   const acceptance = screen.getByRole("button", { name: "acceptanceButton" });
   const withdraw = screen.getByRole("button", { name: "withdraw" });
+  expect(withdraw).toHaveClass(
+    "octop-btn-variant-outlined",
+    "octop-btn-dangerous",
+  );
   expect(progress.parentElement).toBe(score.parentElement);
   expect(progress.parentElement?.nextElementSibling).toBe(
     acceptance.parentElement,

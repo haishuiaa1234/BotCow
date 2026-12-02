@@ -402,7 +402,6 @@ function RequirementCard({
               <Button
                 size="small"
                 danger
-                type="text"
                 icon={<Undo2 size={14} />}
                 loading={withdrawing}
               >
