@@ -128,6 +128,13 @@ function RequirementCard({
     );
   const rejected = status === "rejected";
   const failedScore = score?.kind === "scoreRejected";
+  const progressTone = rejected
+    ? "danger"
+    : status === "done"
+    ? "success"
+    : (req?.progress ?? 0) > 0
+    ? "warning"
+    : undefined;
   const qualification = score
     ? t(
         score.kind === "scorePending" || score.kind === "scoreFailed"
@@ -150,6 +157,7 @@ function RequirementCard({
         .filter(Boolean)
         .join(" · "),
       danger: rejected,
+      tone: progressTone,
     },
     {
       key: "score",
@@ -161,6 +169,11 @@ function RequirementCard({
             .join(" · ")
         : null,
       danger: failedScore,
+      tone: failedScore
+        ? "danger"
+        : score?.kind === "scorePassed"
+        ? "success"
+        : undefined,
     },
   ] as const;
   const steps: CodexRequirementStatus[] = rejected
@@ -294,23 +307,32 @@ function RequirementCard({
         </div>
       </dl>
       <div className={styles.requirementActions}>
-        {actions.map(({ key, icon: Icon, label, summary, danger }) => (
+        {actions.map(({ key, icon: Icon, label, summary, danger, tone }) => (
           <Button
             key={key}
             size="small"
-            type={panel === key ? "primary" : "default"}
+            type={panel === key && !tone ? "primary" : "default"}
             danger={danger}
-            icon={<Icon size={14} />}
+            data-tone={tone}
+            icon={<Icon size={12} />}
+            aria-label={summary ? `${label} · ${summary}` : label}
+            title={summary ? `${label} · ${summary}` : undefined}
             aria-expanded={panel === key}
             aria-controls={panel === key ? detailId : undefined}
             onClick={() =>
               setPanel((current) => (current === key ? null : key))
             }
           >
-            <span>
-              {label}
-              {summary && ` · ${summary}`}
-            </span>
+            {summary ? (
+              <span>
+                <span className={styles.requirementActionLabel}>
+                  {label} ·{" "}
+                </span>
+                {summary}
+              </span>
+            ) : (
+              label
+            )}
           </Button>
         ))}
       </div>
@@ -412,7 +434,18 @@ function RequirementCard({
             <>
               <Progress
                 percent={req.progress}
-                status={rejected ? "exception" : undefined}
+                status={
+                  rejected
+                    ? "exception"
+                    : status === "done"
+                    ? "success"
+                    : "normal"
+                }
+                strokeColor={
+                  progressTone === "warning"
+                    ? "var(--fn-color-warning)"
+                    : undefined
+                }
               />
               <Steps
                 size="small"

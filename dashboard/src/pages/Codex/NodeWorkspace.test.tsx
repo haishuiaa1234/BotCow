@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import {
   codexHubApi,
   CodexNodeSession,
@@ -1336,7 +1337,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         }}
       />,
     );
-    expect(await screen.findByText("Linked thread")).toBeTruthy();
+    const sidebar = within(screen.getByRole("complementary", { name: "" }));
+    expect(
+      await sidebar.findByRole(
+        "button",
+        { name: /Linked thread/ },
+        { timeout: 6000 },
+      ),
+    ).toHaveAttribute("aria-current", "true");
     expect(await screen.findByText("first page")).toBeTruthy();
     expect(calls.some((c) => c.method === "thread/list")).toBe(false);
   });
@@ -1716,6 +1724,56 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
     expect(screen.queryByText("Fix the login bug")).toBeNull();
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("reveals and marks the conversation when a requirement is opened", async () => {
+    const submissions = vi
+      .spyOn(codexHubApi, "listSubmittedRequirements")
+      .mockResolvedValue({
+        platform_url: null,
+        items: [
+          {
+            node_id: "n1",
+            thread_id: "t1",
+            requirement_id: "r1",
+            number: "REQ-1",
+            title: "Review the login fix",
+            status: "developing",
+            score_passed: true,
+          },
+        ],
+      });
+    try {
+      render(
+        <MemoryRouter>
+          <NodeWorkspace node={node} />
+        </MemoryRouter>,
+      );
+      const sidebar = within(screen.getByRole("complementary", { name: "" }));
+      const project = await sidebar.findByRole(
+        "button",
+        { name: /Web app/ },
+        { timeout: 6000 },
+      );
+      // Load this project's list, then close it before navigating from the card.
+      fireEvent.click(project);
+      await sidebar.findByText("Fix the login bug", {}, { timeout: 6000 });
+      fireEvent.click(project);
+      expect(project).toHaveAttribute("aria-expanded", "false");
+
+      fireEvent.click(
+        await screen.findByRole("link", { name: /Review the login fix/ }),
+      );
+      expect(project).toHaveAttribute("aria-expanded", "true");
+      const conversation = await sidebar.findByRole("button", {
+        name: /Fix the login bug/,
+      });
+      expect(conversation).toHaveAttribute("aria-current", "true");
+      expect(conversation).toHaveClass(styles.sessionActive);
+      expect(await screen.findByText("please fix")).toBeVisible();
+    } finally {
+      submissions.mockRestore();
+    }
   });
 
   it("pages projects and expanded sessions independently", async () => {

@@ -1303,6 +1303,28 @@ export default function NodeWorkspace({
     ];
   }, [nodeDevelopments, projectPage?.items]);
 
+  const activeSidebarThread = denied
+    ? undefined
+    : threads.find((thread) => thread.id === threadId);
+  const activeProjectId = activeSidebarThread?.projectId
+    ? workspaces.find(
+        (project) => project.projectId === activeSidebarThread.projectId,
+      )?.id
+    : workspaces
+        .filter(
+          (project) =>
+            activeSidebarThread?.cwd &&
+            remotePathWithin(activeSidebarThread.cwd, project.path),
+        )
+        .sort((a, b) => b.path.length - a.path.length)[0]?.id;
+
+  useEffect(() => {
+    if (activeProjectId)
+      setExpanded((prev) =>
+        prev.has(activeProjectId) ? prev : new Set([...prev, activeProjectId]),
+      );
+  }, [threadId, activeProjectId]);
+
   useEffect(() => {
     if (!ready || sideView !== "projects" || search) return;
     for (const { id, threadParams } of workspaces) {
@@ -1348,7 +1370,12 @@ export default function NodeWorkspace({
 
   const recentThreads = useMemo(() => {
     if (!search)
-      return mergeById(recentPage?.items ?? [], localThreads)
+      return mergeById(recentPage?.items ?? [], [
+        ...(activeSidebarThread ? [activeSidebarThread] : []),
+        ...localThreads.filter(
+          (thread) => thread.id !== activeSidebarThread?.id,
+        ),
+      ])
         .filter(isListed)
         .sort(sortThreads);
     const term = search.toLowerCase();
@@ -1363,7 +1390,15 @@ export default function NodeWorkspace({
       ),
       threads.filter(matches),
     ).sort(sortThreads);
-  }, [search, recentPage, listPage, localThreads, threads, isListed]);
+  }, [
+    search,
+    recentPage,
+    listPage,
+    localThreads,
+    threads,
+    isListed,
+    activeSidebarThread,
+  ]);
 
   const refreshSidebar = () => {
     if (search) {
@@ -2631,9 +2666,36 @@ export default function NodeWorkspace({
       </div>
     ) : null;
 
+  function openPanelThread(targetNodeId: string, targetThreadId: string) {
+    if (targetNodeId === node.node_id) {
+      setQuery("");
+      if (targetThreadId === threadId && activeProjectId)
+        setExpanded((prev) =>
+          prev.has(activeProjectId)
+            ? prev
+            : new Set([...prev, activeProjectId]),
+        );
+      if (!useCatalogAccess) {
+        if (targetThreadId !== threadId) void openThread(targetThreadId);
+        return;
+      }
+    }
+    codexChat.select({
+      kind: "node",
+      nodeId: targetNodeId,
+      thread: {
+        id: targetThreadId,
+        name: null,
+        cwd: null,
+        existing: true,
+      },
+    });
+  }
+
   /** One session row; `project` is set when listed under a project. */
   const renderThread = (thread: ThreadSummary, project: string | null) => {
     const pending = requests.filter((r) => r.thread_id === thread.id).length;
+    const active = thread.id === activeSidebarThread?.id;
     const select = () => {
       if (project) setWorkspace(project);
       setLocalThreads((prev) =>
@@ -2648,11 +2710,10 @@ export default function NodeWorkspace({
         key={thread.id}
         role="button"
         tabIndex={0}
-        className={
-          thread.id === threadId
-            ? `${styles.sessionItem} ${styles.sessionActive}`
-            : styles.sessionItem
-        }
+        aria-current={active || undefined}
+        className={`${styles.sessionItem} ${
+          active ? styles.sessionActive : ""
+        }`}
         onClick={select}
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target === e.currentTarget) select();
@@ -2799,6 +2860,9 @@ export default function NodeWorkspace({
                   {t("codexHub.project.empty")}
                 </Text>
               ) : null}
+              {activeSidebarThread &&
+                !activeProjectId &&
+                renderThread(activeSidebarThread, null)}
               {workspaces.map((project) => {
                 const { id, path, label } = project;
                 const key = projectKey(id);
@@ -3148,6 +3212,7 @@ export default function NodeWorkspace({
                   nodeId={node.node_id}
                   experts={denied ? [] : experts.groups}
                   onExpert={(turn) => {
+                    if (threadId) openPanelThread(node.node_id, threadId);
                     stickRef.current = false;
                     if (collaborationOpen) discussionDock.close();
                     setNativeJump(undefined);
@@ -3157,23 +3222,11 @@ export default function NodeWorkspace({
                       turn_index: turn.turn_index,
                     });
                   }}
-                  onGroup={openGroupAnswer}
-                  onOpenThread={(targetNodeId, targetThreadId) => {
-                    if (targetNodeId === node.node_id) {
-                      void openThread(targetThreadId);
-                    } else {
-                      codexChat.select({
-                        kind: "node",
-                        nodeId: targetNodeId,
-                        thread: {
-                          id: targetThreadId,
-                          name: null,
-                          cwd: null,
-                          existing: true,
-                        },
-                      });
-                    }
+                  onGroup={(target) => {
+                    if (threadId) openPanelThread(node.node_id, threadId);
+                    openGroupAnswer(target);
                   }}
+                  onOpenThread={openPanelThread}
                   discussion={
                     collaborationOpen && !denied ? dock.discussion : undefined
                   }

@@ -278,7 +278,9 @@ it("shows requirement metadata and expands the latest progress", async () => {
   expect(screen.getByText("alice")).toBeVisible();
   expect(screen.getByText("unassigned")).toBeVisible();
 
-  fireEvent.click(screen.getByRole("button", { name: /progress · 60%/ }));
+  const progress = screen.getByRole("button", { name: /progress · 60%/ });
+  expect(progress).toHaveAttribute("data-tone", "warning");
+  fireEvent.click(progress);
   expect(await screen.findByText("60%")).toBeVisible();
   expect(screen.getByText(/status:developing/)).toBeVisible();
   expect(codexHubApi.getRequirement).toHaveBeenCalledWith("node-1", "thread-1");
@@ -294,7 +296,9 @@ it("shows score qualification and acceptance data without a duplicate edit butto
   expect(screen.getByText("Add an empty-data example")).toBeVisible();
   expect(screen.queryByText("noScoreAdvice")).not.toBeInTheDocument();
   expect(screen.getByText("qualified")).toBeVisible();
-  expect(screen.getByRole("button", { name: /92 · qualified/ })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /92 · qualified/ }),
+  ).toHaveAttribute("data-tone", "success");
   expect(
     screen.queryByRole("button", { name: "editButton" }),
   ).not.toBeInTheDocument();
@@ -315,6 +319,9 @@ it("shows the completed requirement's result in the acceptance panel", async () 
   });
   renderCenter();
 
+  expect(
+    await screen.findByRole("button", { name: /100%.*done/ }),
+  ).toHaveAttribute("data-tone", "success");
   fireEvent.click(
     await screen.findByRole("button", { name: "acceptanceButton" }),
   );
@@ -378,6 +385,7 @@ it("emphasizes rejection alongside progress and keeps failure in the score summa
     name: /progress.*rejected/,
   });
   expect(progress).toHaveClass("octop-btn-dangerous");
+  expect(progress).toHaveAttribute("data-tone", "danger");
   expect(
     screen.getByRole("button", { name: /scoreButton.*48.*notQualified/ }),
   ).toHaveClass("octop-btn-dangerous");

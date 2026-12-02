@@ -91,6 +91,10 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
       )
     : nodes;
   const nodeId = selection?.kind === "node" ? selection.nodeId : null;
+  useEffect(() => {
+    if (selection?.thread) setExpandedNodeId(selection.nodeId);
+  }, [selection]);
+
   const showQuickConnect =
     !loading && error == null && !nodes.some((node) => node.mine);
   const quickConnect = showQuickConnect ? (

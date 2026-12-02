@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -348,6 +349,36 @@ describe("CodexNavPanel", () => {
     expect(
       await screen.findByRole("button", { name: /First machine/ }),
     ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("reveals a conversation's machine when selected from another panel", async () => {
+    api.listBots.mockResolvedValue([
+      node,
+      { ...node, node_id: "n2", name: "Second machine" },
+    ]);
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+    const second = await screen.findByRole("button", {
+      name: /Second machine/,
+    });
+    expect(second).toHaveAttribute("aria-expanded", "false");
+
+    const selection = {
+      kind: "node" as const,
+      nodeId: "n2",
+      thread: { id: "t2", name: null, cwd: null, existing: true as const },
+    };
+    act(() => codexChat.select(selection));
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(second.nextElementSibling).toBe(codexChat.get().sidebarTarget);
+
+    fireEvent.click(second);
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    act(() => codexChat.select({ ...selection }));
+    expect(second).toHaveAttribute("aria-expanded", "true");
   });
 
   it("shows bot type icons and labeled responsible people in both groups", async () => {

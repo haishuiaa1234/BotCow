@@ -63,7 +63,12 @@ export default function CollaborationProgress(props: Props) {
   const mentions = useMentions();
   const title = t("codexHub.collaboration.progress.title");
   return (
-    <aside className={styles.taskPanel} aria-label={title}>
+    <aside
+      className={`${styles.taskPanel} ${
+        mode === "codex" ? styles.codexTaskPanel : ""
+      }`}
+      aria-label={title}
+    >
       <div className={styles.dockHead}>
         <Segmented<View>
           size="small"
