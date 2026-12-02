@@ -269,6 +269,18 @@ class HttpRequirementPlatform:
             key,
         )
 
+    async def mark_manual(self, number: str) -> dict[str, Any]:
+        key = "octop-manual-" + hashlib.sha256(number.encode()).hexdigest()
+        data = await self._request(
+            "POST",
+            self._external_url + "/requirements/" + quote(number, safe="") + "/handling",
+            {"mode": "manual"},
+            key,
+        )
+        if data.get("requirementNo") != number or data.get("handlingMode") != "manual":
+            raise _platform_error("platform did not confirm manual handling for this requirement")
+        return data
+
     async def withdraw(self, number: str, revision: int, reason: str) -> None:
         await self._request(
             "POST",
@@ -422,6 +434,36 @@ class RequirementService:
         await self._platform.accept(row.number, delivery_id, decision, note)
         self._audit(user, "acceptance", row)
         return await self.refresh_score(user, node_id, thread_id)
+
+    async def mark_manual(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+        self.require_operate(user, node_id)
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if row.created_by != user.id:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, "only the original submitter may mark manual handling"
+            )
+        self._require_original_platform(row)
+        await self._platform.mark_manual(row.number)
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if fresh is None or fresh.requirement_id != row.requirement_id:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        row = fresh
+        events = _events(row)
+        if not any(e.get("kind") == "manualHandling" for e in events):
+            events.append(_event("manualHandling", user))
+        self._services.codex_hub_repo.update_requirement_score(
+            row.requirement_id,
+            expected_events=row.events,
+            events=json.dumps(events, ensure_ascii=False),
+            status=row.status,
+            progress=row.progress,
+            result=row.result,
+        )
+        self._audit(user, "manual_handling", row)
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        return self._dict(fresh) if fresh else None
 
     async def withdraw_from_platform(self, user: User, node_id: str, thread_id: str) -> None:
         self.require_operate(user, node_id)
@@ -903,6 +945,11 @@ class RequirementService:
             "delivery": snapshot.delivery.model_dump(mode="json")
             if snapshot and snapshot.delivery
             else None,
+            "handling_mode": "manual"
+            if any(e.get("kind") == "manualHandling" for e in events)
+            else snapshot.handling_mode
+            if snapshot
+            else "agent",
         }
 
 

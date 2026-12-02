@@ -64,6 +64,7 @@ async def test_delivery_state_download_acceptance_and_withdraw(
     platform = HttpRequirementPlatform(
         "https://req.example", "delivery-token", transport=httpx.MockTransport(handler)
     )
+
     monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
     created = await client.post(
         path,
@@ -171,3 +172,65 @@ async def test_delivery_state_download_acceptance_and_withdraw(
         ]["schema"]["format"]
         == "binary"
     )
+
+
+@pytest.mark.asyncio
+async def test_manual_handling_sync_permissions_and_platform_failure(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    await _grant(client, server, ctx, "carol", "manual-thread")
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/manual-thread/requirement"
+    data: dict[str, Any] = {
+        "requirementNo": "REQ-MANUAL",
+        "revision": 1,
+        "status": "ScoreRejected",
+        "scoringPassed": False,
+        "handlingMode": "agent",
+    }
+    offline = False
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if offline:
+            return httpx.Response(503, json={"message": "unavailable"})
+        if request.url.path.endswith("/handling"):
+            assert request.method == "POST"
+            assert json.loads(request.content) == {"mode": "manual"}
+            assert request.headers["idempotency-key"].startswith("octop-manual-")
+            data["handlingMode"] = "manual"
+        return httpx.Response(200, json=data)
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "token", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    created = await client.post(
+        path,
+        headers=ctx["bob"],
+        json={
+            "hospital_project_id": "J400",
+            "title": "人工需求",
+            "description": "报告调整",
+        },
+    )
+    assert created.status_code == 200, created.text
+    before = len(calls)
+    for user in ("alice", "carol", "dave"):
+        denied = await client.post(path + "/manual-handling", headers=ctx[user])
+        assert denied.status_code == 403
+    assert len(calls) == before
+    offline = True
+    failed = await client.post(path + "/manual-handling", headers=ctx["bob"])
+    assert failed.status_code == 502
+    assert (await client.get(path, headers=ctx["bob"])).json()["handling_mode"] == "agent"
+    offline = False
+    marked = await client.post(path + "/manual-handling", headers=ctx["bob"])
+    assert marked.status_code == 200, marked.text
+    assert marked.json()["handling_mode"] == "manual"
+    assert marked.json()["status"] == "rejected"
+    offline = True
+    cached = (await client.get(path, headers=ctx["bob"])).json()
+    assert cached["handling_mode"] == "manual"

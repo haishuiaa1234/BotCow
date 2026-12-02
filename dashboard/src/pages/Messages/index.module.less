@@ -453,6 +453,10 @@
   gap: 8px;
 }
 
+.requirementHead {
+  flex-wrap: wrap;
+}
+
 .requirementTitleBlock {
   display: flex;
   flex-wrap: wrap;
@@ -535,6 +539,11 @@
 .requirementCommands {
   grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.25fr));
   margin-top: 6px;
+}
+
+.requirementManualButton {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 .requirementDetail {

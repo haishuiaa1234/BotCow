@@ -81,6 +81,7 @@ function RequirementCard({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [markingManual, setMarkingManual] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
   const {
@@ -105,6 +106,7 @@ function RequirementCard({
   );
   const title = req?.title ?? item.title;
   const status = req?.status ?? item.status;
+  const itemHandlingMode = req?.handling_mode ?? "agent";
   const acceptance = req?.delivery?.acceptance;
   const decision = !req?.delivery?.invalidated
     ? req?.delivery?.decisions?.[item.number]
@@ -179,6 +181,24 @@ function RequirementCard({
     message.success(t("codexHub.requirement.withdrawn"));
   };
 
+  const markManual = async () => {
+    if (!canOperate || markingManual || itemHandlingMode === "manual") return;
+    setMarkingManual(true);
+    try {
+      const updated = await codexHubApi.markRequirementManualHandling(
+        item.node_id,
+        item.thread_id,
+      );
+      if (updated) mutate(updated);
+      onUpdated();
+      message.success(t("codexHub.requirement.manualHandlingSaved"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setMarkingManual(false);
+    }
+  };
+
   const downloadPackage = async () => {
     if (!acceptance?.package) return;
     try {
@@ -239,6 +259,13 @@ function RequirementCard({
           <span className={styles.requirementTitle}>{title}</span>
           <span className={styles.taskMeta}>{item.number}</span>
         </Link>
+        <Tag color={itemHandlingMode === "manual" ? "orange" : "blue"}>
+          {t(
+            itemHandlingMode === "manual"
+              ? "codexHub.requirement.manualHandling"
+              : "codexHub.requirement.agentHandling",
+          )}
+        </Tag>
       </div>
       <dl className={styles.requirementMeta}>
         <div>
@@ -296,6 +323,18 @@ function RequirementCard({
         </Button>
         {canOperate && (
           <>
+            {req?.can_accept &&
+              itemHandlingMode === "agent" &&
+              status !== "withdrawn" && (
+                <Button
+                  className={styles.requirementManualButton}
+                  size="small"
+                  loading={markingManual}
+                  onClick={() => void markManual()}
+                >
+                  {t("codexHub.requirement.manualHandling")}
+                </Button>
+              )}
             <Button
               size="small"
               icon={<Pencil size={14} />}

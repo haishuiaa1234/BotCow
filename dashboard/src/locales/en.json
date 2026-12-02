@@ -8331,6 +8331,9 @@
       "myAssigned": "Assigned to me",
       "hospital": "Hospital",
       "owner": "Owner",
+      "agentHandling": "Agent handling",
+      "manualHandling": "Manual handling",
+      "manualHandlingSaved": "Marked for manual handling",
       "unassigned": "Unassigned",
       "notProvided": "Not provided",
       "progressButton": "Progress",
@@ -8447,6 +8450,7 @@
         "updated": "Updated",
         "scorePassed": "Scoring passed",
         "scoreRejected": "Scoring failed",
+        "manualHandling": "Marked for manual handling",
         "scorePending": "Scoring in progress",
         "scoreFailed": "Scoring service failed"
       },

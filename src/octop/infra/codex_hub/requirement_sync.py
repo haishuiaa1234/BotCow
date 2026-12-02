@@ -1,6 +1,6 @@
 """Typed projection of ReqFlow delivery and acceptance data."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +49,7 @@ class RequirementSnapshot(BaseModel):
     developer: str | None = None
     delivery: RequirementDelivery | None = None
     result: str | None = None
+    handling_mode: Literal["agent", "manual"] = "agent"
 
 
 def platform_snapshot(data: dict[str, Any], number: str) -> RequirementSnapshot | None:
@@ -88,4 +89,5 @@ def platform_snapshot(data: dict[str, Any], number: str) -> RequirementSnapshot 
         developer=claim.get("claimedBy") if isinstance(claim.get("claimedBy"), str) else None,
         delivery=delivery,
         result=(decision.note or decision.decision) if decision else None,
+        handling_mode="manual" if data.get("handlingMode") == "manual" else "agent",
     )

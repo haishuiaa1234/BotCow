@@ -33,6 +33,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       withdrawRequirement: vi.fn(),
       downloadAcceptancePackage: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
+      markRequirementManualHandling: vi.fn(),
     },
   };
 });
@@ -432,4 +433,32 @@ it("leaves read-only requirements visible without update or withdrawal actions",
   expect(
     screen.queryByRole("button", { name: /^(withdraw|update|editButton)$/ }),
   ).not.toBeInTheDocument();
+});
+
+it("marks the requirement for manual handling after the platform confirms it", async () => {
+  const manual = {
+    ...detail,
+    can_accept: true,
+    handling_mode: "manual" as const,
+  };
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    can_accept: true,
+  });
+  vi.mocked(codexHubApi.markRequirementManualHandling).mockResolvedValue(
+    manual,
+  );
+  renderCenter();
+  expect(await screen.findByText("agentHandling")).toBeVisible();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "manualHandling" }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.markRequirementManualHandling).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+    ),
+  );
+  expect(await screen.findByText("manualHandling")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "manualHandling" })).toBeNull();
 });

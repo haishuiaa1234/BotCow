@@ -114,6 +114,7 @@ export interface CodexRequirement {
   owner?: string | null;
   developer?: string | null;
   can_accept?: boolean;
+  handling_mode?: "agent" | "manual";
   delivery?: {
     deliveryId?: string;
     invalidated?: boolean;
@@ -371,6 +372,11 @@ export const codexHubApi = {
     request<CodexRequirement>(
       `${requirementPath(nodeId, threadId)}/acceptance`,
       json(body),
+    ),
+  markRequirementManualHandling: (nodeId: string, threadId: string) =>
+    request<CodexRequirement | null>(
+      `${requirementPath(nodeId, threadId)}/manual-handling`,
+      { method: "POST" },
     ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(

@@ -353,6 +353,9 @@ class RequirementOut(BaseModel):
     delivery: RequirementDelivery | None = Field(
         default=None, description="Delivery and acceptance package"
     )
+    handling_mode: Literal["agent", "manual"] = Field(
+        default="agent", description="Whether the requirement is handled by Agent or a person"
+    )
 
 
 class OkOut(BaseModel):
@@ -963,6 +966,25 @@ async def accept_requirement_delivery(
     value = await _requirements(server).accept_delivery(
         user, node_id, thread_id, body.delivery_id, body.decision, body.note
     )
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/manual-handling",
+    summary="Mark a submitted requirement for manual handling",
+    description="Only the original submitter with operate access can switch a requirement from Agent to manual handling.",
+    response_model=RequirementOut | None,
+)
+async def mark_requirement_manual_handling(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).mark_manual(user, node_id, thread_id)
     if value:
         value["can_accept"] = value["created_by"] == user.username
     return RequirementOut(**value) if value else None

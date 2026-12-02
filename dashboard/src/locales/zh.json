@@ -8331,6 +8331,9 @@
       "myAssigned": "我负责的需求",
       "hospital": "医院",
       "owner": "负责人",
+      "agentHandling": "Agent处理",
+      "manualHandling": "人工处理",
+      "manualHandlingSaved": "已标记为人工处理",
       "unassigned": "未分配",
       "notProvided": "未填写",
       "progressButton": "进度",
@@ -8444,6 +8447,7 @@
         "updated": "更新需求",
         "scorePassed": "评分通过",
         "scoreRejected": "评分未通过",
+        "manualHandling": "标记为人工处理",
         "scorePending": "正在评分",
         "scoreFailed": "评分服务失败"
       },
