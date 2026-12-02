@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
 import pytest
+from psycopg.errors import InsufficientPrivilege
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentManager
@@ -170,6 +172,39 @@ def test_delete_agent_drops_its_namespace_and_checkpoints(tmp_path: Path) -> Non
         conn.close()
     assert "agent_other_keep" in names
     assert not any(name.startswith("agent_ab1_") for name in names)
+
+
+@pytest.mark.parametrize("has_memory", [False, True])
+def test_delete_postgres_agent_does_not_initialize_memory_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_memory: bool
+) -> None:
+    initialize = Mock(side_effect=InsufficientPrivilege("schema creation is disabled"))
+    monkeypatch.setattr("octop.infra.agents.memory.thread_cleanup._open_memory", initialize)
+    connect = MagicMock()
+    monkeypatch.setattr("psycopg.connect", connect)
+    cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [("octop_memory", "atoms")] if has_memory else []
+    cursor.fetchone.return_value = None
+    dsn = "dbname=expert_memory"
+
+    delete_agent_memory_and_checkpoints(
+        agent_id="Score-Test",
+        thread_ids=set(),
+        cfg={"memory": {"backend": {"type": "postgres", "dsn": dsn}}},
+        octop_config=OctopConfig(),
+        workspace_dir=tmp_path,
+    )
+
+    initialize.assert_not_called()
+    connect.assert_called_once_with(dsn, autocommit=True)
+    delete_calls = [
+        args for args, _ in cursor.execute.call_args_list if args[0].startswith("DELETE FROM")
+    ]
+    assert delete_calls == (
+        [('DELETE FROM "octop_memory"."atoms" WHERE namespace = %s', ("agent_score_test",))]
+        if has_memory
+        else []
+    )
 
 
 def test_delete_stored_thread_removes_rows_when_agent_is_stopped(tmp_path: Path) -> None:
