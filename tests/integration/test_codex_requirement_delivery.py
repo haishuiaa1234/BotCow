@@ -36,7 +36,7 @@ async def test_submission_responsibles_are_platform_users_and_selected_id_is_for
     monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
     url = f"/api/codex/nodes/{ctx['node_id']}/requirements/responsibles"
     assert (await client.get(url, headers=ctx["carol"])).status_code == 403
-    assert (await client.get(url, headers=ctx["bob"])).json() == {"items": users}
+    assert (await client.get(url, headers=ctx["bob"])).json() == {"items": users[:1]}
     path = f"/api/codex/nodes/{ctx['node_id']}/threads/{{thread}}/requirement"
     body = {"hospital_project_id": "J400", "title": "报告", "description": "调整报告"}
     for thread, extra, expected in [

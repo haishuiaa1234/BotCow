@@ -45,6 +45,7 @@ from octop.infra.codex_hub.requirement_draft import (
     extract_draft,
     thread_files,
 )
+from octop.infra.codex_hub.requirement_people import AssignedRequirements
 from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.codex_hub.session_access import BotSessionAccess
@@ -231,9 +232,35 @@ class HttpRequirementPlatform:
     async def responsibles(self) -> ResponsibleDirectory:
         data = await self._request("GET", self._external_url + "/users")
         try:
-            return ResponsibleDirectory.model_validate(data, strict=True)
+            directory = ResponsibleDirectory.model_validate(data, strict=True)
         except ValidationError as exc:
             raise _platform_error("invalid responsible directory response") from exc
+        people: dict[str, Responsible] = {}
+        for user in sorted(directory.items, key=lambda u: (not u.id.startswith("wecom:"), u.id)):
+            name = user.name.strip()
+            if name:
+                people.setdefault(name, user.model_copy(update={"name": name}))
+        return ResponsibleDirectory(items=[people[name] for name in sorted(people)])
+
+    async def assigned_requirements(
+        self, name: str, page: int, page_size: int
+    ) -> AssignedRequirements:
+        data = await self._request(
+            "GET",
+            self._external_url + "/assigned-requirements",
+            params={"name": name, "page": str(page), "pageSize": str(page_size)},
+            timeout=15.0,
+        )
+        try:
+            result = AssignedRequirements.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid assigned requirements response") from exc
+        for item in result.items:
+            snapshot = platform_snapshot(item.model_dump(), item.requirementNo)
+            if snapshot:
+                item.status = snapshot.status
+                item.progress = snapshot.progress
+        return result.model_copy(update={"platform_url": self.url})
 
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         data = await self._request(
@@ -651,6 +678,13 @@ class RequirementService:
         if not isinstance(self._platform, HttpRequirementPlatform):
             return None
         return await self._platform.responsibles()
+
+    async def list_assigned(self, user: User, page: int, page_size: int) -> AssignedRequirements:
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return AssignedRequirements(items=[], total=0, page=page, pageSize=page_size)
+        # The browser cannot supply another person's name to widen this query.
+        name = (user.display_name or "").strip() or user.username.strip()
+        return await self._platform.assigned_requirements(name, page, page_size)
 
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller

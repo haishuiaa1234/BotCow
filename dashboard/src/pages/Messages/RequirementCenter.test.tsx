@@ -28,6 +28,7 @@ vi.mock("../../api/modules/codexHub", async () => {
     ...actual,
     codexHubApi: {
       listSubmittedRequirements: vi.fn(),
+      listAssignedRequirements: vi.fn(),
       getRequirement: vi.fn(),
       listBots: vi.fn(),
       withdrawRequirement: vi.fn(),
@@ -103,9 +104,41 @@ beforeEach(() => {
     items: [summary],
     platform_url: null,
   });
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 10,
+    platform_url: null,
+  });
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
   vi.mocked(codexHubApi.listBots).mockResolvedValue([machine]);
   vi.mocked(codexHubApi.withdrawRequirement).mockResolvedValue({ ok: true });
+});
+
+it("loads platform assignments when opening my assigned requirements", async () => {
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [
+      {
+        requirementNo: "REQ-ASSIGNED",
+        title: "平台中分配的需求",
+        description: "报告内容",
+        responsibleName: "顾佳恒",
+        hospitalProjectId: "J400",
+        status: "developing",
+        progress: 40,
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 10,
+    platform_url: "https://req.example",
+  });
+  renderCenter();
+  fireEvent.click(await screen.findByText("myAssigned"));
+  expect(await screen.findByText("REQ-ASSIGNED")).toBeVisible();
+  expect(codexHubApi.listAssignedRequirements).toHaveBeenCalledWith(1);
+  expect(screen.queryByText("assignmentsUnavailable")).toBeNull();
 });
 
 it("downloads the authenticated delivery package and submits feedback for the current version", async () => {

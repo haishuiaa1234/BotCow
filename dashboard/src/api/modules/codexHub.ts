@@ -150,6 +150,16 @@ export interface CodexResponsible {
   department: string;
 }
 
+export interface CodexAssignedRequirement {
+  requirementNo: string;
+  title: string;
+  description: string;
+  responsibleName: string;
+  hospitalProjectId: string | null;
+  status: string;
+  progress: number;
+}
+
 /** Text fields sent to the requirement platform when submitting. */
 export interface CodexRequirementText {
   hospital_project_id: string;
@@ -347,6 +357,14 @@ export const codexHubApi = {
 
   listRequirements: (nodeId: string) =>
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
+  listAssignedRequirements: (page = 1) =>
+    request<{
+      items: CodexAssignedRequirement[];
+      total: number;
+      page: number;
+      pageSize: number;
+      platform_url: string | null;
+    }>(`/codex/requirements/assigned?page=${page}&page_size=10`),
   listSubmittedRequirements: (hospital = "") =>
     request<{
       items: CodexSubmittedRequirement[];

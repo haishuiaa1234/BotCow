@@ -271,19 +271,9 @@ export default function RequirementSubmitModal({
     () =>
       responsibles?.map((user) => ({
         value: user.id,
-        label: [
-          user.name,
-          user.id.startsWith("wecom:")
-            ? t("codexHub.requirement.wecomAccount")
-            : user.id.startsWith("octop:")
-            ? t("codexHub.requirement.ssoAccount")
-            : user.department,
-          user.department,
-        ]
-          .filter((value, index, all) => value && all.indexOf(value) === index)
-          .join(" · "),
+        label: user.name,
       })),
-    [responsibles, t],
+    [responsibles],
   );
 
   const hospitalOptions = useMemo(

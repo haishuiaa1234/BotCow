@@ -38,6 +38,7 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
+from octop.infra.codex_hub.requirement_people import AssignedRequirements
 from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
@@ -884,6 +885,23 @@ class SubmittedRequirementOut(BaseModel):
     title: str
     status: str
     score_passed: bool | None = Field(description="Latest scoring outcome; null if not scored")
+
+
+@router.get(
+    "/codex/requirements/assigned",
+    summary="List requirements assigned to the caller across login identities",
+    description="Matches the authenticated caller's display name on the requirement platform. "
+    "Includes historical assignments to other login accounts with the same trimmed name.",
+    response_model=AssignedRequirements,
+)
+async def list_assigned_requirements(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> AssignedRequirements:
+    return await _requirements(server).list_assigned(user, page, page_size)
 
 
 class SubmittedRequirementsOut(BaseModel):

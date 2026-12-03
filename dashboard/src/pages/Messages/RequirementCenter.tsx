@@ -38,6 +38,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
 import RequirementSubmitModal from "../Codex/RequirementSubmitModal";
+import AssignedRequirements from "./AssignedRequirements";
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
@@ -754,17 +755,7 @@ export default function RequirementCenter({
       )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
-          <Alert
-            type="info"
-            message={t("codexHub.requirement.assignmentsUnavailable")}
-            description={
-              data?.platform_url && (
-                <a href={data.platform_url} target="_blank" rel="noreferrer">
-                  {t("codexHub.requirement.openReqFlow")}
-                </a>
-              )
-            }
-          />
+          <AssignedRequirements />
         ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (

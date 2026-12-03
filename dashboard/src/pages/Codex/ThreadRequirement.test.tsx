@@ -206,11 +206,11 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     window.localStorage.clear();
   });
 
-  it("defaults to the WeCom responsible ID and distinguishes an SSO account with the same name", async () => {
+  it("shows responsible names without login sources and forwards the selected person", async () => {
     getResponsibles.mockResolvedValue({
       items: [
         { id: "wecom:MengFanlan", name: "孟凡榄", department: "企业微信" },
-        { id: "octop:other", name: "孟凡榄", department: "智能工作台" },
+        { id: "octop:other", name: "顾佳恒", department: "智能工作台" },
       ],
     });
     render(
@@ -227,9 +227,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       name: "codexHub.requirement.responsible",
     });
     await waitFor(() =>
-      expect(responsible.closest(".ant-select")).toHaveTextContent(
-        "孟凡榄 · codexHub.requirement.wecomAccount",
-      ),
+      expect(responsible.closest(".ant-select")).toHaveTextContent("孟凡榄"),
     );
     const hospital = screen.getByPlaceholderText(
       "codexHub.requirement.projectIdPlaceholder",
@@ -238,10 +236,9 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       hospital.closest(".ant-form-item")?.parentElement,
     );
     fireEvent.mouseDown(responsible);
-    const sso = await screen.findByText(
-      "孟凡榄 · codexHub.requirement.ssoAccount · 智能工作台",
-      { selector: ".ant-select-item-option-content" },
-    );
+    const sso = await screen.findByText("顾佳恒", {
+      selector: ".ant-select-item-option-content",
+    });
     fireEvent.click(sso);
     fireEvent.change(hospital, { target: { value: "J147" } });
     fireEvent.change(
