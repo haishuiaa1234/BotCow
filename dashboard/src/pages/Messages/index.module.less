@@ -444,13 +444,18 @@
   container-type: inline-size;
   margin: 0;
   padding: 10px 11px;
-  border: 1px solid var(--fn-border-primary);
-  border-inline-start: 3px solid var(--fn-border-strong);
+  border: 1px solid var(--fn-border-secondary);
+  border-inline-start: 3px solid var(--fn-border-secondary);
   border-radius: var(--fn-radius-lg, 8px);
   background: var(--fn-bg-primary);
   transition:
     border-color var(--fn-transition-fast),
+    background-color var(--fn-transition-fast),
     box-shadow var(--fn-transition-fast);
+
+  &[data-clickable="true"] {
+    cursor: pointer;
+  }
 
   &:hover {
     border-color: var(--fn-border-strong);
@@ -458,68 +463,52 @@
   }
 }
 
-.requirementCard[data-status="done"] {
-  border-inline-start-color: var(--fn-color-success);
-}
-
-.requirementCard[data-status="developing"],
-.requirementCard[data-status="testing"],
-.requirementCard[data-status="accepted"] {
-  border-inline-start-color: var(--fn-color-brand);
-}
-
-.requirementCard[data-ready="true"] {
-  border-inline-start-color: var(--fn-color-warning);
-}
-
 .requirementCard[data-attention="true"] {
   border-inline-start-color: var(--fn-color-danger);
 }
 
-.requirementHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px;
+.requirementCard[data-selected="true"] {
+  border-color: var(--fn-color-brand);
+  border-inline-start-color: var(--fn-color-brand);
+  background: var(--fn-color-brand-bg);
+  box-shadow:
+    0 0 0 1px var(--fn-color-brand),
+    var(--fn-shadow-xs);
+
+  &:hover {
+    border-color: var(--fn-color-brand);
+  }
+
+  .requirementTitle {
+    color: var(--fn-color-brand);
+  }
 }
 
-.requirementHeadRight {
-  display: inline-flex;
+.requirementHead,
+.requirementMeta {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 6px 8px;
+}
+
+.requirementHead {
+  flex-wrap: wrap;
 }
 
 .requirementTitleBlock {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   min-width: 0;
-  flex: 1;
   color: inherit;
   text-decoration: none;
-}
-
-.requirementNumber {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 5px;
-  border-radius: var(--fn-radius-sm, 4px);
-  background: var(--fn-bg-secondary);
-  border: 1px solid var(--fn-border-primary);
-  color: var(--fn-text-secondary);
-  font-family: var(--fn-font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  line-height: 18px;
+  max-width: 100%;
 }
 
 .requirementTitle {
   overflow-wrap: anywhere;
-  font-size: 13px;
   font-weight: 600;
-  line-height: 1.35;
   color: var(--fn-text-primary);
 }
 
@@ -528,188 +517,27 @@
   color: var(--fn-color-brand);
 }
 
-.requirementProgressBar {
-  margin-top: 7px;
-
-  :global(.octop-progress-line),
-  :global(.ant-progress-line) {
-    margin-bottom: 0;
-  }
-}
-
-.requirementProgressTrack {
-  height: 4px;
-  margin-top: 7px;
-  border-radius: var(--fn-radius-full);
-  background: var(--fn-fill-tertiary);
-  overflow: hidden;
-
-  &[data-tone="brand"] .requirementProgressFill {
-    background: var(--fn-color-brand);
-  }
-
-  &[data-tone="success"] .requirementProgressFill {
-    background: var(--fn-color-success);
-  }
-
-  &[data-tone="warning"] .requirementProgressFill {
-    background: var(--fn-color-warning);
-  }
-
-  &[data-tone="danger"] .requirementProgressFill {
-    background: var(--fn-color-danger);
-  }
-}
-
-.requirementProgressFill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--fn-color-brand);
-  transition: width var(--fn-transition);
-}
-
-.requirementSummary {
-  margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--fn-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-
 .requirementMeta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  flex-wrap: wrap;
   margin: 8px 0 0;
-  padding: 6px 8px;
-  border-radius: var(--fn-radius-md, 6px);
-  background: var(--fn-bg-secondary);
   font-size: 12px;
   color: var(--fn-text-primary);
 
   div {
     display: flex;
-    flex-direction: column;
-    gap: 1px;
+    flex-wrap: wrap;
+    gap: 4px;
     min-width: 0;
   }
 
   dt {
-    font-size: 11px;
-    line-height: 1.3;
-    color: var(--fn-text-tertiary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--fn-text-secondary);
   }
 
   dd {
     margin: 0;
-    font-size: 12px;
-    line-height: 1.35;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
-}
-
-.requirementMetaTwoCol {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.requirementAttachStrip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 7px;
-}
-
-.requirementAttachPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 2px 7px;
-  border: 1px solid var(--fn-border-primary);
-  border-radius: var(--fn-radius-sm, 4px);
-  background: var(--fn-bg-secondary);
-  color: var(--fn-text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition:
-    border-color var(--fn-transition-fast),
-    color var(--fn-transition-fast);
-
-  span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &:hover {
-    border-color: var(--fn-color-brand);
-    color: var(--fn-color-brand);
-  }
-}
-
-.requirementInlineBanner {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 7px 9px;
-  border-radius: var(--fn-radius-md, 6px);
-  border: 1px solid var(--fn-border-primary);
-  background: var(--fn-bg-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-
-  &[data-tone="warning"] {
-    border-color: var(--fn-color-warning-border);
-    background: var(--fn-bg-warning-light);
-    color: var(--fn-text-primary);
-  }
-
-  &[data-tone="danger"] {
-    border-color: var(--fn-color-danger-border);
-    background: var(--fn-bg-danger-light);
-    color: var(--fn-text-primary);
-  }
-
-  &[data-tone="success"] {
-    border-color: var(--fn-color-success-border);
-    background: var(--fn-bg-success-light);
-    color: var(--fn-text-primary);
-  }
-}
-
-.requirementInlineBannerHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.requirementInlineBannerText {
-  margin: 0;
-  color: var(--fn-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-
-.requirementInlineBannerActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .requirementActions,
@@ -995,13 +823,17 @@
 
 .taskRowSelected {
   background: var(--fn-color-brand-bg);
-  border-color: var(--fn-color-brand-border);
-  box-shadow: inset 3px 0 0 var(--fn-color-brand);
+  border-color: var(--fn-color-brand);
+  border-inline-start-color: var(--fn-color-brand);
+  box-shadow:
+    0 0 0 1px var(--fn-color-brand),
+    var(--fn-shadow-xs);
 }
 
 .taskRowSelected:hover,
 .taskRowSelected:focus-visible {
   background: var(--fn-color-brand-bg);
+  border-color: var(--fn-color-brand);
 }
 
 .myToolCard {

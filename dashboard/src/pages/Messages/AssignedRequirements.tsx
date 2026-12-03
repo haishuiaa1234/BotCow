@@ -210,22 +210,17 @@ function descriptionLinks(text: string): ReactNode[] {
   return parts;
 }
 
-function assignedStatusColor(status: string): string | undefined {
-  if (status === "done" || status === "completed") return "green";
-  if (status === "rejected" || status === "failed") return "red";
-  if (status === "developing" || status === "testing") return "blue";
-  if (status === "accepted") return "cyan";
-  return undefined;
-}
-
 export default function AssignedRequirements({
+  selectedThreadId,
   onOpen,
 }: {
+  selectedThreadId?: string | null;
   onOpen?: OpenWorkspace;
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [detailNumber, setDetailNumber] = useState<string | null>(null);
+  const [selectedNo, setSelectedNo] = useState<string | null>(null);
   const { data, loading, error, refresh } = useRequest(
     () => codexHubApi.listAssignedRequirements(page),
     {
@@ -253,14 +248,24 @@ export default function AssignedRequirements({
   return (
     <>
       {data.items.map((item) => {
-        const hospitalVal =
-          item.hospitalProjectId || t("codexHub.requirement.notProvided");
+        const isSelected =
+          (Boolean(selectedThreadId) &&
+            item.workspace?.thread_id === selectedThreadId) ||
+          selectedNo === item.requirementNo;
         return (
           <article
             className={styles.requirementCard}
-            data-status={item.status}
-            data-attention={item.status === "rejected" || undefined}
+            data-selected={isSelected || undefined}
+            data-clickable="true"
             key={item.requirementNo}
+            onClick={(event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('a, button, [role="button"]')) return;
+              setSelectedNo(item.requirementNo);
+              if (item.workspace && onOpen) {
+                onOpen(item.workspace.node_id, item.workspace.thread_id);
+              }
+            }}
           >
             <div className={styles.requirementHead}>
               <a
@@ -270,56 +275,44 @@ export default function AssignedRequirements({
                 )}`}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() => setSelectedNo(item.requirementNo)}
               >
-                <span className={styles.requirementNumber}>
-                  {item.requirementNo}
-                </span>
                 <span className={styles.requirementTitle}>{item.title}</span>
+                <span className={styles.taskMeta}>{item.requirementNo}</span>
               </a>
-              <Tag
-                color={assignedStatusColor(item.status)}
-                style={{ marginInlineEnd: 0 }}
-              >
+              <Tag style={{ marginInlineEnd: 0 }}>
                 {t(`codexHub.requirement.statuses.${item.status}`, {
                   defaultValue: item.status,
                 })}
               </Tag>
             </div>
-            <div className={styles.requirementProgressBar}>
-              <Progress
-                percent={item.progress}
-                size="small"
-                status={
-                  item.status === "rejected"
-                    ? "exception"
-                    : item.status === "done"
-                    ? "success"
-                    : "normal"
-                }
-              />
-            </div>
-            <dl
-              className={`${styles.requirementMeta} ${styles.requirementMetaTwoCol}`}
-            >
+            <dl className={styles.requirementMeta}>
               <div>
                 <dt>{t("codexHub.requirement.hospital")}</dt>
-                <dd title={hospitalVal}>{hospitalVal}</dd>
+                <dd>
+                  {item.hospitalProjectId ||
+                    t("codexHub.requirement.notProvided")}
+                </dd>
               </div>
               <div>
                 <dt>{t("codexHub.requirement.responsible")}</dt>
-                <dd title={item.responsibleName}>{item.responsibleName}</dd>
+                <dd>{item.responsibleName}</dd>
               </div>
             </dl>
+            <Progress percent={item.progress} size="small" />
             <Typography.Paragraph
-              ellipsis={{ rows: 2, expandable: true }}
-              className={styles.requirementSummary}
+              ellipsis={{ rows: 3, expandable: true }}
+              className={styles.requirementText}
             >
               {descriptionLinks(item.description)}
             </Typography.Paragraph>
-            <div className={styles.myToolActions}>
+            <div className={styles.requirementActions}>
               <Button
                 size="small"
-                onClick={() => setDetailNumber(item.requirementNo)}
+                onClick={() => {
+                  setSelectedNo(item.requirementNo);
+                  setDetailNumber(item.requirementNo);
+                }}
               >
                 {t("codexHub.requirement.viewDetails")}
               </Button>

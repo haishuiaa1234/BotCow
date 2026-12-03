@@ -196,7 +196,7 @@ export default function CollaborationProgress(props: Props) {
           selectedThreadId={
             selectedCard?.startsWith("requirement:")
               ? selectedCard.slice(12)
-              : null
+              : props.threadId
           }
           onOpen={(_nodeId, selectedThreadId) => {
             setSelectedCard(`requirement:${selectedThreadId}`);
