@@ -68,3 +68,51 @@ it("shows an empty state when no accounts have matching assignments", async () =
     await screen.findByText("codexHub.requirement.noAssignments"),
   ).toBeVisible();
 });
+
+it.each([
+  "[查看 Codex 会话](https://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)",
+  String.raw`[查看 Codex 会话]\(https\://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)`,
+  String.raw`[查看 Codex 会话]\(https\://workspace.geneseeq.com/chat?codex_node=GM9NQ1\&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95\)`,
+])(
+  "makes normal and escaped requirement source links clickable: %s",
+  async (source) => {
+    vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+      items: [
+        { ...item, description: `报告说明\n需求原文：${source}\n验收条件` },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      platform_url: "https://req.example",
+    });
+    render(<AssignedRequirements />);
+    const link = await screen.findByRole("link", { name: "查看 Codex 会话" });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.parentElement).toHaveTextContent("报告说明");
+    expect(link.parentElement).toHaveTextContent("验收条件");
+  },
+);
+
+it("keeps unsafe links and HTML as plain text", async () => {
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [
+      {
+        ...item,
+        description:
+          "[危险链接](javascript:alert(1)) <img src=x onerror=alert(1)>",
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 10,
+    platform_url: "https://req.example",
+  });
+  render(<AssignedRequirements />);
+  await screen.findByText(/危险链接/);
+  expect(screen.queryByRole("link", { name: "危险链接" })).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+});

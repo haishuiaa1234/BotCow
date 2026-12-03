@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Alert,
   Button,
@@ -13,6 +13,35 @@ import { useRequest } from "ahooks";
 import { useTranslation } from "react-i18next";
 import { codexHubApi } from "../../api/modules/codexHub";
 import styles from "./index.module.less";
+
+function descriptionLinks(text: string): ReactNode[] {
+  const links = /\[([^\]\r\n]+)\]\\?\((https?\\?:\/\/[^\s]*?)\\?\)/g;
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (const match of text.matchAll(links)) {
+    const href = match[2].replace(/\\([:&()])/g, "$1");
+    try {
+      const url = new URL(href);
+      if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    } catch {
+      continue;
+    }
+    parts.push(text.slice(offset, match.index));
+    parts.push(
+      <a
+        key={match.index}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {match[1]}
+      </a>,
+    );
+    offset = match.index + match[0].length;
+  }
+  parts.push(text.slice(offset));
+  return parts;
+}
 
 export default function AssignedRequirements() {
   const { t } = useTranslation();
@@ -81,7 +110,7 @@ export default function AssignedRequirements() {
             ellipsis={{ rows: 3, expandable: true }}
             className={styles.requirementText}
           >
-            {item.description}
+            {descriptionLinks(item.description)}
           </Typography.Paragraph>
         </article>
       ))}
