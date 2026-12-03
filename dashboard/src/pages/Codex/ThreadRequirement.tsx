@@ -140,7 +140,7 @@ export default function ThreadRequirement({
           </Tag>
         </Tooltip>
       )}
-      {canOperate && (
+      {canOperate && !req?.incoming_handoff && (
         <Button
           size="small"
           type="text"
@@ -212,7 +212,7 @@ export default function ThreadRequirement({
             : ""
         }
         extra={
-          canOperate && req ? (
+          canOperate && req && !req.incoming_handoff ? (
             <Space size={8}>
               <Button
                 size="small"
@@ -245,6 +245,14 @@ export default function ThreadRequirement({
               showIcon
               message={t("codexHub.requirement.platformPending")}
             />
+            {req.incoming_handoff && req.handoff?.documents?.length ? (
+              <Alert
+                type="success"
+                showIcon
+                message={t("codexHub.requirement.handoffDocuments")}
+                description={req.handoff.documents.join("\n")}
+              />
+            ) : null}
             <Text strong>{req.title}</Text>
             <Steps
               size="small"

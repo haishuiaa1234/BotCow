@@ -1,6 +1,9 @@
 {
   "requirements": {
-    "withdraw_reason": "提交人从工作台撤回需求"
+    "withdraw_reason": "提交人从工作台撤回需求",
+    "handoff_manual_required": "只有处于人工处理状态的需求才能转派。",
+    "handoff_context": "以下是转派需求的结构化内容，请在当前机器上继续开发：\n{content}",
+    "handoff_changed": "需求在转派过程中发生变化，请刷新后重试。"
   },
   "benchmark": {
     "errors": {

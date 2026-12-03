@@ -585,6 +585,34 @@ class CodexHubRepo:
                 "DELETE FROM codex_requirements WHERE requirement_id = ?", (requirement_id,)
             )
 
+    def save_requirement_handoff(
+        self, requirement_id: str, *, expected_events: str, events: str, key: str, value: str
+    ) -> bool:
+        """Persist a target snapshot and its source event in the same transaction."""
+        with self._db.transaction() as conn:
+            updated = conn.execute(
+                "UPDATE codex_requirements SET events = ?, updated_at = ? "
+                "WHERE requirement_id = ? AND events = ?",
+                (events, now_ts(), requirement_id, expected_events),
+            )
+            if not updated.rowcount:
+                return False
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+        return True
+
+    def list_requirement_handoffs(self, node_id: str) -> list[str]:
+        prefix = f"codex_requirement_handoff:{node_id}:"
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT value FROM settings WHERE substr(key, 1, ?) = ?",
+                (len(prefix), prefix),
+            ).fetchall()
+        return [str(row["value"]) for row in rows]
+
     # ── shared sessions ──────────────────────────────────────────────────
 
     def upsert_share(

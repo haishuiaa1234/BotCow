@@ -1,6 +1,9 @@
 {
   "requirements": {
-    "withdraw_reason": "Withdrawn by the submitter from the workspace"
+    "withdraw_reason": "Withdrawn by the submitter from the workspace",
+    "handoff_manual_required": "Only requirements marked for manual handling can be handed off.",
+    "handoff_context": "The following structured requirement was handed off. Continue development on this machine:\n{content}",
+    "handoff_changed": "The requirement changed during handoff. Refresh and try again."
   },
   "benchmark": {
     "errors": {

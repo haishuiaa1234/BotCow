@@ -115,6 +115,14 @@ export interface CodexRequirement {
   developer?: string | null;
   can_accept?: boolean;
   handling_mode?: "agent" | "manual";
+  handoff?: {
+    target_node_id?: string;
+    target_thread_id?: string;
+    target_node_name?: string;
+    at?: number;
+    documents?: string[];
+  } | null;
+  incoming_handoff?: boolean;
   delivery?: {
     deliveryId?: string;
     invalidated?: boolean;
@@ -406,6 +414,15 @@ export const codexHubApi = {
     request<CodexRequirement | null>(
       `${requirementPath(nodeId, threadId)}/handling`,
       json({ mode }),
+    ),
+  handoffRequirement: (
+    nodeId: string,
+    threadId: string,
+    body: { target_node_id: string; cwd?: string | null },
+  ) =>
+    request<CodexRequirement>(
+      `${requirementPath(nodeId, threadId)}/handoff`,
+      json(body),
     ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(

@@ -4,6 +4,7 @@ import {
   Button,
   Empty,
   Input,
+  Modal,
   Pagination,
   Popconfirm,
   Progress,
@@ -30,6 +31,7 @@ import {
   type CodexRequirement,
   type CodexRequirementStatus,
   type CodexSubmittedRequirement,
+  type CodexNode,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
@@ -68,6 +70,7 @@ function RequirementCard({
   onOpen,
   onUpdated,
   onWithdrawn,
+  machines,
 }: {
   item: CodexSubmittedRequirement;
   timeZone: string;
@@ -76,6 +79,7 @@ function RequirementCard({
   onOpen?: (nodeId: string, threadId: string) => void;
   onUpdated: () => void;
   onWithdrawn: (id: string) => void;
+  machines: CodexNode[];
 }) {
   const { t } = useTranslation();
   const detailId = useId();
@@ -83,6 +87,9 @@ function RequirementCard({
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const [changingHandling, setChangingHandling] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffNode, setHandoffNode] = useState<string>();
+  const [handoffLoading, setHandoffLoading] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
   const {
@@ -215,6 +222,26 @@ function RequirementCard({
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
     } finally {
       setChangingHandling(false);
+    }
+  };
+
+  const handoff = async () => {
+    if (!handoffNode || handoffLoading) return;
+    setHandoffLoading(true);
+    try {
+      const updated = await codexHubApi.handoffRequirement(
+        item.node_id,
+        item.thread_id,
+        { target_node_id: handoffNode },
+      );
+      mutate(updated);
+      setHandoffOpen(false);
+      onUpdated();
+      message.success(t("codexHub.requirement.handoffSaved"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setHandoffLoading(false);
     }
   };
 
@@ -380,6 +407,24 @@ function RequirementCard({
                 </Button>
               </Popconfirm>
             )}
+            {itemHandlingMode === "manual" && (
+              <Button
+                size="small"
+                onClick={() => {
+                  setHandoffNode(undefined);
+                  setHandoffOpen(true);
+                }}
+                disabled={
+                  !machines.some(
+                    (node) =>
+                      node.online &&
+                      node.node_id !== item.node_id,
+                  )
+                }
+              >
+                {t("codexHub.requirement.handoff")}
+              </Button>
+            )}
             <Button
               size="small"
               icon={<Pencil size={14} />}
@@ -409,6 +454,58 @@ function RequirementCard({
           </>
         )}
       </div>
+      {req?.handoff?.target_thread_id && (
+        <Alert
+          type="info"
+          message={t("codexHub.requirement.handoffTarget", {
+            machine: req.handoff.target_node_name ?? req.handoff.target_node_id,
+          })}
+          action={
+            <Button
+              size="small"
+              onClick={() =>
+                req.handoff?.target_node_id && req.handoff?.target_thread_id
+                  ? onOpen?.(
+                      req.handoff.target_node_id,
+                      req.handoff.target_thread_id,
+                    )
+                  : undefined
+              }
+            >
+              {t("codexHub.requirement.openHandoff")}
+            </Button>
+          }
+        />
+      )}
+      <Modal
+        open={handoffOpen}
+        title={t("codexHub.requirement.handoffTitle")}
+        okText={t("codexHub.requirement.handoff")}
+        cancelText={t("common.cancel")}
+        confirmLoading={handoffLoading}
+        okButtonProps={{ disabled: !handoffNode }}
+        onOk={handoff}
+        onCancel={() => setHandoffOpen(false)}
+      >
+        <Select
+          style={{ width: "100%" }}
+          placeholder={t("codexHub.requirement.handoffMachinePlaceholder")}
+          value={handoffNode}
+          onChange={setHandoffNode}
+          options={machines
+            .filter(
+              (node) =>
+                node.online &&
+                node.node_id !== item.node_id,
+            )
+            .map((node) => ({
+              value: node.node_id,
+              label: node.responsible_name
+                ? `${node.name} · ${node.responsible_name}`
+                : node.name,
+            }))}
+        />
+      </Modal>
       {panel && (
         <div className={styles.requirementDetail} id={detailId}>
           {!req ? (
@@ -809,6 +906,7 @@ export default function RequirementCenter({
                     ),
                   );
                 }}
+                machines={machines ?? []}
               />
             ))}
             {filteredItems.length > PAGE_SIZE && (

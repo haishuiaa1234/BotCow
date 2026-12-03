@@ -364,6 +364,13 @@ class RequirementOut(BaseModel):
     handling_mode: Literal["agent", "manual"] = Field(
         default="agent", description="Whether the requirement is handled by Agent or a person"
     )
+    handoff: dict[str, Any] | None = Field(
+        default=None, description="Latest manual handoff target, when one exists"
+    )
+    incoming_handoff: bool = Field(
+        default=False,
+        description="Whether this is a requirement thread received from another machine",
+    )
 
 
 class OkOut(BaseModel):
@@ -382,6 +389,11 @@ class RequirementAcceptanceBody(BaseModel):
 
 class RequirementHandlingBody(BaseModel):
     mode: Literal["agent", "manual"] = Field(description="Requested requirement handling mode")
+
+
+class RequirementHandoffBody(BaseModel):
+    target_node_id: str = Field(..., min_length=1, description="Online target machine")
+    cwd: str | None = Field(default=None, max_length=1024)
 
 
 class ShareBody(BaseModel):
@@ -956,6 +968,28 @@ async def get_requirement(
 
 
 @router.get(
+    "/codex/nodes/{node_id}/threads/{thread_id}/requirement/handoff/{file_id}",
+    summary="Download a handed-off requirement document",
+    response_class=Response,
+)
+async def download_handoff_document(
+    node_id: str,
+    thread_id: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_handoff_document(
+        user, node_id, thread_id, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )
+
+
+@router.get(
     _REQ_PATH + "/delivery/{file_id}",
     summary="Download a delivery acceptance package",
     description="Downloads the package from the configured requirement platform after checking "
@@ -1052,6 +1086,27 @@ async def set_requirement_handling_mode(
     if value:
         value["can_accept"] = value["created_by"] == user.username
     return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/handoff",
+    summary="Hand off a manual requirement to another machine",
+    description="Creates a development thread on an online machine with the requirement "
+    "content and document links. The original requirement and source thread remain intact.",
+    response_model=RequirementOut,
+)
+async def handoff_requirement(
+    node_id: str,
+    thread_id: str,
+    body: RequirementHandoffBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut:
+    value = await _requirements(server).handoff(
+        user, node_id, thread_id, body.target_node_id, _relay(server), cwd=body.cwd
+    )
+    return RequirementOut(**value)
 
 
 @router.get(

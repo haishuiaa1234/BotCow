@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 from urllib.parse import quote, unquote
+from weakref import WeakValueDictionary
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -36,6 +37,7 @@ from octop.config import RequirementPlatformConfig
 from octop.i18n import tr
 from octop.infra.agents.providers import ProviderStore
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
+from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_ai import AI_FIELDS, AiField, suggest_all, suggest_field
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
@@ -47,8 +49,8 @@ from octop.infra.codex_hub.requirement_draft import (
 )
 from octop.infra.codex_hub.requirement_people import AssignedRequirements
 from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
-from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.codex_hub.session_access import BotSessionAccess
+from octop.infra.codex_hub.share import start_fork
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.repos.codex_hub import CodexRequirementRow
 from octop.infra.db.services import SharedServices
@@ -57,6 +59,7 @@ from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_short_id
 
 logger = logging.getLogger(__name__)
+_handoff_locks: WeakValueDictionary[tuple[int, str, str], asyncio.Lock] = WeakValueDictionary()
 
 # Lifecycle shown in the dashboard, in order; ``rejected`` ends it early.
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
@@ -444,14 +447,13 @@ class RequirementService:
         self, services: SharedServices, platform: RequirementPlatform | None = None
     ) -> None:
         self._services = services
-        self._hub = CodexHubService(services)
         self._platform = platform or LocalRequirementPlatform()
 
     def get(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
         if not self.session_access(user, node_id).can_read(thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
-        return self._dict(row) if row else None
+        return self._dict(row) if row else self.handoff_snapshot(user, node_id, thread_id)
 
     async def download_delivery_file(
         self, user: User, node_id: str, thread_id: str, file_id: str
@@ -524,6 +526,254 @@ class RequirementService:
         fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(fresh) if fresh else None
 
+    def handoff_snapshot(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read target session")
+        raw = self._services.settings_repo.get(f"codex_requirement_handoff:{node_id}:{thread_id}")
+        return json.loads(raw) if raw else None
+
+    async def handoff(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        target_node_id: str,
+        relay: CodexRelay,
+        *,
+        cwd: str | None = None,
+    ) -> dict[str, Any]:
+        key = (id(relay), node_id, thread_id)
+        lock = _handoff_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            return await self._handoff(user, node_id, thread_id, target_node_id, relay, cwd=cwd)
+
+    async def _handoff(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        target_node_id: str,
+        relay: CodexRelay,
+        *,
+        cwd: str | None,
+    ) -> dict[str, Any]:
+        """Deliver a private requirement snapshot, without running a model turn."""
+        self.require_operate(user, node_id)
+        repo = self._services.codex_hub_repo
+        row = repo.get_requirement(node_id, thread_id)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if row.created_by != user.id:
+            raise OctopError(ErrorCode.FORBIDDEN, "only the submitter may hand off")
+        self._require_original_platform(row)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            raise _platform_error("requirement platform is not configured")
+        target = repo.get_node(target_node_id)
+        source = repo.get_node(node_id)
+        member = repo.get_member(target.team_id, user.id) if target else None
+        if (
+            target is None
+            or source is None
+            or target.team_id != source.team_id
+            or member is None
+            or member.role == "viewer"
+        ):
+            raise OctopError(ErrorCode.FORBIDDEN, "target must belong to the same team")
+        if target_node_id == node_id or target.platform == "claude":
+            raise OctopError(ErrorCode.FORBIDDEN, "choose another Codex machine")
+        if cwd and not BotSessionAccess(self._services, target, user.id).all_sessions:
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot choose a teammate's directory")
+        if not relay.is_online(target_node_id):
+            raise OctopError(ErrorCode.CODEX_NODE_OFFLINE, "target machine is offline")
+        # Read the original platform before dispatch; never hand off stale content or mode.
+        data = await self._platform.get(row.number)
+        if data.get("handlingMode") != "manual" or data.get("status") in {"Completed", "Withdrawn"}:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, tr("requirements.handoff_manual_required", user.locale)
+            )
+        current = self._dict(row)
+        previous = current.get("handoff")
+        if previous and previous.get("target_node_id") == target_node_id:
+            return {**current, "can_accept": True}
+        documents: list[dict[str, str]] = []
+        for item in [*data.get("files", []), *data.get("images", [])]:
+            file_id = item.get("fileId") or item.get("id")
+            name = item.get("fileName") or item.get("name")
+            if not isinstance(file_id, (str, int)) or not isinstance(name, str) or not name:
+                raise _platform_error("attachment is missing its file id or name")
+            documents.append({"file_id": str(file_id), "name": name})
+        current.update(
+            title=data.get("title", row.title),
+            content=compose_content(
+                data.get("description", row.content), data.get("acceptanceCriteria", "")
+            ),
+            documents=documents,
+            handling_mode="manual",
+        )
+        instructions = tr(
+            "requirements.handoff_context",
+            user.locale,
+            content=json.dumps(
+                {
+                    "number": row.number,
+                    "title": current["title"],
+                    "content": current["content"],
+                    "documents": documents,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        # Downloads complete before creating a target thread, so a platform outage leaves no empty thread.
+        files = []
+        for document in documents:
+            content, _, _ = await self._platform.download(row.number, document["file_id"])
+            files.append((document["name"], content))
+        thread = await start_fork(
+            relay,
+            target_node_id,
+            cwd=(cwd or "").strip() or None,
+            instructions=instructions,
+            name=f"{row.number} · {current['title']}"[:120],
+        )
+        target_thread_id = str(thread["id"])
+        try:
+            copied = await self._copy_handoff_documents(
+                relay,
+                target_node_id,
+                str(thread.get("cwd") or cwd or ""),
+                row.requirement_id,
+                instructions,
+                files,
+            )
+            responsible_id = (
+                self._services.repos.responsible_repo.get("codex", target_node_id)
+                or target.owner_user_id
+            )
+            responsible = self._services.user_repo.get(responsible_id)
+            event = _event(
+                "manualHandoff",
+                user,
+                target_node_id=target_node_id,
+                target_thread_id=target_thread_id,
+                target_node_name=target.name,
+                target_user_id=responsible_id,
+                target_user_name=(responsible.display_name or responsible.username)
+                if responsible
+                else None,
+                source_node_id=node_id,
+                source_thread_id=thread_id,
+                cwd=thread.get("cwd"),
+                platform_url=self._platform.url,
+                documents=copied,
+            )
+            for recipient in {user.id, responsible_id} - {target.owner_user_id}:
+                self._services.session_share_repo.upsert_share(
+                    session_kind="codex",
+                    resource_id=target_node_id,
+                    session_id=target_thread_id,
+                    owner_user_id=target.owner_user_id,
+                    subject_type="user",
+                    subject_id=str(recipient),
+                    permission="chat",
+                    requested_by=user.id,
+                    reviewed_by=user.id,
+                    status="active",
+                )
+            snapshot = {
+                **current,
+                "node_id": target_node_id,
+                "thread_id": target_thread_id,
+                "handoff": event,
+                "can_accept": False,
+                "incoming_handoff": True,
+            }
+            fresh = repo.get_requirement(node_id, thread_id)
+            if fresh is None or not repo.save_requirement_handoff(
+                row.requirement_id,
+                expected_events=fresh.events,
+                events=json.dumps([*_events(fresh), event], ensure_ascii=False),
+                key=f"codex_requirement_handoff:{target_node_id}:{target_thread_id}",
+                value=json.dumps(snapshot, ensure_ascii=False),
+            ):
+                raise OctopError(
+                    ErrorCode.FORBIDDEN, tr("requirements.handoff_changed", user.locale), status=409
+                )
+        except Exception:
+            try:
+                await relay.call(target_node_id, "thread/archive", {"threadId": target_thread_id})
+            except OctopError:
+                logger.warning("could not archive failed handoff thread %s", target_thread_id)
+            raise
+        self._audit(user, "handoff", row)
+        return {**current, "handoff": event, "can_accept": True}
+
+    async def _copy_handoff_documents(
+        self,
+        relay: RpcCaller,
+        node_id: str,
+        cwd: str,
+        requirement_id: str,
+        brief: str,
+        files: list[tuple[str, bytes]],
+    ) -> list[str]:
+        if not cwd:
+            raise _platform_error("target thread has no working directory")
+        separator = "\\" if "\\" in cwd else "/"
+        directory = (
+            cwd.rstrip("\\/")
+            + separator
+            + ".octop-requirements"
+            + separator
+            + requirement_id
+            + "-"
+            + secrets.token_hex(4)
+        )
+        await relay.call(node_id, "fs/createDirectory", {"path": directory, "recursive": True})
+        copied = []
+        # Prefix every attachment so duplicate or reserved filenames never overwrite the brief.
+        for index, (name, content) in enumerate([("README.md", brief.encode()), *files]):
+            safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(" .") or "document"
+            path = f"{directory}{separator}{index:02d}-{safe_name}"
+            await relay.call(
+                node_id,
+                "fs/writeFile",
+                {
+                    "path": path,
+                    "dataBase64": base64.b64encode(content).decode(),
+                },
+            )
+            copied.append(path)
+        return copied
+
+    def assigned(self, user: User) -> list[dict[str, Any]]:
+        items = []
+        for node in self._services.codex_hub_repo.list_all_nodes():
+            access = BotSessionAccess(self._services, node, user.id)
+            for raw in self._services.codex_hub_repo.list_requirement_handoffs(node.node_id):
+                value = json.loads(raw)
+                if value["handoff"]["target_user_id"] == user.id and access.can_read(
+                    value["thread_id"]
+                ):
+                    items.append(value)
+        return sorted(items, key=lambda item: item["handoff"]["at"], reverse=True)
+
+    async def download_handoff_document(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        file_id: str,
+    ) -> tuple[bytes, str, str]:
+        snapshot = self.handoff_snapshot(user, node_id, thread_id)
+        if snapshot is None or not any(d["file_id"] == file_id for d in snapshot["documents"]):
+            raise OctopError(ErrorCode.NOT_FOUND, "document not in this handoff")
+        if (
+            not isinstance(self._platform, HttpRequirementPlatform)
+            or self._platform.url != snapshot["handoff"]["platform_url"]
+        ):
+            raise _platform_error("original platform differs from the configured platform")
+        return await self._platform.download(snapshot["number"], file_id)
+
     async def withdraw_from_platform(self, user: User, node_id: str, thread_id: str) -> None:
         self.require_operate(user, node_id)
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
@@ -544,8 +794,10 @@ class RequirementService:
         if not self.session_access(user, node_id).can_read(thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
-        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
-            return self._dict(row) if row else None
+        if row is None:
+            return self.handoff_snapshot(user, node_id, thread_id)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return self._dict(row)
         events = _events(row)
         submission = next(
             (e for e in reversed(events) if e.get("kind") in ("submitted", "updated")), {}
@@ -597,11 +849,19 @@ class RequirementService:
     def list_for_node(self, user: User, node_id: str) -> list[dict[str, Any]]:
         """Every requirement on a machine — the session list shows their progress."""
         access = self.session_access(user, node_id)
-        return [
+        values = [
             self._dict(r)
             for r in self._services.codex_hub_repo.list_requirements(node_id)
             if access.can_read(r.thread_id)
         ]
+        for raw in self._services.codex_hub_repo.list_requirement_handoffs(node_id):
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and access.can_read(str(value.get("thread_id") or "")):
+                values.append(value)
+        return sorted(values, key=lambda item: int(item.get("updated_at") or 0), reverse=True)
 
     async def list_submitted(self, user: User, hospital: str = "") -> list[dict[str, Any]]:
         rows = await asyncio.get_running_loop().run_in_executor(None, self._submitted_rows, user)
@@ -1003,6 +1263,9 @@ class RequirementService:
             (e for e in reversed(events) if e.get("kind") in {"manualHandling", "agentHandling"}),
             None,
         )
+        handoff_event = next(
+            (e for e in reversed(events) if e.get("kind") == "manualHandoff"), None
+        )
         return {
             "requirement_id": row.requirement_id,
             "number": row.number,
@@ -1030,6 +1293,7 @@ class RequirementService:
                 if handling_event and handling_event.get("kind") == "manualHandling"
                 else "agent"
             ),
+            "handoff": handoff_event,
         }
 
 
