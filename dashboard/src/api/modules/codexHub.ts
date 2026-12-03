@@ -124,6 +124,7 @@ export interface CodexRequirement {
     documents?: string[];
   } | null;
   incoming_handoff?: boolean;
+  handoff_request?: CodexRequirementHandoff | null;
   delivery?: {
     deliveryId?: string;
     invalidated?: boolean;
@@ -172,6 +173,33 @@ export interface CodexAssignedRequirement {
     thread_id: string;
     node_name: string;
   } | null;
+}
+
+export interface CodexRequirementHandoff {
+  request_id: string;
+  requirement_id: string;
+  number: string;
+  title: string;
+  source_node_id: string;
+  source_thread_id: string;
+  requested_by: number;
+  requested_by_name: string;
+  target_node_id: string;
+  target_node_name: string;
+  target_user_id: number;
+  status:
+    | "pending"
+    | "preparing"
+    | "failed"
+    | "accepted"
+    | "rejected"
+    | "cancelled";
+  created_at: number;
+  updated_at: number;
+  cwd: string | null;
+  repository_ready: boolean;
+  target_thread_id: string | null;
+  error: "clone" | "prepare" | "interrupted" | null;
 }
 
 export interface CodexAssignedRequirementDetail
@@ -445,11 +473,34 @@ export const codexHubApi = {
   handoffRequirement: (
     nodeId: string,
     threadId: string,
-    body: { target_node_id: string; cwd?: string | null },
+    body: { target_node_id: string },
   ) =>
-    request<CodexRequirement>(
+    request<CodexRequirementHandoff>(
       `${requirementPath(nodeId, threadId)}/handoff`,
       json(body),
+    ),
+  listRequirementHandoffs: () =>
+    request<CodexRequirementHandoff[]>("/codex/requirement-handoffs"),
+  handoffDirectories: (id: string, path = "") =>
+    request<{ roots: string[]; entries: CodexDirEntry[] }>(
+      `/codex/requirement-handoffs/${encodeURIComponent(
+        id,
+      )}/directories?${new URLSearchParams({ path })}`,
+    ),
+  acceptRequirementHandoff: (id: string, parent_directory: string) =>
+    request<CodexRequirementHandoff>(
+      `/codex/requirement-handoffs/${encodeURIComponent(id)}/accept`,
+      json({ parent_directory }),
+    ),
+  rejectRequirementHandoff: (id: string) =>
+    request<CodexRequirementHandoff>(
+      `/codex/requirement-handoffs/${encodeURIComponent(id)}/reject`,
+      json({}),
+    ),
+  cancelRequirementHandoff: (id: string) =>
+    request<CodexRequirementHandoff>(
+      `/codex/requirement-handoffs/${encodeURIComponent(id)}/cancel`,
+      json({}),
     ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(

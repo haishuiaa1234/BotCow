@@ -41,6 +41,7 @@ import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
 import RequirementSubmitModal from "../Codex/RequirementSubmitModal";
 import AssignedRequirements from "./AssignedRequirements";
+import RequirementHandoffs from "./RequirementHandoffs";
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
@@ -234,7 +235,7 @@ function RequirementCard({
         item.thread_id,
         { target_node_id: handoffNode },
       );
-      mutate(updated);
+      if (req) mutate({ ...req, handoff_request: updated });
       setHandoffOpen(false);
       onUpdated();
       message.success(t("codexHub.requirement.handoffSaved"));
@@ -417,7 +418,7 @@ function RequirementCard({
                 disabled={
                   !machines.some(
                     (node) =>
-                      node.online &&
+                      node.platform !== "claude" &&
                       node.node_id !== item.node_id,
                   )
                 }
@@ -477,6 +478,37 @@ function RequirementCard({
           }
         />
       )}
+      {req?.handoff_request && (
+        <Alert
+          type={req.handoff_request.status === "failed" ? "warning" : "info"}
+          message={t(
+            `codexHub.requirement.transferStates.${req.handoff_request.status}`,
+          )}
+          description={req.handoff_request.target_node_name}
+          action={
+            req.can_accept &&
+            ["pending", "failed"].includes(req.handoff_request.status) ? (
+              <Button
+                size="small"
+                onClick={async () => {
+                  try {
+                    const updated = await codexHubApi.cancelRequirementHandoff(
+                      req.handoff_request!.request_id,
+                    );
+                    mutate({ ...req, handoff_request: updated });
+                  } catch (err) {
+                    message.error(
+                      apiErrorMessage(err, t("codexHub.failed"), t),
+                    );
+                  }
+                }}
+              >
+                {t("codexHub.requirement.cancelTransfer")}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
       <Modal
         open={handoffOpen}
         title={t("codexHub.requirement.handoffTitle")}
@@ -487,6 +519,7 @@ function RequirementCard({
         onOk={handoff}
         onCancel={() => setHandoffOpen(false)}
       >
+        <p>{t("codexHub.requirement.transferRequestHint")}</p>
         <Select
           style={{ width: "100%" }}
           placeholder={t("codexHub.requirement.handoffMachinePlaceholder")}
@@ -495,8 +528,7 @@ function RequirementCard({
           options={machines
             .filter(
               (node) =>
-                node.online &&
-                node.node_id !== item.node_id,
+                node.platform !== "claude" && node.node_id !== item.node_id,
             )
             .map((node) => ({
               value: node.node_id,
@@ -852,7 +884,10 @@ export default function RequirementCenter({
       )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
-          <AssignedRequirements onOpen={onOpen} />
+          <>
+            <RequirementHandoffs onOpen={onOpen} />
+            <AssignedRequirements onOpen={onOpen} />
+          </>
         ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (

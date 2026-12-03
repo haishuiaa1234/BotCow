@@ -67,7 +67,15 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         assert node == target
         methods.append((method, params))
         if method == "thread/start":
-            return {"thread": {"id": "target-thread", "cwd": "C:/work/project"}}
+            return {"thread": {"id": "target-thread", "cwd": params["cwd"]}}
+        if method == "command/exec":
+            command = params.get("command") or []
+            if "remote" in command:
+                return {
+                    "exitCode": 0,
+                    "stdout": "https://e.coding.net/geneseeq/baogaozidonghua/Geneseeq_OncologyReportAutomation.git\n",
+                }
+            return {"exitCode": 0, "stdout": ""}
         return {}
 
     monkeypatch.setattr(server.codex_relay, "is_online", lambda node: node == target)
@@ -76,7 +84,43 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
     )
     assert handed.status_code == 200, handed.text
-    assert handed.json()["handoff"]["target_thread_id"] == "target-thread"
+    request_id = handed.json()["request_id"]
+    assert handed.json()["status"] == "pending"
+    assert methods == []
+    decision_path = f"/api/codex/requirement-handoffs/{request_id}"
+    assert (await client.get("/api/codex/requirement-handoffs", headers=ctx["bob"])).json()[0][
+        "request_id"
+    ] == request_id
+    assert (await client.get("/api/codex/requirement-handoffs", headers=ctx["dave"])).json() == []
+    assert (
+        await client.post(
+            decision_path + "/accept", headers=ctx["alice"], json={"parent_directory": "E:/work"}
+        )
+    ).status_code == 403
+    assert (await client.post(decision_path + "/reject", headers=ctx["alice"])).status_code == 403
+    assert (await client.post(decision_path + "/cancel", headers=ctx["bob"])).status_code == 403
+    assert (
+        await client.post(
+            decision_path + "/accept", headers=ctx["bob"], json={"parent_directory": ""}
+        )
+    ).status_code == 422
+    assert methods == []
+    accepted = await client.post(
+        f"/api/codex/requirement-handoffs/{request_id}/accept",
+        headers=ctx["bob"],
+        json={"parent_directory": "C:/work"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["target_thread_id"] == "target-thread"
+    clone_index = next(
+        i
+        for i, (method, params) in enumerate(methods)
+        if method == "command/exec" and "clone" in params["command"]
+    )
+    start_index = next(i for i, (method, _) in enumerate(methods) if method == "thread/start")
+    assert clone_index < start_index
+    assert methods[clone_index][1]["cwd"] == "C:/work"
     assert not any(method == "turn/start" for method, _ in methods)
     writes = [params for method, params in methods if method == "fs/writeFile"]
     assert len(writes) == 2
@@ -93,7 +137,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert len(listing.json()) == 1
     assert listing.json()[0]["thread_id"] == "target-thread"
     assert listing.json()[0]["incoming_handoff"] is True
-    assert listing.json()[0]["handoff"]["cwd"] == "C:/work/project"
+    assert listing.json()[0]["handoff"]["cwd"] == "C:\\work\\REQ-HANDOFF"
     assigned = await client.get("/api/codex/requirements/assigned", headers=ctx["bob"])
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["items"][0]["workspace"] == {

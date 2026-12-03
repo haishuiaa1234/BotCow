@@ -47,6 +47,11 @@ from octop.infra.codex_hub.requirement_draft import (
     extract_draft,
     thread_files,
 )
+from octop.infra.codex_hub.requirement_handoffs import (
+    REPORT_REPOSITORY,
+    TRANSFER_PREFIX,
+    RequirementHandoffRequest,
+)
 from octop.infra.codex_hub.requirement_people import (
     AssignedRequirementDetail,
     AssignedRequirements,
@@ -55,8 +60,9 @@ from octop.infra.codex_hub.requirement_people import (
 from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
 from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.codex_hub.share import start_fork
+from octop.infra.codex_hub.workspace import path_within
 from octop.infra.db.repos._base import now_ts
-from octop.infra.db.repos.codex_hub import CodexRequirementRow
+from octop.infra.db.repos.codex_hub import CodexNodeRow, CodexRequirementRow
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
@@ -561,32 +567,9 @@ class RequirementService:
         raw = self._services.settings_repo.get(f"codex_requirement_handoff:{node_id}:{thread_id}")
         return json.loads(raw) if raw else None
 
-    async def handoff(
-        self,
-        user: User,
-        node_id: str,
-        thread_id: str,
-        target_node_id: str,
-        relay: CodexRelay,
-        *,
-        cwd: str | None = None,
-    ) -> dict[str, Any]:
-        key = (id(relay), node_id, thread_id)
-        lock = _handoff_locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            return await self._handoff(user, node_id, thread_id, target_node_id, relay, cwd=cwd)
-
-    async def _handoff(
-        self,
-        user: User,
-        node_id: str,
-        thread_id: str,
-        target_node_id: str,
-        relay: CodexRelay,
-        *,
-        cwd: str | None,
-    ) -> dict[str, Any]:
-        """Deliver a private requirement snapshot, without running a model turn."""
+    async def validate_handoff(
+        self, user: User, node_id: str, thread_id: str, target_node_id: str
+    ) -> tuple[CodexRequirementRow, CodexNodeRow, dict[str, Any]]:
         self.require_operate(user, node_id)
         repo = self._services.codex_hub_repo
         row = repo.get_requirement(node_id, thread_id)
@@ -610,20 +593,50 @@ class RequirementService:
             raise OctopError(ErrorCode.FORBIDDEN, "target must belong to the same team")
         if target_node_id == node_id or target.platform == "claude":
             raise OctopError(ErrorCode.FORBIDDEN, "choose another Codex machine")
-        if cwd and not BotSessionAccess(self._services, target, user.id).all_sessions:
-            raise OctopError(ErrorCode.FORBIDDEN, "cannot choose a teammate's directory")
-        if not relay.is_online(target_node_id):
-            raise OctopError(ErrorCode.CODEX_NODE_OFFLINE, "target machine is offline")
         # Read the original platform before dispatch; never hand off stale content or mode.
         data = await self._platform.get(row.number)
         if data.get("handlingMode") != "manual" or data.get("status") in {"Completed", "Withdrawn"}:
             raise OctopError(
                 ErrorCode.FORBIDDEN, tr("requirements.handoff_manual_required", user.locale)
             )
+        return row, target, data
+
+    async def deliver_handoff(
+        self, user: User, request: RequirementHandoffRequest, recipient: User, relay: CodexRelay
+    ) -> dict[str, Any]:
+        key = (id(relay), request.source_node_id, request.source_thread_id)
+        lock = _handoff_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            return await self._deliver_handoff(user, request, recipient, relay)
+
+    async def _deliver_handoff(
+        self, user: User, request: RequirementHandoffRequest, recipient: User, relay: CodexRelay
+    ) -> dict[str, Any]:
+        repo = self._services.codex_hub_repo
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            raise _platform_error("requirement platform is not configured")
+        if (
+            request.status != "preparing"
+            or not request.cwd
+            or not request.repository_ready
+            or self._services.settings_repo.get(TRANSFER_PREFIX + request.requirement_id)
+            != request.encoded()
+        ):
+            raise OctopError(ErrorCode.FORBIDDEN, "handoff has not been approved")
+        node_id, thread_id, target_node_id, cwd = (
+            request.source_node_id,
+            request.source_thread_id,
+            request.target_node_id,
+            request.cwd,
+        )
+        row, target, data = await self.validate_handoff(user, node_id, thread_id, target_node_id)
+        responsible_id = (
+            self._services.repos.responsible_repo.get("codex", target_node_id)
+            or target.owner_user_id
+        )
+        if responsible_id != recipient.id or row.requirement_id != request.requirement_id:
+            raise OctopError(ErrorCode.FORBIDDEN, "handoff recipient or source changed")
         current = self._dict(row)
-        previous = current.get("handoff")
-        if previous and previous.get("target_node_id") == target_node_id:
-            return {**current, "can_accept": True}
         documents: list[dict[str, str]] = []
         for item in [*data.get("files", []), *data.get("images", [])]:
             file_id = item.get("fileId") or item.get("id")
@@ -666,6 +679,9 @@ class RequirementService:
         )
         target_thread_id = str(thread["id"])
         try:
+            actual_cwd = str(thread.get("cwd") or "")
+            if not (path_within(actual_cwd, [cwd]) and path_within(cwd, [actual_cwd])):
+                raise _platform_error("target thread did not use the confirmed working directory")
             copied = await self._copy_handoff_documents(
                 relay,
                 target_node_id,
@@ -673,10 +689,6 @@ class RequirementService:
                 row.requirement_id,
                 instructions,
                 files,
-            )
-            responsible_id = (
-                self._services.repos.responsible_repo.get("codex", target_node_id)
-                or target.owner_user_id
             )
             responsible = self._services.user_repo.get(responsible_id)
             event = _event(
@@ -694,15 +706,18 @@ class RequirementService:
                 cwd=thread.get("cwd"),
                 platform_url=self._platform.url,
                 documents=copied,
+                request_id=request.request_id,
+                confirmed_by=recipient.username,
+                repository=REPORT_REPOSITORY,
             )
-            for recipient in {user.id, responsible_id} - {target.owner_user_id}:
+            for recipient_id in {user.id, responsible_id} - {target.owner_user_id}:
                 self._services.session_share_repo.upsert_share(
                     session_kind="codex",
                     resource_id=target_node_id,
                     session_id=target_thread_id,
                     owner_user_id=target.owner_user_id,
                     subject_type="user",
-                    subject_id=str(recipient),
+                    subject_id=str(recipient_id),
                     permission="chat",
                     requested_by=user.id,
                     reviewed_by=user.id,
@@ -717,17 +732,27 @@ class RequirementService:
                 "incoming_handoff": True,
             }
             fresh = repo.get_requirement(node_id, thread_id)
+            accepted_request = request.model_copy(
+                update={
+                    "status": "accepted",
+                    "target_thread_id": target_thread_id,
+                    "updated_at": now_ts(),
+                    "error": None,
+                }
+            )
             if fresh is None or not repo.save_requirement_handoff(
                 row.requirement_id,
                 expected_events=fresh.events,
                 events=json.dumps([*_events(fresh), event], ensure_ascii=False),
                 key=f"codex_requirement_handoff:{target_node_id}:{target_thread_id}",
                 value=json.dumps(snapshot, ensure_ascii=False),
+                transfer_before=request.encoded(),
+                transfer_after=accepted_request.encoded(),
             ):
                 raise OctopError(
                     ErrorCode.FORBIDDEN, tr("requirements.handoff_changed", user.locale), status=409
                 )
-        except Exception:
+        except BaseException:
             try:
                 await relay.call(target_node_id, "thread/archive", {"threadId": target_thread_id})
             except OctopError:
@@ -1390,6 +1415,15 @@ class RequirementService:
                 else "agent"
             ),
             "handoff": handoff_event,
+            "handoff_request": (
+                json.loads(raw_request)
+                if (
+                    raw_request := self._services.settings_repo.get(
+                        TRANSFER_PREFIX + row.requirement_id
+                    )
+                )
+                else None
+            ),
         }
 
 

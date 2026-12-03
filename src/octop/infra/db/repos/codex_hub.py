@@ -598,10 +598,24 @@ class CodexHubRepo:
             )
 
     def save_requirement_handoff(
-        self, requirement_id: str, *, expected_events: str, events: str, key: str, value: str
+        self,
+        requirement_id: str,
+        *,
+        expected_events: str,
+        events: str,
+        key: str,
+        value: str,
+        transfer_before: str,
+        transfer_after: str,
     ) -> bool:
         """Persist a target snapshot and its source event in the same transaction."""
         with self._db.transaction() as conn:
+            transfer = conn.execute(
+                "SELECT value FROM settings WHERE key = ?",
+                (f"codex_requirement_transfer:{requirement_id}",),
+            ).fetchone()
+            if transfer is None or transfer["value"] != transfer_before:
+                return False
             updated = conn.execute(
                 "UPDATE codex_requirements SET events = ?, updated_at = ? "
                 "WHERE requirement_id = ? AND events = ?",
@@ -614,7 +628,36 @@ class CodexHubRepo:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, value),
             )
+            conn.execute(
+                "UPDATE settings SET value = ? WHERE key = ?",
+                (transfer_after, f"codex_requirement_transfer:{requirement_id}"),
+            )
         return True
+
+    def list_requirement_transfers(self) -> list[str]:
+        prefix = "codex_requirement_transfer:"
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT value FROM settings WHERE substr(key, 1, ?) = ?", (len(prefix), prefix)
+            ).fetchall()
+        return [str(row["value"]) for row in rows]
+
+    def compare_requirement_transfer(
+        self, requirement_id: str, before: str | None, after: str
+    ) -> bool:
+        key = f"codex_requirement_transfer:{requirement_id}"
+        with self._db.transaction() as conn:
+            if before is None:
+                updated = conn.execute(
+                    "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+                    (key, after),
+                )
+            else:
+                updated = conn.execute(
+                    "UPDATE settings SET value = ? WHERE key = ? AND value = ?",
+                    (after, key, before),
+                )
+        return bool(updated.rowcount)
 
     def list_requirement_handoffs(self, node_id: str) -> list[str]:
         prefix = f"codex_requirement_handoff:{node_id}:"
