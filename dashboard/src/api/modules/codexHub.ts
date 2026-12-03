@@ -119,6 +119,7 @@ export interface CodexRequirement {
     target_node_id?: string;
     target_thread_id?: string;
     target_node_name?: string;
+    cwd?: string | null;
     at?: number;
     documents?: string[];
   } | null;

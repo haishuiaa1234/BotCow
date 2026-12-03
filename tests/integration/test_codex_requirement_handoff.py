@@ -78,6 +78,15 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert received.json()["incoming_handoff"] is True
     assert received.json()["can_accept"] is False
     assert received.json()["content"].startswith("Latest platform content")
+    listing = await client.get(f"/api/codex/nodes/{target}/requirements", headers=ctx["bob"])
+    assert listing.status_code == 200, listing.text
+    assert len(listing.json()) == 1
+    assert listing.json()[0]["thread_id"] == "target-thread"
+    assert listing.json()[0]["incoming_handoff"] is True
+    assert listing.json()[0]["handoff"]["cwd"] == "C:/work/project"
+    unrelated = await client.get(f"/api/codex/nodes/{target}/requirements", headers=ctx["dave"])
+    assert unrelated.status_code == 200
+    assert unrelated.json() == []
     assert (await client.get(target_path, headers=ctx["dave"])).status_code == 403
     assert (
         await client.get(

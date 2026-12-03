@@ -303,6 +303,8 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           };
         }
         if (method === "thread/read") {
+          if (String(params.threadId).startsWith("handoff-"))
+            return { thread: { id: params.threadId, turns: [] } };
           if (!params.includeTurns)
             return {
               thread: {
@@ -1726,6 +1728,84 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     expect(screen.getByText("Tune the importer")).toBeTruthy();
   });
 
+  it("opens existing received requirements as separate workspaces before their chats are listed", async () => {
+    const original = (await codexHubApi.listRequirements(node.node_id))[0];
+    const received = ["one", "two"].map((suffix, index) => ({
+      ...original,
+      requirement_id: `received-${suffix}`,
+      number: `REQ-RECEIVED-${index + 1}`,
+      thread_id: `handoff-${suffix}`,
+      title: `Received change ${suffix}`,
+      incoming_handoff: true,
+      handoff: { cwd: "D:\\received", target_thread_id: `handoff-${suffix}` },
+    }));
+    const list = vi
+      .spyOn(codexHubApi, "listRequirements")
+      .mockResolvedValue([original, ...received]);
+    const onSidebarChatSelect = vi.fn();
+    try {
+      // Receiving a development chat does not require permission to submit one.
+      user.permissions = [];
+      render(
+        <NodeWorkspace node={node} onSidebarChatSelect={onSidebarChatSelect} />,
+      );
+      const sidebar = within(screen.getByRole("complementary", { name: "" }));
+      const first = await sidebar.findByRole("button", {
+        name: "REQ-RECEIVED-1 · Received change one",
+      });
+      const second = sidebar.getByRole("button", {
+        name: "REQ-RECEIVED-2 · Received change two",
+      });
+      expect(first).toHaveAttribute("aria-expanded", "false");
+      expect(second).toHaveAttribute("aria-expanded", "false");
+      expect(await sidebar.findByText("Web app")).toBeVisible();
+      expect(calls.some(({ method }) => method === "thread/list")).toBe(false);
+      fireEvent.click(first);
+      const firstChat = await within(first.parentElement!).findByRole(
+        "button",
+        {
+          name: /REQ-RECEIVED-1.*codexHub.requirement/,
+        },
+      );
+      expect(firstChat).toHaveAttribute("aria-current", "true");
+      await waitFor(() =>
+        expect(calls).toContainEqual({
+          method: "thread/read",
+          params: { threadId: "handoff-one", includeTurns: true },
+        }),
+      );
+      expect(onSidebarChatSelect).toHaveBeenCalledTimes(1);
+      fireEvent.click(second);
+      const secondChat = await within(second.parentElement!).findByRole(
+        "button",
+        {
+          name: /REQ-RECEIVED-2.*codexHub.requirement/,
+        },
+      );
+      expect(secondChat).toHaveAttribute("aria-current", "true");
+      expect(
+        within(first.parentElement!).queryByText(/Received change two/),
+      ).toBeNull();
+      expect(
+        within(second.parentElement!).queryByText(/Received change one/),
+      ).toBeNull();
+      expect(
+        calls.some(
+          ({ method }) => method === "thread/start" || method === "turn/start",
+        ),
+      ).toBe(false);
+      fireEvent.click(screen.getByText("codexHub.tab.files"));
+      await waitFor(() =>
+        expect(calls).toContainEqual({
+          method: "fs/readDirectory",
+          params: { path: "D:\\received" },
+        }),
+      );
+    } finally {
+      list.mockRestore();
+    }
+  });
+
   it("reveals and marks the conversation when a requirement is opened", async () => {
     const submissions = vi
       .spyOn(codexHubApi, "listSubmittedRequirements")
@@ -1898,6 +1978,43 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByText("Web app"));
     expect(await screen.findByText("Fix the login bug")).toBeTruthy();
     expect(screen.queryByText("Tune the importer")).toBeNull();
+  });
+
+  it("picks up newly received workspaces without expanding a project", async () => {
+    const original = (await codexHubApi.listRequirements(node.node_id))[0];
+    const list = vi
+      .spyOn(codexHubApi, "listRequirements")
+      .mockResolvedValue([]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const view = render(<NodeWorkspace node={node} />);
+      await screen.findByText("Web app");
+      list.mockResolvedValue([
+        {
+          ...original,
+          thread_id: "handoff-later",
+          incoming_handoff: true,
+          handoff: { cwd: "D:\\received" },
+        },
+      ]);
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      const received = screen.getByRole("button", {
+        name: `${original.number} · ${original.title}`,
+      });
+      expect(received).toBeVisible();
+      expect(calls.some(({ method }) => method === "thread/list")).toBe(false);
+      list.mockRejectedValue(new Error("temporarily unavailable"));
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      expect(received).toBeVisible();
+      list.mockResolvedValue([]);
+      view.rerender(
+        <NodeWorkspace node={{ ...node, node_id: "other-node" }} />,
+      );
+      await waitFor(() => expect(received).not.toBeInTheDocument());
+    } finally {
+      list.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("quietly picks up changes made in the Codex app", async () => {

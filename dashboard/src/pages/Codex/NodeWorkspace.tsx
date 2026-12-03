@@ -483,6 +483,14 @@ export default function NodeWorkspace({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const processListeners = useRef(new Map<string, ProcessListener>());
   const [localThreads, setLocalThreads] = useState<ThreadSummary[]>([]);
+  const [requirements, setRequirements] = useState<
+    Record<string, CodexRequirement>
+  >({});
+  const requirementsRequest = useRef({ id: 0 });
+  const incomingRequirements = useMemo(
+    () => Object.values(requirements).filter((req) => req.incoming_handoff),
+    [requirements],
+  );
   const [workspace, setWorkspace] = useState<string>(ALL_WORKSPACES);
   const [sideView, setSideView] = useState<"projects" | "recent">("projects");
   const search = query.trim();
@@ -493,7 +501,6 @@ export default function NodeWorkspace({
   const projectCursor = projectPage?.nextCursor;
   const listCursor = listPage?.nextCursor;
   const ready = isVisible && socketOpen && online;
-  const wantsRecent = sideView === "recent" || expanded.size > 0;
   // The machine-wide listing can scan session files. Give the project's first
   // page priority, then use the shared list to pick up older unassigned chats.
   const canLoadRecent =
@@ -516,6 +523,11 @@ export default function NodeWorkspace({
     return Array.from(
       new Map(
         [
+          ...incomingRequirements.map<ThreadSummary>((req) => ({
+            id: req.thread_id,
+            name: `${req.number} · ${req.title}`,
+            cwd: req.handoff?.cwd,
+          })),
           ...toolThreads,
           ...localThreads,
           ...summaries,
@@ -523,7 +535,14 @@ export default function NodeWorkspace({
         ].map((thread) => [thread.id, thread]),
       ).values(),
     ).filter(isListed);
-  }, [nodeDevelopments, localThreads, threadPages, recentPage, isListed]);
+  }, [
+    incomingRequirements,
+    nodeDevelopments,
+    localThreads,
+    threadPages,
+    recentPage,
+    isListed,
+  ]);
   const [locked, setLocked] = useState(false);
   const resumedRef = useRef<Set<string>>(new Set());
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -799,22 +818,31 @@ export default function NodeWorkspace({
     };
   }, [node.node_id, onFrame]);
 
-  /** Requirement per thread id, for progress in the session list. */
-  const [requirements, setRequirements] = useState<
-    Record<string, CodexRequirement>
-  >({});
-  const loadRequirements = useCallback(() => {
-    codexHubApi
-      .listRequirements(node.node_id)
-      .then((list) =>
-        setRequirements(Object.fromEntries(list.map((r) => [r.thread_id, r]))),
-      )
-      .catch(() => setRequirements({}));
+  const loadRequirements = useCallback(async () => {
+    const request = ++requirementsRequest.current.id;
+    try {
+      const list = await codexHubApi.listRequirements(node.node_id);
+      if (request === requirementsRequest.current.id)
+        setRequirements(Object.fromEntries(list.map((r) => [r.thread_id, r])));
+    } catch {
+      // Keep received workspaces visible if a background refresh fails.
+    }
   }, [node.node_id]);
-  const needsRequirements = ready && (wantsRecent || !!search || !!threadId);
   useEffect(() => {
-    if (needsRequirements) loadRequirements();
-  }, [needsRequirements, loadRequirements]);
+    setRequirements({});
+  }, [node.node_id]);
+  useEffect(() => {
+    if (!isVisible) return;
+    const requests = requirementsRequest.current;
+    void loadRequirements();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadRequirements();
+    }, AUTO_REFRESH_MS);
+    return () => {
+      ++requests.id;
+      window.clearInterval(timer);
+    };
+  }, [isVisible, loadRequirements]);
   const requirementChanged = useCallback((req: CodexRequirement) => {
     setRequirements((prev) => ({ ...prev, [req.thread_id]: req }));
   }, []);
@@ -1272,6 +1300,7 @@ export default function NodeWorkspace({
         {
           id: tool ? toolProjectId(tool.development_id) : project.id,
           projectId: project.id,
+          handoffThreadId: null,
           path,
           label: project.name || workspaceLabel(path),
           threadParams: {
@@ -1286,11 +1315,20 @@ export default function NodeWorkspace({
       ];
     });
     return [
+      ...incomingRequirements.map((req) => ({
+        id: `requirement-handoff:${req.thread_id}`,
+        projectId: null,
+        handoffThreadId: req.thread_id,
+        path: req.handoff?.cwd || NO_CWD,
+        label: `${req.number} · ${req.title}`,
+        threadParams: recentParams,
+      })),
       ...nodeDevelopments
         .filter((tool) => !matched.has(tool.development_id))
         .map((tool) => ({
           id: toolProjectId(tool.development_id),
           projectId: null,
+          handoffThreadId: null,
           path: tool.cwd,
           label: tool.name,
           threadParams: {
@@ -1301,22 +1339,28 @@ export default function NodeWorkspace({
         })),
       ...nativeProjects,
     ];
-  }, [nodeDevelopments, projectPage?.items]);
+  }, [incomingRequirements, nodeDevelopments, projectPage?.items]);
 
   const activeSidebarThread = denied
     ? undefined
     : threads.find((thread) => thread.id === threadId);
-  const activeProjectId = activeSidebarThread?.projectId
-    ? workspaces.find(
-        (project) => project.projectId === activeSidebarThread.projectId,
-      )?.id
-    : workspaces
-        .filter(
-          (project) =>
-            activeSidebarThread?.cwd &&
-            remotePathWithin(activeSidebarThread.cwd, project.path),
-        )
-        .sort((a, b) => b.path.length - a.path.length)[0]?.id;
+  const activeProjectId =
+    workspaces.find(
+      (project) =>
+        project.handoffThreadId && project.handoffThreadId === threadId,
+    )?.id ??
+    (activeSidebarThread?.projectId
+      ? workspaces.find(
+          (project) => project.projectId === activeSidebarThread.projectId,
+        )?.id
+      : workspaces
+          .filter(
+            (project) =>
+              !project.handoffThreadId &&
+              activeSidebarThread?.cwd &&
+              remotePathWithin(activeSidebarThread.cwd, project.path),
+          )
+          .sort((a, b) => b.path.length - a.path.length)[0]?.id);
 
   useEffect(() => {
     if (activeProjectId)
@@ -1327,9 +1371,9 @@ export default function NodeWorkspace({
 
   useEffect(() => {
     if (!ready || sideView !== "projects" || search) return;
-    for (const { id, threadParams } of workspaces) {
+    for (const { id, threadParams, handoffThreadId } of workspaces) {
       const key = projectKey(id);
-      if (expanded.has(id) && !threadPages[key])
+      if (!handoffThreadId && expanded.has(id) && !threadPages[key])
         void loadThreads(key, threadParams);
     }
   }, [ready, sideView, search, workspaces, expanded, threadPages, loadThreads]);
@@ -1407,13 +1451,13 @@ export default function NodeWorkspace({
       if (sideView === "projects") {
         void loadProjects("projects", projectParams);
         for (const project of workspaces) {
-          if (expanded.has(project.id))
+          if (!project.handoffThreadId && expanded.has(project.id))
             void loadThreads(projectKey(project.id), project.threadParams);
         }
       }
       if (canLoadRecent) void loadThreads("recent", recentParams);
     }
-    if (needsRequirements) loadRequirements();
+    void loadRequirements();
   };
 
   const newThread = useCallback(
@@ -1501,10 +1545,11 @@ export default function NodeWorkspace({
     id,
     path,
     threadParams,
+    handoffThreadId,
   }: (typeof workspaces)[number]) => {
     const key = projectKey(id);
     const open = expanded.has(id);
-    if (!open && ready && threadPages[key]?.error) {
+    if (!handoffThreadId && !open && ready && threadPages[key]?.error) {
       void loadThreads(key, threadParams);
     }
     setExpanded((prev) => {
@@ -1513,9 +1558,15 @@ export default function NodeWorkspace({
       else next.add(id);
       return next;
     });
-    if (path === NO_CWD) return;
-    setWorkspace(path);
-    if (!threadId) setCwd(path);
+    if (path !== NO_CWD) {
+      setWorkspace(path);
+      if (!threadId) setCwd(path);
+    }
+    if (handoffThreadId) {
+      if (handoffThreadId !== threadId) void openThread(handoffThreadId);
+      setTab("chat");
+      onSidebarChatSelect?.();
+    }
   };
 
   const openTab = (next: WorkspaceTab) => {
@@ -2864,32 +2915,39 @@ export default function NodeWorkspace({
                 !activeProjectId &&
                 renderThread(activeSidebarThread, null)}
               {workspaces.map((project) => {
-                const { id, path, label } = project;
+                const { id, path, label, handoffThreadId } = project;
                 const key = projectKey(id);
                 const page = threadPages[key];
                 const open = expanded.has(id);
                 // Older desktop/CLI sessions can lack projectId. Keep the path
                 // matches from the shared, paginated recent list, including subfolders.
                 const projectThreads = open
-                  ? mergeById(
-                      threads.filter(
-                        (thread) =>
-                          (project.projectId &&
-                            thread.projectId === project.projectId) ||
-                          ((!thread.projectId || !project.projectId) &&
-                            thread.cwd &&
-                            remotePathWithin(thread.cwd, path)),
-                      ),
-                      (page?.items ?? []).filter(
-                        (thread) =>
-                          isListed(thread) && !thread.cwd && !thread.projectId,
-                      ),
-                    ).sort(sortThreads)
+                  ? handoffThreadId
+                    ? threads.filter((thread) => thread.id === handoffThreadId)
+                    : mergeById(
+                        threads.filter(
+                          (thread) =>
+                            (project.projectId &&
+                              thread.projectId === project.projectId) ||
+                            ((!thread.projectId || !project.projectId) &&
+                              thread.cwd &&
+                              remotePathWithin(thread.cwd, path)),
+                        ),
+                        (page?.items ?? []).filter(
+                          (thread) =>
+                            isListed(thread) &&
+                            !thread.cwd &&
+                            !thread.projectId,
+                        ),
+                      ).sort(sortThreads)
                   : [];
-                const loading = !page || page.loading;
-                const recentLoading = !recentPage || recentPage.loading;
+                const loading = !handoffThreadId && (!page || page.loading);
+                const recentLoading =
+                  !handoffThreadId && (!recentPage || recentPage.loading);
                 const moreFromProject = !!page?.nextCursor;
-                const moreCursor = moreFromProject
+                const moreCursor = handoffThreadId
+                  ? null
+                  : moreFromProject
                   ? page.nextCursor
                   : recentPage?.nextCursor;
                 return (
@@ -2900,7 +2958,11 @@ export default function NodeWorkspace({
                       title={path}
                       aria-expanded={open}
                       className={
-                        workspace === path
+                        (
+                          threadId
+                            ? activeProjectId === id
+                            : !handoffThreadId && workspace === path
+                        )
                           ? `${styles.projectHead} ${styles.projectActive}`
                           : styles.projectHead
                       }
@@ -2922,7 +2984,7 @@ export default function NodeWorkspace({
                       )}
                       <Folder size={14} />
                       <span className={styles.projectName}>{label}</span>
-                      {canOperateMachine && (
+                      {canOperateMachine && !handoffThreadId && (
                         <Button
                           size="small"
                           type="text"
@@ -2943,9 +3005,11 @@ export default function NodeWorkspace({
                         {projectThreads.map((thread) =>
                           renderThread(thread, path),
                         )}
-                        {recentPage?.error && !moreFromProject && (
-                          <Alert type="error" message={recentPage.error} />
-                        )}
+                        {!handoffThreadId &&
+                          recentPage?.error &&
+                          !moreFromProject && (
+                            <Alert type="error" message={recentPage.error} />
+                          )}
                         {!projectThreads.length &&
                         (loading || recentLoading) ? (
                           <div className={styles.hint}>
