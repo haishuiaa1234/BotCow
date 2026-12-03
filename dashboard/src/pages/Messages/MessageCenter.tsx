@@ -1,6 +1,8 @@
-import { Button, Empty, Spin } from "antd";
+import { useState } from "react";
+import { Button, Empty, Spin, Tag, Tooltip } from "antd";
 import { useRequest } from "ahooks";
 import type { MessageItem } from "@openim/wasm-client-sdk";
+import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { imApi } from "../../api/modules/im";
@@ -14,6 +16,8 @@ import { SESSION_GROUP, displayText } from "../../utils/imMessages";
 import { codexChatPath } from "../Codex/codexChat";
 import { discussionDock } from "./dockStore";
 import styles from "./index.module.less";
+
+type MentionFilter = "all" | "unread";
 
 /** The 消息中心 list: click a mention to open its conversation in the chat page. */
 export default function MessageCenter({
@@ -36,10 +40,12 @@ export default function MessageCenter({
   const { phase } = useImSnapshot();
   const navigate = useNavigate();
   const everyone = t("messages.everyone");
+  const [filter, setFilter] = useState<MentionFilter>("all");
   const { data: shared } = useRequest(() => sessionSharingApi.incoming(), {
     pollingInterval: 5000,
     pollingWhenHidden: false,
   });
+
   async function openConversation(msg: MessageItem, focusMessageId: string) {
     mentions.markRead([msg.clientMsgID]);
     onSelectMessage?.(msg.clientMsgID);
@@ -112,71 +118,132 @@ export default function MessageCenter({
       message.error(t("messages.loadFailed"));
     }
   }
+
   if (phase === "error" && !shared?.length) {
     return <Empty description={t("messageCenter.unavailable")} />;
   }
   if (!mentions.ready && !shared?.length) return <Spin size="small" />;
+
+  const sharedList = shared ?? [];
+  const visibleMentions =
+    filter === "unread"
+      ? mentions.items.filter((msg) => mentions.isUnread(msg))
+      : mentions.items;
+  const showSectionLabels = sharedList.length > 0 && mentions.items.length > 0;
+
   return (
     <>
-      {shared?.map((item) => {
-        const selectedId = `shared:${item.node_id}:${item.session_id}`;
-        return (
-          <button
-            type="button"
-            key={JSON.stringify([item.node_id, item.session_id])}
-            className={`${styles.mentionRow} ${
-              selectedMessageId === selectedId ? styles.taskRowSelected : ""
-            }`}
-            title={item.question ?? undefined}
-            onClick={() => {
-              onSelectMessage?.(selectedId);
-              discussionDock.close();
-              if (onOpenThread) {
-                onOpenThread(item.node_id, item.session_id);
-                return;
-              }
-              navigate(codexChatPath(item.node_id, item.session_id));
-            }}
-          >
-            <span className={styles.mentionHead}>
-              <strong className={styles.taskTitle}>{item.node_name}</strong>
-              <time className={styles.taskStatus}>
-                {formatServerDateTime(item.updated_at, timeZone)}
-              </time>
-            </span>
-            {item.question && (
-              <span className={styles.mentionText}>{item.question}</span>
-            )}
-            <span className={styles.mentionText}>
-              {t(
-                item.revoked
-                  ? "sessionSharing.revoked"
-                  : "sessionSharing.active",
-              )}
-            </span>
-          </button>
-        );
-      })}
-      {mentions.unread > 0 && (
+      {mentions.items.length > 0 && (
         <div className={styles.mentionActions}>
-          <Button
-            size="small"
-            type="link"
-            onClick={() =>
-              mentions.markRead(mentions.items.map((m) => m.clientMsgID))
-            }
-          >
-            {t("messageCenter.markAllRead")}
-          </Button>
+          <div className={styles.dockFilterChips}>
+            <button
+              type="button"
+              className={styles.dockFilterChip}
+              data-active={filter === "all" || undefined}
+              onClick={() => setFilter("all")}
+            >
+              {t("messageCenter.filterAll")}
+            </button>
+            <button
+              type="button"
+              className={styles.dockFilterChip}
+              data-active={filter === "unread" || undefined}
+              onClick={() => setFilter("unread")}
+            >
+              {t("messageCenter.filterUnread")}
+              {mentions.unread > 0 ? ` (${mentions.unread})` : ""}
+            </button>
+          </div>
+          {mentions.unread > 0 && (
+            <Button
+              size="small"
+              type="link"
+              onClick={() =>
+                mentions.markRead(mentions.items.map((m) => m.clientMsgID))
+              }
+            >
+              {t("messageCenter.markAllRead")}
+            </Button>
+          )}
         </div>
       )}
-      {mentions.items.length === 0 && !shared?.length ? (
+
+      {showSectionLabels && (
+        <div className={styles.dockSectionLabel}>
+          {t("messageCenter.sectionShared")}
+        </div>
+      )}
+      {sharedList.map((item) => {
+        const selectedId = `shared:${item.node_id}:${item.session_id}`;
+        return (
+          <div
+            key={JSON.stringify([item.node_id, item.session_id])}
+            className={styles.mentionCardWrap}
+            data-shared="true"
+            data-revoked={item.revoked || undefined}
+          >
+            <button
+              type="button"
+              className={`${styles.mentionRow} ${
+                selectedMessageId === selectedId ? styles.taskRowSelected : ""
+              }`}
+              title={item.question ?? undefined}
+              onClick={() => {
+                onSelectMessage?.(selectedId);
+                discussionDock.close();
+                if (onOpenThread) {
+                  onOpenThread(item.node_id, item.session_id);
+                  return;
+                }
+                navigate(codexChatPath(item.node_id, item.session_id));
+              }}
+            >
+              <span className={styles.mentionHead}>
+                <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                  {t("sessionSharing.sharedBadge")}
+                </Tag>
+                <strong className={styles.taskTitle}>{item.node_name}</strong>
+                <time className={styles.taskStatus}>
+                  {formatServerDateTime(item.updated_at, timeZone)}
+                </time>
+              </span>
+              {item.question && (
+                <span className={styles.mentionText}>{item.question}</span>
+              )}
+              <span>
+                <Tag
+                  color={item.revoked ? "default" : "green"}
+                  style={{ marginInlineEnd: 0 }}
+                >
+                  {t(
+                    item.revoked
+                      ? "sessionSharing.revoked"
+                      : "sessionSharing.active",
+                  )}
+                </Tag>
+              </span>
+            </button>
+          </div>
+        );
+      })}
+
+      {showSectionLabels && (
+        <div className={styles.dockSectionLabel}>
+          {t("messageCenter.sectionMentions")}
+        </div>
+      )}
+      {mentions.items.length === 0 && !sharedList.length ? (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={t("messageCenter.empty")}
         />
+      ) : visibleMentions.length === 0 && filter === "unread" ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={t("messageCenter.noUnread")}
+        />
       ) : (
-        mentions.items.map((msg) => {
+        visibleMentions.map((msg) => {
           const unread = mentions.isUnread(msg);
           const sender = msg.senderNickname || msg.sendID || "";
           const text = displayText(msg, everyone);
@@ -184,40 +251,57 @@ export default function MessageCenter({
             msg.atTextElem?.quoteMessage ?? msg.quoteElem?.quoteMessage;
           const quotedText = quote ? displayText(quote, everyone) : "";
           return (
-            <button
+            <div
               key={msg.clientMsgID}
-              type="button"
-              className={`${styles.mentionRow} ${
-                selectedMessageId === msg.clientMsgID
-                  ? styles.taskRowSelected
-                  : ""
-              }`}
+              className={styles.mentionCardWrap}
               data-unread={unread || undefined}
-              onClick={() =>
-                void openConversation(
-                  msg,
-                  quote?.clientMsgID ?? msg.clientMsgID,
-                )
-              }
-              title={quotedText ? `${text}\n${quotedText}` : text}
             >
-              <span className={styles.mentionHead}>
-                {unread && (
-                  <span
-                    className={styles.unreadDot}
-                    aria-label={t("messageCenter.unread")}
-                  />
+              <button
+                type="button"
+                className={`${styles.mentionRow} ${
+                  selectedMessageId === msg.clientMsgID
+                    ? styles.taskRowSelected
+                    : ""
+                }`}
+                data-unread={unread || undefined}
+                onClick={() =>
+                  void openConversation(
+                    msg,
+                    quote?.clientMsgID ?? msg.clientMsgID,
+                  )
+                }
+                title={quotedText ? `${text}\n${quotedText}` : text}
+              >
+                <span className={styles.mentionHead}>
+                  {unread && (
+                    <span
+                      className={styles.unreadDot}
+                      aria-label={t("messageCenter.unread")}
+                    />
+                  )}
+                  <strong className={styles.taskTitle}>{sender}</strong>
+                  <time className={styles.taskStatus}>
+                    {formatServerDateTime(msg.sendTime / 1000, timeZone)}
+                  </time>
+                </span>
+                <span className={styles.mentionText}>{text}</span>
+                {quotedText && (
+                  <span className={styles.mentionQuote}>{quotedText}</span>
                 )}
-                <strong className={styles.taskTitle}>{sender}</strong>
-                <time className={styles.taskStatus}>
-                  {formatServerDateTime(msg.sendTime / 1000, timeZone)}
-                </time>
-              </span>
-              <span className={styles.mentionText}>{text}</span>
-              {quotedText && (
-                <span className={styles.mentionText}>{quotedText}</span>
+              </button>
+              {unread && (
+                <Tooltip title={t("messageCenter.markRead")}>
+                  <button
+                    type="button"
+                    className={styles.mentionMarkReadBtn}
+                    aria-label={t("messageCenter.markRead")}
+                    onClick={() => mentions.markRead([msg.clientMsgID])}
+                  >
+                    <Check size={13} />
+                  </button>
+                </Tooltip>
               )}
-            </button>
+            </div>
           );
         })
       )}

@@ -210,6 +210,14 @@ function descriptionLinks(text: string): ReactNode[] {
   return parts;
 }
 
+function assignedStatusColor(status: string): string | undefined {
+  if (status === "done" || status === "completed") return "green";
+  if (status === "rejected" || status === "failed") return "red";
+  if (status === "developing" || status === "testing") return "blue";
+  if (status === "accepted") return "cyan";
+  return undefined;
+}
+
 export default function AssignedRequirements({
   onOpen,
 }: {
@@ -244,59 +252,84 @@ export default function AssignedRequirements({
     );
   return (
     <>
-      {data.items.map((item) => (
-        <article className={styles.requirementCard} key={item.requirementNo}>
-          <div className={styles.requirementHead}>
-            <a
-              className={styles.requirementTitleBlock}
-              href={`${data.platform_url}/?requirement=${encodeURIComponent(
-                item.requirementNo,
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className={styles.requirementTitle}>{item.title}</span>
-              <span className={styles.taskMeta}>{item.requirementNo}</span>
-            </a>
-            <Tag>
-              {t(`codexHub.requirement.statuses.${item.status}`, {
-                defaultValue: item.status,
-              })}
-            </Tag>
-          </div>
-          <dl className={styles.requirementMeta}>
-            <div>
-              <dt>{t("codexHub.requirement.hospital")}</dt>
-              <dd>
-                {item.hospitalProjectId ||
-                  t("codexHub.requirement.notProvided")}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("codexHub.requirement.responsible")}</dt>
-              <dd>{item.responsibleName}</dd>
-            </div>
-          </dl>
-          <Progress percent={item.progress} size="small" />
-          <Typography.Paragraph
-            ellipsis={{ rows: 3, expandable: true }}
-            className={styles.requirementText}
+      {data.items.map((item) => {
+        const hospitalVal =
+          item.hospitalProjectId || t("codexHub.requirement.notProvided");
+        return (
+          <article
+            className={styles.requirementCard}
+            data-status={item.status}
+            data-attention={item.status === "rejected" || undefined}
+            key={item.requirementNo}
           >
-            {descriptionLinks(item.description)}
-          </Typography.Paragraph>
-          <div className={styles.requirementActions}>
-            <Button
-              size="small"
-              onClick={() => setDetailNumber(item.requirementNo)}
+            <div className={styles.requirementHead}>
+              <a
+                className={styles.requirementTitleBlock}
+                href={`${data.platform_url}/?requirement=${encodeURIComponent(
+                  item.requirementNo,
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span className={styles.requirementNumber}>
+                  {item.requirementNo}
+                </span>
+                <span className={styles.requirementTitle}>{item.title}</span>
+              </a>
+              <Tag
+                color={assignedStatusColor(item.status)}
+                style={{ marginInlineEnd: 0 }}
+              >
+                {t(`codexHub.requirement.statuses.${item.status}`, {
+                  defaultValue: item.status,
+                })}
+              </Tag>
+            </div>
+            <div className={styles.requirementProgressBar}>
+              <Progress
+                percent={item.progress}
+                size="small"
+                status={
+                  item.status === "rejected"
+                    ? "exception"
+                    : item.status === "done"
+                    ? "success"
+                    : "normal"
+                }
+              />
+            </div>
+            <dl
+              className={`${styles.requirementMeta} ${styles.requirementMetaTwoCol}`}
             >
-              {t("codexHub.requirement.viewDetails")}
-            </Button>
-            {item.workspace && (
-              <WorkspaceLink workspace={item.workspace} onOpen={onOpen} />
-            )}
-          </div>
-        </article>
-      ))}
+              <div>
+                <dt>{t("codexHub.requirement.hospital")}</dt>
+                <dd title={hospitalVal}>{hospitalVal}</dd>
+              </div>
+              <div>
+                <dt>{t("codexHub.requirement.responsible")}</dt>
+                <dd title={item.responsibleName}>{item.responsibleName}</dd>
+              </div>
+            </dl>
+            <Typography.Paragraph
+              ellipsis={{ rows: 2, expandable: true }}
+              className={styles.requirementSummary}
+            >
+              {descriptionLinks(item.description)}
+            </Typography.Paragraph>
+            <div className={styles.myToolActions}>
+              <Button
+                size="small"
+                onClick={() => setDetailNumber(item.requirementNo)}
+              >
+                {t("codexHub.requirement.viewDetails")}
+              </Button>
+              {item.workspace && (
+                <WorkspaceLink workspace={item.workspace} onOpen={onOpen} />
+              )}
+            </div>
+          </article>
+        );
+      })}
       {data.total > data.pageSize && (
         <Pagination
           simple

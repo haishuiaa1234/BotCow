@@ -18,7 +18,9 @@ import {
 import { useDebounce, useRequest } from "ahooks";
 import {
   ClipboardCheck,
+  Download,
   Gauge,
+  Paperclip,
   Pencil,
   Star,
   TriangleAlert,
@@ -318,9 +320,31 @@ function RequirementCard({
     }
   };
 
+  const readyForAcceptance = Boolean(
+    canOperate &&
+      req?.can_accept &&
+      req?.platform_status === "ReadyForAcceptance" &&
+      !decision,
+  );
+  const contentPreview = req?.content
+    ? req.content.split("\n\n【验收条件】\n")[0].trim()
+    : "";
+  const ownerValue =
+    req?.owner ?? req?.developer ?? t("codexHub.requirement.unassigned");
+  const hospitalValue = hospital ?? missingValue;
+  const createdByValue = req?.created_by ?? missingValue;
+  const acceptanceSummary =
+    (decision
+      ? t(`codexHub.requirement.decisions.${decision.decision}`)
+      : null) ||
+    req?.result?.trim() ||
+    null;
+
   return (
     <article
       className={styles.requirementCard}
+      data-status={status}
+      data-ready={readyForAcceptance || undefined}
       data-attention={rejected || failedScore || undefined}
     >
       <div className={styles.requirementHead}>
@@ -335,46 +359,137 @@ function RequirementCard({
             onOpen(item.node_id, item.thread_id);
           }}
         >
+          <span className={styles.requirementNumber}>{item.number}</span>
           <span className={styles.requirementTitle}>{title}</span>
-          <span className={styles.taskMeta}>{item.number}</span>
         </Link>
-        <Tag color={itemHandlingMode === "manual" ? "orange" : "blue"}>
-          {t(
-            itemHandlingMode === "manual"
-              ? "codexHub.requirement.manualHandling"
-              : "codexHub.requirement.agentHandling",
-          )}
-        </Tag>
-        <Button
-          size="small"
-          type={panel === "details" ? "primary" : "default"}
-          aria-expanded={panel === "details"}
-          aria-controls={panel === "details" ? detailId : undefined}
-          onClick={() =>
-            setPanel((current) => (current === "details" ? null : "details"))
-          }
-        >
-          {t("codexHub.requirement.viewDetails")}
-        </Button>
+        <div className={styles.requirementHeadRight}>
+          <Tag
+            color={itemHandlingMode === "manual" ? "orange" : "blue"}
+            style={{ marginInlineEnd: 0 }}
+          >
+            {t(
+              itemHandlingMode === "manual"
+                ? "codexHub.requirement.manualHandling"
+                : "codexHub.requirement.agentHandling",
+            )}
+          </Tag>
+          <Button
+            size="small"
+            type={panel === "details" ? "primary" : "default"}
+            aria-expanded={panel === "details"}
+            aria-controls={panel === "details" ? detailId : undefined}
+            onClick={() =>
+              setPanel((current) => (current === "details" ? null : "details"))
+            }
+          >
+            {t("codexHub.requirement.viewDetails")}
+          </Button>
+        </div>
       </div>
+      {req && panel !== "progress" && (
+        <div
+          className={styles.requirementProgressTrack}
+          data-tone={progressTone ?? "brand"}
+          aria-hidden="true"
+        >
+          <span
+            className={styles.requirementProgressFill}
+            style={{
+              width: `${Math.max(0, Math.min(100, req.progress))}%`,
+            }}
+          />
+        </div>
+      )}
+      {contentPreview && panel !== "details" && (
+        <p className={styles.requirementSummary} title={contentPreview}>
+          {contentPreview}
+        </p>
+      )}
       <dl className={styles.requirementMeta}>
         <div>
           <dt>{t("codexHub.requirement.hospital")}</dt>
-          <dd>{hospital ?? missingValue}</dd>
+          <dd title={hospitalValue}>{hospitalValue}</dd>
         </div>
         <div>
           <dt>{t("codexHub.requirement.createdBy")}</dt>
-          <dd>{req?.created_by ?? missingValue}</dd>
+          <dd title={createdByValue}>{createdByValue}</dd>
         </div>
         <div>
           <dt>{t("codexHub.requirement.owner")}</dt>
-          <dd>
-            {req?.owner ??
-              req?.developer ??
-              t("codexHub.requirement.unassigned")}
-          </dd>
+          <dd title={ownerValue}>{ownerValue}</dd>
         </div>
       </dl>
+      {panel !== "details" && req?.files && req.files.length > 0 && (
+        <div className={styles.requirementAttachStrip}>
+          {req.files.map((file) => (
+            <button
+              key={file.fileId}
+              type="button"
+              className={styles.requirementAttachPill}
+              title={file.fileName}
+              onClick={() => setPreview(file)}
+            >
+              <Paperclip size={11} />
+              <span>{file.fileName}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {readyForAcceptance && panel !== "acceptance" && (
+        <div className={styles.requirementInlineBanner} data-tone="warning">
+          <div className={styles.requirementInlineBannerHead}>
+            <span>{t("messageCenter.readyForAcceptance")}</span>
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => setPanel("acceptance")}
+            >
+              {t("messageCenter.goAccept")}
+            </Button>
+          </div>
+          {acceptance?.note && (
+            <p className={styles.requirementInlineBannerText}>
+              {acceptance.note}
+            </p>
+          )}
+          {acceptance?.package && (
+            <div className={styles.requirementInlineBannerActions}>
+              <Button
+                size="small"
+                icon={<Download size={12} />}
+                onClick={() => void downloadPackage()}
+              >
+                {acceptance.package.fileName}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {failedScore && score?.score_summary && panel !== "score" && (
+        <div className={styles.requirementInlineBanner} data-tone="danger">
+          <p className={styles.requirementInlineBannerText}>
+            {score.score_summary}
+          </p>
+        </div>
+      )}
+      {!readyForAcceptance && acceptanceSummary && panel !== "acceptance" && (
+        <div
+          className={styles.requirementInlineBanner}
+          data-tone={
+            decision?.decision === "rejected"
+              ? "danger"
+              : status === "done" || decision?.decision === "passed"
+              ? "success"
+              : undefined
+          }
+        >
+          <p className={styles.requirementInlineBannerText}>
+            {decision?.note
+              ? `${acceptanceSummary} · ${decision.note}`
+              : acceptanceSummary}
+          </p>
+        </div>
+      )}
       <div className={styles.requirementActions}>
         {actions.map(({ key, icon: Icon, label, summary, danger, tone }) => (
           <Button

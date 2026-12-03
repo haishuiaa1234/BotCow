@@ -1,9 +1,21 @@
 import { useEffect, useId, useState } from "react";
-import { Alert, Button, Empty, List, Segmented, Spin, Typography } from "antd";
+import {
+  Alert,
+  Button,
+  Empty,
+  List,
+  Segmented,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import { Copy, ExternalLink, Play, Rocket } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import type { ToolDevelopment } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
+import { message } from "@/utils/antdMessage";
 import styles from "../Messages/index.module.less";
 
 type ToolScope = "developing" | "published";
@@ -35,6 +47,19 @@ export default function MyTools({
   useEffect(() => {
     if (selectedScope) setScope(selectedScope);
   }, [selectedId, selectedScope]);
+
+  const developingCount = (tools ?? []).filter((tool) => !tool.tool_id).length;
+  const publishedCount = (tools ?? []).filter((tool) => !!tool.tool_id).length;
+
+  async function copyCwd(cwd: string) {
+    try {
+      await navigator.clipboard.writeText(cwd);
+      message.success(t("messageCenter.pathCopied"));
+    } catch {
+      /* clipboard may be unavailable */
+    }
+  }
+
   return (
     <>
       <div className={styles.taskScopes}>
@@ -45,10 +70,23 @@ export default function MyTools({
           name={scopeGroupName}
           value={scope}
           onChange={setScope}
-          options={(["developing", "published"] as const).map((value) => ({
-            label: t("toolDevelopment." + value),
-            value,
-          }))}
+          options={(["developing", "published"] as const).map((value) => {
+            const count =
+              value === "developing" ? developingCount : publishedCount;
+            return {
+              value,
+              label: (
+                <span>
+                  {t("toolDevelopment." + value)}
+                  {tools && count > 0 && (
+                    <span className={styles.tabCount} aria-hidden="true">
+                      {count}
+                    </span>
+                  )}
+                </span>
+              ),
+            };
+          })}
         />
       </div>
       <div className={styles.taskList}>
@@ -74,60 +112,108 @@ export default function MyTools({
                 />
               ),
             }}
-            renderItem={(tool) => (
-              <List.Item key={tool.development_id}>
-                <div
-                  className={styles.myToolCard}
-                  data-selected={tool.development_id === selectedId}
+            renderItem={(tool) => {
+              const isPublished = Boolean(tool.tool_id);
+              const isBusy = tool.development_id === busyId;
+              return (
+                <List.Item
+                  key={tool.development_id}
+                  style={{ paddingBlock: 0 }}
                 >
-                  <Button
-                    type="link"
-                    aria-pressed={tool.development_id === selectedId}
-                    onClick={() => onOpen(tool)}
-                    style={{ paddingInline: 0, maxWidth: "100%" }}
+                  <div
+                    className={styles.myToolCard}
+                    data-selected={tool.development_id === selectedId}
+                    data-published={isPublished || undefined}
+                    data-busy={isBusy || undefined}
                   >
-                    <Typography.Text ellipsis title={tool.name}>
-                      {tool.name}
-                    </Typography.Text>
-                  </Button>
-                  <Typography.Text
-                    type="secondary"
-                    ellipsis
-                    title={tool.cwd}
-                    style={{ display: "block" }}
-                  >
-                    {tool.cwd}
-                  </Typography.Text>
-                  {tool.tool_id ? (
-                    <div className={styles.myToolActions}>
-                      <Link
-                        to={`/tool-center/${encodeURIComponent(tool.tool_id)}`}
-                      >
-                        {t("toolCenter.publishedLink")}
-                      </Link>
-                    </div>
-                  ) : onAction ? (
-                    <div className={styles.myToolActions}>
+                    <div className={styles.myToolHead}>
                       <Button
-                        size="small"
-                        disabled={tool.development_id === busyId}
-                        onClick={() => onAction("test", tool)}
+                        type="link"
+                        aria-pressed={tool.development_id === selectedId}
+                        onClick={() => onOpen(tool)}
+                        style={{
+                          paddingInline: 0,
+                          height: "auto",
+                          maxWidth: "100%",
+                          fontWeight: 600,
+                        }}
                       >
-                        {t("toolDevelopment.test")}
+                        <Typography.Text ellipsis title={tool.name}>
+                          {tool.name}
+                        </Typography.Text>
                       </Button>
-                      <Button
-                        size="small"
-                        type="primary"
-                        disabled={tool.development_id === busyId}
-                        onClick={() => onAction("publish", tool)}
+                      <Tag
+                        color={
+                          isBusy ? "blue" : isPublished ? "green" : "orange"
+                        }
+                        style={{ marginInlineEnd: 0, flexShrink: 0 }}
                       >
-                        {t("codexHub.actions.publish")}
-                      </Button>
+                        {isBusy
+                          ? t("taskCenter.status.running")
+                          : t(
+                              isPublished
+                                ? "toolDevelopment.published"
+                                : "toolDevelopment.developing",
+                            )}
+                      </Tag>
                     </div>
-                  ) : null}
-                </div>
-              </List.Item>
-            )}
+                    <div className={styles.myToolPathRow}>
+                      <span className={styles.myToolPath} title={tool.cwd}>
+                        {tool.cwd}
+                      </span>
+                      <Tooltip title={t("messageCenter.copyPath")}>
+                        <button
+                          type="button"
+                          className={styles.myToolCopyBtn}
+                          aria-label={t("messageCenter.copyPath")}
+                          onClick={() => void copyCwd(tool.cwd)}
+                        >
+                          <Copy size={12} />
+                        </button>
+                      </Tooltip>
+                    </div>
+                    {tool.tool_id ? (
+                      <div className={styles.myToolActions}>
+                        <Link
+                          to={`/tool-center/${encodeURIComponent(
+                            tool.tool_id,
+                          )}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 12,
+                          }}
+                        >
+                          <ExternalLink size={12} />
+                          {t("toolCenter.publishedLink")}
+                        </Link>
+                      </div>
+                    ) : onAction ? (
+                      <div className={styles.myToolActions}>
+                        <Button
+                          size="small"
+                          icon={<Play size={12} />}
+                          disabled={isBusy}
+                          onClick={() => onAction("test", tool)}
+                        >
+                          {t("toolDevelopment.test")}
+                        </Button>
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<Rocket size={12} />}
+                          disabled={isBusy}
+                          onClick={() => onAction("publish", tool)}
+                        >
+                          {t("codexHub.actions.publish")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </List.Item>
+              );
+            }}
           />
         )}
       </div>

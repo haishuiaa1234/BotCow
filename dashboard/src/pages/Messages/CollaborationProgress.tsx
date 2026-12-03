@@ -12,6 +12,7 @@ import {
   type ImDiscussion,
 } from "../../api/modules/im";
 import { responsibleApi } from "../../api/modules/taskCenter";
+import { sessionSharingApi } from "../../api/modules/sessionSharing";
 import { AssignedConversation } from "../TaskCenter/Assigned";
 import { useMentions } from "../../context/ImMentionsContext";
 import MessageCenter from "./MessageCenter";
@@ -47,6 +48,32 @@ type Props = {
 
 type Scope = "mine" | "node" | "session";
 type View = "requirements" | "tasks" | "messages" | "tools" | "requests";
+type TaskQuickFilter = "all" | "running" | "failed";
+
+function isRunningTaskStatus(status: string): boolean {
+  return ["running", "command", "thinking", "queued", "pending"].includes(
+    status,
+  );
+}
+
+function isFailedTaskStatus(status: string): boolean {
+  return ["failed", "error"].includes(status);
+}
+
+function formatDuration(
+  start?: number | null,
+  end?: number | null,
+): string | null {
+  if (start == null || end == null || end < start) return null;
+  const totalSec = Math.round(end - start);
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
 
 /** Task progress and the message center beside a conversation. */
 export default function CollaborationProgress(props: Props) {
@@ -61,6 +88,25 @@ export default function CollaborationProgress(props: Props) {
     setSelectedCard(null);
   }, [props.nodeId]);
   const mentions = useMentions();
+  const { data: shareRequests, refresh: refreshShareRequests } = useRequest(
+    async () => {
+      if (
+        mode !== "codex" ||
+        typeof sessionSharingApi?.requests !== "function"
+      ) {
+        return [];
+      }
+      return sessionSharingApi.requests().catch(() => []);
+    },
+    {
+      refreshDeps: [mode],
+      pollingInterval: 10_000,
+      pollingWhenHidden: false,
+    },
+  );
+  const pendingShareCount = (shareRequests ?? []).filter(
+    (r) => r.resource_id && r.session_kind !== "agent",
+  ).length;
   const title = t("codexHub.collaboration.progress.title");
   return (
     <aside
@@ -134,6 +180,9 @@ export default function CollaborationProgress(props: Props) {
                       <span className={styles.panelTab}>
                         <Share2 size={14} />
                         {t("sessionSharing.requests")}
+                        {pendingShareCount > 0 && (
+                          <Badge size="small" count={pendingShareCount} />
+                        )}
                       </span>
                     ),
                   },
@@ -192,7 +241,7 @@ export default function CollaborationProgress(props: Props) {
           </div>
         </>
       ) : view === "requests" ? (
-        <ShareRequestPanel />
+        <ShareRequestPanel onChanged={refreshShareRequests} />
       ) : view === "tools" ? (
         props.myTools
       ) : (
@@ -268,10 +317,12 @@ function TaskRow({
       .filter((value): value is number => value != null)
       .map((value) => formatServerYmd(value * 1000, timeZone)),
   );
+  const duration = formatDuration(times.created_at, times.completed_at);
   return (
     <button
       type="button"
       className={`${styles.taskRow} ${selected ? styles.taskRowSelected : ""}`}
+      data-status={status}
       onClick={open}
       title={`${mention} · ${question}`}
     >
@@ -303,9 +354,57 @@ function TaskRow({
             ? t("codexHub.collaboration.progress.unrecorded")
             : "—"}
         </span>
+        {duration && <span className={styles.taskDuration}>{duration}</span>}
         {dates.size > 0 && <span>{Array.from(dates).join(" → ")}</span>}
       </span>
     </button>
+  );
+}
+
+function TaskQuickFilterBar({
+  value,
+  onChange,
+  runningCount,
+  failedCount,
+}: {
+  value: TaskQuickFilter;
+  onChange: (next: TaskQuickFilter) => void;
+  runningCount: number;
+  failedCount: number;
+}) {
+  const { t } = useTranslation();
+  if (runningCount === 0 && failedCount === 0 && value === "all") return null;
+  return (
+    <div className={styles.dockFilterChips}>
+      <button
+        type="button"
+        className={styles.dockFilterChip}
+        data-active={value === "all" || undefined}
+        onClick={() => onChange("all")}
+      >
+        {t("messageCenter.filterAll")}
+      </button>
+      {(runningCount > 0 || value === "running") && (
+        <button
+          type="button"
+          className={styles.dockFilterChip}
+          data-active={value === "running" || undefined}
+          onClick={() => onChange("running")}
+        >
+          {t("messageCenter.filterRunning")} ({runningCount})
+        </button>
+      )}
+      {(failedCount > 0 || value === "failed") && (
+        <button
+          type="button"
+          className={styles.dockFilterChip}
+          data-active={value === "failed" || undefined}
+          onClick={() => onChange("failed")}
+        >
+          {t("messageCenter.filterFailed")} ({failedCount})
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -330,6 +429,7 @@ function ScopedTasks({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<TaskQuickFilter>("all");
   const [open, setOpen] = useState<string>();
   const { data, error, refresh } = useRequest(
     () =>
@@ -354,9 +454,29 @@ function ScopedTasks({
       setOpen(task.task_id);
     }
   }
+  const items = data?.items ?? [];
+  const runningCount = items.filter((item) =>
+    isRunningTaskStatus(item.status),
+  ).length;
+  const failedCount = items.filter((item) =>
+    isFailedTaskStatus(item.status),
+  ).length;
+  const filteredItems = items.filter((item) =>
+    statusFilter === "running"
+      ? isRunningTaskStatus(item.status)
+      : statusFilter === "failed"
+      ? isFailedTaskStatus(item.status)
+      : true,
+  );
   return (
     <>
-      {data?.items.map((task) => (
+      <TaskQuickFilterBar
+        value={statusFilter}
+        onChange={setStatusFilter}
+        runningCount={runningCount}
+        failedCount={failedCount}
+      />
+      {filteredItems.map((task) => (
         <TaskRow
           key={task.task_id}
           recipient={task.target_name}
@@ -499,52 +619,76 @@ function SessionTasks({
   }, [nodeId, threadId, discussion, discussionKind, key, limit, skip]);
   const current = snapshot?.key === key ? snapshot : undefined;
   const total = privateTurns.length + (current?.data.total ?? 0);
+  const [statusFilter, setStatusFilter] = useState<TaskQuickFilter>("all");
+  const groupTasks = current?.data.tasks ?? [];
+  const runningCount =
+    visible.filter((turn) => isRunningTaskStatus(turn.status)).length +
+    groupTasks.filter((task) => isRunningTaskStatus(task.status)).length;
+  const failedCount =
+    visible.filter((turn) => isFailedTaskStatus(turn.status)).length +
+    groupTasks.filter((task) => isFailedTaskStatus(task.status)).length;
+  const matchesFilter = (st: string) =>
+    statusFilter === "running"
+      ? isRunningTaskStatus(st)
+      : statusFilter === "failed"
+      ? isFailedTaskStatus(st)
+      : true;
   return (
     <>
-      {visible.map((turn) => (
-        <TaskRow
-          key={JSON.stringify([
-            turn.question_id,
-            turn.agent_id,
-            turn.turn_index,
-          ])}
-          recipient={turn.name}
-          asker={turn.author_name ?? turn.asker_name}
-          question={turn.question}
-          status={turn.status}
-          times={turn}
-          open={() => {
-            onSelectCard?.(
-              `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`,
-            );
-            onExpert?.(turn);
-          }}
-          selected={
-            selectedCard ===
-            `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`
-          }
-        />
-      ))}
-      {current?.data.tasks.map((task) => (
-        <TaskRow
-          key={task.task_id}
-          recipient={task.recipient}
-          asker={task.asker_name}
-          question={task.instruction}
-          status={task.status}
-          times={task}
-          open={() => {
-            onSelectCard?.(`task:${task.task_id}`);
-            if (current.room) onGroup?.({ task, room: current.room });
-          }}
-          selected={selectedCard === `task:${task.task_id}`}
-          steps={
-            task.steps_total
-              ? `${task.steps_done}/${task.steps_total}`
-              : undefined
-          }
-        />
-      ))}
+      <TaskQuickFilterBar
+        value={statusFilter}
+        onChange={setStatusFilter}
+        runningCount={runningCount}
+        failedCount={failedCount}
+      />
+      {visible
+        .filter((turn) => matchesFilter(turn.status))
+        .map((turn) => (
+          <TaskRow
+            key={JSON.stringify([
+              turn.question_id,
+              turn.agent_id,
+              turn.turn_index,
+            ])}
+            recipient={turn.name}
+            asker={turn.author_name ?? turn.asker_name}
+            question={turn.question}
+            status={turn.status}
+            times={turn}
+            open={() => {
+              onSelectCard?.(
+                `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`,
+              );
+              onExpert?.(turn);
+            }}
+            selected={
+              selectedCard ===
+              `expert:${turn.question_id}:${turn.agent_id}:${turn.turn_index}`
+            }
+          />
+        ))}
+      {groupTasks
+        .filter((task) => matchesFilter(task.status))
+        .map((task) => (
+          <TaskRow
+            key={task.task_id}
+            recipient={task.recipient}
+            asker={task.asker_name}
+            question={task.instruction}
+            status={task.status}
+            times={task}
+            open={() => {
+              onSelectCard?.(`task:${task.task_id}`);
+              if (current?.room) onGroup?.({ task, room: current.room });
+            }}
+            selected={selectedCard === `task:${task.task_id}`}
+            steps={
+              task.steps_total
+                ? `${task.steps_done}/${task.steps_total}`
+                : undefined
+            }
+          />
+        ))}
       {failed === key ? (
         <Alert
           type="warning"
