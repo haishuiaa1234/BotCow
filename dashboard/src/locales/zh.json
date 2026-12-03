@@ -737,7 +737,8 @@
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
     "passkeys": "通行密钥",
-    "codexHub": "Bot"
+    "codexHub": "Bot",
+    "mcpToolbox": "MCP 开发中心"
   },
   "skillPackages": {
     "title": "技能包",
@@ -8360,7 +8361,10 @@
       "confirmAcceptance": "确认当前交付已满足验收条件？",
       "acceptanceSaved": "验收结果已保存",
       "rejectionReasonRequired": "请填写验收不通过的原因",
-      "decisions": { "passed": "验收通过", "rejected": "验收不通过，等待修复" },
+      "decisions": {
+        "passed": "验收通过",
+        "rejected": "验收不通过，等待修复"
+      },
       "noAcceptanceResult": "暂无验收结果",
       "scoreLabel": "分数",
       "scoreEvent": "评分结果",
@@ -8652,7 +8656,9 @@
         "connecting": "接入码已验证，正在等待本机上线",
         "online": "本机 Codex 已在线",
         "expired": "接入码已过期，请生成新接入码"
-      }
+      },
+      "orPowershell": "或者打开 PowerShell，粘贴这一行：",
+      "whatWindows": "它会自动完成：缺少时用 winget 安装 Node.js、Codex CLI 和 Python；未登录时打开浏览器登录 ChatGPT 账号；然后把连接器装成后台任务（没有命令行窗口，登录 Windows 时自动启动、异常退出自动重启）。"
     },
     "workspace": {
       "pick": "先在左侧选择一个工作区，或打开一个会话"
@@ -8940,5 +8946,41 @@
     "shareRequestsLoadFailed": "共享申请暂时不可用",
     "shareApprove": "共享",
     "shareReject": "拒绝"
+  },
+  "mcpToolbox": {
+    "subtitle": "使用 Docker MCP Toolbox 管理数据库查询工具",
+    "tools": "查询工具",
+    "sources": "数据源",
+    "publications": "发布记录",
+    "toolList": "工具列表",
+    "newTool": "新建查询工具",
+    "edit": "编辑查询工具",
+    "source": "数据源",
+    "name": "名称",
+    "description": "描述",
+    "parameters": "参数 JSON Schema",
+    "status": "状态",
+    "version": "版本",
+    "save": "保存草稿",
+    "validate": "校验 SQL",
+    "publish": "发布",
+    "saved": "草稿已保存",
+    "valid": "SQL 校验通过",
+    "published": "已发布，Token：",
+    "failed": "操作失败",
+    "empty": "还没有查询工具",
+    "dockerNote": "MCP Toolbox 运行在独立 Docker 容器中，容器或业务数据库不可用不会影响 workspace。",
+    "instance": "Toolbox 实例",
+    "managed": "托管容器",
+    "external": "外部服务",
+    "createInstance": "创建实例",
+    "createSource": "添加数据源",
+    "start": "启动",
+    "actions": "操作",
+    "created": "已创建",
+    "bindAgent": "绑定 Agent",
+    "publication": "发布版本",
+    "bind": "绑定",
+    "bound": "Agent 已绑定"
   }
 }

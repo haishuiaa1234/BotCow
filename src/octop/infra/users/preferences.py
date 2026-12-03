@@ -35,6 +35,7 @@ SIDEBAR_NAV_KEYS = frozenset(
         "bridge",
         "workbench",
         "tool-center",
+        "mcp-toolbox",
         "tool-executors",
         "remote-desktop",
         "acp",

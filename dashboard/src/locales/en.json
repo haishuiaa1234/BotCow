@@ -737,7 +737,8 @@
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
     "passkeys": "Passkeys",
-    "codexHub": "Bot"
+    "codexHub": "Bot",
+    "mcpToolbox": "MCP Toolbox"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -8655,7 +8656,9 @@
         "connecting": "Setup code accepted. Waiting for this computer to come online.",
         "online": "This computer's Codex is online",
         "expired": "Setup code expired. Generate a new code."
-      }
+      },
+      "orPowershell": "Or open PowerShell and paste this line:",
+      "whatWindows": "It installs Node.js, the Codex CLI and Python with winget if missing, opens a browser to sign in with your ChatGPT account if needed, then installs the connector as a background task (no console window; starts when you sign in to Windows and restarts if it exits)."
     },
     "workspace": {
       "pick": "Pick a workspace on the left, or open a session"
@@ -8943,5 +8946,41 @@
     "shareRequestsLoadFailed": "Share requests are unavailable",
     "shareApprove": "Share",
     "shareReject": "Reject"
+  },
+  "mcpToolbox": {
+    "subtitle": "Manage database query tools with Docker MCP Toolbox",
+    "tools": "Query tools",
+    "sources": "Sources",
+    "publications": "Publications",
+    "toolList": "Tool list",
+    "newTool": "New query tool",
+    "edit": "Edit query tool",
+    "source": "Source",
+    "name": "Name",
+    "description": "Description",
+    "parameters": "Parameter JSON Schema",
+    "status": "Status",
+    "version": "Version",
+    "save": "Save draft",
+    "validate": "Validate SQL",
+    "publish": "Publish",
+    "saved": "Draft saved",
+    "valid": "SQL validation passed",
+    "published": "Published. Token: ",
+    "failed": "Operation failed",
+    "empty": "No query tools yet",
+    "dockerNote": "MCP Toolbox runs in an isolated Docker container. Container or database failures do not stop workspace.",
+    "instance": "Toolbox instance",
+    "managed": "Managed container",
+    "external": "External service",
+    "createInstance": "Create instance",
+    "createSource": "Add source",
+    "start": "Start",
+    "actions": "Actions",
+    "created": "Created",
+    "bindAgent": "Bind Agent",
+    "publication": "Publication",
+    "bind": "Bind",
+    "bound": "Agent bound"
   }
 }

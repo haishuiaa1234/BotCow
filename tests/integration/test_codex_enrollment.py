@@ -21,7 +21,7 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
         conn.execute("UPDATE _schema_version SET version = 44")
     run_migrations(db)
     with db.read() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 46
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 47
     async with _connector(client, ctx["token"]) as ws:
         await _online(ws)
 

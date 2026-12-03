@@ -29,6 +29,7 @@ from octop.infra.db.repos.feedback import FeedbackRepo
 from octop.infra.db.repos.im_discussions import ImDiscussionRepo
 from octop.infra.db.repos.invites import InviteRepo
 from octop.infra.db.repos.knowledge import KnowledgeRepo
+from octop.infra.db.repos.mcp_toolbox import McpToolboxRepo
 from octop.infra.db.repos.proactive_care_config import ProactiveCareConfigRepo
 from octop.infra.db.repos.profile_avatars import ProfileAvatarRepo
 from octop.infra.db.repos.providers import ProviderRepo
@@ -108,6 +109,7 @@ class RepoBundle:
     task_center_repo: TaskCenterRepo
     responsible_repo: ResponsibleRepo
     tool_executor_repo: ToolExecutorRepo
+    mcp_toolbox_repo: McpToolboxRepo
 
     @classmethod
     def from_pool(cls, db: DatabasePool) -> RepoBundle:
@@ -158,6 +160,7 @@ class RepoBundle:
             task_center_repo=TaskCenterRepo(db),
             responsible_repo=ResponsibleRepo(db),
             tool_executor_repo=ToolExecutorRepo(db),
+            mcp_toolbox_repo=McpToolboxRepo(db),
         )
 
 

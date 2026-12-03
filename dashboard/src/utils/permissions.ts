@@ -112,6 +112,7 @@ export const NAV_PERMISSIONS = {
   bridge: PERM.bridge,
   workbench: PERM.workbench,
   "tool-center": PERM.toolCenter,
+  "mcp-toolbox": ["tool_publish"],
   "tool-executors": PERM.toolExecutors,
   "remote-desktop": ["desktop", "mobile"],
   "remote-phone": PERM.mobile,
@@ -325,6 +326,7 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   if (pathname === "/tool-center" || pathname.startsWith("/tool-center/")) {
     return PERM.toolCenter;
   }
+  if (pathname === "/mcp-toolbox") return NAV_PERMISSIONS["mcp-toolbox"];
   if (pathname === "/tool-executors") return PERM.toolExecutors;
   // ACP: no module key this round — admin role only.
   if (pathname === "/acp" || pathname.startsWith("/acp/")) {

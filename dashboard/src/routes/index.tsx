@@ -15,6 +15,7 @@ const ACPPage = lazy(() => import("../pages/Agent/ACP"));
 const TokenUsagePage = lazy(() => import("../pages/Control/TokenUsage"));
 const TaskCenterPage = lazy(() => import("../pages/TaskCenter"));
 const PublishedToolsPage = lazy(() => import("../pages/PublishedTools"));
+const McpToolboxPage = lazy(() => import("../pages/McpToolbox"));
 const ToolExecutorsPage = lazy(
   () => import("../pages/PublishedTools/ExecutorsPage"),
 );
@@ -99,6 +100,7 @@ export const pathToKey: Record<string, string> = {
   "/workbench/cloud": "workbench",
   "/workbench/codex": "workbench",
   "/tool-center": "tool-center",
+  "/mcp-toolbox": "mcp-toolbox",
   "/tool-executors": "tool-executors",
   "/terminal": "workbench",
   "/remote-browser": "workbench",
@@ -175,6 +177,7 @@ export function resolveSelectedKey(pathname: string): string {
   if (pathname.startsWith("/chat/")) return "chat";
   if (pathname.startsWith("/workbench/")) return "workbench";
   if (pathname.startsWith("/tool-center/")) return "tool-center";
+  if (pathname.startsWith("/mcp-toolbox/")) return "mcp-toolbox";
   if (pathname.startsWith("/remote-desktop/")) return "remote-desktop";
   if (pathname.startsWith("/personalization/")) return "personalization";
   return "";
@@ -230,6 +233,7 @@ export const routeConfigs: RouteConfig[] = [
     element: <PublishedToolsPage example />,
   },
   { path: "/tool-center/:toolId", element: <PublishedToolsPage /> },
+  { path: "/mcp-toolbox", element: <McpToolboxPage /> },
   { path: "/tool-executors", element: <ToolExecutorsPage /> },
   {
     path: "/terminal",

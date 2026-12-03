@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -189,6 +189,7 @@ class GlobalProcessor:
         gateway: Any | None = None,
         hitl: HitlChannelCoordinator | None = None,
         trajectory_service: Any | None = None,
+        prepare_toolbox_bindings: Callable[[str, int], Awaitable[list[str]]] | None = None,
     ) -> None:
         self._agent_manager = agent_manager
         self._thread_registry = thread_registry
@@ -211,6 +212,7 @@ class GlobalProcessor:
         self._gateway = gateway
         self._hitl = hitl or HitlChannelCoordinator()
         self._trajectory_service = trajectory_service
+        self._prepare_toolbox_bindings = prepare_toolbox_bindings
         self._title_inflight: set[str] = set()
         self._pending_system_prompt: set[str] = set()
         self.teams = TeamManager(
@@ -1901,7 +1903,12 @@ class GlobalProcessor:
             agent_owner_id=owner_id,
         )
         if not merged:
-            return None
+            toolbox = (
+                await self._prepare_toolbox_bindings(agent_id, user_id)
+                if self._prepare_toolbox_bindings is not None
+                else []
+            )
+            return _ResolvedTurnMcp(harness=toolbox, shown=toolbox) if toolbox else None
         harness = list(merged)
         shown = list(merged)
         if owner_id is not None and owner_id != user_id:
@@ -1923,7 +1930,12 @@ class GlobalProcessor:
                 detail,
             )
             return None
-        return _ResolvedTurnMcp(harness=harness, shown=shown)
+        toolbox = (
+            await self._prepare_toolbox_bindings(agent_id, user_id)
+            if self._prepare_toolbox_bindings is not None
+            else []
+        )
+        return _ResolvedTurnMcp(harness=[*harness, *toolbox], shown=[*shown, *toolbox])
 
     async def _record_stream_error(
         self,

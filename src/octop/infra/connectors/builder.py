@@ -127,6 +127,25 @@ def new_internal_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def toolbox_publication_spec(
+    config: OctopConfig, publication_id: str, tool_name: str, token: str
+) -> dict[str, Any]:
+    host = config.bind_host if config.bind_host not in ("0.0.0.0", "::") else "127.0.0.1"
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    use_https = _internal_mcp_uses_https(config)
+    scheme = "https" if use_https else "http"
+    spec: dict[str, Any] = {
+        "transport": "http",
+        "url": f"{scheme}://{host}:{config.port}/api/v1/mcp-toolbox/{publication_id}/mcp",
+        "headers": {"Authorization": f"Bearer {token}"},
+        "allowed_tools": [tool_name],
+    }
+    if use_https:
+        spec["httpx_client_factory"] = _internal_mcp_https_client_factory
+    return spec
+
+
 def build_http_mcp_spec(
     *,
     entry: ConnectorCatalogEntry,
