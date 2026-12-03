@@ -5,6 +5,33 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+class RequirementFile(BaseModel):
+    fileId: str
+    fileName: str
+    role: str = ""
+    size: int = 0
+    image: bool = False
+
+
+def requirement_files(data: dict[str, Any]) -> list[RequirementFile]:
+    files = []
+    for category in ("files", "images"):
+        for item in data.get(category, []):
+            file_id = item.get("fileId") or item.get("id")
+            name = item.get("fileName") or item.get("name")
+            if file_id is not None and isinstance(name, str):
+                files.append(
+                    RequirementFile(
+                        fileId=str(file_id),
+                        fileName=name,
+                        role=item.get("role", ""),
+                        size=item.get("size", 0),
+                        image=category == "images",
+                    )
+                )
+    return files
+
+
 class AcceptancePackage(BaseModel):
     fileId: str
     fileName: str
@@ -50,6 +77,7 @@ class RequirementSnapshot(BaseModel):
     delivery: RequirementDelivery | None = None
     result: str | None = None
     handling_mode: Literal["agent", "manual"] = "agent"
+    files: list[RequirementFile] = Field(default_factory=list)
 
 
 def platform_snapshot(data: dict[str, Any], number: str) -> RequirementSnapshot | None:
@@ -90,4 +118,5 @@ def platform_snapshot(data: dict[str, Any], number: str) -> RequirementSnapshot 
         delivery=delivery,
         result=(decision.note or decision.decision) if decision else None,
         handling_mode="manual" if data.get("handlingMode") == "manual" else "agent",
+        files=requirement_files(data),
     )

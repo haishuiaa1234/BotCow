@@ -623,6 +623,7 @@ export default function RequirementSubmitModal({
         : await codexHubApi.submitRequirement(nodeId, threadId, body);
       pool.clear();
       onSubmitted(saved);
+      window.dispatchEvent(new Event("codex-requirement-changed"));
       message.success(
         t(
           requirement

@@ -56,7 +56,11 @@ from octop.infra.codex_hub.requirement_people import (
     AssignedRequirements,
     RequirementWorkspace,
 )
-from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
+from octop.infra.codex_hub.requirement_sync import (
+    RequirementSnapshot,
+    platform_snapshot,
+    requirement_files,
+)
 from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.codex_hub.share import start_fork
 from octop.infra.codex_hub.workspace import path_within
@@ -310,13 +314,13 @@ class HttpRequirementPlatform:
         return result
 
     async def download(
-        self, number: str, file_id: str, *, assignee: str | None = None
+        self, number: str, file_id: str, *, assignee: str | None = None, image: bool = False
     ) -> tuple[bytes, str, str]:
         url = (
             self._external_url
             + ("/assigned-requirements/" if assignee is not None else "/requirements/")
             + quote(number, safe="")
-            + "/files/"
+            + ("/images/" if image else "/files/")
             + quote(file_id, safe="")
         )
         headers = {"Authorization": f"Bearer {self._token}"}
@@ -505,6 +509,21 @@ class RequirementService:
                 "original platform is unknown or differs from the configured platform"
             )
         return await self._platform.download(row.number, file_id)
+
+    async def download_submitted_file(
+        self, user: User, node_id: str, thread_id: str, file_id: str
+    ) -> tuple[bytes, str, str]:
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        self._require_original_platform(row)
+        data = await self._platform.get(row.number)
+        file = next((file for file in requirement_files(data) if file.fileId == file_id), None)
+        if file is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "document not in this requirement")
+        return await self._platform.download(row.number, file_id, image=file.image)
 
     async def accept_delivery(
         self, user: User, node_id: str, thread_id: str, delivery_id: str, decision: str, note: str
@@ -1407,6 +1426,7 @@ class RequirementService:
             "delivery": snapshot.delivery.model_dump(mode="json")
             if snapshot and snapshot.delivery
             else None,
+            "files": [file.model_dump() for file in snapshot.files] if snapshot else [],
             "handling_mode": snapshot.handling_mode
             if snapshot
             else (

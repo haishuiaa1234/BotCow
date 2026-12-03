@@ -11,6 +11,91 @@ from tests.integration.test_codex_hub_api import Env, _grant, _team_with_node
 
 
 @pytest.mark.asyncio
+async def test_submitted_requirement_documents_and_images(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    await _grant(client, server, ctx, "carol", "documents")
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/documents/requirement"
+    data = {
+        "requirementNo": "REQ-DOCS",
+        "revision": 1,
+        "status": "Published",
+        "files": [
+            {"fileId": "doc1", "fileName": "report.docx", "role": "RequirementDocument", "size": 8}
+        ],
+        "images": [{"id": "img1", "name": "位置.png", "size": 5}],
+    }
+    calls: list[str] = []
+    offline = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        assert request.headers["authorization"] == "Bearer token"
+        if offline:
+            return httpx.Response(503)
+        if request.url.path.endswith("/files/doc1"):
+            return httpx.Response(
+                200,
+                content=b"document",
+                headers={"content-disposition": "attachment; filename*=UTF-8''report.docx"},
+            )
+        if request.url.path.endswith("/images/img1"):
+            return httpx.Response(200, content=b"image", headers={"content-type": "image/png"})
+        return httpx.Response(200, json=data)
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "token", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    created = await client.post(
+        path,
+        headers=ctx["bob"],
+        json={
+            "hospital_project_id": "J400",
+            "title": "Report",
+            "description": "Details",
+            "acceptance_criteria": "All rows",
+        },
+    )
+    assert created.status_code == 200, created.text
+    detail = await client.get(path, headers=ctx["carol"])
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["content"] == "Details\n\n【验收条件】\nAll rows"
+    assert [file["fileId"] for file in detail.json()["files"]] == ["doc1", "img1"]
+    offline = True
+    assert (await client.get(path, headers=ctx["carol"])).json()["files"] == detail.json()["files"]
+    offline = False
+    downloaded = await client.get(path + "/files/doc1", headers=ctx["carol"])
+    assert downloaded.status_code == 200 and downloaded.content == b"document"
+    assert downloaded.headers["cache-control"] == "no-store"
+    assert "report.docx" in downloaded.headers["content-disposition"]
+    image = await client.get(path + "/files/img1", headers=ctx["bob"])
+    assert image.status_code == 200 and image.content == b"image"
+    assert image.headers["content-type"] == "image/png"
+    before = len(calls)
+    assert (await client.get(path + "/files/doc1", headers=ctx["dave"])).status_code == 403
+    assert len(calls) == before
+    assert (await client.get(path + "/files/other-file", headers=ctx["bob"])).status_code == 404
+    assert calls[-1].endswith("/requirements/REQ-DOCS")
+    # Metadata from the old environment cannot be used against a new platform.
+    platform.url = "https://other.example"
+    before = len(calls)
+    assert (await client.get(path + "/files/doc1", headers=ctx["bob"])).status_code == 502
+    assert len(calls) == before
+    schema = client._octop_app.openapi()  # type: ignore[attr-defined]
+    route = "/api/codex/nodes/{node_id}/threads/{thread_id}/requirement/files/{file_id}"
+    assert schema["paths"][route]["get"]["summary"]
+    assert (
+        schema["paths"][route]["get"]["responses"]["200"]["content"]["application/octet-stream"][
+            "schema"
+        ]["format"]
+        == "binary"
+    )
+
+
+@pytest.mark.asyncio
 async def test_submission_responsibles_are_platform_users_and_selected_id_is_forwarded(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
