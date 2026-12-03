@@ -48,7 +48,6 @@ from octop.infra.codex_hub.requirement_draft import (
     thread_files,
 )
 from octop.infra.codex_hub.requirement_handoffs import (
-    REPORT_REPOSITORY,
     TRANSFER_PREFIX,
     RequirementHandoffRequest,
 )
@@ -577,6 +576,8 @@ class RequirementService:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
         if row.created_by != user.id:
             raise OctopError(ErrorCode.FORBIDDEN, "only the submitter may hand off")
+        if any(event.get("kind") == "manualHandoff" for event in _events(row)):
+            raise OctopError(ErrorCode.FORBIDDEN, "requirement already handed off", status=409)
         self._require_original_platform(row)
         if not isinstance(self._platform, HttpRequirementPlatform):
             raise _platform_error("requirement platform is not configured")
@@ -708,7 +709,6 @@ class RequirementService:
                 documents=copied,
                 request_id=request.request_id,
                 confirmed_by=recipient.username,
-                repository=REPORT_REPOSITORY,
             )
             for recipient_id in {user.id, responsible_id} - {target.owner_user_id}:
                 self._services.session_share_repo.upsert_share(

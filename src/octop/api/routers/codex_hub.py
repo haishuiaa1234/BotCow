@@ -407,7 +407,7 @@ class RequirementHandoffAcceptBody(BaseModel):
     parent_directory: str = Field(
         min_length=1,
         max_length=1024,
-        description="Existing parent directory explicitly selected on the target machine",
+        description="Existing workspace directory explicitly selected on the target machine; used directly without cloning or creating a child directory",
     )
 
 
@@ -889,7 +889,7 @@ async def handoff_directories(
 @router.post(
     "/codex/requirement-handoffs/{request_id}/accept",
     summary="Confirm a handoff and prepare its selected workspace",
-    description="Only the target responsible may confirm. Clones report automation under the selected parent using local Git credentials; creates the chat only after code preparation succeeds. Failed preparation remains retryable.",
+    description="Only the target responsible may confirm. Uses the explicitly selected existing workspace directly, creates the chat and copies requirement documents. Does not clone or change the code checkout. Failed preparation remains retryable.",
     response_model=RequirementHandoffRequest,
 )
 async def accept_requirement_handoff(

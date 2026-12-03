@@ -53,13 +53,13 @@ beforeEach(() => {
   vi.mocked(codexHubApi.acceptRequirementHandoff).mockResolvedValue({
     ...request,
     status: "accepted",
-    cwd: "E:\\work\\REQ-001",
+    cwd: "E:\\work",
     target_thread_id: "received",
     repository_ready: true,
   });
 });
 
-it("requires an explicit target path before accepting and preparing code", async () => {
+it("uses the explicitly selected existing workspace without a requirement subdirectory", async () => {
   render(<RequirementHandoffs />);
   expect(await screen.findByText(/REQ-001/)).toBeVisible();
   expect(codexHubApi.acceptRequirementHandoff).not.toHaveBeenCalled();
@@ -76,9 +76,7 @@ it("requires an explicit target path before accepting and preparing code", async
   expect(dialog.getByRole("textbox")).toHaveValue("");
   fireEvent.click(await dialog.findByRole("button", { name: "E:\\work" }));
   expect(dialog.getByRole("textbox")).toHaveValue("E:\\work");
-  await waitFor(() =>
-    expect(dialog.getByText("E:\\work\\REQ-001")).toBeVisible(),
-  );
+  expect(dialog.queryByText("E:\\work\\REQ-001")).toBeNull();
   expect(codexHubApi.acceptRequirementHandoff).not.toHaveBeenCalled();
   fireEvent.click(accept);
   await waitFor(() =>
@@ -94,7 +92,7 @@ it("keeps a failed preparation visible and allows retrying", async () => {
   vi.mocked(codexHubApi.acceptRequirementHandoff).mockResolvedValue({
     ...request,
     status: "failed",
-    error: "clone",
+    error: "prepare",
   });
   render(<RequirementHandoffs />);
   fireEvent.click(

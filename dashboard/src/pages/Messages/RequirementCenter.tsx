@@ -408,24 +408,26 @@ function RequirementCard({
                 </Button>
               </Popconfirm>
             )}
-            {itemHandlingMode === "manual" && (
-              <Button
-                size="small"
-                onClick={() => {
-                  setHandoffNode(undefined);
-                  setHandoffOpen(true);
-                }}
-                disabled={
-                  !machines.some(
-                    (node) =>
-                      node.platform !== "claude" &&
-                      node.node_id !== item.node_id,
-                  )
-                }
-              >
-                {t("codexHub.requirement.handoff")}
-              </Button>
-            )}
+            {itemHandlingMode === "manual" &&
+              !req?.handoff?.target_thread_id &&
+              req?.handoff_request?.status !== "accepted" && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setHandoffNode(undefined);
+                    setHandoffOpen(true);
+                  }}
+                  disabled={
+                    !machines.some(
+                      (node) =>
+                        node.platform !== "claude" &&
+                        node.node_id !== item.node_id,
+                    )
+                  }
+                >
+                  {t("codexHub.requirement.handoff")}
+                </Button>
+              )}
             <Button
               size="small"
               icon={<Pencil size={14} />}
@@ -478,37 +480,40 @@ function RequirementCard({
           }
         />
       )}
-      {req?.handoff_request && (
-        <Alert
-          type={req.handoff_request.status === "failed" ? "warning" : "info"}
-          message={t(
-            `codexHub.requirement.transferStates.${req.handoff_request.status}`,
-          )}
-          description={req.handoff_request.target_node_name}
-          action={
-            req.can_accept &&
-            ["pending", "failed"].includes(req.handoff_request.status) ? (
-              <Button
-                size="small"
-                onClick={async () => {
-                  try {
-                    const updated = await codexHubApi.cancelRequirementHandoff(
-                      req.handoff_request!.request_id,
-                    );
-                    mutate({ ...req, handoff_request: updated });
-                  } catch (err) {
-                    message.error(
-                      apiErrorMessage(err, t("codexHub.failed"), t),
-                    );
-                  }
-                }}
-              >
-                {t("codexHub.requirement.cancelTransfer")}
-              </Button>
-            ) : undefined
-          }
-        />
-      )}
+      {req?.handoff_request &&
+        req.handoff_request.status !== "cancelled" &&
+        !req.handoff?.target_thread_id && (
+          <Alert
+            type={req.handoff_request.status === "failed" ? "warning" : "info"}
+            message={t(
+              `codexHub.requirement.transferStates.${req.handoff_request.status}`,
+            )}
+            description={req.handoff_request.target_node_name}
+            action={
+              req.can_accept &&
+              ["pending", "failed"].includes(req.handoff_request.status) ? (
+                <Button
+                  size="small"
+                  onClick={async () => {
+                    try {
+                      const updated =
+                        await codexHubApi.cancelRequirementHandoff(
+                          req.handoff_request!.request_id,
+                        );
+                      mutate({ ...req, handoff_request: updated });
+                    } catch (err) {
+                      message.error(
+                        apiErrorMessage(err, t("codexHub.failed"), t),
+                      );
+                    }
+                  }}
+                >
+                  {t("codexHub.requirement.cancelTransfer")}
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
       <Modal
         open={handoffOpen}
         title={t("codexHub.requirement.handoffTitle")}

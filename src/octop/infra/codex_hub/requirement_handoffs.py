@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Literal
@@ -20,10 +21,8 @@ if TYPE_CHECKING:
     from octop.infra.codex_hub.requirements import RequirementService
     from octop.infra.db.services import SharedServices
 
-REPORT_REPOSITORY = (
-    "https://e.coding.net/geneseeq/baogaozidonghua/Geneseeq_OncologyReportAutomation.git"
-)
-REPORT_BRANCH = "master"
+# REPORT_REPOSITORY = "https://e.coding.net/geneseeq/baogaozidonghua/Geneseeq_OncologyReportAutomation.git"
+# REPORT_BRANCH = "master"  # Automatic cloning is paused; use the selected existing workspace.
 TRANSFER_PREFIX = "codex_requirement_transfer:"
 PREPARATION_LEASE = 1800
 
@@ -65,16 +64,13 @@ class HandoffDirectories(BaseModel):
     entries: list[HandoffDirectoryEntry] = []
 
 
-def workspace_path(parent: str, number: str) -> str:
-    parent = parent.strip()
-    windows = bool(re.match(r"^[A-Za-z]:", parent)) or parent.startswith("\\\\")
-    path = PureWindowsPath(parent) if windows else PurePosixPath(parent)
-    if not path.is_absolute() or ".." in path.parts or any(ord(char) < 32 for char in parent):
-        raise ValueError("absolute parent directory required")
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", number).strip(". ")
-    if not name:
-        raise ValueError("invalid requirement number")
-    return str(path / name)
+def workspace_path(directory: str) -> str:
+    directory = directory.strip()
+    windows = bool(re.match(r"^[A-Za-z]:", directory)) or directory.startswith("\\\\")
+    path = PureWindowsPath(directory) if windows else PurePosixPath(directory)
+    if not path.is_absolute() or ".." in path.parts or any(ord(char) < 32 for char in directory):
+        raise ValueError("absolute workspace directory required")
+    return str(path)
 
 
 class RequirementHandoffs:
@@ -121,8 +117,23 @@ class RequirementHandoffs:
             for node in self.services.codex_hub_repo.list_all_nodes()
             if self._responsible(node.node_id) == user.id
         }
+        items = []
+        for item in self._all():
+            if item.target_node_id not in responsible_nodes:
+                continue
+            source = self.services.codex_hub_repo.get_requirement(
+                item.source_node_id, item.source_thread_id
+            )
+            # Older versions allowed a new request after an already completed handoff.
+            if (
+                item.status != "accepted"
+                and source
+                and any(event.get("kind") == "manualHandoff" for event in json.loads(source.events))
+            ):
+                continue
+            items.append(item)
         return sorted(
-            (item for item in self._all() if item.target_node_id in responsible_nodes),
+            items,
             key=lambda item: item.updated_at,
             reverse=True,
         )
@@ -140,8 +151,8 @@ class RequirementHandoffs:
                 if previous.target_node_id == target_node_id:
                     return previous
                 raise OctopError(ErrorCode.FORBIDDEN, "another handoff is pending", status=409)
-            if previous.status == "accepted" and previous.target_node_id == target_node_id:
-                return previous
+            if previous.status == "accepted":
+                raise OctopError(ErrorCode.FORBIDDEN, "requirement already handed off", status=409)
         request = RequirementHandoffRequest(
             request_id=new_short_id(),
             requirement_id=row.requirement_id,
@@ -208,9 +219,9 @@ class RequirementHandoffs:
         self, request: RequirementHandoffRequest, parent: str, user: User, roots: list[str]
     ) -> str:
         try:
-            cwd = workspace_path(parent, request.number)
+            cwd = workspace_path(parent)
         except ValueError as exc:
-            raise OctopError(ErrorCode.FORBIDDEN, "choose an absolute parent directory") from exc
+            raise OctopError(ErrorCode.FORBIDDEN, "choose an absolute workspace directory") from exc
         node = self.services.codex_hub_repo.get_node(request.target_node_id)
         configured = (self.relay.link_info(request.target_node_id) or {}).get("workspace_roots")
         allowed = configured or (roots if node is None or node.owner_user_id != user.id else [])
@@ -240,7 +251,7 @@ class RequirementHandoffs:
                 "updated_at": now_ts(),
                 "cwd": cwd,
                 "error": None,
-                "repository_ready": before.repository_ready and before.cwd == cwd,
+                "repository_ready": False,
             }
         )
         self._save(before, current)
@@ -260,56 +271,58 @@ class RequirementHandoffs:
             )
             if row.requirement_id != current.requirement_id:
                 raise OctopError(ErrorCode.FORBIDDEN, "source requirement changed")
-            # Verify that the selected existing parent can be read before writing anything.
-            await self.relay.call(
-                current.target_node_id, "fs/readDirectory", {"path": parent_directory.strip()}
-            )
-            stage = "clone"
-            if not current.repository_ready:
-                result = await self.relay.call(
-                    current.target_node_id,
-                    "command/exec",
-                    {
-                        "command": [
-                            "git",
-                            "-c",
-                            "credential.interactive=never",
-                            "clone",
-                            "--branch",
-                            REPORT_BRANCH,
-                            "--single-branch",
-                            "--",
-                            REPORT_REPOSITORY,
-                            cwd,
-                        ],
-                        "cwd": parent_directory.strip(),
-                        "sandboxPolicy": {"type": "dangerFullAccess"},
-                        "timeoutMs": 300000,
-                        "env": {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"},
-                    },
-                    timeout=330,
-                )
-                if result.get("exitCode") != 0:
-                    raise ValueError("clone failed")
-                prepared = current.model_copy(
-                    update={"repository_ready": True, "updated_at": now_ts()}
-                )
-                self._save(current, prepared)
-                current = prepared
-            # A failed later step may be retried; never reset or clean an existing checkout.
-            verified = await self.relay.call(
-                current.target_node_id,
-                "command/exec",
-                {
-                    "command": ["git", "remote", "get-url", "origin"],
-                    "cwd": cwd,
-                },
-            )
-            if (
-                verified.get("exitCode") != 0
-                or str(verified.get("stdout") or "").strip() != REPORT_REPOSITORY
-            ):
-                raise ValueError("repository verification failed")
+            # Use the selected existing checkout directly, including any local changes.
+            await self.relay.call(current.target_node_id, "fs/readDirectory", {"path": cwd})
+            # Automatic clone and origin checks are paused while reusing an existing workspace.
+            # stage = "clone"
+            # if not current.repository_ready:
+            #     result = await self.relay.call(
+            #         current.target_node_id,
+            #         "command/exec",
+            #         {
+            #             "command": [
+            #                 "git",
+            #                 "-c",
+            #                 "credential.interactive=never",
+            #                 "clone",
+            #                 "--branch",
+            #                 REPORT_BRANCH,
+            #                 "--single-branch",
+            #                 "--",
+            #                 REPORT_REPOSITORY,
+            #                 cwd,
+            #             ],
+            #             "cwd": parent_directory.strip(),
+            #             "sandboxPolicy": {"type": "dangerFullAccess"},
+            #             "timeoutMs": 300000,
+            #             "env": {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"},
+            #         },
+            #         timeout=330,
+            #     )
+            #     if result.get("exitCode") != 0:
+            #         raise ValueError("clone failed")
+            #     prepared = current.model_copy(
+            #         update={"repository_ready": True, "updated_at": now_ts()}
+            #     )
+            #     self._save(current, prepared)
+            #     current = prepared
+            # # A failed later step may be retried; never reset or clean an existing checkout.
+            # verified = await self.relay.call(
+            #     current.target_node_id,
+            #     "command/exec",
+            #     {
+            #         "command": ["git", "remote", "get-url", "origin"],
+            #         "cwd": cwd,
+            #     },
+            # )
+            # if (
+            #     verified.get("exitCode") != 0
+            #     or str(verified.get("stdout") or "").strip() != REPORT_REPOSITORY
+            # ):
+            #     raise ValueError("repository verification failed")
+            prepared = current.model_copy(update={"repository_ready": True, "updated_at": now_ts()})
+            self._save(current, prepared)
+            current = prepared
             stage = "prepare"
             await asyncio.wait_for(
                 self.requirements.deliver_handoff(sender, current, user, self.relay), timeout=600

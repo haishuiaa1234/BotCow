@@ -1,6 +1,7 @@
 """Manual requirements arrive on a teammate machine with their files."""
 
 import base64
+import json
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -62,7 +63,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     )
     assert created.status_code == 200, created.text
     methods: list[tuple[str, dict[str, Any]]] = []
-    fail_clone = True
+    fail_directory = True
 
     async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         assert node == target
@@ -70,15 +71,9 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         if method == "thread/start":
             return {"thread": {"id": "target-thread", "cwd": params["cwd"]}}
         if method == "command/exec":
-            command = params.get("command") or []
-            if "clone" in command and fail_clone:
-                return {"exitCode": 128, "stderr": "authentication failed"}
-            if "remote" in command:
-                return {
-                    "exitCode": 0,
-                    "stdout": "https://e.coding.net/geneseeq/baogaozidonghua/Geneseeq_OncologyReportAutomation.git\n",
-                }
-            return {"exitCode": 0, "stdout": ""}
+            raise AssertionError("existing workspace must never run Git commands")
+        if method == "fs/readDirectory" and fail_directory:
+            raise ValueError("directory temporarily unavailable")
         return {}
 
     monkeypatch.setattr(server.codex_relay, "is_online", lambda node: node == target)
@@ -125,9 +120,9 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     )
     assert failed.status_code == 200, failed.text
     assert failed.json()["status"] == "failed"
-    assert failed.json()["error"] == "clone"
+    assert failed.json()["error"] == "prepare"
     assert not any(method in {"thread/start", "fs/writeFile"} for method, _ in methods)
-    fail_clone = False
+    fail_directory = False
     accepted = await client.post(
         f"/api/codex/requirement-handoffs/{request_id}/accept",
         headers=ctx["bob"],
@@ -136,14 +131,9 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["status"] == "accepted"
     assert accepted.json()["target_thread_id"] == "target-thread"
-    clone_index = next(
-        i
-        for i, (method, params) in enumerate(methods)
-        if method == "command/exec" and "clone" in params["command"]
-    )
-    start_index = next(i for i, (method, _) in enumerate(methods) if method == "thread/start")
-    assert clone_index < start_index
-    assert methods[clone_index][1]["cwd"] == "E:/work"
+    assert not any(method == "command/exec" for method, _ in methods)
+    started = next(params for method, params in methods if method == "thread/start")
+    assert started["cwd"] == "E:\\work"
     assert not any(method == "turn/start" for method, _ in methods)
     writes = [params for method, params in methods if method == "fs/writeFile"]
     assert len(writes) == 2
@@ -160,7 +150,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert len(listing.json()) == 1
     assert listing.json()[0]["thread_id"] == "target-thread"
     assert listing.json()[0]["incoming_handoff"] is True
-    assert listing.json()[0]["handoff"]["cwd"] == "E:\\work\\REQ-HANDOFF"
+    assert listing.json()[0]["handoff"]["cwd"] == "E:\\work"
     assigned = await client.get("/api/codex/requirements/assigned", headers=ctx["bob"])
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["items"][0]["workspace"] == {
@@ -184,8 +174,39 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     retry = await client.post(
         path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
     )
-    assert retry.status_code == 200
+    assert retry.status_code == 409
     assert len(methods) == before
+    # The same completed source also rejects a different destination.
+    another_target = await client.post(
+        f"/api/codex/teams/{ctx['team_id']}/nodes",
+        headers=ctx["bob"],
+        json={"name": "Another machine", "shared": False},
+    )
+    assert another_target.status_code == 200
+    repeated = await client.post(
+        path + "/handoff",
+        headers=ctx["alice"],
+        json={"target_node_id": another_target.json()["node"]["node_id"]},
+    )
+    assert repeated.status_code == 409
     assert (
         await client.post(path + "/handoff", headers=ctx["bob"], json={"target_node_id": target})
     ).status_code == 403
+
+    # Hide stale pending requests created for a legacy handoff that had already succeeded.
+    server.services.settings_repo.set(
+        "codex_requirement_transfer:" + created.json()["requirement_id"], json.dumps(handed.json())
+    )
+    pending = await client.get("/api/codex/requirement-handoffs", headers=ctx["bob"])
+    assert pending.status_code == 200
+    assert pending.json() == []
+
+    # Legacy handoffs have events and snapshots but no approval request row.
+    server.services.settings_repo.delete(
+        "codex_requirement_transfer:" + created.json()["requirement_id"]
+    )
+    legacy_retry = await client.post(
+        path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
+    )
+    assert legacy_retry.status_code == 409
+    assert len(methods) == before

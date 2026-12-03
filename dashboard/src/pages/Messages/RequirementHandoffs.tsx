@@ -91,9 +91,7 @@ function AcceptHandoff({
         onChange={(event) => setParent(event.target.value)}
       />
       {parent.trim() && (
-        <Typography.Paragraph copyable>
-          {joinRemotePath(parent.trim(), item.number)}
-        </Typography.Paragraph>
+        <Typography.Paragraph copyable>{parent.trim()}</Typography.Paragraph>
       )}
       {stack.length > 0 && (
         <Button
