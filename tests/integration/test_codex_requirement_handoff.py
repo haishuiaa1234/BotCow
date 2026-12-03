@@ -62,6 +62,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     )
     assert created.status_code == 200, created.text
     methods: list[tuple[str, dict[str, Any]]] = []
+    fail_clone = True
 
     async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         assert node == target
@@ -70,6 +71,8 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
             return {"thread": {"id": "target-thread", "cwd": params["cwd"]}}
         if method == "command/exec":
             command = params.get("command") or []
+            if "clone" in command and fail_clone:
+                return {"exitCode": 128, "stderr": "authentication failed"}
             if "remote" in command:
                 return {
                     "exitCode": 0,
@@ -79,6 +82,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         return {}
 
     monkeypatch.setattr(server.codex_relay, "is_online", lambda node: node == target)
+    monkeypatch.setattr(server.codex_relay, "link_info", lambda _: {"workspace_roots": ["E:/work"]})
     monkeypatch.setattr(server.codex_relay, "call", AsyncMock(side_effect=call))
     handed = await client.post(
         path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
@@ -105,10 +109,29 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         )
     ).status_code == 422
     assert methods == []
+    directories = await client.get(decision_path + "/directories", headers=ctx["bob"])
+    assert directories.status_code == 200, directories.text
+    assert directories.json()["roots"] == ["E:/work"]
+    assert (
+        await client.get(decision_path + "/directories", headers=ctx["alice"])
+    ).status_code == 403
+    forbidden = await client.post(
+        decision_path + "/accept", headers=ctx["bob"], json={"parent_directory": "C:/work"}
+    )
+    assert forbidden.status_code == 403
+    assert methods == []
+    failed = await client.post(
+        decision_path + "/accept", headers=ctx["bob"], json={"parent_directory": "E:/work"}
+    )
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["status"] == "failed"
+    assert failed.json()["error"] == "clone"
+    assert not any(method in {"thread/start", "fs/writeFile"} for method, _ in methods)
+    fail_clone = False
     accepted = await client.post(
         f"/api/codex/requirement-handoffs/{request_id}/accept",
         headers=ctx["bob"],
-        json={"parent_directory": "C:/work"},
+        json={"parent_directory": "E:/work"},
     )
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["status"] == "accepted"
@@ -120,7 +143,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     )
     start_index = next(i for i, (method, _) in enumerate(methods) if method == "thread/start")
     assert clone_index < start_index
-    assert methods[clone_index][1]["cwd"] == "C:/work"
+    assert methods[clone_index][1]["cwd"] == "E:/work"
     assert not any(method == "turn/start" for method, _ in methods)
     writes = [params for method, params in methods if method == "fs/writeFile"]
     assert len(writes) == 2
@@ -137,7 +160,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert len(listing.json()) == 1
     assert listing.json()[0]["thread_id"] == "target-thread"
     assert listing.json()[0]["incoming_handoff"] is True
-    assert listing.json()[0]["handoff"]["cwd"] == "C:\\work\\REQ-HANDOFF"
+    assert listing.json()[0]["handoff"]["cwd"] == "E:\\work\\REQ-HANDOFF"
     assigned = await client.get("/api/codex/requirements/assigned", headers=ctx["bob"])
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["items"][0]["workspace"] == {

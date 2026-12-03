@@ -284,6 +284,8 @@ class RequirementHandoffs:
                         ],
                         "cwd": parent_directory.strip(),
                         "sandboxPolicy": {"type": "dangerFullAccess"},
+                        "timeoutMs": 300000,
+                        "env": {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"},
                     },
                     timeout=330,
                 )
