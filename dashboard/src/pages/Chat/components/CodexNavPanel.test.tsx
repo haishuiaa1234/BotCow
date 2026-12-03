@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -39,6 +40,13 @@ vi.mock("../../../api/modules/codexHub", async (importOriginal) => ({
   codexHubApi: api,
   detectCodexOs: () => "windows",
   supportsCodexEnrollment: vi.fn(() => true),
+  codexWindowsInstaller: async (prepare: () => Promise<unknown>) => {
+    await prepare();
+    return new Blob(["MZ"]);
+  },
+}));
+vi.mock("../../../utils/saveBlobAsFile", () => ({
+  saveLocalBlobAsFile: vi.fn(),
 }));
 vi.mock("../../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: 1, username: "alice" }),
@@ -82,7 +90,7 @@ describe("CodexNavPanel", () => {
     ]);
   });
 
-  it("opens the workbench enrollment guide in chat and keeps it open as the bot appears", async () => {
+  it("opens the download dialog and requests the grant only when downloading", async () => {
     api.listBots
       .mockResolvedValueOnce([])
       .mockResolvedValue([{ ...node, mine: true }]);
@@ -118,21 +126,20 @@ describe("CodexNavPanel", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "codexHub.connect.workspaceTitle",
     });
-    expect(api.createEnrollment).toHaveBeenCalledWith(node.team_id, {
-      name: "alice · Windows",
-      shared: false,
-    });
-    expect(
-      await screen.findByRole("button", { name: /First machine/ }),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText("codexHub.connect.status.online"),
-      ).toBeVisible(),
+    expect(api.createEnrollment).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "codexHub.connect.downloadWorkspace",
+      }),
     );
-    expect(
-      screen.queryByRole("button", { name: "chat.codexQuickConnect" }),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(api.createEnrollment).toHaveBeenCalledWith(node.team_id, {
+        name: "alice · Windows",
+        shared: false,
+      }),
+    );
+    expect(within(dialog).queryByText("test-code")).not.toBeInTheDocument();
+    expect(api.enrollmentStatus).not.toHaveBeenCalled();
   });
 
   it("offers quick connect inside the empty responsibility group even when other machines exist", async () => {
@@ -165,7 +172,7 @@ describe("CodexNavPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("uses the selected team and opens the legacy connection guide when enrollment is unavailable", async () => {
+  it("uses the selected team for the Windows installer on a site's legacy HTTP setup", async () => {
     vi.mocked(supportsCodexEnrollment).mockReturnValue(false);
     localStorage.setItem("octop.codexHub.team", "preferred");
     api.listBots.mockResolvedValue([]);
@@ -176,7 +183,10 @@ describe("CodexNavPanel", () => {
     api.listNodes.mockResolvedValue([
       { ...node, team_id: "preferred", name: "alice · Windows" },
     ]);
-    api.createNode.mockResolvedValue({ token: "test-token", node });
+    api.createEnrollment.mockResolvedValue({
+      code: "test-code",
+      node_id: "new",
+    });
     render(
       <MemoryRouter>
         <CodexNavPanel />
@@ -187,17 +197,20 @@ describe("CodexNavPanel", () => {
       await screen.findByRole("button", { name: "chat.codexQuickConnect" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "codexHub.node.tokenTitle",
+      name: "codexHub.connect.workspaceTitle",
     });
-    expect(
+    fireEvent.click(
       within(dialog).getByRole("button", {
         name: "codexHub.connect.downloadWorkspace",
       }),
-    ).toBeInTheDocument();
-    expect(api.createNode).toHaveBeenCalledWith("preferred", {
-      name: "alice · Windows 2",
-      shared: true,
-    });
+    );
+    await waitFor(() =>
+      expect(api.createEnrollment).toHaveBeenCalledWith("preferred", {
+        name: "alice · Windows 2",
+        shared: false,
+      }),
+    );
+    expect(api.createNode).not.toHaveBeenCalled();
   });
 
   it("does not create a bot when the user has no eligible team", async () => {
@@ -336,6 +349,36 @@ describe("CodexNavPanel", () => {
     expect(
       await screen.findByRole("button", { name: /First machine/ }),
     ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("reveals a conversation's machine when selected from another panel", async () => {
+    api.listBots.mockResolvedValue([
+      node,
+      { ...node, node_id: "n2", name: "Second machine" },
+    ]);
+    render(
+      <MemoryRouter>
+        <CodexNavPanel />
+      </MemoryRouter>,
+    );
+    const second = await screen.findByRole("button", {
+      name: /Second machine/,
+    });
+    expect(second).toHaveAttribute("aria-expanded", "false");
+
+    const selection = {
+      kind: "node" as const,
+      nodeId: "n2",
+      thread: { id: "t2", name: null, cwd: null, existing: true as const },
+    };
+    act(() => codexChat.select(selection));
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(second.nextElementSibling).toBe(codexChat.get().sidebarTarget);
+
+    fireEvent.click(second);
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    act(() => codexChat.select({ ...selection }));
+    expect(second).toHaveAttribute("aria-expanded", "true");
   });
 
   it("shows bot type icons and labeled responsible people in both groups", async () => {

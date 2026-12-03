@@ -434,15 +434,17 @@ def _purge_agent_memory(
         octop_config=octop_config,
         workspace_dir=workspace_dir,
     )
-    if backend == "sqlite" and (sqlite_path is None or not sqlite_path.is_file()):
+    if backend == "postgres":
+        # Opening Memory runs schema initialization, which requires DDL privileges.
+        _purge_postgres_namespace(
+            memory_namespace(agent_id), str((backend_config or {}).get("dsn") or "")
+        )
+        return
+    if sqlite_path is None or not sqlite_path.is_file():
         return
     memory = _open_memory(ns, backend, backend_config)
     try:
-        store = getattr(memory, "_backend", None)
-        if backend == "postgres":
-            _purge_postgres_namespace(store)
-        else:
-            _drop_sqlite_namespace(store)
+        _drop_sqlite_namespace(getattr(memory, "_backend", None))
     finally:
         close_memory(memory)
 
@@ -453,12 +455,10 @@ def _quote_ident(name: str) -> str:
     return f'"{name}"'
 
 
-def _purge_postgres_namespace(store: Any) -> None:
+def _purge_postgres_namespace(ns: str, dsn: str) -> None:
     """Delete this namespace from every shared memory schema on the DSN."""
     import psycopg
 
-    ns = str(getattr(store, "_ns", "") or "")
-    dsn = str(getattr(store, "_dsn", "") or "")
     if _IDENT.fullmatch(ns) is None or not dsn:
         raise OctopError(
             ErrorCode.CHECKPOINT_DELETE_FAILED,

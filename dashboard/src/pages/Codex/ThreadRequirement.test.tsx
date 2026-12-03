@@ -126,6 +126,7 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   codexHubApi: {
     getRequirement: async () => stored,
     getRequirementHospitals: () => getHospitals(),
+    getRequirementResponsibles: () => getResponsibles(),
     getRequirementEdit: async () => {
       if (editError) throw editError;
       return currentEdit;
@@ -167,6 +168,11 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
 import ThreadRequirement from "./ThreadRequirement";
 
 const getHospitals = vi.fn<() => Promise<{ items: CodexHospital[] } | null>>();
+const getResponsibles = vi.fn<
+  () => Promise<{
+    items: { id: string; name: string; department: string }[];
+  } | null>
+>();
 
 const button = (key: string) =>
   screen.getByText(key).closest("button") as HTMLButtonElement;
@@ -182,6 +188,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     stored = null;
     currentDraft = draft;
     getHospitals.mockReset().mockResolvedValue(null);
+    getResponsibles.mockReset().mockResolvedValue(null);
     holdAi = false;
     releaseAi = [];
     aiBatchCalls = 0;
@@ -197,6 +204,56 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     editError = null;
     updateError = null;
     window.localStorage.clear();
+  });
+
+  it("shows responsible names without login sources and forwards the selected person", async () => {
+    getResponsibles.mockResolvedValue({
+      items: [
+        { id: "wecom:MengFanlan", name: "孟凡榄", department: "企业微信" },
+        { id: "octop:other", name: "顾佳恒", department: "智能工作台" },
+      ],
+    });
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    openReportForm();
+    await screen.findByDisplayValue("J147 小结填充");
+    const responsible = await screen.findByRole("combobox", {
+      name: "codexHub.requirement.responsible",
+    });
+    await waitFor(() =>
+      expect(responsible.closest(".ant-select")).toHaveTextContent("孟凡榄"),
+    );
+    const hospital = screen.getByPlaceholderText(
+      "codexHub.requirement.projectIdPlaceholder",
+    );
+    expect(responsible.closest(".ant-form-item")?.parentElement).toBe(
+      hospital.closest(".ant-form-item")?.parentElement,
+    );
+    fireEvent.mouseDown(responsible);
+    const sso = await screen.findByText("顾佳恒", {
+      selector: ".ant-select-item-option-content",
+    });
+    fireEvent.click(sso);
+    fireEvent.change(hospital, { target: { value: "J147" } });
+    fireEvent.change(
+      screen.getByPlaceholderText("codexHub.requirement.criteriaPlaceholder"),
+      { target: { value: "报告正确" } },
+    );
+    fireEvent.click(button("codexHub.requirement.next"));
+    fireEvent.click(
+      (await screen.findByText("codexHub.requirement.confirmSubmit")).closest(
+        "button",
+      )!,
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body?.responsible_id).toBe("octop:other");
+    expect(calls[0].body).not.toHaveProperty("responsibleLabel");
   });
 
   it("opens the report form only after choosing the report category", async () => {

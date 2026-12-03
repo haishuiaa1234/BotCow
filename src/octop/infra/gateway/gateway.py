@@ -288,6 +288,7 @@ class Gateway:
             thread_message_repo=self._repos.thread_message_repo,
             gateway=self,
             trajectory_service=self._trajectory_service,
+            prepare_toolbox_bindings=self._agent_manager.prepare_toolbox_bindings,
         )
 
         self._channel_manager = ChannelManager(channels={})

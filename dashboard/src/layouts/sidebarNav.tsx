@@ -82,6 +82,7 @@ export const SIDEBAR_NAV_KEYS = [
   "bridge",
   "workbench",
   "tool-center",
+  "mcp-toolbox",
   "tool-executors",
   "remote-desktop",
   "acp",
@@ -139,6 +140,7 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "bridge",
   "workbench",
   "tool-center",
+  "mcp-toolbox",
   "tool-executors",
   "remote-desktop",
   "acp",
@@ -279,6 +281,14 @@ export function buildNavSections(
       path: "/tool-center",
       icon: <Wrench size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.toolCenter",
+    });
+  }
+  if (navAllowed(user, "mcp-toolbox")) {
+    controlItems.push({
+      key: "mcp-toolbox",
+      path: "/mcp-toolbox",
+      icon: <Database size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.mcpToolbox",
     });
   }
   if (navAllowed(user, "tool-executors")) {

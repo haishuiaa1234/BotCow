@@ -59,6 +59,10 @@ HITL resume still uses `POST /api/agents/{agent_id}/chat/hitl/resume` (SSE).
 
 OPENAPI_TAGS: list[dict[str, str]] = [
     {
+        "name": "mcp-toolbox",
+        "description": "Configure Docker MCP Toolbox database sources, publish read-only SQL tools, and bind them to Agents.",
+    },
+    {
         "name": "published-tools",
         "description": "Publish verified tools, manage tool access and executor bindings, and run tools from business workflows.",
     },

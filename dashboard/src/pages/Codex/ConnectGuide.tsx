@@ -13,16 +13,15 @@ import {
   type CodexEnrollmentState,
   type CodexOs,
 } from "../../api/modules/codexHub";
+import { saveLocalBlobAsFile } from "../../utils/saveBlobAsFile";
 import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
 
-function InstallerDownload({
-  credential,
-  enrollment = false,
+export function InstallerDownload({
+  prepare,
 }: {
-  credential: string;
-  enrollment?: boolean;
+  prepare: Parameters<typeof codexWindowsInstaller>[0];
 }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -32,12 +31,10 @@ function InstallerDownload({
     setLoading(true);
     setFailed(false);
     try {
-      const url = URL.createObjectURL(await codexWindowsInstaller(credential));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "workspace-codex-setup.exe";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveLocalBlobAsFile(
+        await codexWindowsInstaller(prepare),
+        "workspace-codex-setup.exe",
+      );
     } catch {
       setFailed(true);
     } finally {
@@ -46,10 +43,10 @@ function InstallerDownload({
   }
 
   return (
-    <>
+    <div className={styles.connectGuide}>
       <Button
         type="primary"
-        size={enrollment ? "middle" : "large"}
+        size="large"
         block
         icon={<Download size={16} />}
         loading={loading}
@@ -61,7 +58,7 @@ function InstallerDownload({
         <Alert type="error" message={t("codexHub.connect.downloadFailed")} />
       )}
       <Text type="secondary">{t("codexHub.connect.runWorkspace")}</Text>
-    </>
+    </div>
   );
 }
 
@@ -117,22 +114,24 @@ export function EnrollmentGuide({
 
   return (
     <div className={styles.connectGuide}>
-      <Alert
-        showIcon
-        type={
-          state === "online"
-            ? "success"
-            : state === "expired" || unreachable
-            ? "warning"
-            : "info"
-        }
-        message={t(
-          unreachable && state !== "expired"
-            ? "codexHub.connect.statusUnavailable"
-            : `codexHub.connect.status.${state}`,
-        )}
-      />
-      {state === "pending" && (
+      {os !== "windows" && (
+        <Alert
+          showIcon
+          type={
+            state === "online"
+              ? "success"
+              : state === "expired" || unreachable
+              ? "warning"
+              : "info"
+          }
+          message={t(
+            unreachable && state !== "expired"
+              ? "codexHub.connect.statusUnavailable"
+              : `codexHub.connect.status.${state}`,
+          )}
+        />
+      )}
+      {(state === "pending" || os === "windows") && (
         <>
           <Segmented<CodexOs>
             block
@@ -145,16 +144,30 @@ export function EnrollmentGuide({
             ]}
           />
           {os === "windows" ? (
-            <InstallerDownload credential={enrollment.code} enrollment />
+            <InstallerDownload
+              prepare={async () => {
+                const current =
+                  state === "pending" &&
+                  Date.now() < enrollment.expires_at * 1000
+                    ? enrollment
+                    : await codexHubApi.refreshEnrollment(enrollment.node_id);
+                return {
+                  credential: current.code,
+                  enrollment_id: current.enrollment_id,
+                };
+              }}
+            />
           ) : (
             <Command text={codexEnrollmentCommand(enrollment.code)} />
           )}
-          <Text type="secondary">
-            {t("codexHub.connect.authorizeWorkspace")}
-          </Text>
+          {os !== "windows" && (
+            <Text type="secondary">
+              {t("codexHub.connect.authorizeWorkspace")}
+            </Text>
+          )}
         </>
       )}
-      {state !== "online" && (
+      {os !== "windows" && state !== "online" && (
         <Button loading={refreshing} onClick={onRefresh}>
           {t("codexHub.connect.refreshEnrollment")}
         </Button>
@@ -178,7 +191,6 @@ export default function ConnectGuide({ token }: { token: string }) {
 
   return (
     <div className={styles.connectGuide}>
-      <Alert type="warning" showIcon message={t("codexHub.connect.once")} />
       <Segmented<CodexOs>
         block
         value={os}
@@ -190,42 +202,36 @@ export default function ConnectGuide({ token }: { token: string }) {
         ]}
       />
       {os === "windows" ? (
-        <>
-          <InstallerDownload credential={token} />
-          <Text>{t("codexHub.connect.orPowershell")}</Text>
-        </>
+        <InstallerDownload prepare={async () => ({ credential: token })} />
       ) : (
-        <Text>{t("codexHub.connect.pasteTerminal")}</Text>
+        <>
+          <Alert type="warning" showIcon message={t("codexHub.connect.once")} />
+          <Text>{t("codexHub.connect.pasteTerminal")}</Text>
+          <Command text={codexOneLiner(os, token)} />
+          <Text type="secondary">{t("codexHub.connect.whatUnix")}</Text>
+          <Text type="secondary">
+            {t("codexHub.connect.keepOpen", { path: "~/.octop-codex/stop.sh" })}
+          </Text>
+          <Collapse
+            ghost
+            size="small"
+            items={[
+              {
+                key: "cli",
+                label: t("codexHub.connect.manual"),
+                children: (
+                  <>
+                    <Command text={codexConnectCommand(token)} />
+                    <Text type="secondary">
+                      {t("codexHub.connect.manualHint")}
+                    </Text>
+                  </>
+                ),
+              },
+            ]}
+          />
+        </>
       )}
-      <Command text={codexOneLiner(os, token)} />
-      <Text type="secondary">
-        {t(
-          os === "windows"
-            ? "codexHub.connect.whatWindows"
-            : "codexHub.connect.whatUnix",
-        )}
-      </Text>
-      {os !== "windows" && (
-        <Text type="secondary">
-          {t("codexHub.connect.keepOpen", { path: "~/.octop-codex/stop.sh" })}
-        </Text>
-      )}
-      <Collapse
-        ghost
-        size="small"
-        items={[
-          {
-            key: "cli",
-            label: t("codexHub.connect.manual"),
-            children: (
-              <>
-                <Command text={codexConnectCommand(token)} />
-                <Text type="secondary">{t("codexHub.connect.manualHint")}</Text>
-              </>
-            ),
-          },
-        ]}
-      />
     </div>
   );
 }

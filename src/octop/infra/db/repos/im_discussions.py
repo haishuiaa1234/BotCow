@@ -288,7 +288,9 @@ class ImDiscussionRepo:
     def task_answer(self, discussion_id: str, task_id: str) -> dict[str, object] | None:
         with self._db.read() as conn:
             row = conn.execute(
-                "SELECT t.*, q.answer_id AS source_answer_id, b.group_id AS branch_group FROM im_collaboration_tasks t "
+                "SELECT t.*, q.answer_id AS source_answer_id, b.group_id AS branch_group, "
+                "COALESCE(NULLIF(u.display_name, ''), u.username) AS asker_name "
+                "FROM im_collaboration_tasks t LEFT JOIN users u ON u.id = t.asker_user_id "
                 "LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "
                 "LEFT JOIN im_discussions b ON b.kind='task_collaboration' AND b.thread_id=t.task_id "
                 "WHERE t.discussion_id=? AND t.task_id=?",
@@ -312,11 +314,13 @@ class ImDiscussionRepo:
             if not limit:
                 return int(counts["total"]), int(counts["completed"]), []
             rows = conn.execute(
-                "SELECT t.task_id, recipient, instruction, status, SUBSTR(result, 1, 2000) AS result, created_at, completed_at, steps_done, steps_total, execution, "
-                "q.answer_id AS source_answer_id "
+                "SELECT t.task_id, t.recipient, t.instruction, t.status, SUBSTR(t.result, 1, 2000) AS result, "
+                "t.created_at, t.completed_at, t.steps_done, t.steps_total, t.execution, "
+                "q.answer_id AS source_answer_id, COALESCE(NULLIF(u.display_name, ''), u.username) AS asker_name "
                 ", (SELECT group_id FROM im_discussions b WHERE b.kind='task_collaboration' AND b.thread_id=t.task_id) AS branch_group "
-                "FROM im_collaboration_tasks t LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "
-                "WHERE discussion_id = ? ORDER BY t.id DESC LIMIT ? OFFSET ?",
+                "FROM im_collaboration_tasks t LEFT JOIN users u ON u.id = t.asker_user_id "
+                "LEFT JOIN im_answer_questions q ON q.task_id=t.task_id AND q.origin='thread' "
+                "WHERE t.discussion_id = ? ORDER BY t.id DESC LIMIT ? OFFSET ?",
                 (discussion_id, limit, offset),
             ).fetchall()
         tasks = [

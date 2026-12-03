@@ -78,7 +78,8 @@ export type CodexRequirementStatus =
   | "developing"
   | "testing"
   | "done"
-  | "rejected";
+  | "rejected"
+  | "withdrawn";
 
 /** Requirement ticket submitted from a Codex thread (one per thread). */
 export interface CodexRequirement {
@@ -101,12 +102,44 @@ export interface CodexRequirement {
     hospital_project_id?: string | null;
     /** Platform scoring total (scorePassed / scoreRejected events). */
     score?: number | null;
+    score_summary?: string | null;
+    score_suggestions?: string[] | null;
     /** Attached file names (submitted event). */
     attachments?: string[] | null;
   }[];
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  platform_status?: string | null;
+  owner?: string | null;
+  developer?: string | null;
+  can_accept?: boolean;
+  handling_mode?: "agent" | "manual";
+  handoff?: {
+    target_node_id?: string;
+    target_thread_id?: string;
+    target_node_name?: string;
+    cwd?: string | null;
+    at?: number;
+    documents?: string[];
+  } | null;
+  incoming_handoff?: boolean;
+  delivery?: {
+    deliveryId?: string;
+    invalidated?: boolean;
+    acceptance?: {
+      url?: string | null;
+      packageUrl?: string | null;
+      note?: string;
+      package?: {
+        fileId: string;
+        fileName: string;
+        size: number;
+        downloadUrl?: string | null;
+      } | null;
+    } | null;
+    decisions?: Record<string, { decision: string; note?: string }>;
+  } | null;
 }
 
 export type CodexSubmittedRequirement = Pick<
@@ -118,6 +151,22 @@ export interface CodexHospital {
   id: number;
   name: string;
   projectId: string | null;
+}
+
+export interface CodexResponsible {
+  id: string;
+  name: string;
+  department: string;
+}
+
+export interface CodexAssignedRequirement {
+  requirementNo: string;
+  title: string;
+  description: string;
+  responsibleName: string;
+  hospitalProjectId: string | null;
+  status: string;
+  progress: number;
 }
 
 /** Text fields sent to the requirement platform when submitting. */
@@ -142,6 +191,7 @@ export interface CodexRequirementImage extends CodexRequirementFile {
 }
 
 export interface CodexRequirementSubmitBody extends CodexRequirementText {
+  responsible_id?: string;
   /** Link to the conversation, appended to the description as 需求原文. */
   source_url?: string;
   images?: CodexRequirementImage[];
@@ -316,6 +366,14 @@ export const codexHubApi = {
 
   listRequirements: (nodeId: string) =>
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
+  listAssignedRequirements: (page = 1) =>
+    request<{
+      items: CodexAssignedRequirement[];
+      total: number;
+      page: number;
+      pageSize: number;
+      platform_url: string | null;
+    }>(`/codex/requirements/assigned?page=${page}&page_size=10`),
   listSubmittedRequirements: (hospital = "") =>
     request<{
       items: CodexSubmittedRequirement[];
@@ -326,9 +384,54 @@ export const codexHubApi = {
     ),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  downloadAcceptancePackage: (
+    nodeId: string,
+    threadId: string,
+    fileId: string,
+  ) =>
+    requestBlob(
+      `${requirementPath(nodeId, threadId)}/delivery/${encodeURIComponent(
+        fileId,
+      )}`,
+    ),
+  acceptRequirementDelivery: (
+    nodeId: string,
+    threadId: string,
+    body: {
+      delivery_id: string;
+      decision: "passed" | "rejected";
+      note: string;
+    },
+  ) =>
+    request<CodexRequirement>(
+      `${requirementPath(nodeId, threadId)}/acceptance`,
+      json(body),
+    ),
+  setRequirementHandlingMode: (
+    nodeId: string,
+    threadId: string,
+    mode: "agent" | "manual",
+  ) =>
+    request<CodexRequirement | null>(
+      `${requirementPath(nodeId, threadId)}/handling`,
+      json({ mode }),
+    ),
+  handoffRequirement: (
+    nodeId: string,
+    threadId: string,
+    body: { target_node_id: string; cwd?: string | null },
+  ) =>
+    request<CodexRequirement>(
+      `${requirementPath(nodeId, threadId)}/handoff`,
+      json(body),
+    ),
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(
       `/codex/nodes/${nodeId}/requirements/hospitals`,
+    ),
+  getRequirementResponsibles: (nodeId: string) =>
+    request<{ items: CodexResponsible[] } | null>(
+      `/codex/nodes/${nodeId}/requirements/responsibles`,
     ),
   getRequirementDraft: (nodeId: string, threadId: string) =>
     request<CodexRequirementDraft>(
@@ -452,16 +555,22 @@ export function codexEnrollmentCommand(code: string): string {
   return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
 }
 
-/** The browser embeds the credential locally in the ASCII footer that NSIS reads. */
-export async function codexWindowsInstaller(credential: string): Promise<Blob> {
-  const footer = `OCTOP-CODEX-SETUP-1\n${codexServerUrl()}\n${credential}\n`;
-  if (!/^cx[en]_[A-Za-z0-9_-]{43}$/.test(credential) || footer.length > 512) {
-    throw new Error("Invalid Codex installer settings");
-  }
+export async function codexWindowsInstaller(
+  prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
+): Promise<Blob> {
   const template = await requestBlob("/codex/windows-setup.exe");
-  return new Blob([template, footer.padEnd(512, " ")], {
-    type: "application/vnd.microsoft.portable-executable",
-  });
+  const api = new URL(getWsUrl("/"), window.location.href);
+  const protocol = api.protocol === "wss:" ? "https:" : "http:";
+  const server = `${protocol}//${api.host}${api.pathname.replace(
+    /\/api\/$/,
+    "",
+  )}`;
+  const payload = new TextEncoder().encode(
+    `OCTOP-CODEX-SETUP-3\n${JSON.stringify({ server, ...(await prepare()) })}`,
+  );
+  const footer = new Uint8Array(1024).fill(32);
+  footer.set(payload);
+  return new Blob([template, footer], { type: template.type });
 }
 
 // ── live node session ───────────────────────────────────────────────────

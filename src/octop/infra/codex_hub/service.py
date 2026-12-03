@@ -326,14 +326,22 @@ class CodexHubService:
         self._audit(user, "node.enrollment.create", node_id)
         return intent, code
 
-    def redeem_enrollment(self, code: str) -> tuple[str, str] | None:
+    def redeem_enrollment(
+        self, code: str, existing_token: str | None = None
+    ) -> tuple[str, str] | None:
         if not code.startswith(ENROLLMENT_PREFIX):
             return None
         token = new_node_token()
-        node_id = self._repo.redeem_enrollment(
-            hash_node_token(code), hash_node_token(token), now=int(time.time())
+        result = self._repo.redeem_enrollment(
+            hash_node_token(code),
+            hash_node_token(token),
+            now=int(time.time()),
+            existing_token_hash=hash_node_token(existing_token) if existing_token else None,
         )
-        return (node_id, token) if node_id is not None else None
+        if result is None:
+            return None
+        node_id, reused = result
+        return node_id, existing_token if reused and existing_token else token
 
     def enrollment_state(
         self, user: User, node_id: str, enrollment_id: str

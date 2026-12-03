@@ -5,7 +5,7 @@ One ticket per (node, thread). With ``requirement_platform.token`` configured,
 (``POST /api/v1/requirements``) and the platform's number and scoring are kept
 in ``codex_requirements``. Without a token, ``LocalRequirementPlatform`` issues
 a placeholder number and nothing leaves Octop. Editing reads the current platform
-revision and updates the original ticket; withdrawals still stay local.
+revision and updates the original ticket; one withdrawal action updates both systems.
 
 The draft (text found in the thread, files it names) comes back at once; AI
 candidates (``requirement_ai``) are requested in the background so the user
@@ -26,15 +26,18 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
-from urllib.parse import quote
+from typing import Any, Literal, Protocol
+from urllib.parse import quote, unquote
+from weakref import WeakValueDictionary
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from octop.config import RequirementPlatformConfig
+from octop.i18n import tr
 from octop.infra.agents.providers import ProviderStore
 from octop.infra.codex_hub.mentions import RpcCaller, read_thread
+from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_ai import AI_FIELDS, AiField, suggest_all, suggest_field
 from octop.infra.codex_hub.requirement_draft import (
     CRITERIA_MAX,
@@ -44,8 +47,10 @@ from octop.infra.codex_hub.requirement_draft import (
     extract_draft,
     thread_files,
 )
-from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.requirement_people import AssignedRequirements
+from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
 from octop.infra.codex_hub.session_access import BotSessionAccess
+from octop.infra.codex_hub.share import start_fork
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.repos.codex_hub import CodexRequirementRow
 from octop.infra.db.services import SharedServices
@@ -54,12 +59,13 @@ from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_short_id
 
 logger = logging.getLogger(__name__)
+_handoff_locks: WeakValueDictionary[tuple[int, str, str], asyncio.Lock] = WeakValueDictionary()
 
 # Lifecycle shown in the dashboard, in order; ``rejected`` ends it early.
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
 # Stored ``content`` = description, then this header and the acceptance criteria.
 CRITERIA_HEADER = "【验收条件】"
-# The platform scores synchronously before answering; that took over a minute in testing.
+# The platform may finish scoring asynchronously after accepting the submission.
 _TIMEOUT = 300.0
 # Appended to the description: a link back to the conversation it came from.
 SOURCE_LABEL = "需求原文："
@@ -110,16 +116,24 @@ class RequirementDraft:
     description: str
     acceptance_criteria: str = ""
     attachments: dict[str, tuple[Attachment, ...]] = field(default_factory=dict)
+    conversation_id: str = ""
+    responsible_id: str = ""
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
             "hospitalProjectId": self.hospital_project_id,
             "title": self.title,
             "description": self.description,
-            "deliveryMode": "archive",
+            # Codex submissions are managed workbench tasks so the platform can
+            # claim, deliver, and accept them.
+            "deliveryMode": "publish",
         }
         if self.acceptance_criteria:
             body["acceptanceCriteria"] = self.acceptance_criteria
+        if self.conversation_id:
+            body["conversationId"] = self.conversation_id
+        if self.responsible_id:
+            body["responsibleId"] = self.responsible_id
         for slot, files in self.attachments.items():
             if not files:
                 continue
@@ -138,6 +152,10 @@ class PlatformReceipt:
     number: str
     scoring_passed: bool | None = None
     score: float | None = None
+    score_summary: str | None = None
+    score_suggestions: tuple[str, ...] = ()
+    score_status: str | None = None
+    revision: int | None = None
 
 
 class Hospital(BaseModel):
@@ -148,6 +166,16 @@ class Hospital(BaseModel):
 
 class HospitalDirectory(BaseModel):
     items: list[Hospital]
+
+
+class Responsible(BaseModel):
+    id: str
+    name: str
+    department: str = ""
+
+
+class ResponsibleDirectory(BaseModel):
+    items: list[Responsible]
 
 
 class RequirementPlatform(Protocol):
@@ -189,6 +217,7 @@ class HttpRequirementPlatform:
     def __init__(
         self, url: str, token: str, *, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
+        self.url = url.rstrip("/")
         self._external_url = url.rstrip("/") + "/api/v1/external"
         self._url = url.rstrip("/") + "/api/v1/requirements"
         self._token = token
@@ -203,17 +232,114 @@ class HttpRequirementPlatform:
         except ValidationError as exc:
             raise _platform_error("invalid hospital directory response") from exc
 
+    async def responsibles(self) -> ResponsibleDirectory:
+        data = await self._request("GET", self._external_url + "/users")
+        try:
+            directory = ResponsibleDirectory.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid responsible directory response") from exc
+        people: dict[str, Responsible] = {}
+        for user in sorted(directory.items, key=lambda u: (not u.id.startswith("wecom:"), u.id)):
+            name = user.name.strip()
+            if name:
+                people.setdefault(name, user.model_copy(update={"name": name}))
+        return ResponsibleDirectory(items=[people[name] for name in sorted(people)])
+
+    async def assigned_requirements(
+        self, name: str, page: int, page_size: int
+    ) -> AssignedRequirements:
+        data = await self._request(
+            "GET",
+            self._external_url + "/assigned-requirements",
+            params={"name": name, "page": str(page), "pageSize": str(page_size)},
+            timeout=15.0,
+        )
+        try:
+            result = AssignedRequirements.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid assigned requirements response") from exc
+        for item in result.items:
+            snapshot = platform_snapshot(item.model_dump(), item.requirementNo)
+            if snapshot:
+                item.status = snapshot.status
+                item.progress = snapshot.progress
+        return result.model_copy(update={"platform_url": self.url})
+
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
-        data = await self._request("POST", self._url, draft.payload(), idempotency_key)
+        data = await self._request(
+            "POST", self._external_url + "/workbench/requirements", draft.payload(), idempotency_key
+        )
         return self._receipt(data)
 
     async def get(self, number: str) -> dict[str, Any]:
         url = self._external_url + "/requirements/" + quote(number, safe="")
-        data = await self._request("GET", url)
+        data = await self._request("GET", url, timeout=15.0)
+        if data.get("requirementNo") != number:
+            raise _platform_error("response requirementNo does not match the requested ticket")
         revision = data.get("revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
             raise _platform_error("response has no valid revision")
         return data
+
+    async def download(self, number: str, file_id: str) -> tuple[bytes, str, str]:
+        url = (
+            self._external_url
+            + "/requirements/"
+            + quote(number, safe="")
+            + "/files/"
+            + quote(file_id, safe="")
+        )
+        headers = {"Authorization": f"Bearer {self._token}"}
+        try:
+            async with httpx.AsyncClient(timeout=60.0, transport=self._transport) as client:
+                response = await client.get(url, headers=headers)
+        except httpx.HTTPError as exc:
+            raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
+        if response.status_code != 200:
+            raise _response_error(response)
+        disposition = response.headers.get("content-disposition", "")
+        match = re.search(r"filename\*=UTF-8''([^;]+)", disposition, re.IGNORECASE)
+        filename = unquote(match.group(1)) if match else f"acceptance-{file_id}"
+        return (
+            response.content,
+            filename,
+            response.headers.get("content-type", "application/octet-stream"),
+        )
+
+    async def accept(self, number: str, delivery_id: str, decision: str, note: str) -> None:
+        body = {"expectedDeliveryId": delivery_id, "decision": decision, "note": note}
+        key = (
+            "octop-accept-"
+            + hashlib.sha256(json.dumps([number, body], sort_keys=True).encode()).hexdigest()
+        )
+        await self._request(
+            "POST",
+            self._external_url + "/requirements/" + quote(number, safe="") + "/acceptance",
+            body,
+            key,
+        )
+
+    async def set_handling_mode(
+        self, number: str, mode: Literal["agent", "manual"]
+    ) -> dict[str, Any]:
+        key = "octop-handling-" + secrets.token_hex(16)
+        data = await self._request(
+            "POST",
+            self._external_url + "/requirements/" + quote(number, safe="") + "/handling",
+            {"mode": mode},
+            key,
+        )
+        if data.get("requirementNo") != number or data.get("handlingMode") != mode:
+            raise _platform_error("platform did not confirm handling mode for this requirement")
+        return data
+
+    async def withdraw(self, number: str, revision: int, reason: str) -> None:
+        await self._request(
+            "POST",
+            self._url + "/" + quote(number, safe="") + "/withdraw",
+            {"expectedRevision": revision, "reason": reason},
+            "octop-withdraw-" + hashlib.sha256(f"{number}:{revision}".encode()).hexdigest(),
+        )
 
     async def update(
         self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
@@ -239,6 +365,7 @@ class HttpRequirementPlatform:
         key: str = "",
         *,
         params: dict[str, str] | None = None,
+        timeout: float = _TIMEOUT,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._token}",
@@ -246,7 +373,7 @@ class HttpRequirementPlatform:
         if key:
             headers["Idempotency-Key"] = key
         try:
-            async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
+            async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
                 resp = await client.request(method, url, json=body, headers=headers, params=params)
         except httpx.HTTPError as exc:
             raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
@@ -266,11 +393,38 @@ class HttpRequirementPlatform:
         if not isinstance(number, str) or not number:
             raise _platform_error("response has no requirementNo")
         passed = data.get("scoringPassed")
-        total = ((data.get("assessment") or {}).get("score") or {}).get("total")
+        assessment = data.get("assessment")
+        if not isinstance(assessment, dict):
+            assessment = {}
+        score_data = assessment.get("score")
+        if not isinstance(score_data, dict):
+            score_data = {}
+        total = score_data.get("total")
+        summary = score_data.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            summary = assessment.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            summary = None
+        raw_suggestions = assessment.get("improvements")
+        if not isinstance(raw_suggestions, list):
+            raw_suggestions = assessment.get("suggestions")
+        suggestions = tuple(
+            str(value).strip()
+            for value in (raw_suggestions if isinstance(raw_suggestions, list) else [])
+            if isinstance(value, str) and value.strip()
+        )
         return PlatformReceipt(
             number=number,
             scoring_passed=passed if isinstance(passed, bool) else None,
-            score=float(total) if isinstance(total, int | float) else None,
+            score=float(total)
+            if isinstance(total, int | float) and not isinstance(total, bool)
+            else None,
+            score_summary=summary,
+            score_suggestions=suggestions,
+            score_status=assessment.get("status")
+            if isinstance(assessment.get("status"), str)
+            else None,
+            revision=data.get("revision") if isinstance(data.get("revision"), int) else None,
         )
 
 
@@ -293,23 +447,421 @@ class RequirementService:
         self, services: SharedServices, platform: RequirementPlatform | None = None
     ) -> None:
         self._services = services
-        self._hub = CodexHubService(services)
         self._platform = platform or LocalRequirementPlatform()
 
     def get(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
         if not self.session_access(user, node_id).can_read(thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
-        return self._dict(row) if row else None
+        return self._dict(row) if row else self.handoff_snapshot(user, node_id, thread_id)
+
+    async def download_delivery_file(
+        self, user: User, node_id: str, thread_id: str, file_id: str
+    ) -> tuple[bytes, str, str]:
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        submission = next(
+            (e for e in reversed(_events(row)) if e.get("kind") in ("submitted", "updated")), {}
+        )
+        if submission.get("platform_url") != self._platform.url:
+            raise _platform_error(
+                "original platform is unknown or differs from the configured platform"
+            )
+        return await self._platform.download(row.number, file_id)
+
+    async def accept_delivery(
+        self, user: User, node_id: str, thread_id: str, delivery_id: str, decision: str, note: str
+    ) -> dict[str, Any] | None:
+        self.require_operate(user, node_id)
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if row.created_by != user.id:
+            raise OctopError(ErrorCode.FORBIDDEN, "only the original submitter may accept delivery")
+        self._require_original_platform(row)
+        await self._platform.accept(row.number, delivery_id, decision, note)
+        self._audit(user, "acceptance", row)
+        return await self.refresh_score(user, node_id, thread_id)
+
+    async def set_handling_mode(
+        self, user: User, node_id: str, thread_id: str, mode: Literal["agent", "manual"]
+    ) -> dict[str, Any] | None:
+        self.require_operate(user, node_id)
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None or not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if row.created_by != user.id:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, "only the original submitter may change handling mode"
+            )
+        self._require_original_platform(row)
+        await self._platform.set_handling_mode(row.number, mode)
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if fresh is None or fresh.requirement_id != row.requirement_id:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        row = fresh
+        events = _events(row)
+        kind = "manualHandling" if mode == "manual" else "agentHandling"
+        latest = next(
+            (e for e in reversed(events) if e.get("kind") in {"manualHandling", "agentHandling"}),
+            None,
+        )
+        if latest is None or latest.get("kind") != kind:
+            events.append(_event(kind, user))
+        for event in events:
+            if event.get("kind") == "platformSync":
+                event["snapshot"]["handling_mode"] = mode
+        self._services.codex_hub_repo.update_requirement_score(
+            row.requirement_id,
+            expected_events=row.events,
+            events=json.dumps(events, ensure_ascii=False),
+            status=row.status,
+            progress=row.progress,
+            result=row.result,
+        )
+        self._audit(user, "handling_" + mode, row)
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        return self._dict(fresh) if fresh else None
+
+    def handoff_snapshot(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read target session")
+        raw = self._services.settings_repo.get(f"codex_requirement_handoff:{node_id}:{thread_id}")
+        return json.loads(raw) if raw else None
+
+    async def handoff(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        target_node_id: str,
+        relay: CodexRelay,
+        *,
+        cwd: str | None = None,
+    ) -> dict[str, Any]:
+        key = (id(relay), node_id, thread_id)
+        lock = _handoff_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            return await self._handoff(user, node_id, thread_id, target_node_id, relay, cwd=cwd)
+
+    async def _handoff(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        target_node_id: str,
+        relay: CodexRelay,
+        *,
+        cwd: str | None,
+    ) -> dict[str, Any]:
+        """Deliver a private requirement snapshot, without running a model turn."""
+        self.require_operate(user, node_id)
+        repo = self._services.codex_hub_repo
+        row = repo.get_requirement(node_id, thread_id)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if row.created_by != user.id:
+            raise OctopError(ErrorCode.FORBIDDEN, "only the submitter may hand off")
+        self._require_original_platform(row)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            raise _platform_error("requirement platform is not configured")
+        target = repo.get_node(target_node_id)
+        source = repo.get_node(node_id)
+        member = repo.get_member(target.team_id, user.id) if target else None
+        if (
+            target is None
+            or source is None
+            or target.team_id != source.team_id
+            or member is None
+            or member.role == "viewer"
+        ):
+            raise OctopError(ErrorCode.FORBIDDEN, "target must belong to the same team")
+        if target_node_id == node_id or target.platform == "claude":
+            raise OctopError(ErrorCode.FORBIDDEN, "choose another Codex machine")
+        if cwd and not BotSessionAccess(self._services, target, user.id).all_sessions:
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot choose a teammate's directory")
+        if not relay.is_online(target_node_id):
+            raise OctopError(ErrorCode.CODEX_NODE_OFFLINE, "target machine is offline")
+        # Read the original platform before dispatch; never hand off stale content or mode.
+        data = await self._platform.get(row.number)
+        if data.get("handlingMode") != "manual" or data.get("status") in {"Completed", "Withdrawn"}:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, tr("requirements.handoff_manual_required", user.locale)
+            )
+        current = self._dict(row)
+        previous = current.get("handoff")
+        if previous and previous.get("target_node_id") == target_node_id:
+            return {**current, "can_accept": True}
+        documents: list[dict[str, str]] = []
+        for item in [*data.get("files", []), *data.get("images", [])]:
+            file_id = item.get("fileId") or item.get("id")
+            name = item.get("fileName") or item.get("name")
+            if not isinstance(file_id, (str, int)) or not isinstance(name, str) or not name:
+                raise _platform_error("attachment is missing its file id or name")
+            documents.append({"file_id": str(file_id), "name": name})
+        current.update(
+            title=data.get("title", row.title),
+            content=compose_content(
+                data.get("description", row.content), data.get("acceptanceCriteria", "")
+            ),
+            documents=documents,
+            handling_mode="manual",
+        )
+        instructions = tr(
+            "requirements.handoff_context",
+            user.locale,
+            content=json.dumps(
+                {
+                    "number": row.number,
+                    "title": current["title"],
+                    "content": current["content"],
+                    "documents": documents,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        # Downloads complete before creating a target thread, so a platform outage leaves no empty thread.
+        files = []
+        for document in documents:
+            content, _, _ = await self._platform.download(row.number, document["file_id"])
+            files.append((document["name"], content))
+        thread = await start_fork(
+            relay,
+            target_node_id,
+            cwd=(cwd or "").strip() or None,
+            instructions=instructions,
+            name=f"{row.number} · {current['title']}"[:120],
+        )
+        target_thread_id = str(thread["id"])
+        try:
+            copied = await self._copy_handoff_documents(
+                relay,
+                target_node_id,
+                str(thread.get("cwd") or cwd or ""),
+                row.requirement_id,
+                instructions,
+                files,
+            )
+            responsible_id = (
+                self._services.repos.responsible_repo.get("codex", target_node_id)
+                or target.owner_user_id
+            )
+            responsible = self._services.user_repo.get(responsible_id)
+            event = _event(
+                "manualHandoff",
+                user,
+                target_node_id=target_node_id,
+                target_thread_id=target_thread_id,
+                target_node_name=target.name,
+                target_user_id=responsible_id,
+                target_user_name=(responsible.display_name or responsible.username)
+                if responsible
+                else None,
+                source_node_id=node_id,
+                source_thread_id=thread_id,
+                cwd=thread.get("cwd"),
+                platform_url=self._platform.url,
+                documents=copied,
+            )
+            for recipient in {user.id, responsible_id} - {target.owner_user_id}:
+                self._services.session_share_repo.upsert_share(
+                    session_kind="codex",
+                    resource_id=target_node_id,
+                    session_id=target_thread_id,
+                    owner_user_id=target.owner_user_id,
+                    subject_type="user",
+                    subject_id=str(recipient),
+                    permission="chat",
+                    requested_by=user.id,
+                    reviewed_by=user.id,
+                    status="active",
+                )
+            snapshot = {
+                **current,
+                "node_id": target_node_id,
+                "thread_id": target_thread_id,
+                "handoff": event,
+                "can_accept": False,
+                "incoming_handoff": True,
+            }
+            fresh = repo.get_requirement(node_id, thread_id)
+            if fresh is None or not repo.save_requirement_handoff(
+                row.requirement_id,
+                expected_events=fresh.events,
+                events=json.dumps([*_events(fresh), event], ensure_ascii=False),
+                key=f"codex_requirement_handoff:{target_node_id}:{target_thread_id}",
+                value=json.dumps(snapshot, ensure_ascii=False),
+            ):
+                raise OctopError(
+                    ErrorCode.FORBIDDEN, tr("requirements.handoff_changed", user.locale), status=409
+                )
+        except Exception:
+            try:
+                await relay.call(target_node_id, "thread/archive", {"threadId": target_thread_id})
+            except OctopError:
+                logger.warning("could not archive failed handoff thread %s", target_thread_id)
+            raise
+        self._audit(user, "handoff", row)
+        return {**current, "handoff": event, "can_accept": True}
+
+    async def _copy_handoff_documents(
+        self,
+        relay: RpcCaller,
+        node_id: str,
+        cwd: str,
+        requirement_id: str,
+        brief: str,
+        files: list[tuple[str, bytes]],
+    ) -> list[str]:
+        if not cwd:
+            raise _platform_error("target thread has no working directory")
+        separator = "\\" if "\\" in cwd else "/"
+        directory = (
+            cwd.rstrip("\\/")
+            + separator
+            + ".octop-requirements"
+            + separator
+            + requirement_id
+            + "-"
+            + secrets.token_hex(4)
+        )
+        await relay.call(node_id, "fs/createDirectory", {"path": directory, "recursive": True})
+        copied = []
+        # Prefix every attachment so duplicate or reserved filenames never overwrite the brief.
+        for index, (name, content) in enumerate([("README.md", brief.encode()), *files]):
+            safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(" .") or "document"
+            path = f"{directory}{separator}{index:02d}-{safe_name}"
+            await relay.call(
+                node_id,
+                "fs/writeFile",
+                {
+                    "path": path,
+                    "dataBase64": base64.b64encode(content).decode(),
+                },
+            )
+            copied.append(path)
+        return copied
+
+    def assigned(self, user: User) -> list[dict[str, Any]]:
+        items = []
+        for node in self._services.codex_hub_repo.list_all_nodes():
+            access = BotSessionAccess(self._services, node, user.id)
+            for raw in self._services.codex_hub_repo.list_requirement_handoffs(node.node_id):
+                value = json.loads(raw)
+                if value["handoff"]["target_user_id"] == user.id and access.can_read(
+                    value["thread_id"]
+                ):
+                    items.append(value)
+        return sorted(items, key=lambda item: item["handoff"]["at"], reverse=True)
+
+    async def download_handoff_document(
+        self,
+        user: User,
+        node_id: str,
+        thread_id: str,
+        file_id: str,
+    ) -> tuple[bytes, str, str]:
+        snapshot = self.handoff_snapshot(user, node_id, thread_id)
+        if snapshot is None or not any(d["file_id"] == file_id for d in snapshot["documents"]):
+            raise OctopError(ErrorCode.NOT_FOUND, "document not in this handoff")
+        if (
+            not isinstance(self._platform, HttpRequirementPlatform)
+            or self._platform.url != snapshot["handoff"]["platform_url"]
+        ):
+            raise _platform_error("original platform differs from the configured platform")
+        return await self._platform.download(snapshot["number"], file_id)
+
+    async def withdraw_from_platform(self, user: User, node_id: str, thread_id: str) -> None:
+        self.require_operate(user, node_id)
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None:
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        if isinstance(self._platform, HttpRequirementPlatform):
+            self._require_original_platform(row)
+            data = await self._platform.get(row.number)
+            await self._platform.withdraw(
+                row.number, data["revision"], tr("requirements.withdraw_reason", user.locale)
+            )
+        self.withdraw(user, node_id, thread_id)
+
+    async def refresh_score(
+        self, user: User, node_id: str, thread_id: str
+    ) -> dict[str, Any] | None:
+        """Refresh scoring, development progress, and versioned acceptance materials."""
+        if not self.session_access(user, node_id).can_read(thread_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+        row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        if row is None:
+            return self.handoff_snapshot(user, node_id, thread_id)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return self._dict(row)
+        events = _events(row)
+        submission = next(
+            (e for e in reversed(events) if e.get("kind") in ("submitted", "updated")), {}
+        )
+        # Old tickets have no recorded origin. Never query them by number against
+        # a new environment: production and test allocate numbers independently.
+        if submission.get("platform_url") != self._platform.url:
+            return self._dict(row)
+        latest_score = _latest_score(events)
+        status = row.status
+        try:
+            platform_data = await self._platform.get(row.number)
+            receipt = self._platform._receipt(platform_data)
+            snapshot = platform_snapshot(platform_data, row.number)
+        except (OctopError, ValidationError):
+            logger.warning("platform requirement refresh failed requirement=%s", row.requirement_id)
+            return self._dict(row)
+        if receipt.revision != submission.get("revision"):
+            return self._dict(row)
+        event = _score_event(receipt)
+        if event is not None and not (
+            latest_score and {**latest_score, "at": event["at"]} == event
+        ):
+            if latest_score:
+                events.remove(latest_score)
+            events.append(event)
+            if status in ("submitted", "rejected") and receipt.scoring_passed is not None:
+                status = "rejected" if receipt.scoring_passed is False else "submitted"
+        old_snapshot = next((e for e in reversed(events) if e.get("kind") == "platformSync"), None)
+        if snapshot is not None:
+            state = snapshot.model_dump(mode="json")
+            if not old_snapshot or old_snapshot.get("snapshot") != state:
+                if old_snapshot:
+                    events.remove(old_snapshot)
+                events.append(_event("platformSync", None, snapshot=state))
+        encoded = json.dumps(events, ensure_ascii=False)
+        if events != _events(row):
+            self._services.codex_hub_repo.update_requirement_score(
+                row.requirement_id,
+                expected_events=row.events,
+                events=encoded,
+                status=snapshot.status if snapshot else status,
+                progress=snapshot.progress if snapshot else row.progress,
+                result=snapshot.result if snapshot else row.result,
+            )
+        fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
+        return self._dict(fresh) if fresh else None
 
     def list_for_node(self, user: User, node_id: str) -> list[dict[str, Any]]:
         """Every requirement on a machine — the session list shows their progress."""
         access = self.session_access(user, node_id)
-        return [
+        values = [
             self._dict(r)
             for r in self._services.codex_hub_repo.list_requirements(node_id)
             if access.can_read(r.thread_id)
         ]
+        for raw in self._services.codex_hub_repo.list_requirement_handoffs(node_id):
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and access.can_read(str(value.get("thread_id") or "")):
+                values.append(value)
+        return sorted(values, key=lambda item: int(item.get("updated_at") or 0), reverse=True)
 
     async def list_submitted(self, user: User, hospital: str = "") -> list[dict[str, Any]]:
         rows = await asyncio.get_running_loop().run_in_executor(None, self._submitted_rows, user)
@@ -320,10 +872,7 @@ class RequirementService:
                 (e["hospital_project_id"] for e in events if e.get("hospital_project_id")),
                 None,
             )
-            score = next(
-                (e["kind"] for e in events if e.get("kind") in ("scorePassed", "scoreRejected")),
-                None,
-            )
+            score = _latest_score(_events(row))
             summaries.append(
                 {
                     "requirement_id": row.requirement_id,
@@ -332,7 +881,9 @@ class RequirementService:
                     "thread_id": row.thread_id,
                     "title": row.title,
                     "status": row.status,
-                    "score_passed": score == "scorePassed" if score is not None else None,
+                    "score_passed": score["kind"] == "scorePassed"
+                    if score and score["kind"] in ("scorePassed", "scoreRejected")
+                    else None,
                     "hospital_project_id": project_id,
                 }
             )
@@ -381,6 +932,19 @@ class RequirementService:
     async def hospitals(self, user: User, node_id: str, q: str) -> HospitalDirectory | None:
         self.require_operate(user, node_id)
         return await self._platform.hospitals(q.strip())
+
+    async def responsibles(self, user: User, node_id: str) -> ResponsibleDirectory | None:
+        self.require_operate(user, node_id)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return None
+        return await self._platform.responsibles()
+
+    async def list_assigned(self, user: User, page: int, page_size: int) -> AssignedRequirements:
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return AssignedRequirements(items=[], total=0, page=page, pageSize=page_size)
+        # The browser cannot supply another person's name to widen this query.
+        name = (user.display_name or "").strip() or user.username.strip()
+        return await self._platform.assigned_requirements(name, page, page_size)
 
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller
@@ -512,6 +1076,7 @@ class RequirementService:
         thread_id: str,
         *,
         hospital_project_id: str,
+        responsible_id: str = "wecom:MengFanlan",
         title: str,
         description: str,
         acceptance_criteria: str = "",
@@ -529,26 +1094,29 @@ class RequirementService:
             description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
             attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
+            conversation_id=thread_id,
+            responsible_id=_clean(responsible_id, 200),
         )
-        receipt = await self._platform.submit(
-            draft, idempotency_key=idempotency_key(node_id, thread_id, draft)
-        )
+        key = idempotency_key(node_id, thread_id, draft)
+        epoch = self._services.settings_repo.get(f"codex_requirement_epoch:{node_id}:{thread_id}")
+        if epoch:
+            key = "octop-resubmit-" + hashlib.sha256(f"{epoch}:{key}".encode()).hexdigest()
+        receipt = await self._platform.submit(draft, idempotency_key=key)
         events = [
             _event(
                 "submitted",
                 user,
                 hospital_project_id=draft.hospital_project_id,
                 attachments=draft.attachment_names() or None,
+                platform_url=self._platform.url
+                if isinstance(self._platform, HttpRequirementPlatform)
+                else None,
+                revision=receipt.revision,
             )
         ]
-        if receipt.scoring_passed is not None:
-            events.append(
-                _event(
-                    "scorePassed" if receipt.scoring_passed else "scoreRejected",
-                    None,
-                    score=receipt.score,
-                )
-            )
+        score_event = _score_event(receipt)
+        if score_event:
+            events.append(score_event)
         row = repo.create_requirement(
             requirement_id=new_short_id(),
             number=receipt.number,
@@ -568,6 +1136,7 @@ class RequirementService:
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        self._require_original_platform(row)
         data = await self._platform.get(row.number)
         return {
             "expected_revision": data["revision"],
@@ -577,7 +1146,8 @@ class RequirementService:
             "description": data.get("description", ""),
             "acceptance_criteria": data.get("acceptanceCriteria", ""),
             "existing_attachments": [
-                f["name"] for f in [*data.get("files", []), *data.get("images", [])]
+                file.get("fileName") or file["name"]
+                for file in [*data.get("files", []), *data.get("images", [])]
             ],
         }
 
@@ -601,12 +1171,14 @@ class RequirementService:
         row = repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        self._require_original_platform(row)
         draft = RequirementDraft(
             hospital_project_id=_clean(hospital_project_id, 64),
             title=_clean(title, TITLE_MAX),
             description=with_source(_clean(description, DESCRIPTION_MAX), source_url),
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
             attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
+            conversation_id=thread_id,
         )
         key = idempotency_key(node_id, thread_id, draft)
         edit_key = (
@@ -617,25 +1189,26 @@ class RequirementService:
             row.number, draft, revision=expected_revision, idempotency_key=edit_key
         )
         events = [
-            *_events(row),
-            _event("updated", user, attachments=draft.attachment_names() or None),
+            *[e for e in _events(row) if e.get("kind") != "platformSync"],
+            _event(
+                "updated",
+                user,
+                attachments=draft.attachment_names() or None,
+                platform_url=self._platform.url
+                if isinstance(self._platform, HttpRequirementPlatform)
+                else None,
+                revision=receipt.revision,
+            ),
         ]
-        if receipt.scoring_passed is not None:
-            events.append(
-                _event(
-                    "scorePassed" if receipt.scoring_passed else "scoreRejected",
-                    None,
-                    score=receipt.score,
-                )
-            )
+        score_event = _score_event(receipt)
+        if score_event:
+            events.append(score_event)
         repo.update_requirement(
             row.requirement_id,
             title=draft.title,
             content=compose_content(draft.description, draft.acceptance_criteria),
             events=json.dumps(events, ensure_ascii=False),
-            status=("rejected" if receipt.scoring_passed is False else "submitted")
-            if receipt.scoring_passed is not None
-            else row.status,
+            status="rejected" if receipt.scoring_passed is False else "submitted",
         )
         fresh = repo.get_requirement(node_id, thread_id)
         assert fresh is not None  # noqa: S101
@@ -645,15 +1218,31 @@ class RequirementService:
     def withdraw(self, user: User, node_id: str, thread_id: str) -> None:
         """Remove the thread's ticket from Octop so it can be submitted again.
 
-        The platform has no withdraw endpoint wired yet; the audit log keeps the number.
+        Called after remote withdrawal succeeds, or directly in local-only mode.
+        The audit log keeps the original number.
         """
         self.require_operate(user, node_id)
         repo = self._services.codex_hub_repo
         row = repo.get_requirement(node_id, thread_id)
         if row is None:
             raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        # Retried submissions stay idempotent, while a deliberate submission
+        # after withdrawal gets a new receipt instead of reviving the old one.
+        self._services.settings_repo.set(
+            f"codex_requirement_epoch:{node_id}:{thread_id}", row.requirement_id
+        )
         repo.delete_requirement(row.requirement_id)
         self._audit(user, "withdraw", row)
+
+    def _require_original_platform(self, row: CodexRequirementRow) -> None:
+        if isinstance(self._platform, HttpRequirementPlatform):
+            submission = next(
+                (e for e in reversed(_events(row)) if e.get("kind") in ("submitted", "updated")), {}
+            )
+            if submission.get("platform_url") != self._platform.url:
+                raise _platform_error(
+                    "original platform is unknown or differs from the configured platform; verify the original record before editing"
+                )
 
     def _audit(self, user: User, action: str, row: CodexRequirementRow) -> None:
         self._services.audit_repo.write(
@@ -665,6 +1254,18 @@ class RequirementService:
 
     def _dict(self, row: CodexRequirementRow) -> dict[str, Any]:
         creator = self._services.user_repo.get(row.created_by)
+        events = _events(row)
+        synced = next(
+            (e.get("snapshot") for e in reversed(events) if e.get("kind") == "platformSync"), None
+        )
+        snapshot = RequirementSnapshot.model_validate(synced) if synced else None
+        handling_event = next(
+            (e for e in reversed(events) if e.get("kind") in {"manualHandling", "agentHandling"}),
+            None,
+        )
+        handoff_event = next(
+            (e for e in reversed(events) if e.get("kind") == "manualHandoff"), None
+        )
         return {
             "requirement_id": row.requirement_id,
             "number": row.number,
@@ -675,10 +1276,24 @@ class RequirementService:
             "status": row.status,
             "progress": row.progress,
             "result": row.result,
-            "events": _events(row),
+            "events": [e for e in events if e.get("kind") != "platformSync"],
             "created_by": creator.username if creator else None,
             "created_at": row.created_at,
             "updated_at": row.updated_at,
+            "platform_status": snapshot.platform_status if snapshot else None,
+            "owner": snapshot.owner if snapshot else None,
+            "developer": snapshot.developer if snapshot else None,
+            "delivery": snapshot.delivery.model_dump(mode="json")
+            if snapshot and snapshot.delivery
+            else None,
+            "handling_mode": snapshot.handling_mode
+            if snapshot
+            else (
+                "manual"
+                if handling_event and handling_event.get("kind") == "manualHandling"
+                else "agent"
+            ),
+            "handoff": handoff_event,
         }
 
 
@@ -776,6 +1391,31 @@ def _events(row: CodexRequirementRow) -> list[dict[str, Any]]:
     except ValueError:
         return []
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
+def _latest_score(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for event in reversed(events):
+        if event.get("kind") in ("submitted", "updated"):
+            return None
+        if event.get("kind") in ("scorePassed", "scoreRejected", "scorePending", "scoreFailed"):
+            return event
+    return None
+
+
+def _score_event(receipt: PlatformReceipt) -> dict[str, Any] | None:
+    if receipt.scoring_passed is not None:
+        kind = "scorePassed" if receipt.scoring_passed else "scoreRejected"
+    elif receipt.score_status in ("SCORING", "FAILED"):
+        kind = "scoreFailed" if receipt.score_status == "FAILED" else "scorePending"
+    else:
+        return None
+    return _event(
+        kind,
+        None,
+        score=receipt.score,
+        score_summary=receipt.score_summary,
+        score_suggestions=list(receipt.score_suggestions) or None,
+    )
 
 
 def _response_error(resp: httpx.Response) -> OctopError:

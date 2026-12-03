@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { codexHubApi } from "../../api/modules/codexHub";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
+import MyTools from "../Codex/MyTools";
 import CollaborationProgress from "./CollaborationProgress";
 import { imApi } from "../../api/modules/im";
 import { responsibleApi } from "../../api/modules/taskCenter";
@@ -76,6 +77,66 @@ it("opens requirements before task progress and distinguishes unavailable assign
   );
 });
 
+it("switches the My tools list with the development and publication tabs", () => {
+  vi.mocked(codexHubApi.listSubmittedRequirements).mockResolvedValue({
+    items: [],
+    platform_url: null,
+  });
+  const draft = {
+    development_id: "draft",
+    node_id: "node-1",
+    thread_id: "draft-thread",
+    cwd: "D:\\reports\\draft",
+    name: "Draft report tool",
+    kind: "report" as const,
+    data_sources: [],
+    template_id: "template",
+    sample_id: "sample",
+    tool_id: null,
+    fixture: {},
+  };
+  const published = {
+    ...draft,
+    development_id: "published",
+    thread_id: "published-thread",
+    name: "Published report tool",
+    tool_id: "public-tool",
+  };
+  const onOpen = vi.fn();
+  render(
+    <MemoryRouter>
+      <CollaborationProgress
+        threadId={null}
+        experts={[]}
+        myTools={
+          <MyTools
+            tools={[draft, published]}
+            error={undefined}
+            onOpen={onOpen}
+          />
+        }
+      />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole("radio", { name: "mine" }));
+  const developingTab = screen.getByRole("radio", { name: "developing" });
+  const publishedTab = screen.getByRole("radio", { name: "published" });
+  expect(developingTab).toBeChecked();
+  expect(screen.getByRole("button", { name: draft.name })).toBeVisible();
+  expect(screen.queryByRole("button", { name: published.name })).toBeNull();
+
+  fireEvent.click(publishedTab);
+  expect(publishedTab).toBeChecked();
+  expect(screen.queryByRole("button", { name: draft.name })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: published.name }));
+  expect(onOpen).toHaveBeenCalledWith(published);
+
+  fireEvent.click(developingTab);
+  expect(screen.getByRole("button", { name: draft.name })).toBeVisible();
+  expect(screen.queryByRole("button", { name: published.name })).toBeNull();
+});
+
 it("counts delivered assignments and opens the progress of each executor", async () => {
   const base = {
     created_at: Date.parse("2025-11-23T23:59:35Z") / 1000,
@@ -91,6 +152,7 @@ it("counts delivered assignments and opens the progress of each executor", async
         ...base,
         task_id: "1",
         recipient: "Codex B",
+        asker_name: "Maria",
         instruction: "Check export",
         execution: { team: "team", node: "b", thread: "ct1" },
         status: "command",
@@ -100,7 +162,7 @@ it("counts delivered assignments and opens the progress of each executor", async
       {
         ...base,
         task_id: "2",
-        recipient: "QA",
+        recipient: "@QA",
         instruction: "Review cases",
         status: "completed",
         completed_at: base.created_at + 65,
@@ -123,6 +185,7 @@ it("counts delivered assignments and opens the progress of each executor", async
               question_id: "q",
               agent_id: "a",
               name: "Editor",
+              asker_name: "Dana",
               anchor: "",
               position: 0,
               turn_index: 0,
@@ -139,9 +202,13 @@ it("counts delivered assignments and opens the progress of each executor", async
   );
   fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   const task = await screen.findByRole("button", {
-    name: /Codex B · Check export/,
+    name: /@Codex B.*Check export/,
   });
   expect(task).toBeVisible();
+  const actors = within(task).getByText("asker: Maria").parentElement;
+  expect(actors?.firstElementChild).toBe(within(task).getByText("@Codex B"));
+  expect(actors?.nextElementSibling).toHaveTextContent("command 1/2");
+  expect(within(task).getByText("Check export")).toBeVisible();
   expect(imApi.findDiscussion).toHaveBeenCalledWith(
     "codex_collaboration",
     "thread",
@@ -152,19 +219,25 @@ it("counts delivered assignments and opens the progress of each executor", async
     0,
     expect.any(AbortSignal),
   );
-  expect(task).toHaveTextContent("command 1/2");
-  expect(task).toHaveTextContent("askedAt 23:59:35");
-  expect(task).toHaveTextContent("completedAt —");
-  const completed = screen.getByRole("button", { name: /QA · Review cases/ });
+  const details = within(task).getByText("askedAt").parentElement;
+  expect(details).toHaveTextContent("askedAt 23:59:35");
+  expect(details).toHaveTextContent("completedAt —");
+  const completed = screen.getByRole("button", { name: /@QA.*Review cases/ });
+  expect(within(completed).getByText("@QA")).toBeVisible();
+  expect(within(completed).getByText("asker: unrecorded")).toBeVisible();
   expect(completed).toHaveTextContent("completedAt 00:00:40");
   expect(completed).toHaveTextContent("2025-11-23 → 2025-11-24");
   expect(screen.getByText("00:00:40")).toHaveAttribute(
     "title",
     formatServerDateTime(base.created_at + 65, "UTC"),
   );
+  const privateTask = screen.getByRole("button", {
+    name: /@Editor.*Old question/,
+  });
   expect(
-    screen.getByRole("button", { name: /Editor · Old question/ }),
-  ).toHaveTextContent("completedAt unrecorded");
+    within(privateTask).getByText("asker: Dana").parentElement,
+  ).toHaveTextContent("@Editor");
+  expect(privateTask).toHaveTextContent("completedAt unrecorded");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByText("Reviewed")).toBeNull();
   fireEvent.click(task);
@@ -211,15 +284,19 @@ it("switches between my, machine and session tasks", async () => {
   );
   fireEvent.click(screen.getAllByRole("radio", { name: "title" })[0]);
   fireEvent.click(screen.getByText("node"));
+  const machineTask = await screen.findByRole("button", {
+    name: /@Reviewer.*Machine-wide question/,
+  });
   expect(
-    await screen.findByRole("button", {
-      name: /Reviewer · Machine-wide question/,
-    }),
-  ).toHaveTextContent("asker: Alice");
+    within(machineTask).getByText("asker: Alice").parentElement,
+  ).toHaveTextContent("@Reviewer");
+  const details = within(machineTask).getByText("askedAt").parentElement;
+  expect(details).toHaveTextContent("askedAt 00:00:01");
+  expect(details).toHaveTextContent("completedAt 00:00:02");
   expect(responsibleApi.nodeTasks).toHaveBeenCalledWith("node-1", 1, 10);
   fireEvent.click(screen.getByText("mine"));
   expect(
-    await screen.findByRole("button", { name: /Reviewer · Mine question/ }),
+    await screen.findByRole("button", { name: /@Reviewer.*Mine question/ }),
   ).toBeVisible();
   expect(responsibleApi.tasks).toHaveBeenCalledWith(1, 10);
 });

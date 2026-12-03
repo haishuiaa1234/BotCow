@@ -73,10 +73,13 @@ from octop.infra.connectors.builder import (
     build_mcp_server_configs_for_user,
     gateway_mcp_server_names,
     inject_missing_gateway_tools,
+    toolbox_publication_spec,
 )
 from octop.infra.connectors.service import ConnectorService
+from octop.infra.crypto.fernet import decrypt_str
 from octop.infra.db.repos.audit import ACTOR_SYSTEM
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.mcp_toolbox.service import TOOLBOX_SECRET
 from octop.infra.skills.presentation import apply_skill_presentation, localize_skill_summary
 from octop.infra.skills.skill_package_store import SkillPackageStore
 from octop.infra.skills.workspace_catalog import (
@@ -2501,6 +2504,51 @@ class AgentManager:
         if row is None:
             return []
         return id_list_from_row(row, "knowledge_base_ids")
+
+    async def prepare_toolbox_bindings(self, agent_id: str, user_id: int) -> list[str]:
+        """Load only the caller's bound publications, after workspace startup."""
+        from cryptography.fernet import InvalidToken
+
+        row = self.get_row(agent_id)
+        if row is None or row.user_id != user_id or row.is_shared:
+            return []
+        try:
+            agent = self.get_agent(agent_id)
+        except OctopError:
+            return []
+        repos = self._repos
+        bindings = await asyncio.to_thread(
+            repos.mcp_toolbox_repo.list_binding_contexts, agent_id, user_id
+        )
+        names: list[str] = []
+        for binding in bindings:
+            if (
+                not binding["token_key"]
+                or not binding["api_enabled"]
+                or binding["instance_status"] != "running"
+            ):
+                continue
+            name = f"mcp_toolbox__{binding['publication_id']}"
+            try:
+                blob = await asyncio.to_thread(repos.secret_repo.get, str(binding["token_key"]))
+                if not blob:
+                    continue
+                token = await asyncio.to_thread(
+                    decrypt_str, repos.secret_repo, TOOLBOX_SECRET, blob
+                )
+                spec = toolbox_publication_spec(
+                    self._config, str(binding["publication_id"]), str(binding["tool_name"]), token
+                )
+                async with asyncio.timeout(3):
+                    tools = await self._get_or_load_mcp_tools(user_id, name, spec)
+                if tools:
+                    _bind_custom_mcp_tools(agent, name, tools, user_id=user_id)
+                    names.append(name)
+            except (InvalidToken, ValueError, TimeoutError):
+                logger.warning("MCP Toolbox publication %s could not load", name)
+            except Exception:
+                logger.warning("MCP Toolbox publication %s is unavailable", name)
+        return names
 
     async def prepare_chat_mcp(
         self,

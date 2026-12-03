@@ -1,4 +1,12 @@
-import { App, Button, Popconfirm, Space, Tag, Typography } from "antd";
+import {
+  App,
+  Button,
+  Descriptions,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography,
+} from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,7 +15,7 @@ import {
 } from "../../api/modules/publishedTools";
 import { apiErrorMessage } from "../../utils/apiError";
 
-export function ToolInfo({ tool }: { tool: PublishedTool }) {
+export function ToolStatus({ tool }: { tool: PublishedTool }) {
   const { t } = useTranslation();
   const status = !tool.enabled
     ? "disabled"
@@ -15,22 +23,68 @@ export function ToolInfo({ tool }: { tool: PublishedTool }) {
     ? "online"
     : "offline";
   return (
-    <Space wrap>
-      <Tag
-        color={tool.available ? "green" : tool.enabled ? "orange" : undefined}
-      >
-        {t(`toolCenter.${status}`)}
-      </Tag>
-      <Typography.Text type="secondary">
-        {t("toolCenter.owner", { name: tool.owner_name })}
-      </Typography.Text>
-      <Typography.Text type="secondary">
-        {tool.local_service
-          ? t("toolCenter.host", {
-              name: tool.host_name ?? t("toolCenter.hostRemoved"),
-            })
-          : t("toolCenter.defaultExecutor")}
-      </Typography.Text>
+    <Tag
+      color={
+        status === "online"
+          ? "green"
+          : status === "offline"
+          ? "orange"
+          : undefined
+      }
+    >
+      {t("toolCenter." + status)}
+    </Tag>
+  );
+}
+
+export function ToolRuntime({ tool }: { tool: PublishedTool }) {
+  const { t } = useTranslation();
+  return tool.local_service
+    ? t("toolCenter.host", {
+        name: tool.host_name ?? t("toolCenter.hostRemoved"),
+      })
+    : t("toolCenter.defaultExecutor");
+}
+
+export function ToolInfo({ tool }: { tool: PublishedTool }) {
+  const { t } = useTranslation();
+  return (
+    <Space direction="vertical" size={4}>
+      <Space wrap>
+        <ToolStatus tool={tool} />
+        <Typography.Text type="secondary">
+          {t("toolCenter.owner", { name: tool.owner_name })}
+        </Typography.Text>
+      </Space>
+      <Descriptions
+        column={1}
+        size="small"
+        items={[
+          {
+            key: "scope",
+            label: t("toolDevelopment.scope"),
+            children: tool.applicable_scope || t("toolDevelopment.unspecified"),
+          },
+          {
+            key: "sources",
+            label: t("toolDevelopment.steps.data"),
+            children:
+              tool.data_sources
+                ?.map((source) => t("toolDevelopment.sources." + source))
+                .join(" · ") || t("toolDevelopment.unspecified"),
+          },
+          {
+            key: "systems",
+            label: t("toolDevelopment.systems"),
+            children: tool.systems || t("toolDevelopment.unspecified"),
+          },
+          {
+            key: "runtime",
+            label: t("toolCenter.runtimeMachine"),
+            children: <ToolRuntime tool={tool} />,
+          },
+        ]}
+      />
     </Space>
   );
 }

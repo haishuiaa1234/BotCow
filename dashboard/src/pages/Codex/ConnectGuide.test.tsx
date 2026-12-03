@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { codexHubApi, codexWindowsInstaller } from "../../api/modules/codexHub";
+import { codexHubApi } from "../../api/modules/codexHub";
 import * as apiRequest from "../../api/request";
+import * as clipboard from "../../utils/copyText";
+import * as fileDownload from "../../utils/saveBlobAsFile";
 import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
 
 // Vite `define` global; same-origin in tests.
@@ -20,37 +22,74 @@ describe("ConnectGuide", () => {
 
     fireEvent.click(screen.getByText("Windows"));
     expect(screen.getByText("codexHub.connect.downloadWorkspace")).toBeTruthy();
-    expect(
-      screen.getByText(
-        /OCTOP_CODEX_TOKEN='cxn_abc'; irm .*connect\.ps1 \| iex/,
-      ),
-    ).toBeTruthy();
+    expect(screen.queryByText(/cxn_abc/)).not.toBeInTheDocument();
   });
 
   it.each(["cxe_", "cxn_"])(
-    "embeds %s credentials locally in the installer",
+    "hands off the site and %s credential through the downloaded installer",
     async (prefix) => {
+      const template = new Blob(["MZ"]);
       const request = vi
         .spyOn(apiRequest, "requestBlob")
-        .mockResolvedValue(new Blob(["MZ"]));
+        .mockResolvedValue(template);
+      const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue(true);
+      const save = vi
+        .spyOn(fileDownload, "saveLocalBlobAsFile")
+        .mockImplementation(() => undefined);
+      vi.spyOn(codexHubApi, "enrollmentStatus").mockResolvedValue({
+        state: "pending",
+        node_id: "node",
+      });
       const credential = prefix + "A".repeat(43);
+      const { unmount } = render(
+        prefix === "cxe_" ? (
+          <EnrollmentGuide
+            enrollment={{
+              node_id: "node",
+              enrollment_id: "attempt",
+              code: credential,
+              expires_at: Date.now() / 1000 + 600,
+            }}
+            onOnline={vi.fn()}
+            onRefresh={vi.fn()}
+            refreshing={false}
+          />
+        ) : (
+          <ConnectGuide token={credential} />
+        ),
+      );
       try {
-        const installer = await codexWindowsInstaller(credential);
-        const text = await new Promise<string>((resolve, reject) => {
+        fireEvent.click(screen.getByText("Windows"));
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "codexHub.connect.downloadWorkspace",
+          }),
+        );
+        await waitFor(() => expect(save).toHaveBeenCalledOnce());
+        const [[blob, filename]] = save.mock.calls;
+        expect(filename).toBe("workspace-codex-setup.exe");
+        expect(blob.size).toBe(template.size + 1024);
+        const footer = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
           reader.onerror = () => reject(reader.error);
-          reader.readAsText(installer);
+          reader.readAsText(blob.slice(-1024));
         });
         expect(request.mock.calls).toEqual([["/codex/windows-setup.exe"]]);
-        expect(installer.size).toBe(514);
-        expect(text.trimEnd().split("\n")).toEqual([
-          "MZOCTOP-CODEX-SETUP-1",
-          window.location.origin,
+        expect(copy).not.toHaveBeenCalled();
+        expect(
+          screen.queryByText(new RegExp(credential)),
+        ).not.toBeInTheDocument();
+        const [header, payload] = footer.trimEnd().split("\n");
+        expect(header).toBe("OCTOP-CODEX-SETUP-3");
+        expect(JSON.parse(payload)).toEqual({
+          server: window.location.origin,
           credential,
-        ]);
+          ...(prefix === "cxe_" ? { enrollment_id: "attempt" } : {}),
+        });
       } finally {
-        request.mockRestore();
+        unmount();
+        vi.restoreAllMocks();
       }
     },
   );
@@ -75,6 +114,7 @@ describe("ConnectGuide", () => {
         refreshing={false}
       />,
     );
+    fireEvent.click(screen.getByText("Linux"));
     await screen.findByText("codexHub.connect.status.expired");
     fireEvent.click(
       screen.getByRole("button", {

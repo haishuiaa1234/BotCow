@@ -11,7 +11,10 @@ import {
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { message } from "../../utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
-import ConnectGuide, { EnrollmentGuide } from "./ConnectGuide";
+import ConnectGuide, {
+  EnrollmentGuide,
+  InstallerDownload,
+} from "./ConnectGuide";
 
 export const CODEX_TEAM_KEY = "octop.codexHub.team";
 
@@ -38,8 +41,12 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<CodexEnrollment | null>(null);
   const [enrollmentOpen, setEnrollmentOpen] = useState(false);
+  const [windowsSetup, setWindowsSetup] = useState<
+    { teamId: string; name: string } | { nodeId: string } | null
+  >(null);
   const [connecting, setConnecting] = useState(false);
-  const canEnroll = supportsCodexEnrollment();
+  const isWindows = detectCodexOs() === "windows";
+  const canEnroll = isWindows || supportsCodexEnrollment();
   const onOnline = useCallback(() => void reload(), [reload]);
 
   const run = async (action: () => Promise<void>) => {
@@ -56,10 +63,15 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
     setEnrollment(next);
     setEnrollmentOpen(true);
   };
-  const refreshEnrollment = (nodeId: string) =>
-    run(async () =>
+  const refreshEnrollment = (nodeId: string) => {
+    if (isWindows) {
+      setWindowsSetup({ nodeId });
+      return;
+    }
+    return run(async () =>
       openEnrollment(await codexHubApi.refreshEnrollment(nodeId)),
     );
+  };
 
   const connect = (teamId?: string, nodes: CodexNode[] = []) =>
     run(async () => {
@@ -98,6 +110,10 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
         ),
         shared: !canEnroll,
       };
+      if (isWindows) {
+        setWindowsSetup({ teamId, name: body.name });
+        return;
+      }
       if (canEnroll) {
         openEnrollment(await codexHubApi.createEnrollment(teamId, body));
       } else {
@@ -108,6 +124,31 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
 
   const dialogs = (
     <>
+      <Modal
+        open={windowsSetup !== null}
+        title={t("codexHub.connect.workspaceTitle")}
+        width={600}
+        onCancel={() => setWindowsSetup(null)}
+        footer={null}
+      >
+        {windowsSetup && (
+          <InstallerDownload
+            prepare={async () => {
+              const issued =
+                "nodeId" in windowsSetup
+                  ? await codexHubApi.refreshEnrollment(windowsSetup.nodeId)
+                  : await codexHubApi.createEnrollment(windowsSetup.teamId, {
+                      name: windowsSetup.name,
+                      shared: false,
+                    });
+              return {
+                credential: issued.code,
+                enrollment_id: issued.enrollment_id,
+              };
+            }}
+          />
+        )}
+      </Modal>
       <Modal
         open={enrollmentOpen}
         title={t("codexHub.connect.workspaceTitle")}
@@ -131,7 +172,11 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
       </Modal>
       <Modal
         open={issuedToken !== null}
-        title={t("codexHub.node.tokenTitle")}
+        title={t(
+          isWindows
+            ? "codexHub.connect.workspaceTitle"
+            : "codexHub.node.tokenTitle",
+        )}
         width={680}
         onCancel={() => setIssuedToken(null)}
         footer={

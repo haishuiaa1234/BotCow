@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import {
   codexHubApi,
   CodexNodeSession,
@@ -20,6 +21,8 @@ import {
   type SessionSharingState,
 } from "../../api/modules/sessionSharing";
 import { discussionDock } from "../Messages/dockStore";
+import type { ToolDevelopment } from "../../api/modules/publishedTools";
+import styles from "./index.module.less";
 
 const im = vi.hoisted(() => ({
   enabled: false,
@@ -52,9 +55,35 @@ const im = vi.hoisted(() => ({
 }));
 const user = vi.hoisted(() => ({
   id: 1,
+  username: "alice",
   role: "user",
   permissions: ["codex_requirement", "codex_discussion", "codex_file_pool"],
 }));
+const toolProjects = vi.hoisted(() => ({
+  list: vi.fn(),
+  catalog: vi.fn(),
+  create: vi.fn(),
+  bind: vi.fn(),
+  verify: vi.fn(),
+}));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => navigate,
+}));
+vi.mock("../../api/modules/publishedTools", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../api/modules/publishedTools")
+  >();
+  return {
+    ...actual,
+    toolDevelopmentsApi: toolProjects,
+    publishedToolsApi: {
+      ...actual.publishedToolsApi,
+      verify: toolProjects.verify,
+    },
+  };
+});
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
   const t = (
@@ -126,7 +155,7 @@ let shareState:
   | undefined;
 let workspaceRoots: string[] = [];
 let shareLookup: CodexShareLookup = { share: null, fork_origin: null };
-// jsdom has no layout; the conversation auto-scrolls on new items.
+// Focused answers can scroll into view, which jsdom does not implement.
 Element.prototype.scrollIntoView = vi.fn();
 // jsdom has no blob URLs; the file preview offers a download link.
 URL.createObjectURL = vi.fn(() => "blob:preview");
@@ -274,6 +303,8 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
           };
         }
         if (method === "thread/read") {
+          if (String(params.threadId).startsWith("handoff-"))
+            return { thread: { id: params.threadId, turns: [] } };
           if (!params.includeTurns)
             return {
               thread: {
@@ -545,6 +576,14 @@ const expandProcessSummary = () => {
 // Full-workbench renders (antd + lazy markdown) are slow under a loaded suite.
 describe("NodeWorkspace", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    navigate.mockClear();
+    toolProjects.list.mockReset().mockResolvedValue([]);
+    toolProjects.catalog
+      .mockReset()
+      .mockResolvedValue({ templates: [], samples: [] });
+    toolProjects.bind.mockReset();
+    toolProjects.create.mockReset();
+    toolProjects.verify.mockReset().mockResolvedValue({ passed: true });
     user.permissions = [
       "codex_requirement",
       "codex_discussion",
@@ -589,11 +628,13 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       screen.getByRole("button", { name: "codexHub.actions.publish" }),
     );
     expect(
-      screen.queryByRole("menuitem", { name: "toolCenter.publish" }),
+      screen.queryByRole("menuitem", {
+        name: "codexHub.actions.publishKind.tool",
+      }),
     ).toBeNull();
     fireEvent.click(
       await screen.findByRole("menuitem", {
-        name: "codexHub.actions.publishAgent",
+        name: "codexHub.actions.publishKind.agent",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -624,6 +665,114 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       }),
     );
   });
+
+  it("publishes from the chat menu and tests tools from their selected card", async () => {
+    isOwner = true;
+    user.permissions = [
+      "codex_hub",
+      "codex_publish_agent",
+      "knowledge_bases",
+      "skill_packages",
+      "tool_publish",
+    ];
+    const tool: ToolDevelopment = {
+      development_id: "tool-t1",
+      node_id: node.node_id,
+      thread_id: "t1",
+      cwd: "D:\\code\\web",
+      name: "Report helper",
+      kind: "report",
+      data_sources: ["quality"],
+      template_id: "report",
+      sample_id: "routine",
+      tool_id: null,
+      fixture: {},
+    };
+    toolProjects.list.mockResolvedValue([tool]);
+    render(<NodeWorkspace node={node} />);
+    expect(
+      screen.queryByRole("button", { name: "toolDevelopment.mine" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("radio", { name: "codexHub.project.recent" }),
+    );
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+
+    const publish = await screen.findByRole("button", {
+      name: "codexHub.actions.publish",
+    });
+    expect(
+      screen.queryByRole("button", { name: "toolDevelopment.test" }),
+    ).toBeNull();
+    fireEvent.click(publish);
+    const entries = await screen.findAllByRole("menuitem");
+    expect(entries.map((entry) => entry.textContent)).toEqual(
+      ["agent", "knowledge", "skill", "tool"].map(
+        (kind) => "codexHub.actions.publishKind." + kind,
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: "codexHub.actions.publishKind.knowledge",
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("/knowledge-bases?publish=1");
+    fireEvent.click(publish);
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "codexHub.actions.publishKind.skill",
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("/skill-packages?publish=1");
+
+    fireEvent.click(
+      await screen.findByRole("radio", { name: "toolDevelopment.mine" }),
+    );
+    fireEvent.click(await screen.findByText("Tune the importer"));
+    await screen.findByRole("button", { name: tool.name, pressed: false });
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    const card = (
+      await screen.findByRole("button", { name: tool.name, pressed: true })
+    ).closest("li")!;
+    expect(
+      within(card).getByRole("button", { name: "codexHub.actions.publish" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(card).getByRole("button", { name: "toolDevelopment.test" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "toolDevelopment.test",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "toolCenter.verify" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "toolCenter.publish" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "toolCenter.verify" }),
+    );
+    expect(
+      await within(dialog).findByText("toolCenter.verified"),
+    ).toBeInTheDocument();
+    expect(toolProjects.verify).toHaveBeenCalledWith(
+      expect.any(File),
+      tool.development_id,
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.close" }),
+    );
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: "codexHub.actions.publish" }),
+    );
+    const publication = await screen.findByRole("dialog", {
+      name: "toolDevelopment.testAndPublish",
+    });
+    expect(
+      within(publication).getByText("toolCenter.verified"),
+    ).toBeInTheDocument();
+  }, 45_000);
 
   it("uses labeled icon-only buttons to create sessions", async () => {
     render(<NodeWorkspace node={node} />);
@@ -686,6 +835,160 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       ).toEqual({
         cwd: "D:\\source\\my project",
       }),
+    );
+  });
+
+  it("starts a tool conversation in the new project and opens it in the project tree", async () => {
+    isOwner = true;
+    user.permissions = ["codex_hub", "tool_publish"];
+    const record = {
+      order: "DEMO-100",
+      name: "Demo",
+      product: "Lab",
+      project: "Checks",
+    };
+    toolProjects.catalog.mockResolvedValue({
+      templates: [{ ...record, id: "lab" }],
+      samples: [{ ...record, id: "review" }],
+    });
+    const tool = {
+      development_id: "new-tool",
+      node_id: node.node_id,
+      thread_id: "new-tool-session",
+      thread_started: true,
+      cwd: "E:\\Lab\\QC Helper",
+      name: "QC Helper",
+      kind: "lab",
+      data_sources: ["quality"],
+      template_id: "lab",
+      sample_id: "review",
+      tool_id: null,
+      fixture: {},
+    };
+    toolProjects.create.mockResolvedValue(tool);
+    render(<NodeWorkspace node={{ ...node, platform: "Windows AMD64" }} />);
+    const create = screen.getByRole("button", {
+      name: "toolDevelopment.create",
+    });
+    await waitFor(() => expect(create).toBeEnabled(), { timeout: 5000 });
+    expect(create.parentElement?.parentElement).toContainElement(
+      screen.getByRole("button", { name: "codexHub.project.create" }),
+    );
+    fireEvent.click(create);
+    const dialog = await screen.findByRole("dialog");
+    const directory = within(dialog).getByRole("textbox", {
+      name: "toolDevelopment.directory",
+    });
+    expect(directory).toHaveValue("D:\\alice");
+    fireEvent.change(directory, { target: { value: "E:\\Lab" } });
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "toolCenter.name" }),
+      { target: { value: tool.name } },
+    );
+    const next = () =>
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "toolDevelopment.next" }),
+      );
+    const select = async (name: string, choice: string | RegExp) => {
+      const input = within(dialog).getByRole("combobox", { name });
+      fireEvent.mouseDown(input);
+      fireEvent.click(
+        await screen.findByText(choice, {
+          selector: ".ant-select-item-option-content",
+        }),
+      );
+    };
+    await select("toolDevelopment.kind", "toolDevelopment.kinds.lab");
+    next();
+    expect(
+      within(dialog).getByText("toolDevelopment.limsQueryHint"),
+    ).toBeInTheDocument();
+    const limsQueries = within(dialog).getByRole("group", {
+      name: "toolDevelopment.steps.limsQueries",
+    });
+    fireEvent.click(
+      within(limsQueries).getByRole("checkbox", {
+        name: "toolDevelopment.sources.quality",
+      }),
+    );
+    next();
+    await select("toolDevelopment.steps.template", /DEMO-100/);
+    next();
+    await select("toolDevelopment.steps.sample", /DEMO-100/);
+    next();
+    expect(within(dialog).getByText(tool.cwd)).toBeVisible();
+    expect(
+      within(dialog).getByText("toolDevelopment.sources.quality"),
+    ).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "toolDevelopment.start" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText("codexHub.thread.inputPlaceholder"),
+      ).toHaveValue("toolDevelopment.prompt"),
+    );
+    expect(toolProjects.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        directory: "E:\\Lab",
+        name: tool.name,
+        data_sources: ["quality"],
+      }),
+    );
+    const folder = screen.getByTitle(tool.cwd);
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(folder.parentElement!)
+        .getAllByRole("button", { name: /QC Helper/ })
+        .find((row) => row !== folder),
+    ).toBeVisible();
+    expect(calls.some(({ method }) => method === "turn/start")).toBe(false);
+    pressEnter();
+    await waitFor(() =>
+      expect(
+        calls.find(({ method }) => method === "turn/start")?.params.threadId,
+      ).toBe(tool.thread_id),
+    );
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+  }, 40_000);
+
+  it("opens a tool draft in the normal composer and links the thread on send", async () => {
+    isOwner = true;
+    user.permissions = ["codex_hub", "tool_publish"];
+    const draft: ToolDevelopment = {
+      development_id: "report-tool",
+      node_id: node.node_id,
+      cwd: "D:\\alice\\report",
+      name: "Report automation",
+      kind: "report",
+      data_sources: ["order"],
+      template_id: "report",
+      sample_id: "routine",
+      tool_id: null,
+      thread_id: null,
+      fixture: { order: { id: "DEMO-S001" } },
+    };
+    toolProjects.list.mockResolvedValue([draft]);
+    toolProjects.bind.mockResolvedValue({ ...draft, thread_id: "new-thread" });
+    render(<NodeWorkspace node={node} initialDevelopment={draft} />);
+    const input = screen.getByPlaceholderText(
+      "codexHub.thread.inputPlaceholder",
+    );
+    await waitFor(() => {
+      expect(input).toBeEnabled();
+      expect(input).toHaveValue("toolDevelopment.prompt");
+    });
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+    pressEnter();
+    await waitFor(() =>
+      expect(calls.some(({ method }) => method === "turn/start")).toBe(true),
+    );
+    expect(
+      calls.find(({ method }) => method === "thread/start")?.params,
+    ).toEqual({ cwd: draft.cwd });
+    expect(toolProjects.bind).toHaveBeenCalledWith(
+      draft.development_id,
+      "new-thread",
     );
   });
 
@@ -1036,7 +1339,14 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         }}
       />,
     );
-    expect(await screen.findByText("Linked thread")).toBeTruthy();
+    const sidebar = within(screen.getByRole("complementary", { name: "" }));
+    expect(
+      await sidebar.findByRole(
+        "button",
+        { name: /Linked thread/ },
+        { timeout: 6000 },
+      ),
+    ).toHaveAttribute("aria-current", "true");
     expect(await screen.findByText("first page")).toBeTruthy();
     expect(calls.some((c) => c.method === "thread/list")).toBe(false);
   });
@@ -1249,6 +1559,58 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
   });
 
+  it("follows growing replies at the bottom without interrupting someone reading above it", async () => {
+    const { container } = render(<NodeWorkspace node={node} />);
+    fireEvent.click(await screen.findByText("Web app"));
+    fireEvent.click(await screen.findByText("Fix the login bug"));
+    await screen.findByText("please fix");
+
+    const messages = container.querySelector<HTMLDivElement>(
+      `.${styles.messages}`,
+    )!;
+    const viewport = 300;
+    let height = 800;
+    let top = height - viewport;
+    Object.defineProperties(messages, {
+      clientHeight: { value: viewport },
+      scrollHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(value, height - viewport);
+        },
+      },
+    });
+    const append = (delta: string) => {
+      act(() => {
+        emit({
+          op: "event",
+          method: "item/agentMessage/delta",
+          params: { threadId: "t1", itemId: "a1", delta },
+          thread_id: "t1",
+        });
+      });
+    };
+
+    append("First paragraph.");
+    height += 80;
+    append(" More text in the same reply.");
+    expect(messages.scrollTop).toBe(height - viewport);
+
+    messages.scrollTop -= 40;
+    fireEvent.scroll(messages);
+    const readingPosition = messages.scrollTop;
+    height += 80;
+    append(" Another paragraph.");
+    expect(messages.scrollTop).toBe(readingPosition);
+
+    messages.scrollTop = height - viewport;
+    fireEvent.scroll(messages);
+    height += 80;
+    append(" Final paragraph.");
+    expect(messages.scrollTop).toBe(height - viewport);
+  });
+
   it("offers a copy when the local IDE holds the thread", async () => {
     render(<NodeWorkspace node={node} />);
     fireEvent.click(await screen.findByText("Web app"));
@@ -1364,6 +1726,134 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     );
     expect(screen.queryByText("Fix the login bug")).toBeNull();
     expect(screen.getByText("Tune the importer")).toBeTruthy();
+  });
+
+  it("opens existing received requirements as separate workspaces before their chats are listed", async () => {
+    const original = (await codexHubApi.listRequirements(node.node_id))[0];
+    const received = ["one", "two"].map((suffix, index) => ({
+      ...original,
+      requirement_id: `received-${suffix}`,
+      number: `REQ-RECEIVED-${index + 1}`,
+      thread_id: `handoff-${suffix}`,
+      title: `Received change ${suffix}`,
+      incoming_handoff: true,
+      handoff: { cwd: "D:\\received", target_thread_id: `handoff-${suffix}` },
+    }));
+    const list = vi
+      .spyOn(codexHubApi, "listRequirements")
+      .mockResolvedValue([original, ...received]);
+    const onSidebarChatSelect = vi.fn();
+    try {
+      // Receiving a development chat does not require permission to submit one.
+      user.permissions = [];
+      render(
+        <NodeWorkspace node={node} onSidebarChatSelect={onSidebarChatSelect} />,
+      );
+      const sidebar = within(screen.getByRole("complementary", { name: "" }));
+      const first = await sidebar.findByRole("button", {
+        name: "REQ-RECEIVED-1 · Received change one",
+      });
+      const second = sidebar.getByRole("button", {
+        name: "REQ-RECEIVED-2 · Received change two",
+      });
+      expect(first).toHaveAttribute("aria-expanded", "false");
+      expect(second).toHaveAttribute("aria-expanded", "false");
+      expect(await sidebar.findByText("Web app")).toBeVisible();
+      expect(calls.some(({ method }) => method === "thread/list")).toBe(false);
+      fireEvent.click(first);
+      const firstChat = await within(first.parentElement!).findByRole(
+        "button",
+        {
+          name: /REQ-RECEIVED-1.*codexHub.requirement/,
+        },
+      );
+      expect(firstChat).toHaveAttribute("aria-current", "true");
+      await waitFor(() =>
+        expect(calls).toContainEqual({
+          method: "thread/read",
+          params: { threadId: "handoff-one", includeTurns: true },
+        }),
+      );
+      expect(onSidebarChatSelect).toHaveBeenCalledTimes(1);
+      fireEvent.click(second);
+      const secondChat = await within(second.parentElement!).findByRole(
+        "button",
+        {
+          name: /REQ-RECEIVED-2.*codexHub.requirement/,
+        },
+      );
+      expect(secondChat).toHaveAttribute("aria-current", "true");
+      expect(
+        within(first.parentElement!).queryByText(/Received change two/),
+      ).toBeNull();
+      expect(
+        within(second.parentElement!).queryByText(/Received change one/),
+      ).toBeNull();
+      expect(
+        calls.some(
+          ({ method }) => method === "thread/start" || method === "turn/start",
+        ),
+      ).toBe(false);
+      fireEvent.click(screen.getByText("codexHub.tab.files"));
+      await waitFor(() =>
+        expect(calls).toContainEqual({
+          method: "fs/readDirectory",
+          params: { path: "D:\\received" },
+        }),
+      );
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it("reveals and marks the conversation when a requirement is opened", async () => {
+    const submissions = vi
+      .spyOn(codexHubApi, "listSubmittedRequirements")
+      .mockResolvedValue({
+        platform_url: null,
+        items: [
+          {
+            node_id: "n1",
+            thread_id: "t1",
+            requirement_id: "r1",
+            number: "REQ-1",
+            title: "Review the login fix",
+            status: "developing",
+            score_passed: true,
+          },
+        ],
+      });
+    try {
+      render(
+        <MemoryRouter>
+          <NodeWorkspace node={node} />
+        </MemoryRouter>,
+      );
+      const sidebar = within(screen.getByRole("complementary", { name: "" }));
+      const project = await sidebar.findByRole(
+        "button",
+        { name: /Web app/ },
+        { timeout: 6000 },
+      );
+      // Load this project's list, then close it before navigating from the card.
+      fireEvent.click(project);
+      await sidebar.findByText("Fix the login bug", {}, { timeout: 6000 });
+      fireEvent.click(project);
+      expect(project).toHaveAttribute("aria-expanded", "false");
+
+      fireEvent.click(
+        await screen.findByRole("link", { name: /Review the login fix/ }),
+      );
+      expect(project).toHaveAttribute("aria-expanded", "true");
+      const conversation = await sidebar.findByRole("button", {
+        name: /Fix the login bug/,
+      });
+      expect(conversation).toHaveAttribute("aria-current", "true");
+      expect(conversation).toHaveClass(styles.sessionActive);
+      expect(await screen.findByText("please fix")).toBeVisible();
+    } finally {
+      submissions.mockRestore();
+    }
   });
 
   it("pages projects and expanded sessions independently", async () => {
@@ -1488,6 +1978,43 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByText("Web app"));
     expect(await screen.findByText("Fix the login bug")).toBeTruthy();
     expect(screen.queryByText("Tune the importer")).toBeNull();
+  });
+
+  it("picks up newly received workspaces without expanding a project", async () => {
+    const original = (await codexHubApi.listRequirements(node.node_id))[0];
+    const list = vi
+      .spyOn(codexHubApi, "listRequirements")
+      .mockResolvedValue([]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const view = render(<NodeWorkspace node={node} />);
+      await screen.findByText("Web app");
+      list.mockResolvedValue([
+        {
+          ...original,
+          thread_id: "handoff-later",
+          incoming_handoff: true,
+          handoff: { cwd: "D:\\received" },
+        },
+      ]);
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      const received = screen.getByRole("button", {
+        name: `${original.number} · ${original.title}`,
+      });
+      expect(received).toBeVisible();
+      expect(calls.some(({ method }) => method === "thread/list")).toBe(false);
+      list.mockRejectedValue(new Error("temporarily unavailable"));
+      await act(() => vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS));
+      expect(received).toBeVisible();
+      list.mockResolvedValue([]);
+      view.rerender(
+        <NodeWorkspace node={{ ...node, node_id: "other-node" }} />,
+      );
+      await waitFor(() => expect(received).not.toBeInTheDocument());
+    } finally {
+      list.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("quietly picks up changes made in the Codex app", async () => {
@@ -1919,7 +2446,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         const input = typeInBox("my draft");
         const panel = openSessionTasks();
         expect(panel.queryByText("Beta reply")).toBeNull();
-        fireEvent.click(panel.getByRole("button", { name: /Beta · review/ }));
+        fireEvent.click(panel.getByRole("button", { name: /@Beta.*review/ }));
         await waitFor(() =>
           expect(beta).toHaveAttribute("aria-expanded", "true"),
         );
@@ -2010,7 +2537,7 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
         await screen.findByText("first page");
         fireEvent.click(
           await openSessionTasks().findByRole("button", {
-            name: /QA · check passage/,
+            name: /@QA.*check passage/,
           }),
         );
         const reply = await screen.findByText("specific reply");

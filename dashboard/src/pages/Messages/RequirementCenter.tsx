@@ -4,6 +4,7 @@ import {
   Button,
   Empty,
   Input,
+  Modal,
   Pagination,
   Popconfirm,
   Progress,
@@ -30,13 +31,16 @@ import {
   type CodexRequirement,
   type CodexRequirementStatus,
   type CodexSubmittedRequirement,
+  type CodexNode,
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
 import RequirementSubmitModal from "../Codex/RequirementSubmitModal";
+import AssignedRequirements from "./AssignedRequirements";
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
@@ -66,6 +70,7 @@ function RequirementCard({
   onOpen,
   onUpdated,
   onWithdrawn,
+  machines,
 }: {
   item: CodexSubmittedRequirement;
   timeZone: string;
@@ -74,12 +79,19 @@ function RequirementCard({
   onOpen?: (nodeId: string, threadId: string) => void;
   onUpdated: () => void;
   onWithdrawn: (id: string) => void;
+  machines: CodexNode[];
 }) {
   const { t } = useTranslation();
   const detailId = useId();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [changingHandling, setChangingHandling] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffNode, setHandoffNode] = useState<string>();
+  const [handoffLoading, setHandoffLoading] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptanceNote, setAcceptanceNote] = useState("");
   const {
     data: req,
     loading,
@@ -92,30 +104,54 @@ function RequirementCard({
       codexHubApi.getRequirement
         ? codexHubApi.getRequirement(item.node_id, item.thread_id)
         : null,
-    { pollingInterval: DETAIL_REFRESH_MS, pollingWhenHidden: false },
+    {
+      pollingInterval: DETAIL_REFRESH_MS,
+      pollingWhenHidden: false,
+      onSuccess: (value) => {
+        if (value && value.status !== item.status) onUpdated();
+      },
+    },
   );
   const title = req?.title ?? item.title;
   const status = req?.status ?? item.status;
+  const itemHandlingMode = req?.handling_mode ?? "agent";
+  const acceptance = req?.delivery?.acceptance;
+  const decision = !req?.delivery?.invalidated
+    ? req?.delivery?.decisions?.[item.number]
+    : undefined;
   const statusLabel = (value: CodexRequirementStatus) =>
     t(`codexHub.requirement.statuses.${value}`);
   const events = [...(req?.events ?? [])].reverse();
   const hospital = events.find((event) => event.hospital_project_id)
     ?.hospital_project_id;
-  const score = events.find(
-    (event) => event.kind === "scorePassed" || event.kind === "scoreRejected",
+  const currentScoreIndex = events.findIndex((event) =>
+    ["submitted", "updated"].includes(event.kind),
   );
+  const score = events
+    .slice(0, currentScoreIndex < 0 ? events.length : currentScoreIndex)
+    .find((event) =>
+      ["scorePassed", "scoreRejected", "scorePending", "scoreFailed"].includes(
+        event.kind,
+      ),
+    );
   const rejected = status === "rejected";
   const failedScore = score?.kind === "scoreRejected";
+  const progressTone = rejected
+    ? "danger"
+    : status === "done"
+    ? "success"
+    : (req?.progress ?? 0) > 0
+    ? "warning"
+    : undefined;
   const qualification = score
     ? t(
-        score.kind === "scorePassed"
+        score.kind === "scorePending" || score.kind === "scoreFailed"
+          ? `codexHub.requirement.events.${score.kind}`
+          : score.kind === "scorePassed"
           ? "codexHub.requirement.qualified"
           : "codexHub.requirement.notQualified",
       )
     : null;
-  const attachmentNames = [
-    ...new Set(events.flatMap((event) => event.attachments ?? [])),
-  ];
   const missingValue = req ? t("codexHub.requirement.notProvided") : "–";
   const actions = [
     {
@@ -126,6 +162,7 @@ function RequirementCard({
         .filter(Boolean)
         .join(" · "),
       danger: rejected,
+      tone: progressTone,
     },
     {
       key: "score",
@@ -137,6 +174,11 @@ function RequirementCard({
             .join(" · ")
         : null,
       danger: failedScore,
+      tone: failedScore
+        ? "danger"
+        : score?.kind === "scorePassed"
+        ? "success"
+        : undefined,
     },
   ] as const;
   const steps: CodexRequirementStatus[] = rejected
@@ -155,6 +197,92 @@ function RequirementCard({
     }
     onWithdrawn(item.requirement_id);
     message.success(t("codexHub.requirement.withdrawn"));
+  };
+
+  const changeHandling = async () => {
+    if (!canOperate || changingHandling) return;
+    const mode = itemHandlingMode === "manual" ? "agent" : "manual";
+    setChangingHandling(true);
+    try {
+      const updated = await codexHubApi.setRequirementHandlingMode(
+        item.node_id,
+        item.thread_id,
+        mode,
+      );
+      if (updated) mutate(updated);
+      onUpdated();
+      message.success(
+        t(
+          `codexHub.requirement.${
+            mode === "manual" ? "manualHandlingSaved" : "agentHandlingSaved"
+          }`,
+        ),
+      );
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setChangingHandling(false);
+    }
+  };
+
+  const handoff = async () => {
+    if (!handoffNode || handoffLoading) return;
+    setHandoffLoading(true);
+    try {
+      const updated = await codexHubApi.handoffRequirement(
+        item.node_id,
+        item.thread_id,
+        { target_node_id: handoffNode },
+      );
+      mutate(updated);
+      setHandoffOpen(false);
+      onUpdated();
+      message.success(t("codexHub.requirement.handoffSaved"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setHandoffLoading(false);
+    }
+  };
+
+  const downloadPackage = async () => {
+    if (!acceptance?.package) return;
+    try {
+      const blob = await codexHubApi.downloadAcceptancePackage(
+        item.node_id,
+        item.thread_id,
+        acceptance.package.fileId,
+      );
+      await saveBlobAsFile(blob, acceptance.package.fileName);
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
+  };
+  const acceptDelivery = async (value: "passed" | "rejected") => {
+    if (!req?.delivery?.deliveryId) return;
+    if (value === "rejected" && !acceptanceNote.trim()) {
+      message.error(t("codexHub.requirement.rejectionReasonRequired"));
+      return;
+    }
+    setAccepting(true);
+    try {
+      const updated = await codexHubApi.acceptRequirementDelivery(
+        item.node_id,
+        item.thread_id,
+        {
+          delivery_id: req.delivery.deliveryId,
+          decision: value,
+          note: acceptanceNote.trim(),
+        },
+      );
+      mutate(updated);
+      onUpdated();
+      message.success(t("codexHub.requirement.acceptanceSaved"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setAccepting(false);
+    }
   };
 
   return (
@@ -177,6 +305,13 @@ function RequirementCard({
           <span className={styles.requirementTitle}>{title}</span>
           <span className={styles.taskMeta}>{item.number}</span>
         </Link>
+        <Tag color={itemHandlingMode === "manual" ? "orange" : "blue"}>
+          {t(
+            itemHandlingMode === "manual"
+              ? "codexHub.requirement.manualHandling"
+              : "codexHub.requirement.agentHandling",
+          )}
+        </Tag>
       </div>
       <dl className={styles.requirementMeta}>
         <div>
@@ -189,25 +324,40 @@ function RequirementCard({
         </div>
         <div>
           <dt>{t("codexHub.requirement.owner")}</dt>
-          <dd>{t("codexHub.requirement.unassigned")}</dd>
+          <dd>
+            {req?.owner ??
+              req?.developer ??
+              t("codexHub.requirement.unassigned")}
+          </dd>
         </div>
       </dl>
       <div className={styles.requirementActions}>
-        {actions.map(({ key, icon: Icon, label, summary, danger }) => (
+        {actions.map(({ key, icon: Icon, label, summary, danger, tone }) => (
           <Button
             key={key}
             size="small"
-            type={panel === key ? "primary" : "default"}
+            type={panel === key && !tone ? "primary" : "default"}
             danger={danger}
-            icon={<Icon size={14} />}
+            data-tone={tone}
+            icon={<Icon size={12} />}
+            aria-label={summary ? `${label} · ${summary}` : label}
+            title={summary ? `${label} · ${summary}` : undefined}
             aria-expanded={panel === key}
             aria-controls={panel === key ? detailId : undefined}
             onClick={() =>
               setPanel((current) => (current === key ? null : key))
             }
           >
-            {label}
-            {summary && ` · ${summary}`}
+            {summary ? (
+              <span>
+                <span className={styles.requirementActionLabel}>
+                  {label} ·{" "}
+                </span>
+                {summary}
+              </span>
+            ) : (
+              label
+            )}
           </Button>
         ))}
       </div>
@@ -228,6 +378,53 @@ function RequirementCard({
         </Button>
         {canOperate && (
           <>
+            {req?.can_accept && status !== "withdrawn" && (
+              <Popconfirm
+                title={t(
+                  `codexHub.requirement.${
+                    itemHandlingMode === "manual"
+                      ? "confirmAgentHandling"
+                      : "confirmManualHandling"
+                  }`,
+                )}
+                okText={t("common.confirm")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ loading: changingHandling }}
+                onConfirm={changeHandling}
+              >
+                <Button
+                  className={styles.requirementManualButton}
+                  size="small"
+                  loading={changingHandling}
+                >
+                  {t(
+                    `codexHub.requirement.${
+                      itemHandlingMode === "manual"
+                        ? "returnToAgent"
+                        : "manualHandling"
+                    }`,
+                  )}
+                </Button>
+              </Popconfirm>
+            )}
+            {itemHandlingMode === "manual" && (
+              <Button
+                size="small"
+                onClick={() => {
+                  setHandoffNode(undefined);
+                  setHandoffOpen(true);
+                }}
+                disabled={
+                  !machines.some(
+                    (node) =>
+                      node.online &&
+                      node.node_id !== item.node_id,
+                  )
+                }
+              >
+                {t("codexHub.requirement.handoff")}
+              </Button>
+            )}
             <Button
               size="small"
               icon={<Pencil size={14} />}
@@ -248,7 +445,6 @@ function RequirementCard({
               <Button
                 size="small"
                 danger
-                type="text"
                 icon={<Undo2 size={14} />}
                 loading={withdrawing}
               >
@@ -258,6 +454,58 @@ function RequirementCard({
           </>
         )}
       </div>
+      {req?.handoff?.target_thread_id && (
+        <Alert
+          type="info"
+          message={t("codexHub.requirement.handoffTarget", {
+            machine: req.handoff.target_node_name ?? req.handoff.target_node_id,
+          })}
+          action={
+            <Button
+              size="small"
+              onClick={() =>
+                req.handoff?.target_node_id && req.handoff?.target_thread_id
+                  ? onOpen?.(
+                      req.handoff.target_node_id,
+                      req.handoff.target_thread_id,
+                    )
+                  : undefined
+              }
+            >
+              {t("codexHub.requirement.openHandoff")}
+            </Button>
+          }
+        />
+      )}
+      <Modal
+        open={handoffOpen}
+        title={t("codexHub.requirement.handoffTitle")}
+        okText={t("codexHub.requirement.handoff")}
+        cancelText={t("common.cancel")}
+        confirmLoading={handoffLoading}
+        okButtonProps={{ disabled: !handoffNode }}
+        onOk={handoff}
+        onCancel={() => setHandoffOpen(false)}
+      >
+        <Select
+          style={{ width: "100%" }}
+          placeholder={t("codexHub.requirement.handoffMachinePlaceholder")}
+          value={handoffNode}
+          onChange={setHandoffNode}
+          options={machines
+            .filter(
+              (node) =>
+                node.online &&
+                node.node_id !== item.node_id,
+            )
+            .map((node) => ({
+              value: node.node_id,
+              label: node.responsible_name
+                ? `${node.name} · ${node.responsible_name}`
+                : node.name,
+            }))}
+        />
+      </Modal>
       {panel && (
         <div className={styles.requirementDetail} id={detailId}>
           {!req ? (
@@ -280,7 +528,18 @@ function RequirementCard({
             <>
               <Progress
                 percent={req.progress}
-                status={rejected ? "exception" : undefined}
+                status={
+                  rejected
+                    ? "exception"
+                    : status === "done"
+                    ? "success"
+                    : "normal"
+                }
+                strokeColor={
+                  progressTone === "warning"
+                    ? "var(--fn-color-warning)"
+                    : undefined
+                }
               />
               <Steps
                 size="small"
@@ -316,19 +575,61 @@ function RequirementCard({
                       {t("codexHub.requirement.score", { score: score.score })}{" "}
                     </strong>
                   )}
-                  <Tag color={score.kind === "scorePassed" ? "green" : "red"}>
+                  <Tag
+                    color={
+                      score.kind === "scorePassed"
+                        ? "green"
+                        : score.kind === "scorePending"
+                        ? "blue"
+                        : "red"
+                    }
+                  >
                     {qualification}
                   </Tag>
+                  {score.score_summary && (
+                    <p className={styles.requirementText}>
+                      {score.score_summary}
+                    </p>
+                  )}
+                  {score.score_suggestions &&
+                    score.score_suggestions.length > 0 && (
+                      <ul className={styles.requirementFiles}>
+                        {score.score_suggestions.map((suggestion) => (
+                          <li key={suggestion}>{suggestion}</li>
+                        ))}
+                      </ul>
+                    )}
                 </div>
               ) : (
                 <span>{t("codexHub.requirement.noScore")}</span>
               )}
-              <p className={styles.requirementText}>
-                {t("codexHub.requirement.noScoreAdvice")}
-              </p>
+              {!score?.score_suggestions?.length && (
+                <p className={styles.requirementText}>
+                  {t("codexHub.requirement.noScoreAdvice")}
+                </p>
+              )}
             </>
           ) : (
             <>
+              <div>
+                <strong>{t("codexHub.requirement.acceptanceResult")}</strong>
+                {req.delivery?.invalidated && (
+                  <Alert
+                    type="warning"
+                    message={t("codexHub.requirement.deliveryInvalidated")}
+                  />
+                )}
+                <p className={styles.requirementText}>
+                  {(decision
+                    ? t(`codexHub.requirement.decisions.${decision.decision}`)
+                    : null) ||
+                    req?.result?.trim() ||
+                    t("codexHub.requirement.noAcceptanceResult")}
+                </p>
+                {decision?.note && (
+                  <p className={styles.requirementText}>{decision.note}</p>
+                )}
+              </div>
               <div>
                 <strong>
                   {t("codexHub.requirement.fields.acceptance_criteria")}
@@ -340,27 +641,78 @@ function RequirementCard({
               <div>
                 <strong>{t("codexHub.requirement.reportSource")}</strong>
                 <p className={styles.requirementText}>
-                  {t("codexHub.requirement.noReportSource")}
+                  {acceptance?.url || acceptance?.packageUrl ? (
+                    <>
+                      {acceptance.url && (
+                        <a
+                          href={acceptance.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {acceptance.url}
+                        </a>
+                      )}
+                      {acceptance.packageUrl && (
+                        <a
+                          href={acceptance.packageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {acceptance.packageUrl}
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    t("codexHub.requirement.noReportSource")
+                  )}
                 </p>
               </div>
               <div>
                 <strong>{t("codexHub.requirement.acceptanceDocuments")}</strong>
-                <p className={styles.requirementText}>
-                  {t("codexHub.requirement.noAttachments")}
-                </p>
+                {acceptance?.package ? (
+                  <Button type="link" onClick={downloadPackage}>
+                    {acceptance.package.fileName}
+                  </Button>
+                ) : (
+                  <p className={styles.requirementText}>
+                    {t("codexHub.requirement.noAttachments")}
+                  </p>
+                )}
               </div>
-              {attachmentNames.length > 0 && (
-                <div>
-                  <strong>
-                    {t("codexHub.requirement.submittedAttachments")}
-                  </strong>
-                  <ul className={styles.requirementFiles}>
-                    {attachmentNames.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                </div>
+              {acceptance?.note && (
+                <p className={styles.requirementText}>{acceptance.note}</p>
               )}
+              {canOperate &&
+                req.can_accept &&
+                req.platform_status === "ReadyForAcceptance" &&
+                !decision && (
+                  <div>
+                    <Input.TextArea
+                      aria-label={t("codexHub.requirement.acceptanceNote")}
+                      placeholder={t("codexHub.requirement.acceptanceNote")}
+                      value={acceptanceNote}
+                      onChange={(event) =>
+                        setAcceptanceNote(event.target.value)
+                      }
+                      maxLength={4000}
+                    />
+                    <Popconfirm
+                      title={t("codexHub.requirement.confirmAcceptance")}
+                      onConfirm={() => acceptDelivery("passed")}
+                    >
+                      <Button type="primary" loading={accepting}>
+                        {t("codexHub.requirement.acceptPassed")}
+                      </Button>
+                    </Popconfirm>
+                    <Button
+                      danger
+                      disabled={accepting}
+                      onClick={() => acceptDelivery("rejected")}
+                    >
+                      {t("codexHub.requirement.acceptRejected")}
+                    </Button>
+                  </div>
+                )}
             </>
           )}
         </div>
@@ -500,18 +852,8 @@ export default function RequirementCenter({
       )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
-          <Alert
-            type="info"
-            message={t("codexHub.requirement.assignmentsUnavailable")}
-            description={
-              data?.platform_url && (
-                <a href={data.platform_url} target="_blank" rel="noreferrer">
-                  {t("codexHub.requirement.openReqFlow")}
-                </a>
-              )
-            }
-          />
-        ) : loading || hospitalQuery !== hospital.trim() ? (
+          <AssignedRequirements />
+        ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (
           <Alert
@@ -564,6 +906,7 @@ export default function RequirementCenter({
                     ),
                   );
                 }}
+                machines={machines ?? []}
               />
             ))}
             {filteredItems.length > PAGE_SIZE && (

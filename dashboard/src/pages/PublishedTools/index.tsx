@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Alert, Button, Empty, List, Space, Spin } from "antd";
+import { Alert, Button, Spin } from "antd";
 import { Plus } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { publishedToolsApi } from "../../api/modules/publishedTools";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
@@ -10,11 +10,18 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { userCan } from "../../utils/permissions";
 import PublishToolModal from "./PublishToolModal";
 import { useRequest } from "ahooks";
-import { ToolInfo, UninstallTool } from "./ToolInfo";
+import { PublishedToolCard } from "./ToolCatalogCard";
 import ToolDetail from "./ToolDetail";
+import LimsQueueExample, { LimsQueueExampleCard } from "./LimsQueueExample";
+import styles from "./catalog.module.less";
 
-export default function PublishedToolsPage() {
+export default function PublishedToolsPage({
+  example = false,
+}: {
+  example?: boolean;
+}) {
   const { toolId } = useParams();
+  if (example) return <LimsQueueExample />;
   return toolId ? <ToolDetail key={toolId} toolId={toolId} /> : <ToolList />;
 }
 
@@ -57,40 +64,16 @@ function ToolList() {
       ) : !tools ? (
         <Spin />
       ) : (
-        <List
-          dataSource={tools}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("toolCenter.empty")}
-              />
-            ),
-          }}
-          renderItem={(tool) => (
-            <List.Item
+        <div className={styles.grid}>
+          <LimsQueueExampleCard />
+          {tools.map((tool) => (
+            <PublishedToolCard
               key={tool.tool_id}
-              extra={
-                tool.can_manage && (
-                  <UninstallTool tool={tool} onRemoved={refresh} />
-                )
-              }
-            >
-              <List.Item.Meta
-                title={
-                  <Link to={`/tool-center/${tool.tool_id}`}>{tool.name}</Link>
-                }
-                description={
-                  <Space direction="vertical" size={2}>
-                    {tool.description ||
-                      t("toolCenter.version", { version: tool.version })}
-                    <ToolInfo tool={tool} />
-                  </Space>
-                }
-              />
-            </List.Item>
-          )}
-        />
+              tool={tool}
+              onRemoved={refresh}
+            />
+          ))}
+        </div>
       )}
       {publishing && (
         <PublishToolModal

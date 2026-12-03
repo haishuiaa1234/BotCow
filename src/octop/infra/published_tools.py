@@ -28,6 +28,7 @@ from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.db.repos._base import DbRow
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.tool_development import ToolDevelopments
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.ulid import new_short_id
@@ -67,7 +68,7 @@ def _read_result(data: bytes) -> JsonValue:
         return text
 
 
-def verify_package(data: bytes) -> VerifiedPackage:
+def verify_package(data: bytes, *, fixture_sample: bytes | None = None) -> VerifiedPackage:
     try:
         with ZipFile(BytesIO(data)) as archive:
             files = {item.filename: item for item in archive.infolist()}
@@ -96,6 +97,10 @@ def verify_package(data: bytes) -> VerifiedPackage:
                 expected = _parse_json(text) if expected_name == "expected.json" else text or None
     except (BadZipFile, OSError, ValueError, RuntimeError, zlib.error) as exc:
         raise OctopError(ErrorCode.TOOL_PACKAGE_INVALID, "invalid tool ZIP") from exc
+    if fixture_sample is not None:
+        if not expectations:
+            raise OctopError.localized(ErrorCode.TOOL_PACKAGE_INVALID)
+        sample, sample_name = fixture_sample, "sample.json"
     result = run_script(script, sample, sample_name)
     if expectations and json.dumps(result, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise OctopError(
@@ -226,6 +231,9 @@ class PublishedTools:
             "can_manage": can_manage,
             "api_enabled": can_manage and row["token_hash"] is not None,
             "shared_user_ids": self._repo.users(tool_id) if can_manage and detail else [],
+            "applicable_scope": row["applicable_scope"] or "",
+            "systems": row["systems"] or "",
+            "data_sources": json.loads(str(row["data_sources"])) if row["data_sources"] else [],
         }
 
     def list(self, user: User) -> list[dict[str, Any]]:
@@ -255,10 +263,23 @@ class PublishedTools:
         self.require(tool_id, user, manage=True)
         self._repo.delete(tool_id)
 
-    def publish(self, user: User, name: str, description: str, data: bytes) -> dict[str, Any]:
-        package = verify_package(data)
+    def publish(
+        self,
+        user: User,
+        name: str,
+        description: str,
+        data: bytes,
+        development: tuple[str, str, str] | None = None,
+    ) -> dict[str, Any]:
+        fixture_sample = (
+            ToolDevelopments(self._services).sample(user, development[0]) if development else None
+        )
+        package = verify_package(data, fixture_sample=fixture_sample)
         tool_id = new_short_id()
-        self._repo.create(tool_id, user.id, name, description, package.script)
+        if not self._repo.create(
+            tool_id, user.id, name, description, package.script, development=development
+        ):
+            raise OctopError.localized(ErrorCode.TOOL_DEVELOPMENT_CONFLICT)
         return self.detail(tool_id, user)
 
     def hosts(self, user: User) -> builtins.list[dict[str, str]]:

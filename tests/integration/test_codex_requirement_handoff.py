@@ -1,0 +1,104 @@
+"""Manual requirements arrive on a teammate machine with their files."""
+
+import base64
+from typing import Any
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from octop.infra.codex_hub.requirements import HttpRequirementPlatform
+from tests.integration.test_codex_hub_api import Env, _team_with_node
+
+
+@pytest.mark.asyncio
+async def test_manual_handoff_delivers_files_and_scopes_access(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    target_response = await client.post(
+        f"/api/codex/teams/{ctx['team_id']}/nodes",
+        headers=ctx["bob"],
+        json={"name": "Bob development", "shared": False},
+    )
+    assert target_response.status_code == 200, target_response.text
+    target = target_response.json()["node"]["node_id"]
+    data: dict[str, Any] = {
+        "requirementNo": "REQ-HANDOFF",
+        "revision": 1,
+        "handlingMode": "manual",
+        "title": "Report change",
+        "description": "Latest platform content",
+        "acceptanceCriteria": "All rows",
+        "status": "Published",
+        "files": [{"fileId": "doc1", "fileName": "report.docx"}],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/files/doc1"):
+            return httpx.Response(200, content=b"document bytes")
+        return httpx.Response(200, json=data)
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "secret", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/source/requirement"
+    created = await client.post(
+        path,
+        headers=ctx["alice"],
+        json={"hospital_project_id": "J147", "title": "Original", "description": "Old content"},
+    )
+    assert created.status_code == 200, created.text
+    methods: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        assert node == target
+        methods.append((method, params))
+        if method == "thread/start":
+            return {"thread": {"id": "target-thread", "cwd": "C:/work/project"}}
+        return {}
+
+    monkeypatch.setattr(server.codex_relay, "is_online", lambda node: node == target)
+    monkeypatch.setattr(server.codex_relay, "call", AsyncMock(side_effect=call))
+    handed = await client.post(
+        path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
+    )
+    assert handed.status_code == 200, handed.text
+    assert handed.json()["handoff"]["target_thread_id"] == "target-thread"
+    assert not any(method == "turn/start" for method, _ in methods)
+    writes = [params for method, params in methods if method == "fs/writeFile"]
+    assert len(writes) == 2
+    assert base64.b64decode(writes[-1]["dataBase64"]) == b"document bytes"
+    assert "Latest platform content" in base64.b64decode(writes[0]["dataBase64"]).decode()
+    target_path = f"/api/codex/nodes/{target}/threads/target-thread/requirement"
+    received = await client.get(target_path, headers=ctx["bob"])
+    assert received.status_code == 200, received.text
+    assert received.json()["incoming_handoff"] is True
+    assert received.json()["can_accept"] is False
+    assert received.json()["content"].startswith("Latest platform content")
+    listing = await client.get(f"/api/codex/nodes/{target}/requirements", headers=ctx["bob"])
+    assert listing.status_code == 200, listing.text
+    assert len(listing.json()) == 1
+    assert listing.json()[0]["thread_id"] == "target-thread"
+    assert listing.json()[0]["incoming_handoff"] is True
+    assert listing.json()[0]["handoff"]["cwd"] == "C:/work/project"
+    unrelated = await client.get(f"/api/codex/nodes/{target}/requirements", headers=ctx["dave"])
+    assert unrelated.status_code == 200
+    assert unrelated.json() == []
+    assert (await client.get(target_path, headers=ctx["dave"])).status_code == 403
+    assert (
+        await client.get(
+            f"/api/codex/nodes/{target}/threads/unrelated/requirement", headers=ctx["alice"]
+        )
+    ).status_code == 403
+    before = len(methods)
+    retry = await client.post(
+        path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
+    )
+    assert retry.status_code == 200
+    assert len(methods) == before
+    assert (
+        await client.post(path + "/handoff", headers=ctx["bob"], json={"target_node_id": target})
+    ).status_code == 403

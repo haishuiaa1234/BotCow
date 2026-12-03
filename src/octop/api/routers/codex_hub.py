@@ -19,10 +19,10 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
@@ -38,10 +38,13 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
+from octop.infra.codex_hub.requirement_people import AssignedRequirements
+from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
     HospitalDirectory,
     RequirementService,
+    ResponsibleDirectory,
     platform_from_config,
 )
 from octop.infra.codex_hub.service import CodexHubService
@@ -170,6 +173,11 @@ class EnrollmentOut(BaseModel):
 
 class EnrollmentRedeemIn(BaseModel):
     code: str = Field(min_length=8, max_length=256)
+    existing_token: str | None = Field(
+        default=None,
+        pattern=r"^cxn_[A-Za-z0-9_-]{43}$",
+        description="Existing local connector token, used to reinstall a machine owned by the same user in the same team.",
+    )
 
 
 class EnrollmentRedeemOut(BaseModel):
@@ -210,6 +218,12 @@ class RequirementImageIn(RequirementFileIn):
 class RequirementSubmitBody(BaseModel):
     hospital_project_id: str = Field(
         ..., min_length=1, max_length=64, description="Hospital project number, e.g. J147"
+    )
+    responsible_id: str = Field(
+        default="wecom:MengFanlan",
+        min_length=1,
+        max_length=200,
+        description="Requirement platform responsible user ID; defaults to the WeCom account",
     )
     title: str = Field(..., min_length=1, max_length=200)
     description: str = Field(
@@ -311,7 +325,15 @@ class RequirementEventOut(BaseModel):
     by: str | None = None
     hospital_project_id: str | None = None
     score: float | None = Field(default=None, description="Platform scoring total")
+    score_summary: str | None = Field(default=None, description="Platform scoring explanation")
+    score_suggestions: list[str] | None = Field(
+        default=None, description="Platform suggestions for improving the requirement"
+    )
     attachments: list[str] | None = Field(default=None, description="Attached file names")
+    platform_url: str | None = Field(
+        default=None, description="Platform that accepted this submission"
+    )
+    revision: int | None = Field(default=None, description="Platform content revision")
 
 
 class RequirementOut(BaseModel):
@@ -328,10 +350,50 @@ class RequirementOut(BaseModel):
     created_by: str | None
     created_at: int
     updated_at: int
+    platform_status: str | None = Field(
+        default=None, description="Current requirement platform status"
+    )
+    owner: str | None = Field(default=None, description="Requirement platform owner")
+    developer: str | None = Field(default=None, description="Current workbench developer")
+    can_accept: bool = Field(
+        default=False, description="Whether the caller is the original submitter"
+    )
+    delivery: RequirementDelivery | None = Field(
+        default=None, description="Delivery and acceptance package"
+    )
+    handling_mode: Literal["agent", "manual"] = Field(
+        default="agent", description="Whether the requirement is handled by Agent or a person"
+    )
+    handoff: dict[str, Any] | None = Field(
+        default=None, description="Latest manual handoff target, when one exists"
+    )
+    incoming_handoff: bool = Field(
+        default=False,
+        description="Whether this is a requirement thread received from another machine",
+    )
 
 
 class OkOut(BaseModel):
     ok: bool = True
+
+
+class RequirementAcceptanceBody(BaseModel):
+    delivery_id: str = Field(
+        min_length=1, max_length=80, description="Delivery version being reviewed"
+    )
+    decision: Literal["passed", "rejected"]
+    note: str = Field(
+        default="", max_length=4000, description="Acceptance feedback; required when rejecting"
+    )
+
+
+class RequirementHandlingBody(BaseModel):
+    mode: Literal["agent", "manual"] = Field(description="Requested requirement handling mode")
+
+
+class RequirementHandoffBody(BaseModel):
+    target_node_id: str = Field(..., min_length=1, description="Online target machine")
+    cwd: str | None = Field(default=None, max_length=1024)
 
 
 class ShareBody(BaseModel):
@@ -668,7 +730,7 @@ def refresh_enrollment(
 def redeem_enrollment(
     body: EnrollmentRedeemIn, response: Response, server: Any = Depends(get_server)
 ) -> EnrollmentRedeemOut:
-    result = _service(server).redeem_enrollment(body.code)
+    result = _service(server).redeem_enrollment(body.code, body.existing_token)
     if result is None:
         raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "enrollment not found")
     node_id, token = result
@@ -796,6 +858,20 @@ async def requirement_hospitals(
 
 
 @router.get(
+    "/codex/nodes/{node_id}/requirements/responsibles",
+    summary="List requirement responsible users",
+    response_model=ResponsibleDirectory | None,
+)
+async def requirement_responsibles(
+    node_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> ResponsibleDirectory | None:
+    return await _requirements(server).responsibles(user, node_id)
+
+
+@router.get(
     "/codex/nodes/{node_id}/requirements",
     summary="List requirements submitted from a machine's threads",
     description="View access required. Newest update first; the session list shows "
@@ -821,6 +897,23 @@ class SubmittedRequirementOut(BaseModel):
     title: str
     status: str
     score_passed: bool | None = Field(description="Latest scoring outcome; null if not scored")
+
+
+@router.get(
+    "/codex/requirements/assigned",
+    summary="List requirements assigned to the caller across login identities",
+    description="Matches the authenticated caller's display name on the requirement platform. "
+    "Includes historical assignments to other login accounts with the same trimmed name.",
+    response_model=AssignedRequirements,
+)
+async def list_assigned_requirements(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> AssignedRequirements:
+    return await _requirements(server).list_assigned(user, page, page_size)
 
 
 class SubmittedRequirementsOut(BaseModel):
@@ -857,7 +950,8 @@ async def list_submitted_requirements(
 @router.get(
     _REQ_PATH,
     summary="Get the requirement submitted from a thread",
-    description="Returns null when the thread has no requirement yet.",
+    description="Returns null when the thread has no requirement yet. Refreshes scoring, progress "
+    "and acceptance materials from the original platform and revision; returns cached data when unavailable.",
     response_model=RequirementOut | None,
 )
 async def get_requirement(
@@ -866,8 +960,153 @@ async def get_requirement(
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> RequirementOut | None:
-    req = RequirementService(server.services).get(user, node_id, thread_id)
+    service = _requirements(server)
+    req = await service.refresh_score(user, node_id, thread_id)
+    if req:
+        req["can_accept"] = req["created_by"] == user.username
     return RequirementOut(**req) if req else None
+
+
+@router.get(
+    "/codex/nodes/{node_id}/threads/{thread_id}/requirement/handoff/{file_id}",
+    summary="Download a handed-off requirement document",
+    response_class=Response,
+)
+async def download_handoff_document(
+    node_id: str,
+    thread_id: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_handoff_document(
+        user, node_id, thread_id, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )
+
+
+@router.get(
+    _REQ_PATH + "/delivery/{file_id}",
+    summary="Download a delivery acceptance package",
+    description="Downloads the package from the configured requirement platform after checking "
+    "the caller's session access.",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Acceptance package bytes",
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def download_delivery_file(
+    node_id: str,
+    thread_id: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_delivery_file(
+        user, node_id, thread_id, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    _REQ_PATH + "/acceptance",
+    summary="Accept or reject the current delivery",
+    description="Only the original workspace submitter with operate access can record a decision. "
+    "The requirement platform rejects stale delivery versions.",
+    response_model=RequirementOut | None,
+)
+async def accept_requirement_delivery(
+    node_id: str,
+    thread_id: str,
+    body: RequirementAcceptanceBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).accept_delivery(
+        user, node_id, thread_id, body.delivery_id, body.decision, body.note
+    )
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/manual-handling",
+    summary="Mark a submitted requirement for manual handling",
+    description="Only the original submitter with operate access can switch a requirement from Agent to manual handling.",
+    response_model=RequirementOut | None,
+)
+async def mark_requirement_manual_handling(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).set_handling_mode(user, node_id, thread_id, "manual")
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/handling",
+    summary="Switch between Agent and manual requirement handling",
+    description="Only the original submitter with operate access can change handling mode. "
+    "The original requirement platform must confirm the change before it is saved locally.",
+    response_model=RequirementOut | None,
+)
+async def set_requirement_handling_mode(
+    node_id: str,
+    thread_id: str,
+    body: RequirementHandlingBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).set_handling_mode(user, node_id, thread_id, body.mode)
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/handoff",
+    summary="Hand off a manual requirement to another machine",
+    description="Creates a development thread on an online machine with the requirement "
+    "content and document links. The original requirement and source thread remain intact.",
+    response_model=RequirementOut,
+)
+async def handoff_requirement(
+    node_id: str,
+    thread_id: str,
+    body: RequirementHandoffBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut:
+    value = await _requirements(server).handoff(
+        user, node_id, thread_id, body.target_node_id, _relay(server), cwd=body.cwd
+    )
+    return RequirementOut(**value)
 
 
 @router.get(
@@ -984,6 +1223,7 @@ async def submit_requirement(
         node_id,
         thread_id,
         hospital_project_id=body.hospital_project_id,
+        responsible_id=body.responsible_id,
         title=body.title,
         description=body.description,
         acceptance_criteria=body.acceptance_criteria,
@@ -998,7 +1238,7 @@ async def submit_requirement(
     _REQ_PATH,
     summary="Update a thread's requirement",
     description="Operate access and a configured platform token required. Updates the original "
-    "platform ticket and re-scores it before saving locally. Supply expected_revision from "
+    "platform ticket and schedules re-scoring. Supply expected_revision from "
     "/edit; stale revisions and claimed tickets are rejected. New attachments replace their "
     "category; categories with no new files and existing inline image references are preserved. "
     "The hospital project cannot be changed.",
@@ -1032,7 +1272,7 @@ async def update_requirement(
     _REQ_PATH,
     summary="Withdraw a thread's requirement",
     description="Operate access required. Removes the requirement from workspace so the thread "
-    "can submit a new one; the requirement platform is not notified. 404 "
+    "can submit a new one after the requirement platform confirms withdrawal. 404 "
     "`CODEX_REQUIREMENT_NOT_FOUND` when the thread has none.",
     response_model=OkOut,
 )
@@ -1043,7 +1283,7 @@ async def withdraw_requirement(
     _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
 ) -> OkOut:
-    RequirementService(server.services).withdraw(user, node_id, thread_id)
+    await _requirements(server).withdraw_from_platform(user, node_id, thread_id)
     return OkOut()
 
 
@@ -1181,7 +1421,7 @@ _SCRIPTS_DIR = Path(connector_module.__file__).resolve().parent / "scripts"
 @router.get(
     "/codex/windows-setup.exe",
     summary="Download the Windows Codex connector installer",
-    description="Returns the installer template. The Workbench adds the connection details locally.",
+    description="Downloads the base installer. The Workbench adds the current download's connection details.",
     response_class=FileResponse,
     responses={200: {"content": {"application/vnd.microsoft.portable-executable": {}}}},
 )

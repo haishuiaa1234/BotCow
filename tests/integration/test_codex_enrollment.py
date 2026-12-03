@@ -21,7 +21,7 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
         conn.execute("UPDATE _schema_version SET version = 44")
     run_migrations(db)
     with db.read() as conn:
-        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 45
+        assert conn.execute("SELECT version FROM _schema_version").fetchone()[0] == 47
     async with _connector(client, ctx["token"]) as ws:
         await _online(ws)
 
@@ -54,6 +54,7 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
     assert renewed.status_code == 201
     assert (await redeem(data["code"])).status_code == 404
     assert renewed.json()["node_id"] == data["node_id"]
+    assert renewed.json()["code"] != data["code"]
     data = renewed.json()
     status = f"{refresh}/{data['enrollment_id']}"
     first, second = await asyncio.gather(redeem(data["code"]), redeem(data["code"]))
@@ -66,4 +67,29 @@ async def test_enroll_local_codex(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
         await _online(ws)
         result = (await client.get(status, headers=ctx["alice"])).json()
         assert result == {"state": "online", "node_id": credential["node_id"]}
+        assert (await redeem(data["code"])).status_code == 404
         assert (await client.post(refresh, headers=ctx["alice"])).status_code == 404
+
+    reinstall = await client.post(base, headers=ctx["alice"], json=body)
+    assert reinstall.status_code == 201, reinstall.text
+    duplicate = reinstall.json()
+    redeem_path = "/api/codex/enrollments/redeem"
+    payload = {"code": duplicate["code"], "existing_token": credential["token"]}
+    response = await client.post(redeem_path, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json() == credential
+    assert (await client.post(redeem_path, json=payload)).status_code == 404
+    nodes = (
+        await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["alice"])
+    ).json()
+    assert duplicate["node_id"] not in {node["node_id"] for node in nodes}
+    assert credential["node_id"] in {node["node_id"] for node in nodes}
+
+    other = await client.post(base, headers=ctx["bob"], json=body)
+    assert other.status_code == 201, other.text
+    response = await client.post(
+        redeem_path, json={"code": other.json()["code"], "existing_token": credential["token"]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["node_id"] == other.json()["node_id"]
+    assert response.json()["token"] != credential["token"]

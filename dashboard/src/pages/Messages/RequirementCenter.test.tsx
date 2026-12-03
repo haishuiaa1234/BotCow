@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ConfigProvider } from "antd";
 import { beforeEach, expect, it, vi } from "vitest";
 import { codexHubApi, type CodexRequirement } from "../../api/modules/codexHub";
 import RequirementCenter from "./RequirementCenter";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+
+vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -24,9 +28,13 @@ vi.mock("../../api/modules/codexHub", async () => {
     ...actual,
     codexHubApi: {
       listSubmittedRequirements: vi.fn(),
+      listAssignedRequirements: vi.fn(),
       getRequirement: vi.fn(),
       listBots: vi.fn(),
       withdrawRequirement: vi.fn(),
+      downloadAcceptancePackage: vi.fn(),
+      acceptRequirementDelivery: vi.fn(),
+      setRequirementHandlingMode: vi.fn(),
     },
   };
 });
@@ -61,7 +69,14 @@ const detail: CodexRequirement = {
       hospital_project_id: "J147",
       attachments: ["report-template.xlsx"],
     },
-    { at: 1_700_000_050, kind: "scorePassed", by: "reviewer", score: 92 },
+    {
+      at: 1_700_000_050,
+      kind: "scorePassed",
+      by: "reviewer",
+      score: 92,
+      score_summary: "Acceptance criteria are clear",
+      score_suggestions: ["Add an empty-data example"],
+    },
     { at: 1_700_000_100, kind: "status:developing", by: "reviewer" },
   ],
 };
@@ -89,16 +104,116 @@ beforeEach(() => {
     items: [summary],
     platform_url: null,
   });
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 10,
+    platform_url: null,
+  });
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
   vi.mocked(codexHubApi.listBots).mockResolvedValue([machine]);
   vi.mocked(codexHubApi.withdrawRequirement).mockResolvedValue({ ok: true });
 });
 
-function renderCenter() {
-  return render(
+it("loads platform assignments when opening my assigned requirements", async () => {
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [
+      {
+        requirementNo: "REQ-ASSIGNED",
+        title: "平台中分配的需求",
+        description: "报告内容",
+        responsibleName: "顾佳恒",
+        hospitalProjectId: "J400",
+        status: "developing",
+        progress: 40,
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 10,
+    platform_url: "https://req.example",
+  });
+  renderCenter();
+  fireEvent.click(await screen.findByText("myAssigned"));
+  expect(await screen.findByText("REQ-ASSIGNED")).toBeVisible();
+  expect(codexHubApi.listAssignedRequirements).toHaveBeenCalledWith(1);
+  expect(screen.queryByText("assignmentsUnavailable")).toBeNull();
+});
+
+it("downloads the authenticated delivery package and submits feedback for the current version", async () => {
+  const ready: CodexRequirement = {
+    ...detail,
+    status: "testing",
+    platform_status: "ReadyForAcceptance",
+    can_accept: true,
+    delivery: {
+      deliveryId: "delivery-1",
+      acceptance: {
+        note: "Check sample A",
+        package: { fileId: "file-1", fileName: "acceptance.zip", size: 12 },
+      },
+      decisions: {},
+    },
+  };
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue(ready);
+  const blob = new Blob(["package"]);
+  vi.mocked(codexHubApi.downloadAcceptancePackage).mockResolvedValue(blob);
+  vi.mocked(codexHubApi.acceptRequirementDelivery).mockResolvedValue({
+    ...ready,
+    platform_status: "Claimed",
+    status: "developing",
+    delivery: {
+      ...ready.delivery!,
+      decisions: {
+        "REQ-001": { decision: "rejected", note: "Sample A differs" },
+      },
+    },
+  });
+  render(
     <MemoryRouter>
       <RequirementCenter />
     </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptance.zip" }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.downloadAcceptancePackage).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      "file-1",
+    ),
+  );
+  expect(saveBlobAsFile).toHaveBeenCalledWith(blob, "acceptance.zip");
+  fireEvent.change(screen.getByRole("textbox", { name: "acceptanceNote" }), {
+    target: { value: "Sample A differs" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "acceptRejected" }));
+  await waitFor(() =>
+    expect(codexHubApi.acceptRequirementDelivery).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      {
+        delivery_id: "delivery-1",
+        decision: "rejected",
+        note: "Sample A differs",
+      },
+    ),
+  );
+  expect(await screen.findByText("Sample A differs")).toBeVisible();
+});
+
+function renderCenter() {
+  return render(
+    <ConfigProvider prefixCls="octop">
+      <MemoryRouter>
+        <RequirementCenter />
+      </MemoryRouter>
+    </ConfigProvider>,
   );
 }
 
@@ -147,17 +262,17 @@ it("combines hospital and rejection filters across pages without treating unscor
   const quickFilter = screen.getByRole("combobox", { name: "status" });
   const progressFilter = screen.getByRole("combobox", { name: "progress" });
   const hospital = screen.getByRole("textbox", { name: "hospital" });
-  expect(hospital.closest(".ant-input-affix-wrapper")?.parentElement).toBe(
-    quickFilter.closest(".ant-select")?.parentElement,
+  expect(hospital.closest(".octop-input-affix-wrapper")?.parentElement).toBe(
+    quickFilter.closest(".octop-select")?.parentElement,
   );
-  expect(progressFilter.closest(".ant-select")?.parentElement).toBe(
-    quickFilter.closest(".ant-select")?.parentElement,
+  expect(progressFilter.closest(".octop-select")?.parentElement).toBe(
+    quickFilter.closest(".octop-select")?.parentElement,
   );
   const pickOption = async (select: HTMLElement, option: string) => {
     fireEvent.mouseDown(select);
     fireEvent.click(
       await screen.findByText(option, {
-        selector: ".ant-select-item-option-content",
+        selector: ".octop-select-item-option-content",
       }),
     );
   };
@@ -196,10 +311,22 @@ it("shows requirement metadata and expands the latest progress", async () => {
   expect(screen.getByText("alice")).toBeVisible();
   expect(screen.getByText("unassigned")).toBeVisible();
 
-  fireEvent.click(screen.getByRole("button", { name: /progress · 60%/ }));
+  const progress = screen.getByRole("button", { name: /progress · 60%/ });
+  expect(progress).toHaveAttribute("data-tone", "warning");
+  fireEvent.click(progress);
   expect(await screen.findByText("60%")).toBeVisible();
   expect(screen.getByText(/status:developing/)).toBeVisible();
   expect(codexHubApi.getRequirement).toHaveBeenCalledWith("node-1", "thread-1");
+});
+
+it("does not show submitted attachments in acceptance while keeping delivery downloads", async () => {
+  renderCenter();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  expect(await screen.findByText("noAcceptanceResult")).toBeVisible();
+  expect(screen.queryByText("submittedAttachments")).toBeNull();
+  expect(screen.queryByText("report-template.xlsx")).toBeNull();
 });
 
 it("shows score qualification and acceptance data without a duplicate edit button", async () => {
@@ -208,8 +335,13 @@ it("shows score qualification and acceptance data without a duplicate edit butto
   await screen.findByRole("link", { name: /Export CSV/ });
   fireEvent.click(screen.getByRole("button", { name: /scoreButton/ }));
   expect(await screen.findByText("score 92")).toBeVisible();
+  expect(screen.getByText("Acceptance criteria are clear")).toBeVisible();
+  expect(screen.getByText("Add an empty-data example")).toBeVisible();
+  expect(screen.queryByText("noScoreAdvice")).not.toBeInTheDocument();
   expect(screen.getByText("qualified")).toBeVisible();
-  expect(screen.getByRole("button", { name: /92 · qualified/ })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /92 · qualified/ }),
+  ).toHaveAttribute("data-tone", "success");
   expect(
     screen.queryByRole("button", { name: "editButton" }),
   ).not.toBeInTheDocument();
@@ -217,10 +349,59 @@ it("shows score qualification and acceptance data without a duplicate edit butto
 
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
   expect(screen.getByText("CSV includes all rows")).toBeVisible();
-  expect(screen.getByText("report-template.xlsx")).toBeVisible();
+  expect(screen.queryByText("report-template.xlsx")).toBeNull();
 });
 
-it("shows explicit empty states when a requirement has no score or attachments", async () => {
+it("shows the completed requirement's result in the acceptance panel", async () => {
+  const result = "CSV export verified.\nAll rows match the source data.";
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    status: "done",
+    progress: 100,
+    result,
+  });
+  renderCenter();
+
+  expect(
+    await screen.findByRole("button", { name: /100%.*done/ }),
+  ).toHaveAttribute("data-tone", "success");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  expect(await screen.findByText("acceptanceResult")).toBeVisible();
+  expect(
+    screen.getByText("CSV export verified. All rows match the source data.")
+      .textContent,
+  ).toBe(result);
+  expect(screen.queryByText("noAcceptanceResult")).not.toBeInTheDocument();
+});
+
+it("does not show the previous revision's score while a new revision is being scored", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    events: [
+      ...detail.events,
+      { at: 1_700_000_101, kind: "updated", by: "alice" },
+      {
+        at: 1_700_000_102,
+        kind: "scorePending",
+        by: null,
+        score_summary: "Waiting for review",
+      },
+    ],
+  });
+  renderCenter();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /scoreButton.*scorePending/ }),
+  );
+  expect(await screen.findByText("Waiting for review")).toBeVisible();
+  expect(screen.queryByText("score 92")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Acceptance criteria are clear"),
+  ).not.toBeInTheDocument();
+});
+
+it("shows explicit empty states when a requirement has no score, result or attachments", async () => {
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
     ...detail,
     events: [{ at: 1, kind: "submitted", by: "alice" }],
@@ -230,6 +411,7 @@ it("shows explicit empty states when a requirement has no score or attachments",
   fireEvent.click(screen.getByRole("button", { name: /scoreButton/ }));
   expect(await screen.findByText("noScore")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
+  expect(screen.getByText("noAcceptanceResult")).toBeVisible();
   expect(screen.getByText("noReportSource")).toBeVisible();
   expect(screen.getByText("noAttachments")).toBeVisible();
 });
@@ -245,10 +427,11 @@ it("emphasizes rejection alongside progress and keeps failure in the score summa
   const progress = await screen.findByRole("button", {
     name: /progress.*rejected/,
   });
-  expect(progress).toHaveClass("ant-btn-dangerous");
+  expect(progress).toHaveClass("octop-btn-dangerous");
+  expect(progress).toHaveAttribute("data-tone", "danger");
   expect(
     screen.getByRole("button", { name: /scoreButton.*48.*notQualified/ }),
-  ).toHaveClass("ant-btn-dangerous");
+  ).toHaveClass("octop-btn-dangerous");
 });
 
 it("groups card actions into two rows and opens the editor without expanding a panel", async () => {
@@ -259,6 +442,10 @@ it("groups card actions into two rows and opens the editor without expanding a p
   const score = screen.getByRole("button", { name: /^scoreButton/ });
   const acceptance = screen.getByRole("button", { name: "acceptanceButton" });
   const withdraw = screen.getByRole("button", { name: "withdraw" });
+  expect(withdraw).toHaveClass(
+    "octop-btn-variant-outlined",
+    "octop-btn-dangerous",
+  );
   expect(progress.parentElement).toBe(score.parentElement);
   expect(progress.parentElement?.nextElementSibling).toBe(
     acceptance.parentElement,
@@ -301,4 +488,83 @@ it("leaves read-only requirements visible without update or withdrawal actions",
   expect(
     screen.queryByRole("button", { name: /^(withdraw|update|editButton)$/ }),
   ).not.toBeInTheDocument();
+});
+
+it("confirms and cancels handling changes and can return to Agent handling", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    can_accept: true,
+  });
+  vi.mocked(codexHubApi.setRequirementHandlingMode).mockImplementation(
+    async (_node, _thread, mode) => {
+      const updated = { ...detail, can_accept: true, handling_mode: mode };
+      vi.mocked(codexHubApi.getRequirement).mockResolvedValue(updated);
+      return updated;
+    },
+  );
+  renderCenter();
+  const manualButton = await screen.findByRole("button", {
+    name: "manualHandling",
+  });
+  fireEvent.click(manualButton);
+  await waitFor(
+    () => expect(screen.getByText("confirmManualHandling")).toBeVisible(),
+    { timeout: 3000 },
+  );
+  expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "cancel" }));
+  expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
+  for (const [label, confirmation, mode, nextLabel] of [
+    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
+    ["returnToAgent", "confirmAgentHandling", "agent", "manualHandling"],
+    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
+  ] as const) {
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    await waitFor(() => expect(screen.getByText(confirmation)).toBeVisible(), {
+      timeout: 3000,
+    });
+    const calls = vi.mocked(codexHubApi.setRequirementHandlingMode).mock.calls
+      .length;
+    fireEvent.click(screen.getByRole("button", { name: "confirm" }));
+    await waitFor(() =>
+      expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledTimes(
+        calls + 1,
+      ),
+    );
+    expect(codexHubApi.setRequirementHandlingMode).toHaveBeenLastCalledWith(
+      "node-1",
+      "thread-1",
+      mode,
+    );
+    expect(
+      await screen.findByRole("button", { name: nextLabel }),
+    ).toBeVisible();
+  }
+});
+
+it("keeps the current handling mode when the platform rejects the change", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    can_accept: true,
+    handling_mode: "manual",
+  });
+  vi.mocked(codexHubApi.setRequirementHandlingMode).mockRejectedValue(
+    new Error("Platform unavailable"),
+  );
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "returnToAgent" }));
+  await waitFor(
+    () => expect(screen.getByText("confirmAgentHandling")).toBeVisible(),
+    { timeout: 3000 },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "confirm" }));
+  await waitFor(() =>
+    expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+      "agent",
+    ),
+  );
+  expect(screen.getByRole("button", { name: "returnToAgent" })).toBeVisible();
+  expect(screen.queryByText("agentHandling")).toBeNull();
 });

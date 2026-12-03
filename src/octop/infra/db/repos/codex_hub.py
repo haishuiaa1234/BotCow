@@ -250,7 +250,9 @@ class CodexHubRepo:
                 is not None
             )
 
-    def redeem_enrollment(self, code_hash: str, token_hash: str, *, now: int) -> str | None:
+    def redeem_enrollment(
+        self, code_hash: str, token_hash: str, *, now: int, existing_token_hash: str | None = None
+    ) -> tuple[str, bool] | None:
         with self._db.transaction() as conn:
             row = conn.execute(
                 "UPDATE codex_enrollments SET consumed_at = ? WHERE code_hash = ? "
@@ -265,11 +267,25 @@ class CodexHubRepo:
             if row is None:
                 return None
             node_id = str(row["node_id"])
+            if existing_token_hash is not None:
+                existing = conn.execute(
+                    "SELECT existing.node_id FROM codex_nodes existing "
+                    "JOIN codex_nodes pending ON pending.team_id = existing.team_id "
+                    "AND pending.owner_user_id = existing.owner_user_id "
+                    "WHERE pending.node_id = ? AND existing.token_hash = ?",
+                    (node_id, existing_token_hash),
+                ).fetchone()
+                if existing is not None:
+                    # Reinstalling consumes the grant and retires its unused placeholder.
+                    existing_id = str(existing["node_id"])
+                    if existing_id != node_id:
+                        conn.execute("DELETE FROM codex_nodes WHERE node_id = ?", (node_id,))
+                    return existing_id, True
             conn.execute(
                 "UPDATE codex_nodes SET token_hash = ?, updated_at = ? WHERE node_id = ?",
                 (token_hash, now, node_id),
             )
-            return node_id
+            return node_id, False
 
     # ── teams ────────────────────────────────────────────────────────────
 
@@ -541,8 +557,26 @@ class CodexHubRepo:
         with self._db.transaction() as conn:
             conn.execute(
                 "UPDATE codex_requirements SET title = ?, content = ?, events = ?, status = ?, "
-                "updated_at = ? WHERE requirement_id = ?",
+                "updated_at = ?, progress = 0, result = NULL WHERE requirement_id = ?",
                 (title, content, events, status, now_ts(), requirement_id),
+            )
+
+    def update_requirement_score(
+        self,
+        requirement_id: str,
+        *,
+        expected_events: str,
+        events: str,
+        status: str,
+        progress: int,
+        result: str | None,
+    ) -> None:
+        """Do not overwrite an edit/withdrawal made while the platform GET was pending."""
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE codex_requirements SET events = ?, status = ?, updated_at = ?, progress = ?, result = ? "
+                "WHERE requirement_id = ? AND events = ?",
+                (events, status, now_ts(), progress, result, requirement_id, expected_events),
             )
 
     def delete_requirement(self, requirement_id: str) -> None:
@@ -550,6 +584,34 @@ class CodexHubRepo:
             conn.execute(
                 "DELETE FROM codex_requirements WHERE requirement_id = ?", (requirement_id,)
             )
+
+    def save_requirement_handoff(
+        self, requirement_id: str, *, expected_events: str, events: str, key: str, value: str
+    ) -> bool:
+        """Persist a target snapshot and its source event in the same transaction."""
+        with self._db.transaction() as conn:
+            updated = conn.execute(
+                "UPDATE codex_requirements SET events = ?, updated_at = ? "
+                "WHERE requirement_id = ? AND events = ?",
+                (events, now_ts(), requirement_id, expected_events),
+            )
+            if not updated.rowcount:
+                return False
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+        return True
+
+    def list_requirement_handoffs(self, node_id: str) -> list[str]:
+        prefix = f"codex_requirement_handoff:{node_id}:"
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT value FROM settings WHERE substr(key, 1, ?) = ?",
+                (len(prefix), prefix),
+            ).fetchall()
+        return [str(row["value"]) for row in rows]
 
     # ── shared sessions ──────────────────────────────────────────────────
 
@@ -686,9 +748,11 @@ class CodexHubRepo:
         params = (node_id, thread_id, user_id) if user_id is not None else (node_id, thread_id)
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name "
+                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name, "
+                "COALESCE(NULLIF(asker.display_name, ''), asker.username) AS asker_name "
                 "FROM codex_expert_turns t LEFT JOIN users u "
                 "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
+                "LEFT JOIN users asker ON asker.id = t.user_id "
                 f"WHERE t.node_id=? AND t.thread_id=?{user_filter} ORDER BY t.id",
                 params,
             ).fetchall()

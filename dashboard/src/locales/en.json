@@ -71,7 +71,101 @@
     "collaborationHint": "Replies go to the collaboration group; you must be a member.",
     "replyFailed": "Could not send"
   },
+  "toolDevelopment": {
+    "create": "New tool",
+    "start": "Start development",
+    "next": "Next",
+    "previous": "Back",
+    "retry": "Retry",
+    "mine": "My tools",
+    "developing": "In development",
+    "published": "Published tools",
+    "empty": "No tools",
+    "directory": "Project directory",
+    "projectPath": "Project path",
+    "kind": "Tool type",
+    "search": "Search preset records",
+    "searchField": "Search by",
+    "presetHint": "This workflow currently uses preset synthetic templates and samples.",
+    "limsQueryHint": "Use these categories to record what the tool needs to query from LIMS. IT defines available data and access permissions, and develops the query interfaces.",
+    "scope": "Applicable scope",
+    "systems": "Integrated systems",
+    "unspecified": "Not specified",
+    "test": "Test",
+    "testAndPublish": "Test and publish tool",
+    "testingSample": "Run the tool with the preset sample “{{sample}}”. Include tool.py and expected.json or expected.txt in the ZIP.",
+    "failed": "The tool development action failed. Try again.",
+    "steps": {
+      "setup": "Setup",
+      "data": "Data sources",
+      "limsQueries": "LIMS query data",
+      "template": "Reference template",
+      "sample": "Test sample",
+      "review": "Review"
+    },
+    "kinds": {
+      "report": "Report automation",
+      "lab": "Laboratory anomaly review"
+    },
+    "sources": {
+      "person": "Basic personal information",
+      "variants": "Reviewed variant results",
+      "quality": "Sample quality control",
+      "order": "Orders and projects",
+      "batch": "Laboratory batches"
+    },
+    "fields": {
+      "order": "Order number",
+      "name": "Name",
+      "product": "Product",
+      "project": "Project"
+    },
+    "presets": {
+      "template": {
+        "report": "Draft detection report template",
+        "lab": "Laboratory batch exception list template"
+      },
+      "sample": {
+        "routine": "Routine detection sample",
+        "review": "Quality control sample for review"
+      }
+    },
+    "catalogValues": {
+      "Detection": "Detection",
+      "Quality": "Quality",
+      "Report": "Report",
+      "Batch review": "Batch review",
+      "DEMO-A": "Demo A",
+      "DEMO-B": "Demo B",
+      "DEMO-C": "Demo C",
+      "DEMO-D": "Demo D"
+    },
+    "templateInstructions": {
+      "report": "Organize the draft into order and sample details, detection results, quality status, and items for review. Keep missing values missing and cite input records.",
+      "lab": "Group findings by batch, sample, quality status, and items for review. Report statuses supplied by the input and leave causes for review."
+    },
+    "prompt": "Build “{{name}}” ({{kind}}) in the current project directory.\nLIMS query requirements: {{sources}}\nReference template: {{template}}. {{templateInstructions}}\nPreset test sample: {{sample}}\n{{fixture}}\n\nFirst implement the logic to read JSON input and process the selected data. Use the preset sample above for testing. IT defines and implements the production LIMS fields, query interfaces, and access controls. Integrate with production LIMS once IT provides the interface specification. Produce tool.zip with tool.py and expected.json or expected.txt at the ZIP root. The entry point reads input JSON from sys.argv[1] and writes JSON or UTF-8 text to stdout. Include the expected output for the sample above so Tool Center can compare it during testing."
+  },
   "toolCenter": {
+    "connections": {
+      "label": "Tool connections",
+      "tool": "Tool",
+      "result": "Validation result"
+    },
+    "limsExample": {
+      "name": "Sample Manifest Check",
+      "example": "Example",
+      "previewAvailable": "Example available",
+      "description": "Checks for missing sample IDs or storage locations and flags duplicate IDs.",
+      "trigger": "LIMS queue trigger",
+      "subscription": "Queue subscription",
+      "triggerDescription": "LIMS polls for eligible tasks and sends them to the matching queue.",
+      "queue": "Subscribed queue",
+      "run": "Example run",
+      "request": "LIMS request ID",
+      "status": "Run status",
+      "completed": "Completed"
+    },
     "add": "Add tool",
     "uninstall": "Uninstall",
     "uninstallConfirm": "Uninstall “{{name}}”?",
@@ -106,7 +200,8 @@
     "version": "Version {{version}}",
     "enabled": "Enabled",
     "disabled": "Paused",
-    "defaultExecutor": "Executor · Octop sandbox",
+    "runtimeMachine": "Runtime machine",
+    "defaultExecutor": "Octop sandbox",
     "run": "Run tool",
     "input": "Choose a file",
     "inputKind": "Input type",
@@ -333,6 +428,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "This file type is not supported.",
     "ATTACHMENT_TOO_LARGE": "This attachment exceeds the {{max_mb}} MB size limit.",
     "TOOL_PACKAGE_INVALID": "The ZIP must contain tool.py at its root and can include one sample file and one expected result.",
+    "TOOL_DEVELOPMENT_INVALID": "Check the tool development settings, project directory, and publication details.",
+    "TOOL_DEVELOPMENT_CONFLICT": "The project already exists or its session or publication state has changed. Reopen it from My tools.",
     "TOOL_SAMPLE_MISMATCH": "The sample output differs from the expected result.",
     "TOOL_RUNNER_UNAVAILABLE": "The tool runner is unavailable. Contact your Octop administrator.",
     "TASK_DISPATCH_CONFLICT": "This business task number was already used with a different workflow or input.",
@@ -640,7 +737,8 @@
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
     "passkeys": "Passkeys",
-    "codexHub": "Bot"
+    "codexHub": "Bot",
+    "mcpToolbox": "MCP Toolbox"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -8202,6 +8300,12 @@
     "actions": {
       "publish": "Publish",
       "publishAgent": "Publish agent",
+      "publishKind": {
+        "agent": "Agent",
+        "knowledge": "Knowledge base",
+        "skill": "Skill",
+        "tool": "Tool"
+      },
       "submitResult": "Submit result",
       "checkResult": "Check result",
       "pendingPlatform": "Awaiting external platform integration",
@@ -8228,11 +8332,40 @@
       "myAssigned": "Assigned to me",
       "hospital": "Hospital",
       "owner": "Owner",
+      "responsible": "Responsible person",
+      "responsiblesUnavailable": "Failed to load responsible users. Please retry.",
+      "agentHandling": "Agent handling",
+      "manualHandling": "Manual handling",
+      "manualHandlingSaved": "Marked for manual handling",
+      "handoff": "Hand off to another machine",
+      "handoffTitle": "Choose a development machine",
+      "handoffMachinePlaceholder": "Choose an online machine",
+      "handoffSaved": "Requirement handed off and development thread created",
+      "handoffTarget": "Handed off to {{machine}}",
+      "openHandoff": "Open development thread",
+      "handoffDocuments": "Requirement documents were copied to this machine",
+      "returnToAgent": "Return to Agent handling",
+      "confirmManualHandling": "Switch to manual handling? Agent will no longer be able to claim this requirement.",
+      "confirmAgentHandling": "Return to Agent handling? Agent can claim this requirement again when it meets the claim criteria.",
+      "agentHandlingSaved": "Returned to Agent handling",
       "unassigned": "Unassigned",
       "notProvided": "Not provided",
       "progressButton": "Progress",
       "scoreButton": "Score",
       "acceptanceButton": "Acceptance",
+      "acceptanceResult": "Acceptance result",
+      "deliveryInvalidated": "This delivery is no longer current. New materials and acceptance are required.",
+      "acceptanceNote": "Acceptance feedback (required when rejecting)",
+      "acceptPassed": "Accept delivery",
+      "acceptRejected": "Reject delivery",
+      "confirmAcceptance": "Does this delivery meet the acceptance criteria?",
+      "acceptanceSaved": "Acceptance decision saved",
+      "rejectionReasonRequired": "Enter a reason for rejecting this delivery",
+      "decisions": {
+        "passed": "Accepted",
+        "rejected": "Rejected; awaiting a fix"
+      },
+      "noAcceptanceResult": "No acceptance result yet",
       "scoreLabel": "Score",
       "scoreEvent": "Scoring result",
       "qualified": "Qualified",
@@ -8250,6 +8383,7 @@
       "retry": "Retry",
       "noSubmissions": "No submitted requirements",
       "submissionsUnavailable": "Couldn't load submitted requirements",
+      "noAssignments": "No requirements assigned to you",
       "assignmentsUnavailable": "Requirements assigned to you aren't available here yet",
       "openReqFlow": "Open ReqFlow",
       "updateTitle": "Update requirement {{number}}",
@@ -8304,7 +8438,7 @@
       "updated": "Requirement updated",
       "withdraw": "Withdraw",
       "withdrawConfirm": "Withdraw requirement {{number}}?",
-      "withdrawHint": "The record is removed from workspace and the session can submit again; the ticket on the requirement platform is not withdrawn.",
+      "withdrawHint": "Withdraw the ticket on the requirement platform and remove its workspace record. The session can submit again.",
       "withdrawn": "Requirement withdrawn",
       "viewProgress": "View progress and result",
       "detailTitle": "Requirement {{number}}",
@@ -8316,20 +8450,25 @@
       "createdBy": "Submitted by",
       "updatedAt": "Last updated",
       "history": "History",
-      "platformPending": "The number and score come from the requirement platform. Updates synchronize the original ticket and new attachments; progress is tracked here for now.",
+      "platformPending": "The requirement platform provides scoring, development progress, delivery materials and acceptance results.",
       "statuses": {
         "submitted": "Submitted",
         "accepted": "Accepted",
         "developing": "In development",
         "testing": "Testing",
         "done": "Done",
-        "rejected": "Rejected"
+        "rejected": "Rejected",
+        "withdrawn": "Withdrawn"
       },
       "events": {
         "submitted": "Submitted",
         "updated": "Updated",
         "scorePassed": "Scoring passed",
-        "scoreRejected": "Scoring failed"
+        "scoreRejected": "Scoring failed",
+        "manualHandling": "Marked for manual handling",
+        "agentHandling": "Returned to Agent handling",
+        "scorePending": "Scoring in progress",
+        "scoreFailed": "Scoring service failed"
       },
       "aiFailed": "The AI summary failed ({{reason}}); the candidates below come straight from the conversation.",
       "aiUnavailable": "No model is configured; the candidates below come straight from the conversation.",
@@ -8496,9 +8635,7 @@
     "connect": {
       "quick": "Connect this computer",
       "once": "The token is shown only once. To connect again later, use \"Reset connector token\" in the machine menu.",
-      "orPowershell": "Or open PowerShell and paste this line:",
       "pasteTerminal": "Open a terminal, paste this line and press Enter:",
-      "whatWindows": "It installs Node.js, the Codex CLI and Python with winget if missing, opens a browser to sign in with your ChatGPT account if needed, then installs the connector as a background task (no console window; starts when you sign in to Windows and restarts if it exits).",
       "whatUnix": "It installs the Codex CLI if missing (needs Node.js or Homebrew), signs in with your ChatGPT account if needed (device code on headless servers), then installs the connector as a background service (launchd on macOS, a systemd user service on Linux; starts at login and restarts if it exits).",
       "keepOpen": "Once it says \"Connected\" you can close the window; the computer stays online. To stop it, run {{path}}. The log is connector.log in the same folder.",
       "manual": "Already have the workspace CLI?",
@@ -8509,7 +8646,7 @@
       "workspaceTitle": "Connect this computer's Codex to Workspace",
       "downloadWorkspace": "Download Windows installer",
       "downloadFailed": "Could not download the installer. Try again.",
-      "runWorkspace": "Run workspace-codex-setup.exe on the computer you want to connect. The connector starts in the background after installation and whenever you sign in to Windows.",
+      "runWorkspace": "Open the downloaded installer and click Install. The connector starts in the background and Setup closes automatically.",
       "authorizeWorkspace": "The setup code is valid for 10 minutes. Sign in to Codex on this computer if prompted.",
       "refreshEnrollment": "Generate new setup code",
       "resumeEnrollment": "Resume setup",
@@ -8519,7 +8656,9 @@
         "connecting": "Setup code accepted. Waiting for this computer to come online.",
         "online": "This computer's Codex is online",
         "expired": "Setup code expired. Generate a new code."
-      }
+      },
+      "orPowershell": "Or open PowerShell and paste this line:",
+      "whatWindows": "It installs Node.js, the Codex CLI and Python with winget if missing, opens a browser to sign in with your ChatGPT account if needed, then installs the connector as a background task (no console window; starts when you sign in to Windows and restarts if it exits)."
     },
     "workspace": {
       "pick": "Pick a workspace on the left, or open a session"
@@ -8602,9 +8741,9 @@
         "openExecution": "Open execution session",
         "expand": "Show result",
         "scope": {
-          "mine": "My tasks",
-          "node": "Machine",
-          "session": "Session"
+          "mine": "Assigned to me",
+          "node": "Selected machine",
+          "session": "Current chat"
         }
       },
       "title": "Collaborate",
@@ -8807,5 +8946,41 @@
     "shareRequestsLoadFailed": "Share requests are unavailable",
     "shareApprove": "Share",
     "shareReject": "Reject"
+  },
+  "mcpToolbox": {
+    "subtitle": "Manage database query tools with Docker MCP Toolbox",
+    "tools": "Query tools",
+    "sources": "Sources",
+    "publications": "Publications",
+    "toolList": "Tool list",
+    "newTool": "New query tool",
+    "edit": "Edit query tool",
+    "source": "Source",
+    "name": "Name",
+    "description": "Description",
+    "parameters": "Parameter JSON Schema",
+    "status": "Status",
+    "version": "Version",
+    "save": "Save draft",
+    "validate": "Validate SQL",
+    "publish": "Publish",
+    "saved": "Draft saved",
+    "valid": "SQL validation passed",
+    "published": "Published. Token: ",
+    "failed": "Operation failed",
+    "empty": "No query tools yet",
+    "dockerNote": "MCP Toolbox runs in an isolated Docker container. Container or database failures do not stop workspace.",
+    "instance": "Toolbox instance",
+    "managed": "Managed container",
+    "external": "External service",
+    "createInstance": "Create instance",
+    "createSource": "Add source",
+    "start": "Start",
+    "actions": "Actions",
+    "created": "Created",
+    "bindAgent": "Bind Agent",
+    "publication": "Publication",
+    "bind": "Bind",
+    "bound": "Agent bound"
   }
 }

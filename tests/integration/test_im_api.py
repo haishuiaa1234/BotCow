@@ -1357,6 +1357,7 @@ async def test_selected_answer_question_routes_and_restores_only_its_reply(
     listing = (await client.get(path + "/tasks", headers=alice)).json()["tasks"][0]
     assert listing["source_answer_id"] == ("answer-1" if origin == "thread" else None)
     detail = (await client.get(path + "/tasks/" + row["task_id"], headers=alice)).json()
+    assert listing["asker_name"] == detail["asker_name"] == "alice"
     assert detail["result"] == "A" * 2300
     if not expert:
         assert (
@@ -1923,6 +1924,7 @@ async def test_inline_experts_are_private_independent_and_resumable(
             assert res.status_code == 202, res.text
         rows = await wait_status(1, "completed")
         assert [(r["agent_id"], r["status"]) for r in rows] == [(a, "running"), (b, "completed")]
+        assert {r["asker_name"] for r in rows} == {"owner"}
         assert 0 < rows[0]["created_at"] == rows[1]["created_at"] <= rows[1]["completed_at"]
         assert rows[0]["completed_at"] is None
         first_completion = rows[1]["completed_at"]

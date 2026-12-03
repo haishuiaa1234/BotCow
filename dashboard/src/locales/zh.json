@@ -71,7 +71,101 @@
     "collaborationHint": "回复会发到对应协作群，需要你是该群成员。",
     "replyFailed": "发送失败"
   },
+  "toolDevelopment": {
+    "create": "新建工具",
+    "start": "开始开发",
+    "next": "下一步",
+    "previous": "上一步",
+    "retry": "重试",
+    "mine": "我的工具",
+    "developing": "开发中工具",
+    "published": "已发布工具",
+    "empty": "暂无工具",
+    "directory": "项目存放目录",
+    "projectPath": "项目地址",
+    "kind": "工具类型",
+    "search": "输入关键词搜索预置记录",
+    "searchField": "搜索条件",
+    "presetHint": "当前使用预置的虚构模板和测试样本。",
+    "limsQueryHint": "以下分类用于登记 LIMS 查询需求。IT 将定义可查数据和访问权限，并开发查询接口。",
+    "scope": "适用范围",
+    "systems": "对接系统",
+    "unspecified": "未填写",
+    "test": "测试",
+    "testAndPublish": "测试并发布工具",
+    "testingSample": "使用预置样本「{{sample}}」试跑。ZIP 需包含 tool.py 和预期输出 expected.json 或 expected.txt。",
+    "failed": "工具开发操作失败，请重试。",
+    "steps": {
+      "setup": "基本配置",
+      "data": "数据源范围",
+      "limsQueries": "LIMS 查询数据",
+      "template": "参考模板",
+      "sample": "测试样本",
+      "review": "确认开发"
+    },
+    "kinds": {
+      "report": "报告自动化工具",
+      "lab": "实验室异常排查工具"
+    },
+    "sources": {
+      "person": "人员基本信息",
+      "variants": "突变结果信息",
+      "quality": "样本质控信息",
+      "order": "订单与项目信息",
+      "batch": "实验批次信息"
+    },
+    "fields": {
+      "order": "订单号",
+      "name": "姓名",
+      "product": "产品",
+      "project": "项目"
+    },
+    "presets": {
+      "template": {
+        "report": "检测报告初稿模板",
+        "lab": "实验批次异常清单模板"
+      },
+      "sample": {
+        "routine": "常规检测样本",
+        "review": "待复核质控样本"
+      }
+    },
+    "catalogValues": {
+      "Detection": "分子检测",
+      "Quality": "实验质控",
+      "Report": "报告生成",
+      "Batch review": "批次复核",
+      "DEMO-A": "示例甲",
+      "DEMO-B": "示例乙",
+      "DEMO-C": "示例丙",
+      "DEMO-D": "示例丁"
+    },
+    "templateInstructions": {
+      "report": "按订单与样本、检测结果、质控状态和待复核事项组织报告初稿。缺失字段保持缺失，标明原始记录引用。",
+      "lab": "按批次、样本、质控状态和待复核事项组织异常清单。仅报告输入数据提供的状态，不推断原因。"
+    },
+    "prompt": "请在当前项目目录开发「{{name}}」（{{kind}}）。\nLIMS 查询需求：{{sources}}\n参考模板：{{template}}。{{templateInstructions}}\n预置测试样本：{{sample}}\n{{fixture}}\n\n先实现读取 JSON 输入并处理所选数据的逻辑，使用上面的预置样本试跑。IT 负责定义生产 LIMS 的可查字段和访问权限，并开发查询接口。收到 IT 提供的接口规范后再接入。请产出 tool.zip，ZIP 根目录包含 tool.py 和 expected.json 或 expected.txt。tool.py 通过 sys.argv[1] 读取输入 JSON，将 JSON 或 UTF-8 文本写到标准输出。预期输出必须对应上面的预置样本，供工具中心试跑时比较。"
+  },
   "toolCenter": {
+    "connections": {
+      "label": "工具关联图",
+      "tool": "工具",
+      "result": "校验结果"
+    },
+    "limsExample": {
+      "name": "样本清单核对",
+      "example": "示例",
+      "previewAvailable": "示例可查看",
+      "description": "检查样本编号和存放位置是否缺失，标记重复编号。",
+      "trigger": "LIMS 队列触发",
+      "subscription": "队列订阅",
+      "triggerDescription": "LIMS 轮询并把符合条件的任务投递到同名队列。",
+      "queue": "订阅队列",
+      "run": "示例执行记录",
+      "request": "LIMS 任务编号",
+      "status": "执行状态",
+      "completed": "已完成"
+    },
     "add": "添加工具",
     "uninstall": "卸载",
     "uninstallConfirm": "卸载“{{name}}”？",
@@ -106,7 +200,8 @@
     "version": "版本 {{version}}",
     "enabled": "已启用",
     "disabled": "已暂停",
-    "defaultExecutor": "执行器 · Octop 沙箱",
+    "runtimeMachine": "运行机器",
+    "defaultExecutor": "Octop 沙箱",
     "run": "运行工具",
     "input": "选择文件",
     "inputKind": "输入类型",
@@ -333,6 +428,8 @@
     "ATTACHMENT_UNSUPPORTED_TYPE": "不支持此文件类型。",
     "ATTACHMENT_TOO_LARGE": "附件超过 {{max_mb}} MB 大小限制。",
     "TOOL_PACKAGE_INVALID": "ZIP 根目录必须包含 tool.py，可附一份样例和一份预期结果。",
+    "TOOL_DEVELOPMENT_INVALID": "请检查工具开发配置、项目目录和发布信息。",
+    "TOOL_DEVELOPMENT_CONFLICT": "该工具项目已存在，或会话和发布状态已变更。请从「我的工具」重新打开项目。",
     "TOOL_SAMPLE_MISMATCH": "样例输出与预期结果不一致。",
     "TOOL_RUNNER_UNAVAILABLE": "工具执行服务不可用，请联系 Octop 管理员。",
     "TASK_DISPATCH_CONFLICT": "此业务任务号已用于其他编排或输入。",
@@ -640,7 +737,8 @@
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
     "passkeys": "通行密钥",
-    "codexHub": "Bot"
+    "codexHub": "Bot",
+    "mcpToolbox": "MCP 开发中心"
   },
   "skillPackages": {
     "title": "技能包",
@@ -8202,6 +8300,12 @@
     "actions": {
       "publish": "发布",
       "publishAgent": "发布 Agent",
+      "publishKind": {
+        "agent": "Agent",
+        "knowledge": "知识库",
+        "skill": "Skill",
+        "tool": "工具"
+      },
       "submitResult": "提交结果",
       "checkResult": "核对",
       "pendingPlatform": "等待接入外部平台",
@@ -8228,11 +8332,40 @@
       "myAssigned": "我负责的需求",
       "hospital": "医院",
       "owner": "负责人",
+      "responsible": "负责人",
+      "responsiblesUnavailable": "负责人列表加载失败，请重试",
+      "agentHandling": "Agent处理",
+      "manualHandling": "人工处理",
+      "manualHandlingSaved": "已标记为人工处理",
+      "handoff": "转派到其他机器",
+      "handoffTitle": "选择开发机器",
+      "handoffMachinePlaceholder": "选择顾佳恒等在线机器",
+      "handoffSaved": "需求已转派并创建开发线程",
+      "handoffTarget": "已转派到 {{machine}}",
+      "openHandoff": "打开开发线程",
+      "handoffDocuments": "需求文档已复制到当前机器",
+      "returnToAgent": "返回Agent处理",
+      "confirmManualHandling": "确认转为人工处理？转为人工后，Agent 将无法再次领取此需求。",
+      "confirmAgentHandling": "确认返回 Agent 处理？符合领取条件后，Agent 可重新领取此需求。",
+      "agentHandlingSaved": "已返回Agent处理",
       "unassigned": "未分配",
       "notProvided": "未填写",
       "progressButton": "进度",
       "scoreButton": "评分",
       "acceptanceButton": "验收",
+      "acceptanceResult": "验收结果",
+      "deliveryInvalidated": "本次交付已失效，需重新提交材料并验收。",
+      "acceptanceNote": "验收意见（不通过时必填）",
+      "acceptPassed": "验收通过",
+      "acceptRejected": "验收不通过",
+      "confirmAcceptance": "确认当前交付已满足验收条件？",
+      "acceptanceSaved": "验收结果已保存",
+      "rejectionReasonRequired": "请填写验收不通过的原因",
+      "decisions": {
+        "passed": "验收通过",
+        "rejected": "验收不通过，等待修复"
+      },
+      "noAcceptanceResult": "暂无验收结果",
       "scoreLabel": "分数",
       "scoreEvent": "评分结果",
       "qualified": "合格",
@@ -8250,6 +8383,7 @@
       "retry": "重试",
       "noSubmissions": "暂无提交的需求",
       "submissionsUnavailable": "暂时无法加载已提交的需求",
+      "noAssignments": "暂无你负责的需求",
       "assignmentsUnavailable": "暂时无法在此查询平台指派给你的需求",
       "openReqFlow": "打开需求平台",
       "updateTitle": "更新需求 {{number}}",
@@ -8304,7 +8438,7 @@
       "updated": "需求已更新",
       "withdraw": "撤回需求",
       "withdrawConfirm": "确定撤回需求 {{number}}？",
-      "withdrawHint": "撤回后本系统将删除该需求记录，会话可重新提交；需求平台上的单据不会同步撤回。",
+      "withdrawHint": "撤回将同步撤回需求平台单据并移除工作台记录，会话可重新提交。",
       "withdrawn": "需求已撤回",
       "viewProgress": "点击查看需求进度和完成结果",
       "detailTitle": "需求 {{number}}",
@@ -8316,20 +8450,25 @@
       "createdBy": "提交人",
       "updatedAt": "最近更新",
       "history": "处理记录",
-      "platformPending": "单号和评分来自需求平台；更新会同步原需求单及新附件，进度暂由本系统记录。",
+      "platformPending": "评分、开发进度、交付材料和验收结果由需求平台同步。",
       "statuses": {
         "submitted": "已提交",
         "accepted": "已受理",
         "developing": "开发中",
         "testing": "测试中",
         "done": "已完成",
-        "rejected": "已驳回"
+        "rejected": "已驳回",
+        "withdrawn": "已撤回"
       },
       "events": {
         "submitted": "提交需求",
         "updated": "更新需求",
         "scorePassed": "评分通过",
-        "scoreRejected": "评分未通过"
+        "scoreRejected": "评分未通过",
+        "manualHandling": "标记为人工处理",
+        "agentHandling": "返回Agent处理",
+        "scorePending": "正在评分",
+        "scoreFailed": "评分服务失败"
       },
       "aiFailed": "AI 总结失败（{{reason}}），以下候选直接取自会话内容。",
       "aiUnavailable": "未配置可用模型，以下候选直接取自会话内容。",
@@ -8496,9 +8635,7 @@
     "connect": {
       "quick": "一键接入本机",
       "once": "令牌只显示这一次。关闭后如需再次接入，请在机器菜单中「重置连接令牌」。",
-      "orPowershell": "或者打开 PowerShell，粘贴这一行：",
       "pasteTerminal": "打开终端，粘贴这一行并回车：",
-      "whatWindows": "它会自动完成：缺少时用 winget 安装 Node.js、Codex CLI 和 Python；未登录时打开浏览器登录 ChatGPT 账号；然后把连接器装成后台任务（没有命令行窗口，登录 Windows 时自动启动、异常退出自动重启）。",
       "whatUnix": "它会自动完成：缺少时安装 Codex CLI（需已有 Node.js 或 Homebrew）；未登录时登录 ChatGPT 账号（无图形界面的服务器使用设备码）；然后把连接器装成后台服务（macOS 用 launchd，Linux 用 systemd 用户服务，登录时自动启动、异常退出自动重启）。",
       "keepOpen": "看到“Connected”后就可以关闭窗口，电脑会一直在线。需要停止时运行 {{path}}；日志在同一目录的 connector.log。",
       "manual": "已安装 workspace CLI？",
@@ -8509,7 +8646,7 @@
       "workspaceTitle": "接入本机 Codex 到 Workspace",
       "downloadWorkspace": "下载 Windows 安装包",
       "downloadFailed": "下载安装包失败，请重试。",
-      "runWorkspace": "在要接入的电脑上运行 workspace-codex-setup.exe。安装完成后连接器会立即在后台运行，开机登录 Windows 时会自动启动。",
+      "runWorkspace": "打开下载的安装包并点击「安装」。连接器启动后，安装程序会自动关闭。",
       "authorizeWorkspace": "接入码有效期为 10 分钟。若 Codex 尚未登录，请在本机完成授权。",
       "refreshEnrollment": "生成新接入码",
       "resumeEnrollment": "继续接入",
@@ -8519,7 +8656,9 @@
         "connecting": "接入码已验证，正在等待本机上线",
         "online": "本机 Codex 已在线",
         "expired": "接入码已过期，请生成新接入码"
-      }
+      },
+      "orPowershell": "或者打开 PowerShell，粘贴这一行：",
+      "whatWindows": "它会自动完成：缺少时用 winget 安装 Node.js、Codex CLI 和 Python；未登录时打开浏览器登录 ChatGPT 账号；然后把连接器装成后台任务（没有命令行窗口，登录 Windows 时自动启动、异常退出自动重启）。"
     },
     "workspace": {
       "pick": "先在左侧选择一个工作区，或打开一个会话"
@@ -8602,9 +8741,9 @@
         "openExecution": "打开执行会话",
         "expand": "展开结果",
         "scope": {
-          "mine": "我的任务",
-          "node": "Agent任务",
-          "session": "会话任务"
+          "mine": "我负责的",
+          "node": "所选机器",
+          "session": "当前会话"
         }
       },
       "title": "协作",
@@ -8807,5 +8946,41 @@
     "shareRequestsLoadFailed": "共享申请暂时不可用",
     "shareApprove": "共享",
     "shareReject": "拒绝"
+  },
+  "mcpToolbox": {
+    "subtitle": "使用 Docker MCP Toolbox 管理数据库查询工具",
+    "tools": "查询工具",
+    "sources": "数据源",
+    "publications": "发布记录",
+    "toolList": "工具列表",
+    "newTool": "新建查询工具",
+    "edit": "编辑查询工具",
+    "source": "数据源",
+    "name": "名称",
+    "description": "描述",
+    "parameters": "参数 JSON Schema",
+    "status": "状态",
+    "version": "版本",
+    "save": "保存草稿",
+    "validate": "校验 SQL",
+    "publish": "发布",
+    "saved": "草稿已保存",
+    "valid": "SQL 校验通过",
+    "published": "已发布，Token：",
+    "failed": "操作失败",
+    "empty": "还没有查询工具",
+    "dockerNote": "MCP Toolbox 运行在独立 Docker 容器中，容器或业务数据库不可用不会影响 workspace。",
+    "instance": "Toolbox 实例",
+    "managed": "托管容器",
+    "external": "外部服务",
+    "createInstance": "创建实例",
+    "createSource": "添加数据源",
+    "start": "启动",
+    "actions": "操作",
+    "created": "已创建",
+    "bindAgent": "绑定 Agent",
+    "publication": "发布版本",
+    "bind": "绑定",
+    "bound": "Agent 已绑定"
   }
 }

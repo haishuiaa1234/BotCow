@@ -107,6 +107,7 @@ def test_idempotency_key_is_stable_for_the_same_content() -> None:
 
 
 def test_platform_from_config_needs_a_token() -> None:
+    assert RequirementPlatformConfig().url == "https://reqflow.geneseeq.com"
     assert isinstance(platform_from_config(None), LocalRequirementPlatform)
     assert isinstance(
         platform_from_config(RequirementPlatformConfig(token="")), LocalRequirementPlatform
@@ -164,7 +165,10 @@ async def test_http_platform_posts_the_documented_request() -> None:
                 "requirementNo": "REQ-20261117-001",
                 "revision": 1,
                 "scoringPassed": False,
-                "assessment": {"score": {"total": 72.5}},
+                "assessment": {
+                    "score": {"total": 72.5, "summary": "缺少关键验收材料"},
+                    "improvements": ["补充阳性示例", "明确异常分支"],
+                },
             },
         )
 
@@ -172,7 +176,11 @@ async def test_http_platform_posts_the_documented_request() -> None:
         "https://req.example/", "rfp_secret", transport=httpx.MockTransport(handler)
     )
     draft = RequirementDraft(
-        hospital_project_id="J147", title="标题", description="原文", acceptance_criteria="验收"
+        hospital_project_id="J147",
+        title="标题",
+        description="原文",
+        acceptance_criteria="验收",
+        conversation_id="01a21acf-3be4-72d1-9003-7a2eaadc02a6",
     )
     receipt = await platform.submit(draft, idempotency_key="octop-k1")
 
@@ -181,8 +189,10 @@ async def test_http_platform_posts_the_documented_request() -> None:
         False,
         72.5,
     )
+    assert receipt.score_summary == "缺少关键验收材料"
+    assert receipt.score_suggestions == ("补充阳性示例", "明确异常分支")
     req = seen[0]
-    assert str(req.url) == "https://req.example/api/v1/requirements"
+    assert str(req.url) == "https://req.example/api/v1/external/workbench/requirements"
     assert req.headers["Authorization"] == "Bearer rfp_secret"
     assert req.headers["Idempotency-Key"] == "octop-k1"
     assert req.headers["Content-Type"] == "application/json"
@@ -191,7 +201,8 @@ async def test_http_platform_posts_the_documented_request() -> None:
         "title": "标题",
         "description": "原文",
         "acceptanceCriteria": "验收",
-        "deliveryMode": "archive",
+        "deliveryMode": "publish",
+        "conversationId": "01a21acf-3be4-72d1-9003-7a2eaadc02a6",
     }
 
 
@@ -218,14 +229,18 @@ async def test_http_platform_loads_the_submitters_ticket_and_updates_the_same_nu
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.method == "GET":
-            return httpx.Response(200, json={"revision": 3, "editable": True})
+            return httpx.Response(
+                200, json={"requirementNo": "REQ-001", "revision": 3, "editable": True}
+            )
         return httpx.Response(200, json={"requirementNo": "REQ-001", "scoringPassed": True})
 
     platform = HttpRequirementPlatform(
         "https://req.example", "secret", transport=httpx.MockTransport(handler)
     )
     current = await platform.get("REQ-001")
-    draft = RequirementDraft("J147", "New title", "Original ![old](/old.png)", "")
+    draft = RequirementDraft(
+        "J147", "New title", "Original ![old](/old.png)", "", conversation_id="claude-session-1"
+    )
     receipt = await platform.update(
         "REQ-001", draft, revision=current["revision"], idempotency_key="edit-k1"
     )
@@ -236,6 +251,7 @@ async def test_http_platform_loads_the_submitters_ticket_and_updates_the_same_nu
     assert seen[1].headers["Idempotency-Key"] == "edit-k1"
     assert json.loads(seen[1].content) == {
         "expectedRevision": 3,
+        "conversationId": "claude-session-1",
         "title": "New title",
         "description": "Original ![old](/old.png)",
         "acceptanceCriteria": "",

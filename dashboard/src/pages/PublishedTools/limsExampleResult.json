@@ -1,0 +1,12 @@
+{
+  "request_id": "LIMS-DEMO-001",
+  "queue": "lims.sample-manifest-check",
+  "status": "completed",
+  "summary": "已核对 3 条样本登记，发现 2 项问题。",
+  "files": [
+    {
+      "name": "manifest-check.csv",
+      "content_base64": "cm93LGZpZWxkLGlzc3VlDQoyLGxvY2F0aW9uLHJlcXVpcmVkDQozLHNhbXBsZV9pZCxkdXBsaWNhdGUNCg=="
+    }
+  ]
+}

@@ -25,6 +25,15 @@ from octop.infra.published_tools import (
     verify_package,
 )
 from octop.infra.server import OctopServer
+from octop.infra.tool_development import (
+    SAMPLES,
+    TEMPLATES,
+    CatalogItem,
+    DataSource,
+    DevelopmentSpec,
+    ToolDevelopments,
+    ToolKind,
+)
 from octop.infra.tool_executors import (
     ExecutorBinding,
     ExecutorKind,
@@ -65,6 +74,52 @@ class ToolSummary(BaseModel):
     )
     api_enabled: bool
     shared_user_ids: list[int]
+    applicable_scope: str = Field(description="Business scope declared at publication.")
+    systems: str = Field(description="Business systems the published tool integrates with.")
+    data_sources: list[DataSource]
+
+
+class DevelopmentSettings(BaseModel):
+    node_id: str = Field(min_length=1, max_length=120)
+    directory: str = Field(
+        min_length=1, max_length=900, description="Absolute directory on the Codex machine."
+    )
+    name: ToolName
+    kind: ToolKind
+    data_sources: list[DataSource] = Field(min_length=1, max_length=5)
+    template_id: str = Field(min_length=1, max_length=120)
+    sample_id: str = Field(min_length=1, max_length=120)
+
+
+class DevelopmentSummary(BaseModel):
+    development_id: str
+    node_id: str
+    thread_id: str | None
+    cwd: str
+    name: str
+    kind: ToolKind
+    data_sources: list[DataSource]
+    template_id: str
+    sample_id: str
+    tool_id: str | None
+    fixture: dict[str, JsonValue] = Field(
+        description="Preset synthetic test input for the selected data sources."
+    )
+
+
+class CreatedDevelopment(DevelopmentSummary):
+    thread_started: bool = Field(
+        default=False, description="Whether this request opened a new live Codex session."
+    )
+
+
+class DevelopmentThread(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=120)
+
+
+class DevelopmentCatalog(BaseModel):
+    templates: tuple[CatalogItem, ...]
+    samples: tuple[CatalogItem, ...]
 
 
 class LocalServiceSettings(BaseModel):
@@ -108,6 +163,11 @@ def _tools(server: OctopServer = Depends(get_server)) -> PublishedTools:
 
 def _relay(server: OctopServer = Depends(get_server)) -> CodexRelay:
     return server.codex_relay
+
+
+def _developments(server: OctopServer = Depends(get_server)) -> ToolDevelopments:
+    assert server.services is not None
+    return ToolDevelopments(server.services)
 
 
 async def _summary(item: dict[str, Any], relay: CodexRelay) -> ToolSummary:
@@ -160,6 +220,47 @@ def list_hosts(
     ]
 
 
+@router.get("/tool-developments/catalog", summary="List preset templates and sample records")
+def development_catalog(user: User = Depends(_publisher)) -> DevelopmentCatalog:
+    ToolDevelopments.require_access(user)
+    return DevelopmentCatalog(templates=TEMPLATES, samples=SAMPLES)
+
+
+@router.get("/tool-developments", summary="List your business-tool projects")
+def list_developments(
+    user: User = Depends(_publisher), developments: ToolDevelopments = Depends(_developments)
+) -> list[DevelopmentSummary]:
+    return [DevelopmentSummary(**item) for item in developments.list(user)]
+
+
+@router.post(
+    "/tool-developments",
+    status_code=201,
+    summary="Create a business-tool project and Codex session",
+)
+async def create_development(
+    body: DevelopmentSettings,
+    user: User = Depends(_publisher),
+    developments: ToolDevelopments = Depends(_developments),
+    relay: CodexRelay = Depends(_relay),
+) -> CreatedDevelopment:
+    return CreatedDevelopment(
+        **await developments.create(user, DevelopmentSpec(**body.model_dump()), relay)
+    )
+
+
+@router.put(
+    "/tool-developments/{development_id}/session", summary="Link a project to its Codex session"
+)
+def bind_development_thread(
+    development_id: str,
+    body: DevelopmentThread,
+    user: User = Depends(_publisher),
+    developments: ToolDevelopments = Depends(_developments),
+) -> DevelopmentSummary:
+    return DevelopmentSummary(**developments.bind_thread(user, development_id, body.thread_id))
+
+
 @router.post(
     "/published-tools/services",
     status_code=201,
@@ -179,9 +280,19 @@ async def publish_local_service(
 
 
 @router.post("/published-tools/verify", summary="Test a tool ZIP against its sample")
-async def verify_tool(package: UploadFile = File(), _user: User = Depends(_publisher)) -> JsonValue:
+async def verify_tool(
+    package: UploadFile = File(),
+    development_id: str | None = Form(default=None, max_length=120),
+    user: User = Depends(_publisher),
+    developments: ToolDevelopments = Depends(_developments),
+) -> JsonValue:
     data = await _read_package(package)
-    verified = await asyncio.get_running_loop().run_in_executor(None, verify_package, data)
+    sample = (
+        await asyncio.to_thread(developments.sample, user, development_id)
+        if development_id
+        else None
+    )
+    verified = await asyncio.to_thread(verify_package, data, fixture_sample=sample)
     return verified.result
 
 
@@ -190,13 +301,21 @@ async def publish_tool(
     name: Annotated[ToolName, Form()],
     package: UploadFile = File(),
     description: str = Form(default="", max_length=1000),
+    development_id: str | None = Form(default=None, max_length=120),
+    applicable_scope: str = Form(default="", max_length=500),
+    systems: str = Form(default="", max_length=500),
     user: User = Depends(_publisher),
     tools: PublishedTools = Depends(_tools),
     relay: CodexRelay = Depends(_relay),
 ) -> ToolSummary:
+    development = (
+        (development_id, applicable_scope.strip(), systems.strip()) if development_id else None
+    )
+    if development is not None and not development[1]:
+        raise OctopError.localized(ErrorCode.TOOL_DEVELOPMENT_INVALID)
     data = await _read_package(package)
     item = await asyncio.get_running_loop().run_in_executor(
-        None, tools.publish, user, name, description, data
+        None, tools.publish, user, name, description, data, development
     )
     return await _summary(item, relay)
 

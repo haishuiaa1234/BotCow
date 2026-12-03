@@ -1079,7 +1079,7 @@ export default function KnowledgeBasesPage() {
     if (isMobile) setMobilePane("detail");
   };
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     if (atBaseLimit) {
       message.warning(
         t("knowledgeBases.baseLimitReached", {
@@ -1101,7 +1101,21 @@ export default function KnowledgeBasesPage() {
     setBaseGroupIds([]);
     setEditingBaseId(null);
     setBaseDrawerOpen(true);
-  };
+  }, [atBaseLimit, baseForm, limits.max_bases_per_owner, message, t]);
+
+  useEffect(() => {
+    if (
+      loading ||
+      !usable ||
+      !userCan(user, "knowledge_bases") ||
+      searchParams.get("publish") !== "1"
+    )
+      return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("publish");
+    setSearchParams(next, { replace: true });
+    openCreate();
+  }, [loading, openCreate, searchParams, setSearchParams, usable, user]);
 
   const openEdit = (base: KnowledgeBase) => {
     setPendingAvatarFile(null);

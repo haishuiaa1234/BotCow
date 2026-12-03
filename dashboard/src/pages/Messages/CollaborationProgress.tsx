@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
 import { useRequest } from "ahooks";
-import { Bell, ClipboardList, ListChecks, Share2 } from "lucide-react";
+import { Bell, ClipboardList, ListChecks, Share2, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { openBotTask } from "../Codex/codexChat";
@@ -28,6 +28,7 @@ import styles from "./index.module.less";
 const PAGE_SIZE = 10;
 
 type Props = {
+  myTools?: ReactNode;
   mode?: "codex" | "chat";
   nodeId?: string;
   threadId: string | null;
@@ -44,9 +45,8 @@ type Props = {
   onSelectCard?: (key: string) => void;
 };
 
-/** 我的任务: what I am responsible for; Agent任务: this machine; 会话任务: this chat. */
 type Scope = "mine" | "node" | "session";
-type View = "requirements" | "tasks" | "messages" | "requests";
+type View = "requirements" | "tasks" | "messages" | "tools" | "requests";
 
 /** Task progress and the message center beside a conversation. */
 export default function CollaborationProgress(props: Props) {
@@ -63,7 +63,12 @@ export default function CollaborationProgress(props: Props) {
   const mentions = useMentions();
   const title = t("codexHub.collaboration.progress.title");
   return (
-    <aside className={styles.taskPanel} aria-label={title}>
+    <aside
+      className={`${styles.taskPanel} ${
+        mode === "codex" ? styles.codexTaskPanel : ""
+      }`}
+      aria-label={title}
+    >
       <div className={styles.dockHead}>
         <Segmented<View>
           size="small"
@@ -108,6 +113,19 @@ export default function CollaborationProgress(props: Props) {
                 </span>
               ),
             },
+            ...(mode === "codex" && props.myTools
+              ? [
+                  {
+                    value: "tools" as const,
+                    label: (
+                      <span className={styles.panelTab}>
+                        <Wrench size={14} />
+                        {t("toolDevelopment.mine")}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(mode === "codex"
               ? [
                   {
@@ -141,6 +159,7 @@ export default function CollaborationProgress(props: Props) {
           {mode === "codex" && (
             <div className={styles.taskScopes}>
               <Segmented<Scope>
+                className={styles.panelTabs}
                 size="small"
                 block
                 value={scope}
@@ -174,6 +193,8 @@ export default function CollaborationProgress(props: Props) {
         </>
       ) : view === "requests" ? (
         <ShareRequestPanel />
+      ) : view === "tools" ? (
+        props.myTools
       ) : (
         <div className={styles.taskList}>
           <MessageCenter
@@ -196,7 +217,7 @@ export default function CollaborationProgress(props: Props) {
   );
 }
 
-/** One task: recipient · request, status, and when it was asked / completed. */
+/** A task row with its recipient, request, status, and timestamps. */
 function TaskRow({
   recipient,
   question,
@@ -204,7 +225,7 @@ function TaskRow({
   times,
   open,
   steps,
-  meta,
+  asker,
   selected = false,
 }: {
   recipient: string;
@@ -213,7 +234,7 @@ function TaskRow({
   times: { created_at?: number | null; completed_at?: number | null };
   open: () => void;
   steps?: string;
-  meta?: ReactNode;
+  asker?: string | null;
   selected?: boolean;
 }) {
   const { t } = useTranslation();
@@ -238,7 +259,10 @@ function TaskRow({
       </time>
     );
   }
-  const label = `${recipient} · ${question}`;
+  const mention = recipient.startsWith("@") ? recipient : `@${recipient}`;
+  const askerLabel = `${t("taskCenter.asker")}: ${
+    asker || t("codexHub.collaboration.progress.unrecorded")
+  }`;
   const dates = new Set(
     [times.created_at, times.completed_at]
       .filter((value): value is number => value != null)
@@ -249,15 +273,22 @@ function TaskRow({
       type="button"
       className={`${styles.taskRow} ${selected ? styles.taskRowSelected : ""}`}
       onClick={open}
-      title={label}
+      title={`${mention} · ${question}`}
     >
-      <span className={styles.taskTitle}>{label}</span>
+      <span className={styles.taskActors}>
+        <span className={styles.taskRecipient}>{mention}</span>
+        <span className={styles.taskAsker} title={askerLabel}>
+          {askerLabel}
+        </span>
+      </span>
       <span className={styles.taskStatus} data-status={status}>
         {t("codexHub.collaboration.progress." + status)}
         {steps && " " + steps}
       </span>
-      {meta && <span className={styles.taskMeta}>{meta}</span>}
-      <span className={styles.taskTimes}>
+      <span className={`${styles.taskTitle} ${styles.taskQuestion}`}>
+        {question}
+      </span>
+      <span className={styles.taskDetails}>
         <span>
           {t("codexHub.collaboration.progress.askedAt")}{" "}
           {times.created_at == null
@@ -278,7 +309,7 @@ function TaskRow({
   );
 }
 
-/** 我的任务 / Agent任务, each opening the task's conversation in a dialog. */
+/** Assigned and machine tasks open the task's conversation in a dialog. */
 function ScopedTasks({
   scope,
   nodeId,
@@ -338,9 +369,7 @@ function ScopedTasks({
           times={task}
           open={() => openTask(task)}
           selected={selectedCard === `task:${task.task_id}`}
-          meta={
-            task.asker_name && `${t("taskCenter.asker")}: ${task.asker_name}`
-          }
+          asker={task.asker_name}
         />
       ))}
       {error ? (
@@ -387,7 +416,7 @@ function ScopedTasks({
   );
 }
 
-/** 会话任务: the private @ cards and group requests of this chat. */
+/** The private @ cards and group requests of the current chat. */
 function SessionTasks({
   nodeId,
   threadId,
@@ -480,6 +509,7 @@ function SessionTasks({
             turn.turn_index,
           ])}
           recipient={turn.name}
+          asker={turn.author_name ?? turn.asker_name}
           question={turn.question}
           status={turn.status}
           times={turn}
@@ -499,6 +529,7 @@ function SessionTasks({
         <TaskRow
           key={task.task_id}
           recipient={task.recipient}
+          asker={task.asker_name}
           question={task.instruction}
           status={task.status}
           times={task}

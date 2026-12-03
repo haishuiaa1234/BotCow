@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import httpx
@@ -805,6 +806,7 @@ async def test_thread_requirement_submit_update_and_view(
             return HospitalDirectory(items=[Hospital(id=7, name="示例医院", projectId=None)])
 
         async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
+            assert draft.conversation_id == "t1"
             return PlatformReceipt(number="REQ-20261118-001")
 
         async def get(self, number: str) -> dict[str, Any]:
@@ -815,8 +817,8 @@ async def test_thread_requirement_submit_update_and_view(
                 "title": "Export CSV",
                 "description": "Add CSV export",
                 "acceptanceCriteria": "A CSV file downloads",
-                "files": [{"name": "original.docx"}],
-                "images": [],
+                "files": [{"fileName": "original.docx"}],
+                "images": [{"name": "screenshot.png"}],
             }
 
         async def update(
@@ -827,7 +829,13 @@ async def test_thread_requirement_submit_update_and_view(
             if fail_update:
                 raise OctopError(ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR, "platform unavailable")
             updates.append((draft, revision, idempotency_key))
-            return PlatformReceipt(number=number, scoring_passed=True, score=88)
+            return PlatformReceipt(
+                number=number,
+                scoring_passed=True,
+                score=88,
+                score_summary="材料较完整",
+                score_suggestions=("补充异常分支",),
+            )
 
     monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: Platform())
     client, srv, admin = env
@@ -886,7 +894,7 @@ async def test_thread_requirement_submit_update_and_view(
     assert r.status_code == 200, r.text
     assert r.json()["expected_revision"] == 1
     assert r.json()["description"] == "Add CSV export"
-    assert r.json()["existing_attachments"] == ["original.docx"]
+    assert r.json()["existing_attachments"] == ["original.docx", "screenshot.png"]
     r = await client.get(f"{path}/edit", headers=ctx["carol"])
     assert r.status_code == 403
     r = await client.put(path, json=edit_body, headers=ctx["carol"])
@@ -910,8 +918,11 @@ async def test_thread_requirement_submit_update_and_view(
     assert updated["number"] == req["number"]
     assert updated["title"] == "Export CSV + XLSX"
     assert [e["kind"] for e in updated["events"]] == ["submitted", "updated", "scorePassed"]
+    assert updated["events"][-1]["score_summary"] == "材料较完整"
+    assert updated["events"][-1]["score_suggestions"] == ["补充异常分支"]
     assert updated["status"] == "submitted"
     assert updates[0][1] == 1
+    assert updates[0][0].conversation_id == "t1"
     assert updates[0][0].attachments["document"][0].name == "new.docx"
     assert len(updates[0][2]) <= 128
     fail_update = True
@@ -989,6 +1000,116 @@ async def test_thread_requirement_submit_update_and_view(
 
     r = await client.delete(f"/api/codex/nodes/{ctx['node_id']}", headers=ctx["alice"])
     assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_requirement_async_score_refresh_keeps_origin_and_revision(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from octop.infra.codex_hub.requirements import HttpRequirementPlatform
+
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    await _grant(client, server, ctx, "carol", "t-score")
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/t-score/requirement"
+    result: dict[str, Any] = {
+        "requirementNo": "REQ-SCORE-001",
+        "revision": 1,
+        "scoringPassed": None,
+        "assessment": {"status": "SCORING", "score": None, "summary": "等待评分"},
+    }
+    calls: list[str] = []
+    unavailable = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        assert request.headers["Authorization"] == "Bearer test-score-token"
+        if request.method in ("POST", "PATCH"):
+            assert json.loads(request.content)["conversationId"] == "t-score"
+        if unavailable:
+            return httpx.Response(503, json={"message": "unavailable"})
+        return httpx.Response(201 if request.method == "POST" else 200, json=result)
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "test-score-token", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    created = await client.post(
+        path,
+        headers=ctx["bob"],
+        json={
+            "hospital_project_id": "J147",
+            "title": "Export",
+            "description": "Add export",
+        },
+    )
+    assert created.status_code == 200, created.text
+    pending = created.json()
+    assert calls == ["POST"]  # Saved immediately, before the scorer completes.
+    assert pending["events"][0]["platform_url"] == "https://req.example"
+    assert pending["events"][-1]["kind"] == "scorePending"
+
+    unavailable = True
+    cached = await client.get(path, headers=ctx["carol"])
+    assert cached.status_code == 200 and cached.json() == pending
+    unavailable = False
+    result.update(assessment={"status": "FAILED", "summary": "评分服务暂不可用", "score": None})
+    failed = (await client.get(path, headers=ctx["carol"])).json()
+    assert failed["events"][-1]["kind"] == "scoreFailed"
+    assert failed["status"] == "submitted"
+
+    result.update(
+        revision=2,
+        scoringPassed=True,
+        assessment={
+            "score": {"total": 91, "summary": "材料完整"},
+            "improvements": ["补充异常分支"],
+        },
+    )
+    stale = (await client.get(path, headers=ctx["carol"])).json()
+    assert stale == failed  # A later platform revision is not this submission's score.
+    result["revision"] = 1
+
+    platform.url = "https://another.example"
+    before = len(calls)
+    assert (await client.get(path, headers=ctx["bob"])).json() == {**failed, "can_accept": True}
+    assert (await client.get(path + "/edit", headers=ctx["bob"])).status_code == 502
+    assert len(calls) == before  # Never look up a test number in a different environment.
+    platform.url = "https://req.example"
+
+    final = (await client.get(path, headers=ctx["carol"])).json()
+    assert final["events"][-1]["kind"] == "scorePassed"
+    assert final["events"][-1]["score"] == 91
+    assert final["events"][-1]["score_summary"] == "材料完整"
+    assert final["events"][-1]["score_suggestions"] == ["补充异常分支"]
+    before = len(calls)
+    assert (await client.get(path, headers=ctx["bob"])).json() == {**final, "can_accept": True}
+    assert len(calls) == before + 1  # Completed scores are refreshed for delivery state.
+
+    # Updating invalidates the old passing score and persists the new pending revision.
+    result.update(
+        revision=2,
+        scoringPassed=None,
+        assessment={"status": "SCORING", "summary": "重新评分", "score": None},
+    )
+    updated = await client.put(
+        path,
+        headers=ctx["bob"],
+        json={
+            "expected_revision": 1,
+            "hospital_project_id": "J147",
+            "title": "Export again",
+            "description": "Update export",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["events"][-1]["kind"] == "scorePending"
+    listing = (await client.get("/api/codex/requirements/submitted", headers=ctx["bob"])).json()
+    assert listing["items"][0]["score_passed"] is None
+    result.update(scoringPassed=False, assessment={"score": {"total": 48, "summary": "需补充材料"}})
+    rejected = (await client.get(path, headers=ctx["bob"])).json()
+    assert rejected["events"][-1]["kind"] == "scoreRejected"
+    assert rejected["status"] == "rejected"
 
 
 @pytest.mark.asyncio
