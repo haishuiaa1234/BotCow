@@ -709,24 +709,25 @@ html[data-theme="dark"] .octop-ant-switch-checked {
   }
 }
 
-/* ---- Nav badge pulse animation ---- */
-@keyframes nav-badge-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.7;
-    transform: scale(1.15);
-  }
+/* ---- Enterprise tabular numerals for tables & metrics ---- */
+.octop-table,
+.ant-table,
+.octop-statistic-content,
+.ant-statistic-content,
+.octop-pagination,
+.ant-pagination,
+.octop-progress-text,
+.ant-progress-text,
+.fn-tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
+/* ---- Nav badge (static, high-contrast enterprise style) ---- */
 .nav-badge-new {
-  animation: nav-badge-pulse 1.8s ease-in-out infinite;
   display: inline-block;
   color: var(--fn-color-on-brand, #fff);
   background-color: var(--fn-color-brand);
+  font-variant-numeric: tabular-nums;
 }
 
 .nav-badge-new--collapsed {

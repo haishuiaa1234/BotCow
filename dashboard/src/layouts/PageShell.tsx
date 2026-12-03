@@ -101,9 +101,9 @@ function PageShell({
 }: PageShellProps) {
   const isMobile = useIsMobile();
   const { activeAgent } = useAgent();
-  const outerPad = isMobile ? 12 : 32;
-  const outerPadTop = isMobile ? 12 : 24;
-  const contentPad = isMobile ? 12 : 24;
+  const outerPad = isMobile ? 12 : 20;
+  const outerPadTop = isMobile ? 12 : 16;
+  const contentPad = isMobile ? 12 : 18;
   /** Fill layout, or mobile path-tabs that must stay pinned above the body. */
   const pinBody = Boolean(fill || (isMobile && pathTabs));
   /**
@@ -147,7 +147,7 @@ function PageShell({
           justifyContent: "space-between",
           gap: 12,
           flexShrink: 0,
-          marginBottom: agentScoped ? 12 : 24,
+          marginBottom: agentScoped ? 10 : 16,
           paddingRight: titleRowEndPadding(outerPad),
         }}
       >
@@ -156,8 +156,8 @@ function PageShell({
             level={4}
             style={{
               margin: 0,
-              lineHeight: "28px",
-              fontSize: 20,
+              lineHeight: "26px",
+              fontSize: 18,
               fontWeight: 600,
             }}
           >
@@ -166,7 +166,7 @@ function PageShell({
           {subtitle && (
             <Text
               type="secondary"
-              style={{ fontSize: 13, marginTop: 4, display: "block" }}
+              style={{ fontSize: 13, marginTop: 2, display: "block" }}
             >
               {subtitle}
             </Text>
@@ -191,6 +191,7 @@ function PageShell({
         style={{
           flex: 1,
           background: "var(--fn-bg-container, var(--fn-bg-elevated))",
+          border: "1px solid var(--fn-border-primary)",
           borderRadius: 8,
           padding: contentPad,
           paddingBottom: pinBody

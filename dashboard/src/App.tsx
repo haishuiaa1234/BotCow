@@ -73,7 +73,9 @@ function ThemedApp() {
   const themeConfig = {
     algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
-      borderRadius: 10,
+      borderRadius: 6,
+      borderRadiusLG: 8,
+      borderRadiusSM: 4,
       ...(isMobile
         ? {
             fontSize: 15,

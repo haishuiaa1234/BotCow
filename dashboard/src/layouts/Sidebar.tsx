@@ -203,7 +203,7 @@ function NavItemButton({
             ? "var(--fn-sidebar-item-active-text)"
             : "var(--fn-text-secondary)",
           fontSize: typeSize(14, isMobile),
-          fontWeight: 400,
+          fontWeight: active ? 500 : 400,
           paddingRight: showToggle ? 4 : 12,
         }}
       >
