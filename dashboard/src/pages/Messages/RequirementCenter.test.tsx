@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { beforeEach, expect, it, vi } from "vitest";
-import { codexHubApi, type CodexRequirement } from "../../api/modules/codexHub";
+import {
+  codexHubApi,
+  type CodexRequirement,
+  type CodexRequirementHandoff,
+} from "../../api/modules/codexHub";
 import RequirementCenter from "./RequirementCenter";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 
@@ -35,6 +39,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       downloadAcceptancePackage: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
       setRequirementHandlingMode: vi.fn(),
+      cancelRequirementHandoff: vi.fn(),
     },
   };
 });
@@ -114,6 +119,74 @@ beforeEach(() => {
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
   vi.mocked(codexHubApi.listBots).mockResolvedValue([machine]);
   vi.mocked(codexHubApi.withdrawRequirement).mockResolvedValue({ ok: true });
+});
+
+const handoffRequest: CodexRequirementHandoff = {
+  request_id: "handoff-1",
+  requirement_id: "req-1",
+  number: "REQ-001",
+  title: "Export CSV",
+  source_node_id: "node-1",
+  source_thread_id: "thread-1",
+  requested_by: 1,
+  requested_by_name: "alice",
+  target_node_id: "target",
+  target_node_name: "Gu Windows",
+  target_user_id: 6,
+  status: "pending",
+  created_at: 1,
+  updated_at: 1,
+  cwd: null,
+  repository_ready: false,
+  target_thread_id: null,
+  error: null,
+};
+
+it.each(["legacy", "approved"])(
+  "hides repeat handoff for an already transferred requirement (%s)",
+  async (kind) => {
+    vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+      ...detail,
+      handling_mode: "manual",
+      can_accept: true,
+      handoff:
+        kind === "legacy"
+          ? { target_node_id: "target", target_thread_id: "received" }
+          : null,
+      handoff_request:
+        kind === "approved"
+          ? {
+              ...handoffRequest,
+              status: "accepted",
+              target_thread_id: "received",
+            }
+          : null,
+    });
+    renderCenter();
+    await screen.findByRole("button", { name: "returnToAgent" });
+    expect(screen.queryByRole("button", { name: "handoff" })).toBeNull();
+  },
+);
+
+it("hides the cancelled handoff notice immediately after cancellation", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    can_accept: true,
+    handoff_request: handoffRequest,
+  });
+  vi.mocked(codexHubApi.cancelRequirementHandoff).mockResolvedValue({
+    ...handoffRequest,
+    status: "cancelled",
+  });
+  renderCenter();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "cancelTransfer" }),
+  );
+  await waitFor(() => expect(screen.queryByText("Gu Windows")).toBeNull());
+  expect(screen.queryByText("cancelled")).toBeNull();
+  expect(codexHubApi.cancelRequirementHandoff).toHaveBeenCalledWith(
+    "handoff-1",
+  );
 });
 
 it("loads platform assignments when opening my assigned requirements", async () => {

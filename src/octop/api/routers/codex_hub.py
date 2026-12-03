@@ -38,7 +38,12 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
-from octop.infra.codex_hub.requirement_people import AssignedRequirements
+from octop.infra.codex_hub.requirement_handoffs import (
+    HandoffDirectories,
+    RequirementHandoffRequest,
+    RequirementHandoffs,
+)
+from octop.infra.codex_hub.requirement_people import AssignedRequirementDetail, AssignedRequirements
 from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
@@ -367,6 +372,7 @@ class RequirementOut(BaseModel):
     handoff: dict[str, Any] | None = Field(
         default=None, description="Latest manual handoff target, when one exists"
     )
+    handoff_request: RequirementHandoffRequest | None = None
     incoming_handoff: bool = Field(
         default=False,
         description="Whether this is a requirement thread received from another machine",
@@ -392,8 +398,17 @@ class RequirementHandlingBody(BaseModel):
 
 
 class RequirementHandoffBody(BaseModel):
-    target_node_id: str = Field(..., min_length=1, description="Online target machine")
-    cwd: str | None = Field(default=None, max_length=1024)
+    target_node_id: str = Field(
+        ..., min_length=1, description="Machine whose responsible user must confirm"
+    )
+
+
+class RequirementHandoffAcceptBody(BaseModel):
+    parent_directory: str = Field(
+        min_length=1,
+        max_length=1024,
+        description="Existing workspace directory explicitly selected on the target machine; used directly without cloning or creating a child directory",
+    )
 
 
 class ShareBody(BaseModel):
@@ -840,6 +855,78 @@ def _requirements(server: Any) -> RequirementService:
     return RequirementService(server.services, platform_from_config(cfg))
 
 
+def _handoffs(server: Any) -> RequirementHandoffs:
+    return RequirementHandoffs(server.services, _requirements(server), _relay(server))
+
+
+@router.get(
+    "/codex/requirement-handoffs",
+    summary="List requirement handoffs for the responsible user",
+    response_model=list[RequirementHandoffRequest],
+)
+async def incoming_requirement_handoffs(
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> list[RequirementHandoffRequest]:
+    return await asyncio.to_thread(_handoffs(server).incoming, user)
+
+
+@router.get(
+    "/codex/requirement-handoffs/{request_id}/directories",
+    summary="Browse target directories before accepting a handoff",
+    description="Only the current target machine responsible may browse. Paths respect configured workspace roots.",
+    response_model=HandoffDirectories,
+)
+async def handoff_directories(
+    request_id: str,
+    path: str = Query("", max_length=1024),
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> HandoffDirectories:
+    return await _handoffs(server).directories(user, request_id, path)
+
+
+@router.post(
+    "/codex/requirement-handoffs/{request_id}/accept",
+    summary="Confirm a handoff and prepare its selected workspace",
+    description="Only the target responsible may confirm. Uses the explicitly selected existing workspace directly, creates the chat and copies requirement documents. Does not clone or change the code checkout. Failed preparation remains retryable.",
+    response_model=RequirementHandoffRequest,
+)
+async def accept_requirement_handoff(
+    request_id: str,
+    body: RequirementHandoffAcceptBody,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementHandoffRequest:
+    return await _handoffs(server).accept(user, request_id, body.parent_directory)
+
+
+@router.post(
+    "/codex/requirement-handoffs/{request_id}/reject",
+    summary="Reject a pending handoff",
+    response_model=RequirementHandoffRequest,
+)
+async def reject_requirement_handoff(
+    request_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementHandoffRequest:
+    return await asyncio.to_thread(_handoffs(server).reject, user, request_id)
+
+
+@router.post(
+    "/codex/requirement-handoffs/{request_id}/cancel",
+    summary="Cancel a handoff awaiting confirmation",
+    response_model=RequirementHandoffRequest,
+)
+async def cancel_requirement_handoff(
+    request_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> RequirementHandoffRequest:
+    return await asyncio.to_thread(_handoffs(server).cancel, user, request_id)
+
+
 @router.get(
     "/codex/nodes/{node_id}/requirements/hospitals",
     summary="Look up hospitals for requirement submission",
@@ -914,6 +1001,57 @@ async def list_assigned_requirements(
     server: Any = Depends(get_server),
 ) -> AssignedRequirements:
     return await _requirements(server).list_assigned(user, page, page_size)
+
+
+@router.get(
+    "/codex/requirements/assigned/{number}",
+    summary="Read an assigned requirement and its documents",
+    description="Uses the authenticated caller's exact display name across platform login accounts. "
+    "Includes an accessible destination workspace when the requirement has been handed off.",
+    response_model=AssignedRequirementDetail,
+)
+async def assigned_requirement_detail(
+    number: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> AssignedRequirementDetail:
+    return await _requirements(server).assigned_detail(user, number)
+
+
+@router.get(
+    "/codex/requirements/assigned/{number}/files/{file_id}",
+    summary="Download a document of the caller's assigned requirement",
+    description="Checks the current assignment and file membership on the platform before "
+    "proxying document bytes. Source-session access and machine connectivity are not required.",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def download_assigned_requirement_document(
+    number: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_assigned_document(
+        user, number, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 class SubmittedRequirementsOut(BaseModel):
@@ -1090,10 +1228,9 @@ async def set_requirement_handling_mode(
 
 @router.post(
     _REQ_PATH + "/handoff",
-    summary="Hand off a manual requirement to another machine",
-    description="Creates a development thread on an online machine with the requirement "
-    "content and document links. The original requirement and source thread remain intact.",
-    response_model=RequirementOut,
+    summary="Request a manual requirement handoff to another machine",
+    description="Creates a pending request. Only the target responsible can select a workspace and accept; no target files, clone or chat are created before confirmation.",
+    response_model=RequirementHandoffRequest,
 )
 async def handoff_requirement(
     node_id: str,
@@ -1102,11 +1239,8 @@ async def handoff_requirement(
     user: User = Depends(_codex_user),
     _permission: User = Depends(require_permission("codex_requirement")),
     server: Any = Depends(get_server),
-) -> RequirementOut:
-    value = await _requirements(server).handoff(
-        user, node_id, thread_id, body.target_node_id, _relay(server), cwd=body.cwd
-    )
-    return RequirementOut(**value)
+) -> RequirementHandoffRequest:
+    return await _handoffs(server).create(user, node_id, thread_id, body.target_node_id)
 
 
 @router.get(
