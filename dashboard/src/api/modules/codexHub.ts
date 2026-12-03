@@ -167,6 +167,17 @@ export interface CodexAssignedRequirement {
   hospitalProjectId: string | null;
   status: string;
   progress: number;
+  workspace?: {
+    node_id: string;
+    thread_id: string;
+    node_name: string;
+  } | null;
+}
+
+export interface CodexAssignedRequirementDetail
+  extends CodexAssignedRequirement {
+  acceptanceCriteria: string;
+  files: { fileId: string; fileName: string; role: string; size: number }[];
 }
 
 /** Text fields sent to the requirement platform when submitting. */
@@ -374,6 +385,21 @@ export const codexHubApi = {
       pageSize: number;
       platform_url: string | null;
     }>(`/codex/requirements/assigned?page=${page}&page_size=10`),
+  getAssignedRequirement: (number: string) =>
+    request<CodexAssignedRequirementDetail>(
+      `/codex/requirements/assigned/${encodeURIComponent(number)}`,
+    ),
+  downloadAssignedRequirementDocument: (
+    number: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ) =>
+    requestBlob(
+      `/codex/requirements/assigned/${encodeURIComponent(
+        number,
+      )}/files/${encodeURIComponent(fileId)}`,
+      { signal },
+    ),
   listSubmittedRequirements: (hospital = "") =>
     request<{
       items: CodexSubmittedRequirement[];

@@ -542,6 +542,18 @@ class CodexHubRepo:
             ).fetchall()
         return map_rows(rows, CodexRequirementRow)
 
+    def requirements_by_numbers(self, numbers: list[str]) -> list[CodexRequirementRow]:
+        if not numbers:
+            return []
+        placeholders = ",".join("?" for _ in numbers)
+        with self._db.read() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM codex_requirements WHERE number IN ({placeholders}) "
+                "ORDER BY updated_at DESC, id DESC",
+                tuple(numbers),
+            ).fetchall()
+        return map_rows(rows, CodexRequirementRow)
+
     def list_submitted_requirements(self, user_id: int) -> list[CodexRequirementRow]:
         with self._db.read() as conn:
             rows = conn.execute(

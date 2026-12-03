@@ -4,7 +4,11 @@ import { codexHubApi } from "../../api/modules/codexHub";
 import AssignedRequirements from "./AssignedRequirements";
 
 vi.mock("../../api/modules/codexHub", () => ({
-  codexHubApi: { listAssignedRequirements: vi.fn() },
+  codexHubApi: {
+    listAssignedRequirements: vi.fn(),
+    getAssignedRequirement: vi.fn(),
+    downloadAssignedRequirementDocument: vi.fn(),
+  },
 }));
 const item = {
   requirementNo: "REQ-WECOM",
@@ -115,4 +119,37 @@ it("keeps unsafe links and HTML as plain text", async () => {
   await screen.findByText(/危险链接/);
   expect(screen.queryByRole("link", { name: "危险链接" })).toBeNull();
   expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("shows full details and opens the linked target workspace", async () => {
+  vi.mocked(codexHubApi.getAssignedRequirement).mockResolvedValue({
+    ...item,
+    acceptanceCriteria: "验收通过",
+    workspace: {
+      node_id: "2JQPEQ",
+      thread_id: "handoff-1",
+      node_name: "顾佳恒",
+    },
+    files: [
+      {
+        fileId: "doc-1",
+        fileName: "需求说明.md",
+        role: "RequirementDocument",
+        size: 12,
+      },
+    ],
+  });
+  const open = vi.fn();
+  render(<AssignedRequirements onOpen={open} />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "codexHub.requirement.viewDetails",
+    }),
+  );
+  expect(await screen.findByText("验收通过")).toBeVisible();
+  expect(screen.getByText("需求说明.md")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("link", { name: "codexHub.requirement.openWorkspace" }),
+  );
+  expect(open).toHaveBeenCalledWith("2JQPEQ", "handoff-1");
 });

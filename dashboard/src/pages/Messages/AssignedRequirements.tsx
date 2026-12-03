@@ -1,18 +1,185 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
 import {
   Alert,
   Button,
+  Drawer,
   Empty,
   Pagination,
   Progress,
   Spin,
+  Space,
   Tag,
   Typography,
 } from "antd";
 import { useRequest } from "ahooks";
 import { useTranslation } from "react-i18next";
-import { codexHubApi } from "../../api/modules/codexHub";
+import {
+  codexHubApi,
+  type CodexAssignedRequirement,
+} from "../../api/modules/codexHub";
+import { codexChatPath } from "../Codex/codexChat";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+import { apiErrorMessage } from "../../utils/apiError";
+import { message } from "../../utils/antdMessage";
 import styles from "./index.module.less";
+
+const FilePreview = lazy(() => import("../Codex/FilePreview"));
+type OpenWorkspace = (nodeId: string, threadId: string) => void;
+
+function WorkspaceLink({
+  workspace,
+  onOpen,
+}: {
+  workspace: NonNullable<CodexAssignedRequirement["workspace"]>;
+  onOpen?: OpenWorkspace;
+}) {
+  const { t } = useTranslation();
+  return (
+    <a
+      href={codexChatPath(workspace.node_id, workspace.thread_id)}
+      onClick={(event) => {
+        if (
+          !onOpen ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        onOpen(workspace.node_id, workspace.thread_id);
+      }}
+    >
+      {t("codexHub.requirement.openWorkspace", {
+        machine: workspace.node_name,
+      })}
+    </a>
+  );
+}
+
+function AssignedDetail({
+  number,
+  onClose,
+  onOpen,
+}: {
+  number: string;
+  onClose: () => void;
+  onOpen?: OpenWorkspace;
+}) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<{
+    fileId: string;
+    fileName: string;
+  } | null>(null);
+  const { data, loading, error, refresh } = useRequest(() =>
+    codexHubApi.getAssignedRequirement(number),
+  );
+  const loadFile = useCallback(
+    async (signal: AbortSignal) => {
+      const blob = await codexHubApi.downloadAssignedRequirementDocument(
+        number,
+        preview!.fileId,
+        signal,
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    },
+    [number, preview],
+  );
+  const download = async (file: { fileId: string; fileName: string }) => {
+    try {
+      const blob = await codexHubApi.downloadAssignedRequirementDocument(
+        number,
+        file.fileId,
+      );
+      await saveBlobAsFile(blob, file.fileName);
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
+  };
+  return (
+    <>
+      <Drawer
+        open
+        width={640}
+        title={t("codexHub.requirement.detailTitle", { number })}
+        onClose={onClose}
+      >
+        {error ? (
+          <Alert
+            type="warning"
+            message={t("codexHub.requirement.detailUnavailable")}
+            action={<Button onClick={refresh}>{t("common.retry")}</Button>}
+          />
+        ) : loading ? (
+          <Spin />
+        ) : (
+          data && (
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <Typography.Title level={5}>{data.title}</Typography.Title>
+              {data.workspace ? (
+                <WorkspaceLink
+                  workspace={data.workspace}
+                  onOpen={
+                    onOpen &&
+                    ((node, thread) => {
+                      onClose();
+                      onOpen(node, thread);
+                    })
+                  }
+                />
+              ) : (
+                <Typography.Text type="secondary">
+                  {t("codexHub.requirement.workspaceUnavailable")}
+                </Typography.Text>
+              )}
+              <Typography.Text strong>
+                {t("codexHub.requirement.content")}
+              </Typography.Text>
+              <Typography.Paragraph className={styles.requirementText}>
+                {descriptionLinks(data.description)}
+              </Typography.Paragraph>
+              <Typography.Text strong>
+                {t("codexHub.requirement.acceptanceCriteria")}
+              </Typography.Text>
+              <Typography.Paragraph className={styles.requirementText}>
+                {data.acceptanceCriteria ||
+                  t("codexHub.requirement.notProvided")}
+              </Typography.Paragraph>
+              <Typography.Text strong>
+                {t("codexHub.requirement.submittedAttachments")}
+              </Typography.Text>
+              {data.files.length ? (
+                data.files.map((file) => (
+                  <div key={file.fileId}>
+                    <Button type="link" onClick={() => setPreview(file)}>
+                      {file.fileName}
+                    </Button>
+                    <Button size="small" onClick={() => void download(file)}>
+                      {t("common.download")}
+                    </Button>
+                  </div>
+                ))
+              ) : (
+                <Typography.Text type="secondary">
+                  {t("codexHub.requirement.noAttachments")}
+                </Typography.Text>
+              )}
+            </Space>
+          )
+        )}
+      </Drawer>
+      {preview && (
+        <Suspense fallback={<Spin />}>
+          <FilePreview
+            target={{ path: preview.fileName }}
+            loadFile={loadFile}
+            onClose={() => setPreview(null)}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 function descriptionLinks(text: string): ReactNode[] {
   const links = /\[([^\]\r\n]+)\]\\?\((https?\\?:\/\/[^\s]*?)\\?\)/g;
@@ -43,9 +210,14 @@ function descriptionLinks(text: string): ReactNode[] {
   return parts;
 }
 
-export default function AssignedRequirements() {
+export default function AssignedRequirements({
+  onOpen,
+}: {
+  onOpen?: OpenWorkspace;
+}) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  const [detailNumber, setDetailNumber] = useState<string | null>(null);
   const { data, loading, error, refresh } = useRequest(
     () => codexHubApi.listAssignedRequirements(page),
     {
@@ -112,6 +284,17 @@ export default function AssignedRequirements() {
           >
             {descriptionLinks(item.description)}
           </Typography.Paragraph>
+          <div className={styles.requirementActions}>
+            <Button
+              size="small"
+              onClick={() => setDetailNumber(item.requirementNo)}
+            >
+              {t("codexHub.requirement.viewDetails")}
+            </Button>
+            {item.workspace && (
+              <WorkspaceLink workspace={item.workspace} onOpen={onOpen} />
+            )}
+          </div>
         </article>
       ))}
       {data.total > data.pageSize && (
@@ -122,6 +305,14 @@ export default function AssignedRequirements() {
           pageSize={data.pageSize}
           total={data.total}
           onChange={setPage}
+        />
+      )}
+      {detailNumber && (
+        <AssignedDetail
+          key={detailNumber}
+          number={detailNumber}
+          onClose={() => setDetailNumber(null)}
+          onOpen={onOpen}
         />
       )}
     </>

@@ -852,7 +852,7 @@ export default function RequirementCenter({
       )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
-          <AssignedRequirements />
+          <AssignedRequirements onOpen={onOpen} />
         ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (

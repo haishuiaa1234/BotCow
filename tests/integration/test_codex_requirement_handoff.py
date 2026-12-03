@@ -17,6 +17,8 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
 ) -> None:
     client, server, admin = env
     ctx = await _team_with_node(client, admin)
+    assert server.user_manager
+    await server.user_manager.set_display_name("bob", "顾佳恒")
     target_response = await client.post(
         f"/api/codex/teams/{ctx['team_id']}/nodes",
         headers=ctx["bob"],
@@ -32,10 +34,18 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         "description": "Latest platform content",
         "acceptanceCriteria": "All rows",
         "status": "Published",
-        "files": [{"fileId": "doc1", "fileName": "report.docx"}],
+        "responsibleName": "顾佳恒",
+        "progress": 10,
+        "files": [
+            {"fileId": "doc1", "fileName": "report.docx", "role": "RequirementDocument", "size": 14}
+        ],
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/external/assigned-requirements":
+            return httpx.Response(
+                200, json={"items": [data], "total": 1, "page": 1, "pageSize": 10}
+            )
         if request.url.path.endswith("/files/doc1"):
             return httpx.Response(200, content=b"document bytes")
         return httpx.Response(200, json=data)
@@ -84,6 +94,16 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert listing.json()[0]["thread_id"] == "target-thread"
     assert listing.json()[0]["incoming_handoff"] is True
     assert listing.json()[0]["handoff"]["cwd"] == "C:/work/project"
+    assigned = await client.get("/api/codex/requirements/assigned", headers=ctx["bob"])
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["items"][0]["workspace"] == {
+        "node_id": target,
+        "thread_id": "target-thread",
+        "node_name": "Bob development",
+    }
+    detail = await client.get("/api/codex/requirements/assigned/REQ-HANDOFF", headers=ctx["bob"])
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["workspace"]["thread_id"] == "target-thread"
     unrelated = await client.get(f"/api/codex/nodes/{target}/requirements", headers=ctx["dave"])
     assert unrelated.status_code == 200
     assert unrelated.json() == []

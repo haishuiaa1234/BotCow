@@ -38,7 +38,7 @@ from octop.infra.codex_hub.policy import (
     thread_id_of,
 )
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
-from octop.infra.codex_hub.requirement_people import AssignedRequirements
+from octop.infra.codex_hub.requirement_people import AssignedRequirementDetail, AssignedRequirements
 from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
@@ -914,6 +914,57 @@ async def list_assigned_requirements(
     server: Any = Depends(get_server),
 ) -> AssignedRequirements:
     return await _requirements(server).list_assigned(user, page, page_size)
+
+
+@router.get(
+    "/codex/requirements/assigned/{number}",
+    summary="Read an assigned requirement and its documents",
+    description="Uses the authenticated caller's exact display name across platform login accounts. "
+    "Includes an accessible destination workspace when the requirement has been handed off.",
+    response_model=AssignedRequirementDetail,
+)
+async def assigned_requirement_detail(
+    number: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> AssignedRequirementDetail:
+    return await _requirements(server).assigned_detail(user, number)
+
+
+@router.get(
+    "/codex/requirements/assigned/{number}/files/{file_id}",
+    summary="Download a document of the caller's assigned requirement",
+    description="Checks the current assignment and file membership on the platform before "
+    "proxying document bytes. Source-session access and machine connectivity are not required.",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def download_assigned_requirement_document(
+    number: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_assigned_document(
+        user, number, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 class SubmittedRequirementsOut(BaseModel):

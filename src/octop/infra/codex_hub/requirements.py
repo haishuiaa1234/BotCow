@@ -47,7 +47,11 @@ from octop.infra.codex_hub.requirement_draft import (
     extract_draft,
     thread_files,
 )
-from octop.infra.codex_hub.requirement_people import AssignedRequirements
+from octop.infra.codex_hub.requirement_people import (
+    AssignedRequirementDetail,
+    AssignedRequirements,
+    RequirementWorkspace,
+)
 from octop.infra.codex_hub.requirement_sync import RequirementSnapshot, platform_snapshot
 from octop.infra.codex_hub.session_access import BotSessionAccess
 from octop.infra.codex_hub.share import start_fork
@@ -281,10 +285,31 @@ class HttpRequirementPlatform:
             raise _platform_error("response has no valid revision")
         return data
 
-    async def download(self, number: str, file_id: str) -> tuple[bytes, str, str]:
+    async def assigned_detail(self, name: str, number: str) -> AssignedRequirementDetail:
+        data = await self._request(
+            "GET",
+            self._external_url + "/assigned-requirements/" + quote(number, safe=""),
+            params={"name": name},
+            timeout=15.0,
+        )
+        try:
+            result = AssignedRequirementDetail.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid assigned requirement detail response") from exc
+        if result.requirementNo != number or result.responsibleName.strip() != name:
+            raise _platform_error("assigned requirement response does not match the caller")
+        snapshot = platform_snapshot(data, number)
+        if snapshot:
+            result.status = snapshot.status
+            result.progress = snapshot.progress
+        return result
+
+    async def download(
+        self, number: str, file_id: str, *, assignee: str | None = None
+    ) -> tuple[bytes, str, str]:
         url = (
             self._external_url
-            + "/requirements/"
+            + ("/assigned-requirements/" if assignee is not None else "/requirements/")
             + quote(number, safe="")
             + "/files/"
             + quote(file_id, safe="")
@@ -292,7 +317,11 @@ class HttpRequirementPlatform:
         headers = {"Authorization": f"Bearer {self._token}"}
         try:
             async with httpx.AsyncClient(timeout=60.0, transport=self._transport) as client:
-                response = await client.get(url, headers=headers)
+                response = await client.get(
+                    url,
+                    headers=headers,
+                    params={"name": assignee} if assignee is not None else None,
+                )
         except httpx.HTTPError as exc:
             raise _platform_error(f"{type(exc).__name__}: {exc}") from exc
         if response.status_code != 200:
@@ -944,7 +973,74 @@ class RequirementService:
             return AssignedRequirements(items=[], total=0, page=page, pageSize=page_size)
         # The browser cannot supply another person's name to widen this query.
         name = (user.display_name or "").strip() or user.username.strip()
-        return await self._platform.assigned_requirements(name, page, page_size)
+        result = await self._platform.assigned_requirements(name, page, page_size)
+        workspaces = await asyncio.get_running_loop().run_in_executor(
+            None, self._assigned_workspaces, user, [item.requirementNo for item in result.items]
+        )
+        for item in result.items:
+            item.workspace = workspaces.get(item.requirementNo)
+        return result
+
+    def _assigned_workspaces(
+        self, user: User, numbers: list[str]
+    ) -> dict[str, RequirementWorkspace]:
+        if not numbers or not isinstance(self._platform, HttpRequirementPlatform):
+            return {}
+        repo = self._services.codex_hub_repo
+        workspaces: dict[str, RequirementWorkspace] = {}
+        for incoming in self.assigned(user):
+            event = incoming["handoff"]
+            if incoming["number"] in numbers and event.get("platform_url") == self._platform.url:
+                workspaces.setdefault(
+                    incoming["number"],
+                    RequirementWorkspace(
+                        node_id=incoming["node_id"],
+                        thread_id=incoming["thread_id"],
+                        node_name=event.get("target_node_name") or incoming["node_id"],
+                    ),
+                )
+        for row in repo.requirements_by_numbers(numbers):
+            if row.number in workspaces:
+                continue
+            node = repo.get_node(row.node_id)
+            submission = next(
+                (e for e in reversed(_events(row)) if e.get("kind") in {"submitted", "updated"}), {}
+            )
+            if (
+                node is not None
+                and submission.get("platform_url") == self._platform.url
+                and BotSessionAccess(self._services, node, user.id).can_read(row.thread_id)
+            ):
+                workspaces[row.number] = RequirementWorkspace(
+                    node_id=row.node_id, thread_id=row.thread_id, node_name=node.name
+                )
+        return workspaces
+
+    async def assigned_detail(self, user: User, number: str) -> AssignedRequirementDetail:
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            raise OctopError(ErrorCode.CODEX_REQUIREMENT_NOT_FOUND, "requirement not found")
+        name = (user.display_name or "").strip() or user.username.strip()
+        try:
+            result = await self._platform.assigned_detail(name, number)
+        except OctopError as exc:
+            if exc.details.get("platform_status") == 404:
+                raise OctopError(ErrorCode.NOT_FOUND, "assigned requirement not found") from exc
+            raise
+        workspaces = await asyncio.get_running_loop().run_in_executor(
+            None, self._assigned_workspaces, user, [number]
+        )
+        result.workspace = workspaces.get(number)
+        return result
+
+    async def download_assigned_document(
+        self, user: User, number: str, file_id: str
+    ) -> tuple[bytes, str, str]:
+        detail = await self.assigned_detail(user, number)
+        if not any(file.fileId == file_id for file in detail.files):
+            raise OctopError(ErrorCode.NOT_FOUND, "document not in this requirement")
+        assert isinstance(self._platform, HttpRequirementPlatform)
+        name = (user.display_name or "").strip() or user.username.strip()
+        return await self._platform.download(number, file_id, assignee=name)
 
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller
