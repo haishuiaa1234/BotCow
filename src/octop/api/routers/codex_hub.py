@@ -43,6 +43,7 @@ from octop.infra.codex_hub.requirements import (
     AttachmentIn,
     HospitalDirectory,
     RequirementService,
+    ResponsibleDirectory,
     platform_from_config,
 )
 from octop.infra.codex_hub.service import CodexHubService
@@ -216,6 +217,12 @@ class RequirementImageIn(RequirementFileIn):
 class RequirementSubmitBody(BaseModel):
     hospital_project_id: str = Field(
         ..., min_length=1, max_length=64, description="Hospital project number, e.g. J147"
+    )
+    responsible_id: str = Field(
+        default="wecom:MengFanlan",
+        min_length=1,
+        max_length=200,
+        description="Requirement platform responsible user ID; defaults to the WeCom account",
     )
     title: str = Field(..., min_length=1, max_length=200)
     description: str = Field(
@@ -838,6 +845,20 @@ async def requirement_hospitals(
 
 
 @router.get(
+    "/codex/nodes/{node_id}/requirements/responsibles",
+    summary="List requirement responsible users",
+    response_model=ResponsibleDirectory | None,
+)
+async def requirement_responsibles(
+    node_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> ResponsibleDirectory | None:
+    return await _requirements(server).responsibles(user, node_id)
+
+
+@router.get(
     "/codex/nodes/{node_id}/requirements",
     summary="List requirements submitted from a machine's threads",
     description="View access required. Newest update first; the session list shows "
@@ -1129,6 +1150,7 @@ async def submit_requirement(
         node_id,
         thread_id,
         hospital_project_id=body.hospital_project_id,
+        responsible_id=body.responsible_id,
         title=body.title,
         description=body.description,
         acceptance_criteria=body.acceptance_criteria,

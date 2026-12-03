@@ -11,6 +11,46 @@ from tests.integration.test_codex_hub_api import Env, _grant, _team_with_node
 
 
 @pytest.mark.asyncio
+async def test_submission_responsibles_are_platform_users_and_selected_id_is_forwarded(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    seen: list[dict[str, Any]] = []
+    users = [
+        {"id": "wecom:MengFanlan", "name": "孟凡榄", "department": "企业微信"},
+        {"id": "octop:other", "name": "孟凡榄", "department": "智能工作台"},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer token"
+        if request.url.path.endswith("/users"):
+            assert request.method == "GET"
+            return httpx.Response(200, json={"items": users})
+        seen.append(json.loads(request.content))
+        return httpx.Response(201, json={"requirementNo": f"REQ-OWNER-{len(seen)}", "revision": 1})
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "token", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    url = f"/api/codex/nodes/{ctx['node_id']}/requirements/responsibles"
+    assert (await client.get(url, headers=ctx["carol"])).status_code == 403
+    assert (await client.get(url, headers=ctx["bob"])).json() == {"items": users}
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/{{thread}}/requirement"
+    body = {"hospital_project_id": "J400", "title": "报告", "description": "调整报告"}
+    for thread, extra, expected in [
+        ("t1", {}, "wecom:MengFanlan"),
+        ("t2", {"responsible_id": "octop:other"}, "octop:other"),
+    ]:
+        response = await client.post(
+            path.format(thread=thread), headers=ctx["bob"], json={**body, **extra}
+        )
+        assert response.status_code == 200, response.text
+        assert seen[-1]["responsibleId"] == expected
+
+
+@pytest.mark.asyncio
 async def test_delivery_state_download_acceptance_and_withdraw(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

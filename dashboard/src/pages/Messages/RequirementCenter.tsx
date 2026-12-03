@@ -144,9 +144,6 @@ function RequirementCard({
           : "codexHub.requirement.notQualified",
       )
     : null;
-  const attachmentNames = [
-    ...new Set(events.flatMap((event) => event.attachments ?? [])),
-  ];
   const missingValue = req ? t("codexHub.requirement.notProvided") : "–";
   const actions = [
     {
@@ -618,18 +615,6 @@ function RequirementCard({
                     </Button>
                   </div>
                 )}
-              {attachmentNames.length > 0 && (
-                <div>
-                  <strong>
-                    {t("codexHub.requirement.submittedAttachments")}
-                  </strong>
-                  <ul className={styles.requirementFiles}>
-                    {attachmentNames.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </>
           )}
         </div>

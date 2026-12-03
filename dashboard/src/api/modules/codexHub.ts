@@ -144,6 +144,12 @@ export interface CodexHospital {
   projectId: string | null;
 }
 
+export interface CodexResponsible {
+  id: string;
+  name: string;
+  department: string;
+}
+
 /** Text fields sent to the requirement platform when submitting. */
 export interface CodexRequirementText {
   hospital_project_id: string;
@@ -166,6 +172,7 @@ export interface CodexRequirementImage extends CodexRequirementFile {
 }
 
 export interface CodexRequirementSubmitBody extends CodexRequirementText {
+  responsible_id?: string;
   /** Link to the conversation, appended to the description as 需求原文. */
   source_url?: string;
   images?: CodexRequirementImage[];
@@ -385,6 +392,10 @@ export const codexHubApi = {
   getRequirementHospitals: (nodeId: string) =>
     request<{ items: CodexHospital[] } | null>(
       `/codex/nodes/${nodeId}/requirements/hospitals`,
+    ),
+  getRequirementResponsibles: (nodeId: string) =>
+    request<{ items: CodexResponsible[] } | null>(
+      `/codex/nodes/${nodeId}/requirements/responsibles`,
     ),
   getRequirementDraft: (nodeId: string, threadId: string) =>
     request<CodexRequirementDraft>(

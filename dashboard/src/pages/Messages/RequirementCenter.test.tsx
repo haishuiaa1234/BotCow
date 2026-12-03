@@ -286,6 +286,16 @@ it("shows requirement metadata and expands the latest progress", async () => {
   expect(codexHubApi.getRequirement).toHaveBeenCalledWith("node-1", "thread-1");
 });
 
+it("does not show submitted attachments in acceptance while keeping delivery downloads", async () => {
+  renderCenter();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "acceptanceButton" }),
+  );
+  expect(await screen.findByText("noAcceptanceResult")).toBeVisible();
+  expect(screen.queryByText("submittedAttachments")).toBeNull();
+  expect(screen.queryByText("report-template.xlsx")).toBeNull();
+});
+
 it("shows score qualification and acceptance data without a duplicate edit button", async () => {
   renderCenter();
 
@@ -306,7 +316,7 @@ it("shows score qualification and acceptance data without a duplicate edit butto
 
   fireEvent.click(screen.getByRole("button", { name: /acceptanceButton/ }));
   expect(screen.getByText("CSV includes all rows")).toBeVisible();
-  expect(screen.getByText("report-template.xlsx")).toBeVisible();
+  expect(screen.queryByText("report-template.xlsx")).toBeNull();
 });
 
 it("shows the completed requirement's result in the acceptance panel", async () => {

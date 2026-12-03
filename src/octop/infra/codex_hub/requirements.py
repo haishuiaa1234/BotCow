@@ -113,6 +113,7 @@ class RequirementDraft:
     acceptance_criteria: str = ""
     attachments: dict[str, tuple[Attachment, ...]] = field(default_factory=dict)
     conversation_id: str = ""
+    responsible_id: str = ""
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -127,6 +128,8 @@ class RequirementDraft:
             body["acceptanceCriteria"] = self.acceptance_criteria
         if self.conversation_id:
             body["conversationId"] = self.conversation_id
+        if self.responsible_id:
+            body["responsibleId"] = self.responsible_id
         for slot, files in self.attachments.items():
             if not files:
                 continue
@@ -159,6 +162,16 @@ class Hospital(BaseModel):
 
 class HospitalDirectory(BaseModel):
     items: list[Hospital]
+
+
+class Responsible(BaseModel):
+    id: str
+    name: str
+    department: str = ""
+
+
+class ResponsibleDirectory(BaseModel):
+    items: list[Responsible]
 
 
 class RequirementPlatform(Protocol):
@@ -214,6 +227,13 @@ class HttpRequirementPlatform:
             return HospitalDirectory.model_validate(data, strict=True)
         except ValidationError as exc:
             raise _platform_error("invalid hospital directory response") from exc
+
+    async def responsibles(self) -> ResponsibleDirectory:
+        data = await self._request("GET", self._external_url + "/users")
+        try:
+            return ResponsibleDirectory.model_validate(data, strict=True)
+        except ValidationError as exc:
+            raise _platform_error("invalid responsible directory response") from exc
 
     async def submit(self, draft: RequirementDraft, *, idempotency_key: str) -> PlatformReceipt:
         data = await self._request(
@@ -626,6 +646,12 @@ class RequirementService:
         self.require_operate(user, node_id)
         return await self._platform.hospitals(q.strip())
 
+    async def responsibles(self, user: User, node_id: str) -> ResponsibleDirectory | None:
+        self.require_operate(user, node_id)
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            return None
+        return await self._platform.responsibles()
+
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller
     ) -> dict[str, Any]:
@@ -756,6 +782,7 @@ class RequirementService:
         thread_id: str,
         *,
         hospital_project_id: str,
+        responsible_id: str = "wecom:MengFanlan",
         title: str,
         description: str,
         acceptance_criteria: str = "",
@@ -774,6 +801,7 @@ class RequirementService:
             acceptance_criteria=(acceptance_criteria or "").strip()[:CRITERIA_MAX].strip(),
             attachments=await _load_attachments(relay, node_id, thread_id, attachments or {}),
             conversation_id=thread_id,
+            responsible_id=_clean(responsible_id, 200),
         )
         key = idempotency_key(node_id, thread_id, draft)
         epoch = self._services.settings_repo.get(f"codex_requirement_epoch:{node_id}:{thread_id}")
