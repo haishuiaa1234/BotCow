@@ -102,6 +102,7 @@ export function clearAuthToken() {
   sessionStorage.removeItem(AUTH_TOKEN_KEY);
   sessionStorage.removeItem(AUTH_REMEMBER_PREF_KEY);
   localStorage.removeItem("octop:active-agent");
+  localStorage.removeItem("octop:sidebar-nav-groups-expanded");
   setActiveAgentId(null);
 }
 

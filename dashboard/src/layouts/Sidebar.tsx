@@ -51,37 +51,33 @@ import {
 } from "../pages/Websites/navigation";
 import { typeSize } from "../utils/mobileTypeScale";
 
-const NAV_GROUPS_STORAGE_KEY = "octop:sidebar-nav-groups";
-const LEGACY_COLLAPSED_GROUP_IDS: Record<string, string> = {
-  "nav.settings": "settings",
-  "nav.control": "control",
-  "nav.admin": "admin",
-  "websites.title": "websites",
-};
+export const NAV_GROUPS_EXPANDED_STORAGE_KEY =
+  "octop:sidebar-nav-groups-expanded";
+const LEGACY_NAV_GROUPS_STORAGE_KEY = "octop:sidebar-nav-groups";
+const DEFAULT_EXPANDED_NAV_GROUPS = ["websites"] as const;
 
-function loadCollapsedGroups(): Set<string> {
+function loadExpandedGroups(): Set<string> {
   try {
-    const raw = localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
-    if (!raw) return new Set();
+    const raw = localStorage.getItem(NAV_GROUPS_EXPANDED_STORAGE_KEY);
+    if (!raw) {
+      localStorage.removeItem(LEGACY_NAV_GROUPS_STORAGE_KEY);
+      return new Set(DEFAULT_EXPANDED_NAV_GROUPS);
+    }
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
-      return new Set(
-        parsed
-          .filter((x): x is string => typeof x === "string")
-          .map((id) => LEGACY_COLLAPSED_GROUP_IDS[id] ?? id),
-      );
+      return new Set(parsed.filter((x): x is string => typeof x === "string"));
     }
   } catch {
     /* ignore */
   }
-  return new Set();
+  return new Set(DEFAULT_EXPANDED_NAV_GROUPS);
 }
 
-function saveCollapsedGroups(collapsed: Set<string>) {
+function saveExpandedGroups(expanded: Set<string>) {
   try {
     localStorage.setItem(
-      NAV_GROUPS_STORAGE_KEY,
-      JSON.stringify([...collapsed]),
+      NAV_GROUPS_EXPANDED_STORAGE_KEY,
+      JSON.stringify([...expanded]),
     );
   } catch {
     /* ignore */
@@ -89,8 +85,8 @@ function saveCollapsedGroups(collapsed: Set<string>) {
 }
 
 function useNavGroupCollapse(navSections: NavSection[], selectedKey: string) {
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() =>
-    loadCollapsedGroups(),
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() =>
+    loadExpandedGroups(),
   );
   const activeGroupId = navSections.find(
     (section) =>
@@ -98,27 +94,27 @@ function useNavGroupCollapse(navSections: NavSection[], selectedKey: string) {
   )?.id;
 
   const toggleGroup = useCallback((groupId: string) => {
-    setCollapsedGroups((prev) => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(groupId)) next.delete(groupId);
       else next.add(groupId);
-      saveCollapsedGroups(next);
+      saveExpandedGroups(next);
       return next;
     });
   }, []);
 
   const isGroupCollapsed = useCallback(
-    (groupId: string) => collapsedGroups.has(groupId),
-    [collapsedGroups],
+    (groupId: string) => !expandedGroups.has(groupId),
+    [expandedGroups],
   );
 
   useEffect(() => {
     if (!activeGroupId) return;
-    setCollapsedGroups((prev) => {
-      if (!prev.has(activeGroupId)) return prev;
+    setExpandedGroups((prev) => {
+      if (prev.has(activeGroupId)) return prev;
       const next = new Set(prev);
-      next.delete(activeGroupId);
-      saveCollapsedGroups(next);
+      next.add(activeGroupId);
+      saveExpandedGroups(next);
       return next;
     });
   }, [activeGroupId, selectedKey]);
