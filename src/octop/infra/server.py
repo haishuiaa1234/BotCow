@@ -578,6 +578,7 @@ class OctopServer:
             repos=self.services.repos,
             trajectory_service=trajectory_service,
             instance_id=self.instance_id,
+            codex_relay=self.codex_relay,
         )
         await gateway.boot(serve_background=self._serve_background)
 

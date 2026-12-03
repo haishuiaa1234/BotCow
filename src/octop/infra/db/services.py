@@ -21,6 +21,7 @@ from octop.infra.db.repos.benchmarks import BenchmarkRepo
 from octop.infra.db.repos.bridge_connections import BridgeConnectionRepo
 from octop.infra.db.repos.care_push import CarePushRepo
 from octop.infra.db.repos.channels import ChannelRepo
+from octop.infra.db.repos.codex_channels import CodexChannelRepo
 from octop.infra.db.repos.codex_hub import CodexHubRepo
 from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.control_files import ControlFileRepo
@@ -72,6 +73,7 @@ class RepoBundle:
     agent_share_target_repo: AgentShareTargetRepo
     provider_repo: SealedProviderRepo
     channel_repo: ChannelRepo
+    codex_channel_repo: CodexChannelRepo
     cron_repo: CronJobRepo
     session_repo: SessionRepo
     thread_repo: ThreadRepo
@@ -123,6 +125,7 @@ class RepoBundle:
             agent_share_target_repo=AgentShareTargetRepo(db),
             provider_repo=SealedProviderRepo(ProviderRepo(db), secret_repo),
             channel_repo=ChannelRepo(db),
+            codex_channel_repo=CodexChannelRepo(db),
             cron_repo=CronJobRepo(db),
             session_repo=SessionRepo(db),
             thread_repo=ThreadRepo(db),
@@ -209,6 +212,10 @@ class SharedServices:
     @property
     def channel_repo(self) -> ChannelRepo:
         return self.repos.channel_repo
+
+    @property
+    def codex_channel_repo(self) -> CodexChannelRepo:
+        return self.repos.codex_channel_repo
 
     @property
     def cron_repo(self) -> CronJobRepo:

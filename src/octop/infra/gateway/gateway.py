@@ -19,8 +19,10 @@ from octop_gateway.manager import ChannelManager
 from octop_gateway.models import ChannelSubject
 
 from octop.i18n import channel_probe_incomplete, channel_runtime_reason, tr
+from octop.infra.codex_hub.wecom import CodexWeComTurns
 from octop.infra.db.lease import LEASE_SECONDS, RECONCILE_SECONDS
-from octop.infra.db.repos.channels import ChannelRow
+from octop.infra.db.repos.channels import ChannelRepo, ChannelRow
+from octop.infra.db.repos.codex_channels import CodexChannelRepo, CodexChannelRow
 from octop.infra.db.repos.sessions import SessionRow
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.cli import CLI_CHANNEL_ID, CliChannel, CliHub
@@ -46,6 +48,7 @@ from octop.infra.utils.locale import DEFAULT_LOCALE, Locale
 
 if TYPE_CHECKING:
     from octop.infra.agents.manager import AgentManager
+    from octop.infra.codex_hub.relay import CodexRelay
     from octop.infra.db.services import RepoBundle
 
 logger = logging.getLogger(__name__)
@@ -103,6 +106,7 @@ async def _probe_processor(_msg: Any) -> Any:
 class _ChannelLease:
     token: str
     generation: int
+    codex: bool = False
 
 
 class Gateway:
@@ -119,11 +123,14 @@ class Gateway:
         repos: RepoBundle,
         trajectory_service: Any | None = None,
         instance_id: str | None = None,
+        codex_relay: CodexRelay | None = None,
     ) -> None:
         self._agent_manager = agent_manager
         self._repos = repos
         self._instance_id = instance_id or uuid.uuid4().hex
         self._trajectory_service = trajectory_service
+        self._codex_relay = codex_relay
+        self._codex_turns = CodexWeComTurns(codex_relay, repos) if codex_relay else None
         self._thread_registry = ThreadRegistry(
             session_repo=repos.session_repo,
             thread_repo=repos.thread_repo,
@@ -146,6 +153,8 @@ class Gateway:
     def replace_repos(self, repos: RepoBundle) -> None:
         """Point channel/thread persistence at a rebound control-plane pool."""
         self._repos = repos
+        if self._codex_relay is not None:
+            self._codex_turns = CodexWeComTurns(self._codex_relay, repos)
         self._thread_registry.replace_repos(
             session_repo=repos.session_repo,
             thread_repo=repos.thread_repo,
@@ -210,7 +219,8 @@ class Gateway:
         channel = self._channel_manager.get_channel(channel_id) if self._channel_manager else None
         connected = getattr(channel, "is_connected", None)
         if isinstance(connected, bool):
-            detail = getattr(channel, "runtime_error", None)
+            lease = self._held_channels.get(channel_id)
+            detail = None if lease and lease.codex else getattr(channel, "runtime_error", None)
             detail = detail if isinstance(detail, str) else None
             if connected != status.connected or detail != status.detail:
                 self._set_runtime_status(
@@ -389,7 +399,9 @@ class Gateway:
         if self._channel_manager:
             await self._channel_manager.stop()
         for channel_id, lease in held:
-            self._repos.channel_repo.release_runtime_lease(channel_id, token=lease.token)
+            self._channel_repo(codex=lease.codex).release_runtime_lease(
+                channel_id, token=lease.token
+            )
         self._held_channels.clear()
         self._channel_manager = None
         self._processor = None
@@ -466,6 +478,16 @@ class Gateway:
         self._repos.channel_repo.delete(channel_id)
         await self._unregister(channel_id)
         self._runtime_status.pop(channel_id, None)
+
+    async def refresh_codex_channel(self, channel_id: str) -> None:
+        await self._unregister(channel_id)
+        row = self._repos.codex_channel_repo.get(channel_id)
+        if row is None:
+            self._runtime_status.pop(channel_id, None)
+        elif row.enabled:
+            await self._safe_register_channel(row)
+        else:
+            self._set_runtime_status(channel_id, connected=False, reason="disabled")
 
     def require_session(self, agent_id: str, session_key: str) -> SessionRow:
         """Return a session after validating its owning agent."""
@@ -766,14 +788,18 @@ class Gateway:
         """Claim free channels and drop ones whose lease or generation no longer matches."""
         if not self._claim_channels or self._channel_manager is None:
             return
-        rows = self._repos.channel_repo.list_all(include_disabled=False)
+        rows: list[ChannelRow | CodexChannelRow] = [
+            *self._repos.channel_repo.list_all(include_disabled=False),
+        ]
+        if self._codex_turns is not None:
+            rows.extend(self._repos.codex_channel_repo.list_all(include_disabled=False))
         live = {row.channel_id: row for row in rows}
         for channel_id, held in list(self._held_channels.items()):
             row = live.get(channel_id)
             if row is None or row.runtime_generation != held.generation:
                 await self._unregister(channel_id)
                 continue
-            renewed = self._repos.channel_repo.renew_runtime_lease(
+            renewed = self._channel_repo(codex=held.codex).renew_runtime_lease(
                 channel_id,
                 token=held.token,
                 generation=held.generation,
@@ -795,18 +821,23 @@ class Gateway:
             except Exception:
                 logger.exception("channel reconcile failed")
 
-    async def _safe_register_channel(self, row: ChannelRow) -> None:
+    def _channel_repo(self, *, codex: bool) -> ChannelRepo | CodexChannelRepo:
+        return self._repos.codex_channel_repo if codex else self._repos.channel_repo
+
+    async def _safe_register_channel(self, row: ChannelRow | CodexChannelRow) -> None:
         if not self._claim_channels:
             return
         if row.channel_id in self._held_channels:
             return
-        claimed = self._repos.channel_repo.claim_runtime_lease(
+        codex = isinstance(row, CodexChannelRow)
+        repo = self._channel_repo(codex=codex)
+        claimed = repo.claim_runtime_lease(
             row.channel_id,
             owner=self._instance_id,
             lease_seconds=LEASE_SECONDS,
         )
         if claimed is None:
-            current = self._repos.channel_repo.get(row.channel_id)
+            current = repo.get(row.channel_id)
             owner = current.runtime_lease_owner if current is not None else None
             until = current.runtime_lease_until if current is not None else None
             reason = "other_instance" if current is not None and current.enabled else "unregistered"
@@ -821,15 +852,38 @@ class Gateway:
         self._held_channels[row.channel_id] = _ChannelLease(
             token=str(claimed.runtime_lease_token or ""),
             generation=claimed.runtime_generation,
+            codex=codex,
         )
         try:
-            await self._register_channel(claimed)
+            if isinstance(claimed, CodexChannelRow):
+                await self._register_codex_channel(claimed)
+            else:
+                await self._register_channel(claimed)
         except Exception as exc:
-            logger.exception("Failed to register channel %s (%s)", row.channel_id, row.kind)
+            if not codex:
+                logger.exception("Failed to register channel %s (%s)", row.channel_id, row.kind)
             await self._unregister(row.channel_id)
             self._set_runtime_status(
-                row.channel_id, connected=False, reason="error", detail=str(exc)
+                row.channel_id, connected=False, reason="error", detail=None if codex else str(exc)
             )
+
+    async def _register_codex_channel(self, row: CodexChannelRow) -> None:
+        from octop_gateway.channels.wecom import WeComConfig
+
+        from octop.infra.codex_hub.wecom import connection_config
+        from octop.infra.gateway.wecom import CodexWeComChannel
+
+        turns = self._codex_turns
+        if turns is None:
+            raise RuntimeError("Codex Relay unavailable")
+        await self._require_channel_manager().add_channel(
+            CodexWeComChannel(
+                lambda message: turns.process(row.channel_id, message),
+                config=WeComConfig.from_dict(connection_config(self._repos, row)),
+                channel_id=row.channel_id,
+            )
+        )
+        self._set_runtime_status(row.channel_id, connected=True)
 
     async def _register_channel(self, row: ChannelRow) -> None:
         if not self._channel_manager or not self._processor:
@@ -958,5 +1012,5 @@ class Gateway:
                 logger.exception("Failed to unregister channel %s", channel_id)
         held = self._held_channels.pop(channel_id, None)
         if held is not None and held.token:
-            self._repos.channel_repo.release_runtime_lease(channel_id, token=held.token)
+            self._channel_repo(codex=held.codex).release_runtime_lease(channel_id, token=held.token)
         self._set_runtime_status(channel_id, connected=False, reason="unregistered")

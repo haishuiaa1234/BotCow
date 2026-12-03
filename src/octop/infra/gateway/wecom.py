@@ -176,3 +176,9 @@ class WeComChannel(GatewayWeComChannel):
                     await self._send_media(subject, part)
         finally:
             await reply.close()
+
+
+class CodexWeComChannel(WeComChannel):
+    def should_batch_inbound(self, message: InboundMessage) -> bool:
+        # The same sender can talk to Codex in distinct private and group sessions.
+        return False

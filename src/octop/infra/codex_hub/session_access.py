@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from octop.infra.db.repos.codex_hub import CodexNodeRow
 from octop.infra.db.repos.session_shares import SessionShareRow
-from octop.infra.db.services import SharedServices
+from octop.infra.db.services import RepoBundle, SharedServices
 from octop.infra.session_sharing import AccessLevel, SessionRef, SessionSharingService, ShareSubject
 
 
@@ -73,7 +73,9 @@ def share_mentioned(
 
 
 class BotSessionAccess:
-    def __init__(self, services: SharedServices, node: CodexNodeRow, user_id: int) -> None:
+    def __init__(
+        self, services: SharedServices | RepoBundle, node: CodexNodeRow, user_id: int
+    ) -> None:
         self.owner = user_id == node.owner_user_id
         self.grants: dict[str, list[SessionShareRow]] = {}
         if not self.owner:

@@ -90,6 +90,7 @@ class CodexRelay:
         self.mentions = ThreadMentions()
         # Server-side listeners for one thread's notifications: (node_id, thread_id).
         self._listeners: dict[tuple[str, str], set[EventFn]] = {}
+        self._request_listeners: dict[tuple[str, str], set[EventFn]] = {}
 
     # ── node side ────────────────────────────────────────────────────────
 
@@ -162,6 +163,7 @@ class CodexRelay:
                 created_at=int(time.time()),
             )
             link.requests[pending.request_id] = pending
+            self._notify(self._request_listeners, link.node_id, pending.thread_id, method, params)
             await self._broadcast(link.node_id, {"op": "request", **pending.to_public()})
             return
         if method.startswith("process/") or method.startswith("command/exec"):
@@ -176,27 +178,40 @@ class CodexRelay:
                         link.node_id, {"op": "resolved", "request_id": pending.request_id}
                     )
         thread_id = thread_id_of(params)
-        for fn in list(self._listeners.get((link.node_id, thread_id or ""), ())):
-            try:
-                fn(method, params)
-            except Exception:
-                logger.exception("codex thread listener failed")
+        self._notify(self._listeners, link.node_id, thread_id, method, params)
         await self._broadcast(
             link.node_id,
             {"op": "event", "method": method, "params": params, "thread_id": thread_id},
         )
 
-    def listen(self, node_id: str, thread_id: str, fn: EventFn) -> Callable[[], None]:
-        """Call ``fn(method, params)`` for the thread's notifications; returns unsubscribe."""
+    @staticmethod
+    def _notify(
+        listeners: dict[tuple[str, str], set[EventFn]],
+        node_id: str,
+        thread_id: str | None,
+        method: str,
+        params: Any,
+    ) -> None:
+        for fn in list(listeners.get((node_id, thread_id or ""), ())):
+            try:
+                fn(method, params)
+            except Exception:
+                logger.exception("codex thread listener failed")
+
+    def listen(
+        self, node_id: str, thread_id: str, fn: EventFn, *, requests: bool = False
+    ) -> Callable[[], None]:
+        """Subscribe to either notifications or approval requests for a thread."""
         key = (node_id, thread_id)
-        self._listeners.setdefault(key, set()).add(fn)
+        listeners = self._request_listeners if requests else self._listeners
+        listeners.setdefault(key, set()).add(fn)
 
         def stop() -> None:
-            fns = self._listeners.get(key)
+            fns = listeners.get(key)
             if fns is not None:
                 fns.discard(fn)
                 if not fns:
-                    del self._listeners[key]
+                    del listeners[key]
 
         return stop
 

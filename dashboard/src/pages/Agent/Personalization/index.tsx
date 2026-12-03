@@ -1,6 +1,6 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Empty } from "antd";
+import { Alert, Empty, Segmented } from "antd";
 import {
   Bot,
   Brain,
@@ -29,6 +29,7 @@ import MBTISelector from "./components/MBTISelector";
 import AgentPluginsPanel from "./components/AgentPluginsPanel";
 import MemoryPanel from "../Memory/MemoryPanel";
 import ChannelsPanel from "../Channels/ChannelsPanel";
+import CodexChannelsPanel from "../Channels/CodexChannelsPanel";
 import styles from "./index.module.less";
 
 export type PersonalizationTab =
@@ -67,6 +68,10 @@ export default function PersonalizationPage() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const user = useCurrentUser();
+  const [channelTarget, setChannelTarget] = useState<"agent" | "codex">(
+    "agent",
+  );
+  const showCodexTarget = userCanKey(user, "codex_hub");
   const { activeAgentId, agents } = useAgent();
   const activeAgent = agents.find((a) => a.agent_id === activeAgentId);
   const isAllowed = useCallback(
@@ -123,7 +128,11 @@ export default function PersonalizationPage() {
     <PageShell
       title={pageTitle}
       subtitle={t("personalization.description")}
-      agentScoped
+      agentScoped={
+        activeTab !== "channels" ||
+        channelTarget !== "codex" ||
+        !showCodexTarget
+      }
       showTeams={showTeams}
       fill={!isMobile}
       pathTabs={pathTabs}
@@ -276,8 +285,23 @@ export default function PersonalizationPage() {
             style={{ display: activeTab === "channels" ? "flex" : "none" }}
             aria-hidden={activeTab !== "channels"}
           >
+            {showCodexTarget && (
+              <Segmented
+                style={{ alignSelf: "flex-start", marginBottom: 12 }}
+                value={channelTarget}
+                onChange={setChannelTarget}
+                options={[
+                  { value: "agent", label: t("channels.codex.agentTarget") },
+                  { value: "codex", label: "Codex" },
+                ]}
+              />
+            )}
             <div className={pageShellStyles.fillChild}>
-              <ChannelsPanel agentId={activeAgentId} />
+              {showCodexTarget && channelTarget === "codex" ? (
+                <CodexChannelsPanel />
+              ) : (
+                <ChannelsPanel agentId={activeAgentId} />
+              )}
             </div>
           </div>
         )}
