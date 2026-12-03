@@ -3,6 +3,7 @@ import { Segmented, Typography } from "antd";
 import AgentSelector from "../components/AgentSelector";
 import RemoteDisconnectBanner from "../components/RemoteDisconnectBanner";
 import { useAgent } from "../context/AgentContext";
+import { useTheme } from "../context/ThemeContext";
 import { useIsMobile } from "../hooks/useIsMobile";
 import {
   titleRowEndPadding,
@@ -101,9 +102,11 @@ function PageShell({
 }: PageShellProps) {
   const isMobile = useIsMobile();
   const { activeAgent } = useAgent();
-  const outerPad = isMobile ? 12 : 20;
-  const outerPadTop = isMobile ? 12 : 16;
-  const contentPad = isMobile ? 12 : 18;
+  const { density } = useTheme();
+  const isCompact = density === "compact";
+  const outerPad = isMobile ? 12 : isCompact ? 14 : 20;
+  const outerPadTop = isMobile ? 12 : isCompact ? 12 : 16;
+  const contentPad = isMobile ? 12 : isCompact ? 14 : 18;
   /** Fill layout, or mobile path-tabs that must stay pinned above the body. */
   const pinBody = Boolean(fill || (isMobile && pathTabs));
   /**

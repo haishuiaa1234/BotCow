@@ -48,7 +48,7 @@ const GlobalStyle = createGlobalStyle`
 `;
 
 function ThemedApp() {
-  const { isDark, palette, customColor } = useTheme();
+  const { isDark, palette, customColor, density } = useTheme();
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
   const desktopChrome = useDesktopChrome();
@@ -71,7 +71,10 @@ function ThemedApp() {
   }, [t]);
 
   const themeConfig = {
-    algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+    algorithm: [
+      isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      ...(density === "compact" ? [antdTheme.compactAlgorithm] : []),
+    ],
     token: {
       borderRadius: 6,
       borderRadiusLG: 8,

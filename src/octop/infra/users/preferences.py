@@ -45,6 +45,7 @@ SIDEBAR_NAV_KEYS = frozenset(
         "models",
         "admin-storage",
         "admin-plugins",
+        "admin-websites",
         "admin-security",
         "admin-advanced",
     }

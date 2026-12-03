@@ -9,19 +9,31 @@ import {
 } from "./themePalettes";
 
 export type ThemePreference = "system" | "light" | "dark";
+export type UiDensity = "comfortable" | "compact";
+
+export const DEFAULT_DENSITY: UiDensity = "comfortable";
 
 export type StoredAppearance = {
   preference: ThemePreference;
   palette: ThemePalette;
   /** Brand hex for the "custom" palette; ignored for curated palettes. */
   customColor?: string;
+  /** Spacing density for enterprise tables, forms, and cards. */
+  density?: UiDensity;
 };
 
 const VALID_PREFERENCES: ThemePreference[] = ["system", "light", "dark"];
+const VALID_DENSITIES: UiDensity[] = ["comfortable", "compact"];
 
 function isPreference(value: unknown): value is ThemePreference {
   return (
     typeof value === "string" && (VALID_PREFERENCES as string[]).includes(value)
+  );
+}
+
+function isDensity(value: unknown): value is UiDensity {
+  return (
+    typeof value === "string" && (VALID_DENSITIES as string[]).includes(value)
   );
 }
 
@@ -54,6 +66,7 @@ export function readStoredAppearance(userId?: number | null): StoredAppearance {
       preference: "system",
       palette: readLegacyPalette(),
       customColor: DEFAULT_CUSTOM_COLOR,
+      density: DEFAULT_DENSITY,
     };
   }
 
@@ -63,6 +76,7 @@ export function readStoredAppearance(userId?: number | null): StoredAppearance {
       preference: raw,
       palette: readLegacyPalette(),
       customColor: DEFAULT_CUSTOM_COLOR,
+      density: DEFAULT_DENSITY,
     };
   }
 
@@ -78,7 +92,8 @@ export function readStoredAppearance(userId?: number | null): StoredAppearance {
         : readLegacyPalette();
       const customColor =
         normalizeHexColor(obj.customColor as string) ?? DEFAULT_CUSTOM_COLOR;
-      return { preference, palette, customColor };
+      const density = isDensity(obj.density) ? obj.density : DEFAULT_DENSITY;
+      return { preference, palette, customColor, density };
     }
   } catch {
     // fall through
@@ -88,6 +103,7 @@ export function readStoredAppearance(userId?: number | null): StoredAppearance {
     preference: "system",
     palette: readLegacyPalette(),
     customColor: DEFAULT_CUSTOM_COLOR,
+    density: DEFAULT_DENSITY,
   };
 }
 
@@ -101,6 +117,7 @@ function parseUserAppearance(raw: string): StoredAppearance {
         palette: isPalette(obj.palette) ? obj.palette : DEFAULT_PALETTE,
         customColor:
           normalizeHexColor(obj.customColor as string) ?? DEFAULT_CUSTOM_COLOR,
+        density: isDensity(obj.density) ? obj.density : DEFAULT_DENSITY,
       };
     }
   } catch {
@@ -114,6 +131,7 @@ export function defaultAppearance(): StoredAppearance {
     preference: "system",
     palette: DEFAULT_PALETTE,
     customColor: DEFAULT_CUSTOM_COLOR,
+    density: DEFAULT_DENSITY,
   };
 }
 
@@ -128,7 +146,7 @@ function appearanceStorageKey(userId?: number | null): string {
     : THEME_STORAGE_KEY;
 }
 
-/** Persist both fields. A user id writes that account's key, not the shared boot key. */
+/** Persist appearance fields. A user id writes that account's key, not the shared boot key. */
 export function writeStoredAppearance(
   appearance: StoredAppearance,
   userId?: number | null,
@@ -140,6 +158,7 @@ export function writeStoredAppearance(
       palette: appearance.palette,
       customColor:
         normalizeHexColor(appearance.customColor ?? "") ?? DEFAULT_CUSTOM_COLOR,
+      ...(appearance.density === "compact" ? { density: "compact" } : {}),
     }),
   );
   if (typeof userId !== "number") {

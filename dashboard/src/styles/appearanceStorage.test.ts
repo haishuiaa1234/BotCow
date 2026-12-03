@@ -147,4 +147,26 @@ describe("appearanceStorage", () => {
     expect(readStoredAppearance(3).palette).toBe(DEFAULT_PALETTE);
     expect(readStoredAppearance().palette).toBe("tech");
   });
+
+  it("persists compact density while keeping default comfortable JSON minimal", () => {
+    writeStoredAppearance({
+      preference: "light",
+      palette: "tech",
+      density: "compact",
+    });
+    expect(readStoredAppearance().density).toBe("compact");
+    expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY)!).density).toBe(
+      "compact",
+    );
+
+    writeStoredAppearance({
+      preference: "light",
+      palette: "tech",
+      density: "comfortable",
+    });
+    expect(readStoredAppearance().density).toBe("comfortable");
+    expect(
+      JSON.parse(localStorage.getItem(THEME_STORAGE_KEY)!).density,
+    ).toBeUndefined();
+  });
 });

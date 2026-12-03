@@ -1,4 +1,4 @@
-import { Globe, Settings2 } from "lucide-react";
+import { Globe } from "lucide-react";
 import type { WebsiteLink } from "../../api/modules/websites";
 import type { NavSection } from "../../layouts/sidebarNav";
 import { externalWebsiteTarget } from "./target";
@@ -6,7 +6,7 @@ import { openWebsiteWithSso } from "./useWebsiteSso";
 
 export function websiteNavSections(
   links: WebsiteLink[],
-  admin: boolean,
+  _admin = false,
 ): NavSection[] {
   const items = links.map((site) => ({
     key: `website-${site.website_id}`,
@@ -15,14 +15,6 @@ export function websiteNavSections(
     labelKey: "websites.title",
     icon: <Globe size={16} strokeWidth={1.8} />,
   }));
-  if (admin)
-    items.push({
-      key: "admin-websites",
-      path: "/admin/websites",
-      label: "",
-      labelKey: "websites.manage",
-      icon: <Settings2 size={16} strokeWidth={1.8} />,
-    });
   return items.length
     ? [{ id: "websites", groupKey: "websites.title", items }]
     : [];

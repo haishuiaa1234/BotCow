@@ -98,5 +98,31 @@ describe("sidebarNav", () => {
       "control",
       "admin",
     ]);
+    expect(grouped[0].items.map((item) => item.key)).toEqual([
+      "personalization",
+      "knowledge-bases",
+      "skill-packages",
+      "connectors",
+      "channels",
+      "bridge",
+    ]);
+    expect(grouped[1].items.map((item) => item.key)).toEqual([
+      "workbench",
+      "tool-center",
+      "mcp-toolbox",
+      "tool-executors",
+      "remote-desktop",
+      "acp",
+    ]);
+    expect(grouped[2].items.map((item) => item.key)).toEqual([
+      "admin-users",
+      "models",
+      "admin-feedback",
+      "admin-security",
+      "admin-storage",
+      "admin-plugins",
+      "admin-websites",
+      "admin-advanced",
+    ]);
   });
 });

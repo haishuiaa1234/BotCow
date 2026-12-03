@@ -22,6 +22,8 @@ import {
   FlaskConical,
   Wrench,
   Server,
+  Blocks,
+  Settings2,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
@@ -75,10 +77,10 @@ export const SIDEBAR_NAV_KEYS = [
   "tasks",
   "token-usage",
   "personalization",
-  "channels",
-  "connectors",
-  "skill-packages",
   "knowledge-bases",
+  "skill-packages",
+  "connectors",
+  "channels",
   "bridge",
   "workbench",
   "tool-center",
@@ -87,11 +89,12 @@ export const SIDEBAR_NAV_KEYS = [
   "remote-desktop",
   "acp",
   "admin-users",
-  "admin-feedback",
   "models",
+  "admin-feedback",
+  "admin-security",
   "admin-storage",
   "admin-plugins",
-  "admin-security",
+  "admin-websites",
   "admin-advanced",
 ] as const;
 
@@ -133,10 +136,10 @@ export function navSectionLabel(
  */
 export const SIDEBAR_GROUPED_NAV_KEYS = [
   "personalization",
-  "channels",
-  "connectors",
-  "skill-packages",
   "knowledge-bases",
+  "skill-packages",
+  "connectors",
+  "channels",
   "bridge",
   "workbench",
   "tool-center",
@@ -145,11 +148,12 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "remote-desktop",
   "acp",
   "admin-users",
-  "admin-feedback",
   "models",
+  "admin-feedback",
+  "admin-security",
   "admin-storage",
   "admin-plugins",
-  "admin-security",
+  "admin-websites",
   "admin-advanced",
   "agent-config",
 ] as const;
@@ -210,20 +214,12 @@ export function buildNavSections(
       labelKey: "nav.personalization",
     });
   }
-  if (navAllowed(user, "channels")) {
+  if (navAllowed(user, "knowledge-bases")) {
     settingsItems.push({
-      key: "channels",
-      path: "/personalization/channels",
-      icon: <Waypoints size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.channels",
-    });
-  }
-  if (navAllowed(user, "connectors")) {
-    settingsItems.push({
-      key: "connectors",
-      path: "/connectors",
-      icon: <Link2 size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.connectors",
+      key: "knowledge-bases",
+      path: "/knowledge-bases",
+      icon: <Database size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.knowledgeBases",
     });
   }
   if (navAllowed(user, "skill-packages")) {
@@ -234,12 +230,20 @@ export function buildNavSections(
       labelKey: "nav.skillPackages",
     });
   }
-  if (navAllowed(user, "knowledge-bases")) {
+  if (navAllowed(user, "connectors")) {
     settingsItems.push({
-      key: "knowledge-bases",
-      path: "/knowledge-bases",
-      icon: <Database size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.knowledgeBases",
+      key: "connectors",
+      path: "/connectors",
+      icon: <Link2 size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.connectors",
+    });
+  }
+  if (navAllowed(user, "channels")) {
+    settingsItems.push({
+      key: "channels",
+      path: "/personalization/channels",
+      icon: <Waypoints size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.channels",
     });
   }
   if (navAllowed(user, "bridge")) {
@@ -259,14 +263,6 @@ export function buildNavSections(
   }
 
   const controlItems: NavItem[] = [];
-  if (navAllowed(user, "admin-feedback")) {
-    controlItems.push({
-      key: "admin-feedback",
-      path: "/benchmarks",
-      icon: <FlaskConical size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "benchmark.centerTitle",
-    });
-  }
   if (navAllowed(user, "workbench")) {
     controlItems.push({
       key: "workbench",
@@ -287,7 +283,7 @@ export function buildNavSections(
     controlItems.push({
       key: "mcp-toolbox",
       path: "/mcp-toolbox",
-      icon: <Database size={iconSize} strokeWidth={iconStroke} />,
+      icon: <Blocks size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.mcpToolbox",
     });
   }
@@ -345,6 +341,22 @@ export function buildNavSections(
       labelKey: "nav.models",
     });
   }
+  if (navAllowed(user, "admin-feedback")) {
+    adminItems.push({
+      key: "admin-feedback",
+      path: "/benchmarks",
+      icon: <FlaskConical size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "benchmark.centerTitle",
+    });
+  }
+  if (navAllowed(user, "admin-security")) {
+    adminItems.push({
+      key: "admin-security",
+      path: "/admin/security",
+      icon: <Shield size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.security",
+    });
+  }
   if (navAllowed(user, "admin-storage")) {
     adminItems.push({
       key: "admin-storage",
@@ -361,12 +373,12 @@ export function buildNavSections(
       labelKey: "nav.adminPlugins",
     });
   }
-  if (navAllowed(user, "admin-security")) {
+  if (navAllowed(user, "admin-websites")) {
     adminItems.push({
-      key: "admin-security",
-      path: "/admin/security",
-      icon: <Shield size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.security",
+      key: "admin-websites",
+      path: "/admin/websites",
+      icon: <Settings2 size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "websites.manage",
     });
   }
   if (navAllowed(user, "admin-advanced")) {

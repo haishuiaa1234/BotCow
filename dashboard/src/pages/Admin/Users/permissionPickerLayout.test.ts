@@ -128,8 +128,17 @@ describe("buildPermissionPickerGroups", () => {
               "agent_plugins",
               "mbti",
               "memory",
-              "channels",
             ],
+          },
+          {
+            kind: "page",
+            id: "knowledge-bases",
+            title: "nav.knowledgeBases",
+            keys: ["knowledge_bases", "knowledge_settings"],
+          },
+          {
+            kind: "chips",
+            keys: ["skill_packages"],
           },
           {
             kind: "page",
@@ -143,17 +152,7 @@ describe("buildPermissionPickerGroups", () => {
           },
           {
             kind: "chips",
-            keys: ["skill_packages"],
-          },
-          {
-            kind: "page",
-            id: "knowledge-bases",
-            title: "nav.knowledgeBases",
-            keys: ["knowledge_bases", "knowledge_settings"],
-          },
-          {
-            kind: "chips",
-            keys: ["bridge"],
+            keys: ["channels", "bridge"],
           },
         ],
       },
@@ -223,13 +222,6 @@ describe("buildPermissionPickerGroups", () => {
               "search",
             ],
           },
-          { kind: "chips", keys: ["storage_backends"] },
-          {
-            kind: "page",
-            id: "admin-plugins",
-            title: "nav.adminPlugins",
-            keys: ["plugins", "plugin_market"],
-          },
           {
             kind: "page",
             id: "admin-security",
@@ -242,6 +234,13 @@ describe("buildPermissionPickerGroups", () => {
               "security_skill_scan",
               "admin_console",
             ],
+          },
+          { kind: "chips", keys: ["storage_backends"] },
+          {
+            kind: "page",
+            id: "admin-plugins",
+            title: "nav.adminPlugins",
+            keys: ["plugins", "plugin_market"],
           },
           {
             kind: "page",
@@ -295,9 +294,9 @@ describe("buildPermissionPickerGroups", () => {
     expect(groups[2]?.blocks.map((block) => block.keys[0])).toEqual([
       "providers",
       "users",
+      "security_hitl",
       "storage_backends",
       "plugins",
-      "security_hitl",
       "envs",
     ]);
     expect(groups[3]?.blocks[0]).toMatchObject({

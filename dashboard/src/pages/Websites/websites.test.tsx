@@ -193,7 +193,7 @@ describe("external websites", () => {
       }),
     ).toBe(false);
   });
-  it("keeps literal website names and separates admin navigation", () => {
+  it("keeps literal website names and leaves admin website management to admin nav", () => {
     const sections = websiteNavSections([site], false);
     expect(sections[0].id).toBe("websites");
     expect(sections[0].items[0].label).toBe("项目进度");
@@ -202,11 +202,7 @@ describe("external websites", () => {
         .flatMap((s) => s.items)
         .some((i) => i.path === "/admin/websites"),
     ).toBe(false);
-    expect(
-      websiteNavSections([], true)
-        .flatMap((s) => s.items)
-        .some((i) => i.path === "/admin/websites"),
-    ).toBe(true);
+    expect(websiteNavSections([], true)).toEqual([]);
     expect(resolveSelectedKey("/websites/one")).toBe("website-one");
     expect(canAccessPath({ role: "user" }, "/admin/websites")).toBe(false);
   });

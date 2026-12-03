@@ -8,11 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import {
+  DEFAULT_DENSITY,
   defaultAppearance,
   loadAppearanceOnBoot,
   readStoredAppearance,
   writeStoredAppearance,
   type ThemePreference,
+  type UiDensity,
 } from "../styles/appearanceStorage";
 import {
   DEFAULT_PALETTE,
@@ -21,7 +23,7 @@ import {
   type ThemePalette,
 } from "../styles/themePalettes";
 
-export type { ThemePreference };
+export type { ThemePreference, UiDensity };
 
 export type ThemeMode = "light" | "dark";
 
@@ -42,6 +44,10 @@ interface ThemeContextValue {
   customColor: string;
   /** Set the custom brand hex (also switches palette to "custom") */
   setCustomColor: (hex: string) => void;
+  /** UI spacing density ("comfortable" | "compact") */
+  density: UiDensity;
+  /** Set UI spacing density */
+  setDensity: (d: UiDensity) => void;
   /** Legacy toggle kept for backward compat (cycles light/dark) */
   toggle: () => void;
   /** Whether the current mode is considered "dark" for Ant Design */
@@ -58,6 +64,8 @@ const ThemeContext = createContext<ThemeContextValue>({
   setPalette: () => {},
   customColor: "",
   setCustomColor: () => {},
+  density: DEFAULT_DENSITY,
+  setDensity: () => {},
   toggle: () => {},
   isDark: false,
   bindUser: () => {},
@@ -81,6 +89,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const stored = loadAppearanceOnBoot();
     document.documentElement.setAttribute("data-palette", stored.palette);
     document.documentElement.setAttribute(
+      "data-density",
+      stored.density ?? DEFAULT_DENSITY,
+    );
+    document.documentElement.setAttribute(
       "data-theme",
       resolveMode(stored.preference),
     );
@@ -96,6 +108,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => loadAppearanceOnBoot().customColor ?? "",
   );
 
+  const [density, setDensityState] = useState<UiDensity>(
+    () => loadAppearanceOnBoot().density ?? DEFAULT_DENSITY,
+  );
+
   const [mode, setMode] = useState<ThemeMode>(() => resolveMode(preference));
   const userIdRef = useRef<number | null>(null);
 
@@ -109,6 +125,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setPreferenceState(defaults.preference);
         setPaletteState(defaults.palette);
         setCustomColorState(defaults.customColor ?? "");
+        setDensityState(defaults.density ?? DEFAULT_DENSITY);
         writeStoredAppearance(defaults, null);
       }
       return;
@@ -117,6 +134,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreferenceState(stored.preference);
     setPaletteState(stored.palette);
     setCustomColorState(stored.customColor ?? "");
+    setDensityState(stored.density ?? DEFAULT_DENSITY);
   }, []);
 
   // Listen for system color scheme changes when preference is "system"
@@ -136,14 +154,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setMode(resolveMode(preference));
   }, [preference]);
 
-  // Persist preference + palette together (mode is derived, not stored)
+  // Persist preference + palette + density together (mode is derived, not stored)
   useEffect(() => {
     writeStoredAppearance(
-      { preference, palette, customColor },
+      { preference, palette, customColor, density },
       userIdRef.current,
     );
     document.documentElement.setAttribute("data-palette", palette);
-  }, [preference, palette, customColor]);
+    document.documentElement.setAttribute("data-density", density);
+  }, [preference, palette, customColor, density]);
 
   // Inject the runtime-derived CSS variables for the custom palette. The
   // style element is reused across renders; content updates on change.
@@ -195,6 +214,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setDensity = useCallback((d: UiDensity) => {
+    setDensityState(d);
+  }, []);
+
   const toggle = useCallback(() => {
     setPreferenceState((prev) => {
       if (prev === "light") return "dark";
@@ -213,6 +236,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setPalette,
         customColor,
         setCustomColor,
+        density,
+        setDensity,
         toggle,
         isDark: isDarkMode(mode),
         bindUser,

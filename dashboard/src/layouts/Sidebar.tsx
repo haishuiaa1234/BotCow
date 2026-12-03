@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import AvatarDropdown from "../components/AvatarDropdown";
 import Brand from "../components/Brand";
-import { ArrowLeftRight, ChevronDown, X } from "lucide-react";
+import { openCommandPalette } from "../components/CommandPalette";
+import { ArrowLeftRight, ChevronDown, Search, X } from "lucide-react";
 import cx from "classnames";
 import { useLayoutMode } from "../context/LayoutModeContext";
 import { useDesktopChromeStyle } from "../hooks/useDesktopChrome";
@@ -440,13 +441,18 @@ export default function Sidebar({
   );
   const [savedLayout, setSavedLayout] = useState<SidebarNavLayout | null>(null);
   const [customizerOpen, setCustomizerOpen] = useState(false);
-  const navSections = useMemo(
-    () => [
-      ...sectionsFromLayout(catalog, savedLayout),
-      ...websiteNavSections(websites, role === "admin"),
-    ],
-    [catalog, savedLayout, websites, role],
-  );
+  const navSections = useMemo(() => {
+    const base = sectionsFromLayout(catalog, savedLayout);
+    const siteSections = websiteNavSections(websites);
+    if (siteSections.length === 0) return base;
+    const firstGroupedIdx = base.findIndex((section) => Boolean(section.id));
+    if (firstGroupedIdx < 0) return [...base, ...siteSections];
+    return [
+      ...base.slice(0, firstGroupedIdx),
+      ...siteSections,
+      ...base.slice(firstGroupedIdx),
+    ];
+  }, [catalog, savedLayout, websites]);
   const { toggleGroup, isGroupCollapsed } = useNavGroupCollapse(
     navSections,
     selectedKey,
@@ -559,7 +565,9 @@ export default function Sidebar({
 
   const primaryItems = navSections.find((section) => !section.id)?.items ?? [];
   const namedSections = navSections.filter((section) => section.id);
-  const firstNamed = namedSections[0];
+  const firstNamed =
+    namedSections.find((section) => section.id !== "websites") ??
+    namedSections[0];
   const settingsPaneLabel = firstNamed ? navSectionLabel(firstNamed, t) : null;
   const groupedItems = namedSections.flatMap((section) =>
     section.id && isGroupCollapsed(section.id) ? [] : section.items,
@@ -761,6 +769,22 @@ export default function Sidebar({
           </button>
         </div>
 
+        <div className={styles.quickSearchWrap}>
+          <button
+            type="button"
+            className={styles.quickSearchBtn}
+            onClick={() => {
+              onToggle();
+              openCommandPalette();
+            }}
+          >
+            <span className={styles.quickSearchMain}>
+              <Search size={14} strokeWidth={1.8} />
+              <span>{t("nav.quickSearch", "快速跳转")}</span>
+            </span>
+          </button>
+        </div>
+
         <div
           style={{
             flex: 1,
@@ -788,6 +812,10 @@ export default function Sidebar({
 
   // Desktop: custom sidebar with icon-only collapsed mode.
   // The trailing divider is MainLayout's RailEdgeControl, not a border here.
+  const quickSearchHint = `${t("nav.quickSearch", "快速跳转")} (${
+    isMacPlatform() ? "⌘K" : "Ctrl+K"
+  })`;
+
   return (
     <div className={styles.navRailHost}>
       <div
@@ -831,6 +859,36 @@ export default function Sidebar({
         >
           {brandInner}
         </div>
+        {isRailCollapsed ? (
+          <div className={styles.quickSearchWrapCollapsed}>
+            <button
+              type="button"
+              className={styles.quickSearchIconBtn}
+              aria-label={quickSearchHint}
+              title={quickSearchHint}
+              onClick={openCommandPalette}
+            >
+              <Search size={16} strokeWidth={1.8} />
+            </button>
+          </div>
+        ) : (
+          <div className={styles.quickSearchWrap}>
+            <button
+              type="button"
+              className={styles.quickSearchBtn}
+              aria-label={quickSearchHint}
+              onClick={openCommandPalette}
+            >
+              <span className={styles.quickSearchMain}>
+                <Search size={14} strokeWidth={1.8} />
+                <span>{t("nav.quickSearch", "快速跳转")}</span>
+              </span>
+              <kbd className={styles.quickSearchKbd}>
+                {isMacPlatform() ? "⌘K" : "Ctrl K"}
+              </kbd>
+            </button>
+          </div>
+        )}
         <div
           className={isRailCollapsed ? styles.navScrollCollapsed : undefined}
           style={{

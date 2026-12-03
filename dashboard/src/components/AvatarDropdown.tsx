@@ -42,6 +42,7 @@ import ThemeSwitcher from "./ThemeSwitcher";
 import PaletteSwitcher from "./PaletteSwitcher";
 import type { OctopUser } from "../api/modules/auth";
 import { useLayoutMode } from "../context/LayoutModeContext";
+import { useTheme, type UiDensity } from "../context/ThemeContext";
 import type { LayoutMode } from "../layouts/layoutModeStorage";
 import { userCan } from "../utils/permissions";
 import feishuIcon from "../assets/channels/feishu.svg";
@@ -98,6 +99,7 @@ export default function AvatarDropdown({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const role = useUserRole();
+  const { density, setDensity } = useTheme();
   const isMobile = useIsMobile();
   const { layoutMode, setLayoutMode } = useLayoutMode();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -600,6 +602,28 @@ export default function AvatarDropdown({
           </p>
         </div>
         <PaletteSwitcher />
+      </section>
+
+      <Divider className={styles.settingsDivider} />
+
+      <section className={styles.settingsSection}>
+        <div className={styles.settingsSectionHead}>
+          <h3 className={styles.settingsSectionTitle}>
+            {t("account.density")}
+          </h3>
+          <p className={styles.settingsSectionDesc}>
+            {t("account.densityHint")}
+          </p>
+        </div>
+        <Segmented<UiDensity>
+          block
+          value={density}
+          options={[
+            { label: t("account.densityDefault"), value: "comfortable" },
+            { label: t("account.densityCompact"), value: "compact" },
+          ]}
+          onChange={(val) => setDensity(val)}
+        />
       </section>
 
       {ssoRows.length > 0 && (

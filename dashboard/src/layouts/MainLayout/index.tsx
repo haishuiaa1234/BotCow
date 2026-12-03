@@ -4,6 +4,7 @@ import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
 import PageLoading from "../../components/PageLoading";
+import CommandPalette from "../../components/CommandPalette";
 import { ServiceRestartProvider } from "../../context/ServiceRestartContext";
 import { BackupOperationProvider } from "../../context/BackupOperationContext";
 import { PwaAutoPrompt } from "../../components/PwaInstallPrompt";
@@ -283,6 +284,9 @@ export default function MainLayout() {
           {/* macOS only: one drag strip beside the traffic lights. Windows drags
               from the caption menu row, not from the page. */}
           {shellTopBand > 0 && <DesktopWindowDragBand position="absolute" />}
+          <CommandPalette
+            onToggleSidebar={isMobile ? toggleCollapsed : handleNavRailToggle}
+          />
 
           <div
             style={{
