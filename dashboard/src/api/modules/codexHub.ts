@@ -90,6 +90,7 @@ export interface CodexRequirement {
   thread_id: string;
   title: string;
   content: string;
+  files?: { fileId: string; fileName: string; role: string; size: number }[];
   status: CodexRequirementStatus;
   /** 0-100 */
   progress: number;
@@ -438,6 +439,18 @@ export const codexHubApi = {
     ),
   getRequirement: (nodeId: string, threadId: string) =>
     request<CodexRequirement | null>(requirementPath(nodeId, threadId)),
+  downloadRequirementFile: (
+    nodeId: string,
+    threadId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ) =>
+    requestBlob(
+      `${requirementPath(nodeId, threadId)}/files/${encodeURIComponent(
+        fileId,
+      )}`,
+      { signal },
+    ),
   downloadAcceptancePackage: (
     nodeId: string,
     threadId: string,

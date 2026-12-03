@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -37,6 +43,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       listBots: vi.fn(),
       withdrawRequirement: vi.fn(),
       downloadAcceptancePackage: vi.fn(),
+      downloadRequirementFile: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
       setRequirementHandlingMode: vi.fn(),
       cancelRequirementHandoff: vi.fn(),
@@ -46,6 +53,19 @@ vi.mock("../../api/modules/codexHub", async () => {
 vi.mock("../Codex/RequirementSubmitModal", () => ({
   default: ({ open }: { open: boolean }) =>
     open ? <div role="dialog">edit requirement</div> : null,
+}));
+vi.mock("../Codex/FilePreview", () => ({
+  default: ({
+    target,
+    loadFile,
+  }: {
+    target: { path: string };
+    loadFile: (signal: AbortSignal) => Promise<Uint8Array>;
+  }) => (
+    <button onClick={() => void loadFile(new AbortController().signal)}>
+      preview {target.path}
+    </button>
+  ),
 }));
 
 const summary = {
@@ -102,6 +122,66 @@ const machine = {
   online: true,
   viewers: [],
 };
+
+it("refreshes the mounted submitted list after a successful submission without reloading the page", async () => {
+  vi.mocked(codexHubApi.listSubmittedRequirements).mockResolvedValueOnce({
+    items: [],
+    platform_url: null,
+  });
+  renderCenter();
+  await screen.findByText("noSubmissions");
+  act(() => window.dispatchEvent(new Event("codex-requirement-changed")));
+  expect(await screen.findByText("REQ-001")).toBeVisible();
+});
+
+it("shows submitted details and supports authenticated file preview and download", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
+    ...detail,
+    files: [
+      {
+        fileId: "doc-1",
+        fileName: "report.docx",
+        role: "RequirementDocument",
+        size: 5,
+      },
+    ],
+  });
+  const blob = Object.assign(new Blob(["bytes"]), {
+    arrayBuffer: async () => new TextEncoder().encode("bytes").buffer,
+  });
+  vi.mocked(codexHubApi.downloadRequirementFile).mockResolvedValue(blob);
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "viewDetails" }));
+  expect(await screen.findByText("Export data")).toBeVisible();
+  expect(screen.getByText("CSV includes all rows")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "download" }));
+  await waitFor(() =>
+    expect(saveBlobAsFile).toHaveBeenCalledWith(blob, "report.docx"),
+  );
+  expect(codexHubApi.downloadRequirementFile).toHaveBeenCalledWith(
+    "node-1",
+    "thread-1",
+    "doc-1",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "report.docx" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "preview report.docx" }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.downloadRequirementFile).toHaveBeenLastCalledWith(
+      "node-1",
+      "thread-1",
+      "doc-1",
+      expect.any(AbortSignal),
+    ),
+  );
+});
+
+it("shows the empty attachment state in submitted details", async () => {
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "viewDetails" }));
+  expect(await screen.findByText("noAttachments")).toBeVisible();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

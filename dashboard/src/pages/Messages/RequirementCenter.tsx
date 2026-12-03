@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from "react";
 import {
   Alert,
   Button,
@@ -44,10 +44,11 @@ import AssignedRequirements from "./AssignedRequirements";
 import RequirementHandoffs from "./RequirementHandoffs";
 import styles from "./index.module.less";
 
+const FilePreview = lazy(() => import("../Codex/FilePreview"));
 const PAGE_SIZE = 10;
 const DETAIL_REFRESH_MS = 30_000;
 type Scope = "mySubmitted" | "myAssigned";
-type Panel = "progress" | "score" | "acceptance";
+type Panel = "progress" | "score" | "acceptance" | "details";
 type QuickFilter = "rejected" | "notQualified";
 const FLOW: CodexRequirementStatus[] = [
   "submitted",
@@ -93,6 +94,22 @@ function RequirementCard({
   const [handoffLoading, setHandoffLoading] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
+  const [preview, setPreview] = useState<{
+    fileId: string;
+    fileName: string;
+  } | null>(null);
+  const loadFile = useCallback(
+    async (signal: AbortSignal) => {
+      const blob = await codexHubApi.downloadRequirementFile(
+        item.node_id,
+        item.thread_id,
+        preview!.fileId,
+        signal,
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    },
+    [item.node_id, item.thread_id, preview],
+  );
   const {
     data: req,
     loading,
@@ -259,6 +276,21 @@ function RequirementCard({
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
     }
   };
+  const downloadSubmittedFile = async (file: {
+    fileId: string;
+    fileName: string;
+  }) => {
+    try {
+      const blob = await codexHubApi.downloadRequirementFile(
+        item.node_id,
+        item.thread_id,
+        file.fileId,
+      );
+      await saveBlobAsFile(blob, file.fileName);
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    }
+  };
   const acceptDelivery = async (value: "passed" | "rejected") => {
     if (!req?.delivery?.deliveryId) return;
     if (value === "rejected" && !acceptanceNote.trim()) {
@@ -313,6 +345,17 @@ function RequirementCard({
               : "codexHub.requirement.agentHandling",
           )}
         </Tag>
+        <Button
+          size="small"
+          type={panel === "details" ? "primary" : "default"}
+          aria-expanded={panel === "details"}
+          aria-controls={panel === "details" ? detailId : undefined}
+          onClick={() =>
+            setPanel((current) => (current === "details" ? null : "details"))
+          }
+        >
+          {t("codexHub.requirement.viewDetails")}
+        </Button>
       </div>
       <dl className={styles.requirementMeta}>
         <div>
@@ -646,6 +689,53 @@ function RequirementCard({
                 </p>
               )}
             </>
+          ) : panel === "details" ? (
+            <>
+              <div>
+                <strong>{t("codexHub.requirement.content")}</strong>
+                <p className={styles.requirementText}>
+                  {req.content.split("\n\n【验收条件】\n")[0]}
+                </p>
+              </div>
+              <div>
+                <strong>
+                  {t("codexHub.requirement.fields.acceptance_criteria")}
+                </strong>
+                <p className={styles.requirementText}>
+                  {acceptanceCriteria(req.content) || missingValue}
+                </p>
+              </div>
+              <div>
+                <strong>
+                  {t("codexHub.requirement.submittedAttachments")}
+                </strong>
+                {req.files?.length ? (
+                  <ul className={styles.requirementFiles}>
+                    {req.files.map((file) => (
+                      <li key={file.fileId}>
+                        <Button
+                          type="link"
+                          size="small"
+                          onClick={() => setPreview(file)}
+                        >
+                          {file.fileName}
+                        </Button>
+                        <Button
+                          size="small"
+                          onClick={() => void downloadSubmittedFile(file)}
+                        >
+                          {t("common.download")}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.requirementText}>
+                    {t("codexHub.requirement.noAttachments")}
+                  </p>
+                )}
+              </div>
+            </>
           ) : (
             <>
               <div>
@@ -772,6 +862,15 @@ function RequirementCard({
           canUsePool={false}
         />
       )}
+      {preview && (
+        <Suspense fallback={<Spin />}>
+          <FilePreview
+            target={{ path: preview.fileName }}
+            loadFile={loadFile}
+            onClose={() => setPreview(null)}
+          />
+        </Suspense>
+      )}
     </article>
   );
 }
@@ -793,8 +892,17 @@ export default function RequirementCenter({
   const [quickFilter, setQuickFilter] = useState<QuickFilter>();
   const { data, loading, error, mutate, refresh } = useRequest(
     () => codexHubApi.listSubmittedRequirements(hospitalQuery),
-    { refreshDeps: [hospitalQuery] },
+    { refreshDeps: [hospitalQuery], refreshOnWindowFocus: true },
   );
+  useEffect(() => {
+    const revisit = () => {
+      setPage(1);
+      refresh();
+    };
+    window.addEventListener("codex-requirement-changed", revisit);
+    return () =>
+      window.removeEventListener("codex-requirement-changed", revisit);
+  }, [refresh]);
   const items = data?.items ?? [];
   const filteredItems = items.filter(
     (item) =>

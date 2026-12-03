@@ -44,7 +44,7 @@ from octop.infra.codex_hub.requirement_handoffs import (
     RequirementHandoffs,
 )
 from octop.infra.codex_hub.requirement_people import AssignedRequirementDetail, AssignedRequirements
-from octop.infra.codex_hub.requirement_sync import RequirementDelivery
+from octop.infra.codex_hub.requirement_sync import RequirementDelivery, RequirementFile
 from octop.infra.codex_hub.requirements import (
     AttachmentIn,
     HospitalDirectory,
@@ -348,6 +348,9 @@ class RequirementOut(BaseModel):
     thread_id: str
     title: str
     content: str
+    files: list[RequirementFile] = Field(
+        default_factory=list, description="Submitted documents and screenshots on the platform"
+    )
     status: str = Field(description="submitted / accepted / developing / testing / done / rejected")
     progress: int = Field(description="0-100")
     result: str | None = Field(description="Completion result once done")
@@ -1124,6 +1127,40 @@ async def download_handoff_document(
         content,
         media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
+    )
+
+
+@router.get(
+    _REQ_PATH + "/files/{file_id}",
+    summary="Download a submitted requirement document or screenshot",
+    description="Checks source-session access, original platform and current file membership before proxying file bytes.",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def download_submitted_requirement_file(
+    node_id: str,
+    thread_id: str,
+    file_id: str,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_submitted_file(
+        user, node_id, thread_id, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

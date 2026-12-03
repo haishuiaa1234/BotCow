@@ -347,6 +347,10 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
   });
 
   it("prefills from the conversation, makes the user pick, confirms, then submits", async () => {
+    const changed = vi.fn();
+    window.addEventListener("codex-requirement-changed", changed, {
+      once: true,
+    });
     getHospitals.mockResolvedValue({
       items: [
         { id: 8, name: "市医院", projectId: "J200" },
@@ -428,6 +432,7 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
       ]),
     );
     const tag = await screen.findByText(/REQ-20261115-ABC123/);
+    expect(changed).toHaveBeenCalledTimes(1);
     expect(button("codexHub.requirement.submit").disabled).toBe(true);
     expect(screen.queryByText("codexHub.requirement.update")).toBeNull();
 
