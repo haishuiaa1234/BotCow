@@ -8777,6 +8777,7 @@
     },
     "project": {
       "create": "新建项目",
+      "syncFailed": "无法同步到本地 Codex 项目",
       "more": "更多项目",
       "title": "项目",
       "search": "搜索会话",

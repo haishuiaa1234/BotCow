@@ -48,6 +48,7 @@ PATH_METHODS = frozenset({"fs/readDirectory", "fs/readFile", "fs/getMetadata", "
 
 OPERATE_METHODS = VIEW_METHODS | frozenset(
     {
+        "octop/ensureProject",
         "thread/start",
         "thread/fork",
         "thread/archive",

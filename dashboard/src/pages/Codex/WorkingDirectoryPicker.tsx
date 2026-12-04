@@ -42,7 +42,7 @@ export default function WorkingDirectoryPicker({
   ownerHost: Pick<CodexNode, "hostname" | "platform"> | null;
   canDeleteDirectories: boolean;
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string) => void | Promise<void>;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -113,6 +113,22 @@ export default function WorkingDirectoryPicker({
     setStack(next);
   };
 
+  const selectDirectory = async (selected: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await onChange(selected);
+      navigate(null);
+    } catch (error) {
+      const title = t("codexHub.project.syncFailed");
+      const detail = error instanceof Error ? error.message : String(error);
+      setActionError({ title, detail });
+      message.error(`${title}: ${detail}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openPicker = async () => {
     const start = value.trim();
     const desktop = getDesktopBridge();
@@ -127,7 +143,7 @@ export default function WorkingDirectoryPicker({
           CONNECTOR_SYSTEM[local.platform] === system
         ) {
           const picked = await desktop.openDirectoryPicker();
-          if (picked) onChange(picked);
+          if (picked) await selectDirectory(picked);
           return;
         }
       } catch {
@@ -200,8 +216,8 @@ export default function WorkingDirectoryPicker({
       <Button
         type="primary"
         icon={<FolderPlus size={16} />}
-        disabled={disabled || !session}
-        loading={picking}
+        disabled={disabled || !session || busy}
+        loading={picking || busy}
         onClick={() => void openPicker()}
       >
         {t("codexHub.project.create")}
@@ -215,13 +231,13 @@ export default function WorkingDirectoryPicker({
           disabled: !usablePath || busy || newName !== null,
         }}
         cancelButtonProps={{ disabled: busy }}
+        confirmLoading={busy}
         maskClosable={!busy}
         keyboard={!busy}
         closable={!busy}
         onOk={() => {
           if (!usablePath || busy) return;
-          onChange(usablePath);
-          navigate(null);
+          void selectDirectory(usablePath);
         }}
         onCancel={() => navigate(null)}
       >

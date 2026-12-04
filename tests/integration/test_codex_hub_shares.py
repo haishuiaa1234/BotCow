@@ -163,9 +163,17 @@ async def test_share_browse_fork_and_unshare(env: Env) -> None:
         rpc = await _expect_rpc(bob_conn, "config/read")
         assert rpc["params"] == {"cwd": "/home/bob/repo"}
         await _reply(bob_conn, rpc, {"config": {"developer_instructions": "Be terse."}})
+        rpc = await _expect_rpc(bob_conn, "fs/readDirectory")
+        await _reply(bob_conn, rpc, {"entries": []})
+        rpc = await _expect_rpc(bob_conn, "project/list")
+        await _reply(bob_conn, rpc, {"data": []})
+        rpc = await _expect_rpc(bob_conn, "project/create")
+        assert rpc["params"]["roots"] == [{"path": "/home/bob/repo"}]
+        await _reply(bob_conn, rpc, {"project": {"id": "bob-project"}})
         rpc = await _expect_rpc(bob_conn, "thread/start")
         params = rpc["params"]
         assert params["cwd"] == "/home/bob/repo"
+        assert params["projectId"] == "bob-project"
         instructions = params["developerInstructions"]
         assert instructions.startswith("Be terse.\n\n")
         assert '"Login fix" by alice' in instructions

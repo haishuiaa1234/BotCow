@@ -8777,6 +8777,7 @@
     },
     "project": {
       "create": "New project",
+      "syncFailed": "Could not sync the project to local Codex",
       "more": "More projects",
       "title": "Projects",
       "search": "Search sessions",

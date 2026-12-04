@@ -73,6 +73,7 @@ _codex_user = require_permission("codex_hub")
 
 _AUDITED_METHODS = frozenset(
     {
+        "octop/ensureProject",
         "thread/start",
         "thread/fork",
         "thread/archive",
@@ -1877,9 +1878,18 @@ async def _handle_browser_op(
                 await asyncio.to_thread(
                     _service(server).audit_rpc, user, client.node_id, method, thread_id_of(params)
                 )
-            if method == "process/spawn":
+            if method == "octop/ensureProject":
+                result = {
+                    "project": await ops.ensure_workspace_project(relay, client, params.get("cwd"))
+                }
+                if not (await asyncio.to_thread(check_access)).all_sessions:
+                    raise PermissionError("SHARE_REVOKED")
+            elif method == "process/spawn":
                 result = await ops.spawn_terminal(relay, client, params)
             else:
+                if method == "thread/start" and params.get("cwd"):
+                    project = await ops.ensure_workspace_project(relay, client, params["cwd"])
+                    params["projectId"] = project["id"]
                 result = ops.filter_result(
                     client, method, await relay.call(client.node_id, method, params)
                 )

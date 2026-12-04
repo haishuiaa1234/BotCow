@@ -68,6 +68,8 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         assert node == target
         methods.append((method, params))
+        if method == "project/create":
+            return {"project": {"id": "native-report", "roots": params["roots"]}}
         if method == "thread/start":
             return {"thread": {"id": "target-thread", "cwd": params["cwd"]}}
         if method == "command/exec":
@@ -134,6 +136,10 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert not any(method == "command/exec" for method, _ in methods)
     started = next(params for method, params in methods if method == "thread/start")
     assert started["cwd"] == "E:\\work"
+    assert started["projectId"] == "native-report"
+    assert next(params for method, params in methods if method == "project/create")["roots"] == [
+        {"path": "e:/work"}
+    ]
     assert not any(method == "turn/start" for method, _ in methods)
     writes = [params for method, params in methods if method == "fs/writeFile"]
     assert len(writes) == 2

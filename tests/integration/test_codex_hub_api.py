@@ -470,11 +470,19 @@ async def test_relay_calls_events_and_approvals(env: Env) -> None:
                     "params": {"cwd": "/repo", "sandbox": "danger-full-access"},
                 }
             )
+            rpc = await _expect_rpc(conn, "thread/list")
+            await _reply(conn, rpc, {"data": [{"cwd": "/repo"}]})
+            rpc = await _expect_rpc(conn, "project/list")
+            await _reply(conn, rpc, {"data": [{"id": "p1", "roots": [{"path": "/repo"}]}]})
+            rpc = await _expect_rpc(conn, "fs/readDirectory")
+            await _reply(conn, rpc, {"entries": []})
+            rpc = await _expect_rpc(conn, "project/list")
+            await _reply(conn, rpc, {"data": [{"id": "p1", "roots": [{"path": "/repo"}]}]})
             frame = await conn.receive_json()
             assert frame["t"] == "rpc"
             rpc = frame["m"]
             assert rpc["method"] == "thread/start"
-            assert rpc["params"] == {"cwd": "/repo"}
+            assert rpc["params"] == {"cwd": "/repo", "projectId": "p1"}
             await conn.send_json(
                 {"t": "rpc", "m": {"id": rpc["id"], "result": {"thread": {"id": "t1"}}}}
             )

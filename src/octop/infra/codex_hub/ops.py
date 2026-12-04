@@ -20,12 +20,25 @@ from octop.infra.codex_hub.git import (
 )
 from octop.infra.codex_hub.mentions import THREAD_PARAM, resolve_dots
 from octop.infra.codex_hub.policy import PATH_METHODS, NodeAccess
+from octop.infra.codex_hub.projects import ensure_project
 from octop.infra.codex_hub.relay import BrowserClient, CodexRelay
 from octop.infra.codex_hub.workspace import is_sensitive, readable
 
 PROCESS_METHODS = frozenset({"process/writeStdin", "process/resizePty", "process/kill"})
 _FULL_ACCESS = {"type": "dangerFullAccess"}
 GIT_TIMEOUT = 60.0
+
+
+async def ensure_workspace_project(
+    relay: CodexRelay, client: BrowserClient, cwd: Any
+) -> dict[str, Any]:
+    if not isinstance(cwd, str) or not cwd.strip():
+        raise ValueError("cwd required")
+    if not client.is_node_owner:
+        roots = await relay.workspaces.roots(relay, client.node_id)
+        if not readable(cwd, roots):
+            raise PermissionError(f"path outside shared workspaces: {cwd}")
+    return await ensure_project(relay, client.node_id, cwd)
 
 
 def _paths_of(method: str, params: dict[str, Any]) -> list[Any]:

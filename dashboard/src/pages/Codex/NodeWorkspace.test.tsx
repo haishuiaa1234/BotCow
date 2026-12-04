@@ -128,6 +128,8 @@ let emit: (frame: CodexSessionFrame) => void = () => {};
 let paginatedRead = false;
 let waitForFirstThread: Promise<void> | undefined;
 let oldConnector = false;
+let projectSyncError: Error | null = null;
+let registeredProjects: { id: string; name: string; roots: string[] }[] = [];
 // The Codex app wrote to t1 and started t9 (seen only by polling).
 let desktopChanged = false;
 let paginatedSidebar = false;
@@ -231,6 +233,20 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
       }
       async call(method: string, params: Record<string, unknown> = {}) {
         calls.push({ method, params });
+        if (method === "octop/ensureProject") {
+          if (projectSyncError) throw projectSyncError;
+          const cwd = String(params.cwd);
+          const project = registeredProjects.find(
+            (item) => item.roots[0] === cwd,
+          ) ?? {
+            id: "registered-project",
+            name: cwd.split(/[\\/]/).at(-1)!,
+            roots: [cwd],
+          };
+          if (!registeredProjects.includes(project))
+            registeredProjects.push(project);
+          return { project };
+        }
         if (method === "thread/list") {
           if (params.projectId && scopedListingUnavailable)
             throw new Error(
@@ -422,7 +438,10 @@ vi.mock("../../api/modules/codexHub", async (importOriginal) => {
               ? params.cursor
                 ? sidebarProjects.slice(0, 2).reverse()
                 : sidebarProjects.slice(2).reverse()
-              : [{ id: "p1", name: "Web app", roots: ["D:\\code\\web"] }],
+              : [
+                  { id: "p1", name: "Web app", roots: ["D:\\code\\web"] },
+                  ...registeredProjects,
+                ],
             nextCursor:
               paginatedSidebar && !params.cursor ? "more-projects" : null,
           };
@@ -602,6 +621,8 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     waitForProjectPage = undefined;
     waitForRecentPage = undefined;
     oldConnector = false;
+    projectSyncError = null;
+    registeredProjects = [];
     desktopChanged = false;
     isOwner = false;
     shareState = undefined;
@@ -820,6 +841,12 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     await act(async () => fireEvent.click(choose));
     expect(openDirectoryPicker).toHaveBeenCalledTimes(2);
     expect(cwd).toHaveValue("D:\\source\\my project");
+    expect(calls).toContainEqual({
+      method: "octop/ensureProject",
+      params: { cwd: "D:\\source\\my project" },
+    });
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+    expect(await screen.findByTitle("D:\\source\\my project")).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.change(
@@ -1015,9 +1042,11 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     fireEvent.click(
       picker.getByRole("button", { name: "codexHub.directory.use" }),
     );
-    expect(
-      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
-    ).toHaveValue("D:\\shared");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+      ).toHaveValue("D:\\shared"),
+    );
     expect(openDirectoryPicker).not.toHaveBeenCalled();
   });
 
@@ -1048,9 +1077,16 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
     });
     await waitFor(() => expect(useFolder).toBeEnabled());
     fireEvent.click(useFolder);
-    expect(
-      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
-    ).toHaveValue("D:\\shared\\src");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+      ).toHaveValue("D:\\shared\\src"),
+    );
+    expect(calls).toContainEqual({
+      method: "octop/ensureProject",
+      params: { cwd: "D:\\shared\\src" },
+    });
+    expect(await screen.findByTitle("D:\\shared\\src")).toBeVisible();
     expect(
       calls
         .filter(({ method }) => method === "fs/readDirectory")
@@ -1083,6 +1119,37 @@ describe("NodeWorkspace", { timeout: 20_000 }, () => {
       calls.find(({ method }) => method === "thread/start")?.params,
     ).toEqual({ cwd: "D:\\shared\\src" });
     expect(choose).not.toBeInTheDocument();
+  });
+
+  it("keeps the directory picker open when native project registration fails", async () => {
+    workspaceRoots = ["D:\\shared"];
+    projectSyncError = new Error("Codex project/create unavailable");
+    render(<NodeWorkspace node={node} />);
+    const choose = screen.getByRole("button", {
+      name: "codexHub.project.create",
+    });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    const picker = within(await screen.findByRole("dialog"));
+    fireEvent.click(picker.getByRole("button", { name: "D:\\shared" }));
+    fireEvent.click(
+      picker.getByRole("button", { name: "codexHub.directory.use" }),
+    );
+    expect(
+      await picker.findByText("codexHub.project.syncFailed"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+    ).toHaveValue("");
+    expect(calls.some(({ method }) => method === "thread/start")).toBe(false);
+    projectSyncError = null;
+    fireEvent.click(
+      picker.getByRole("button", { name: "codexHub.directory.use" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("textbox", { name: "codexHub.directory.label" }),
+    ).toHaveValue("D:\\shared");
   });
 
   it("lets the machine owner create, select and confirm removal of a project folder", async () => {

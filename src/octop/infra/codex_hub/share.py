@@ -16,6 +16,7 @@ import asyncio
 import json
 from typing import Any
 
+from octop.infra.codex_hub.projects import ensure_project
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.errors import ErrorCode, OctopError
@@ -164,6 +165,7 @@ async def start_fork(
     params: dict[str, Any] = {"developerInstructions": combined}
     if cwd:
         params["cwd"] = cwd
+        params["projectId"] = (await ensure_project(relay, node_id, cwd))["id"]
     res = _as_dict(await relay.call(node_id, "thread/start", params))
     thread = _as_dict(res.get("thread"))
     thread_id = thread.get("id")

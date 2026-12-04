@@ -2448,7 +2448,15 @@ export default function NodeWorkspace({
                   ownerHost={isOwner ? node : null}
                   canDeleteDirectories={canDeleteDirectories}
                   value={cwd}
-                  onChange={setCwd}
+                  onChange={async (directory) => {
+                    if (directory) {
+                      await session!.call("octop/ensureProject", {
+                        cwd: directory,
+                      });
+                    }
+                    setCwd(directory);
+                    refreshSidebar();
+                  }}
                   disabled={!socketOpen || sending}
                 />
                 {canUseMyTools &&
