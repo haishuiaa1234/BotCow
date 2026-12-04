@@ -369,31 +369,36 @@ function RequirementCard({
       onClick={handleCardClick}
     >
       <div className={styles.requirementHead}>
-        <Link
-          to={codexChatPath(item.node_id, item.thread_id)}
-          className={styles.requirementTitleBlock}
-          aria-current={selected ? "true" : undefined}
-          onClick={(event) => {
-            if (!onOpen) return;
-            event.preventDefault();
-            onOpen(item.node_id, item.thread_id);
-          }}
-        >
-          <span className={styles.requirementTitle}>{title}</span>
-          <span className={styles.taskMeta}>{item.number}</span>
-        </Link>
-        <Tag
-          color={itemHandlingMode === "manual" ? "orange" : "blue"}
-          style={{ marginInlineEnd: 0 }}
-        >
-          {t(
-            itemHandlingMode === "manual"
-              ? "codexHub.requirement.manualHandling"
-              : "codexHub.requirement.agentHandling",
-          )}
-        </Tag>
+        <div className={styles.requirementHeadMain}>
+          <Link
+            to={codexChatPath(item.node_id, item.thread_id)}
+            className={styles.requirementTitleBlock}
+            aria-current={selected ? "true" : undefined}
+            onClick={(event) => {
+              if (!onOpen) return;
+              event.preventDefault();
+              onOpen(item.node_id, item.thread_id);
+            }}
+          >
+            <span className={styles.requirementTitle}>{title}</span>
+          </Link>
+          <div className={styles.requirementSubhead}>
+            <span className={styles.taskMeta}>{item.number}</span>
+            <Tag
+              color={itemHandlingMode === "manual" ? "orange" : "blue"}
+              className={styles.requirementModeTag}
+            >
+              {t(
+                itemHandlingMode === "manual"
+                  ? "codexHub.requirement.manualHandling"
+                  : "codexHub.requirement.agentHandling",
+              )}
+            </Tag>
+          </div>
+        </div>
         <Button
           size="small"
+          className={styles.requirementDetailToggle}
           type={panel === "details" ? "primary" : "default"}
           aria-expanded={panel === "details"}
           aria-controls={panel === "details" ? detailId : undefined}
@@ -495,8 +500,9 @@ function RequirementCard({
                 onConfirm={changeHandling}
               >
                 <Button
-                  className={styles.requirementManualButton}
+                  className={styles.requirementSecondaryBtn}
                   size="small"
+                  type="text"
                   loading={changingHandling}
                 >
                   {t(
@@ -513,7 +519,9 @@ function RequirementCard({
               !req?.handoff?.target_thread_id &&
               req?.handoff_request?.status !== "accepted" && (
                 <Button
+                  className={styles.requirementSecondaryBtn}
                   size="small"
+                  type="text"
                   onClick={() => {
                     setHandoffNode(undefined);
                     setHandoffOpen(true);
@@ -547,6 +555,7 @@ function RequirementCard({
               onConfirm={withdraw}
             >
               <Button
+                className={styles.requirementSecondaryBtn}
                 size="small"
                 danger
                 icon={<Undo2 size={14} />}
