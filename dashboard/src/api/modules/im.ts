@@ -418,6 +418,9 @@ export const imApi = {
     target_id: string;
     target_label?: string;
     message_text?: string;
+    bot_im_user_ids?: string[];
+    agent_id?: string | null;
+    node_id?: string | null;
   }) =>
     request<{
       notified: { im_user_id: string; user_id: number; wecom_userid: string }[];

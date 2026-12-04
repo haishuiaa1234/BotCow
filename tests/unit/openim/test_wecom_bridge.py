@@ -298,11 +298,13 @@ async def test_prefers_sender_owned_wecom_channel() -> None:
 
     repos = MagicMock()
     repos.channel_repo.list_all.return_value = [
-        SimpleNamespace(channel_id="ch-other", kind="wecom", user_id=99),
-        SimpleNamespace(channel_id="ch-owned-wecom", kind="wecom", user_id=1),
+        SimpleNamespace(channel_id="ch-other", kind="wecom", user_id=99, agent_id="agent-other"),
+        SimpleNamespace(
+            channel_id="ch-owned-wecom", kind="wecom", user_id=1, agent_id="agent-owned"
+        ),
     ]
-    repos.codex_channel_repo.list_by_owner.return_value = [
-        SimpleNamespace(channel_id="ch-owned", owner_user_id=1, enabled=True),
+    repos.codex_channel_repo.list_all.return_value = [
+        SimpleNamespace(channel_id="ch-owned", owner_user_id=1, node_id="node-owned", enabled=True),
     ]
 
     gw = MagicMock()
@@ -329,3 +331,52 @@ async def test_prefers_sender_owned_wecom_channel() -> None:
         }
     ]
     assert gw.push_text.await_args.args[1] == "ch-owned"
+
+
+@pytest.mark.asyncio
+async def test_prefers_conversation_bot_bound_channel() -> None:
+    from octop.infra.openim.bots import bot_user_id
+
+    openim = MagicMock()
+    bridge = WeComMentionBridge(lambda: openim)
+    user_repo = _make_user_repo(with_batch=True)
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    ch_owned = MagicMock(spec=CodexWeComChannel)
+    ch_owned.is_connected = True
+    ch_conv_agent = MagicMock(spec=WeComChannel)
+    ch_conv_agent.is_connected = True
+    manager = MagicMock()
+    manager.channel_ids = ["ch-owned", "ch-conv-agent"]
+    manager.get_channel.side_effect = lambda cid: {
+        "ch-owned": ch_owned,
+        "ch-conv-agent": ch_conv_agent,
+    }.get(cid)
+
+    repos = MagicMock()
+    repos.channel_repo.list_all.return_value = [
+        SimpleNamespace(
+            channel_id="ch-conv-agent", kind="wecom", user_id=99, agent_id="agent-conv"
+        ),
+    ]
+    repos.codex_channel_repo.list_all.return_value = [
+        SimpleNamespace(channel_id="ch-owned", owner_user_id=1, node_id="node-other", enabled=True),
+    ]
+
+    gw = MagicMock()
+    gw.channel_manager = manager
+    gw._repos = repos
+    gw.push_text = AsyncMock()
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_500",
+        target_label="指定Agent群",
+        message_text="hi",
+        bot_im_user_ids=[bot_user_id("agent", "agent-conv")],
+    )
+    assert res["notified"][0]["channel_id"] == "ch-conv-agent"

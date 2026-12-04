@@ -14,6 +14,7 @@ from octop_gateway.models import ChannelSubject, InboundMessage, MessageEvent
 
 from octop.infra.db.repos.audit import AuditRepo
 from octop.infra.db.repos.users import UserRepo
+from octop.infra.openim.bots import parse_bot
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
 
@@ -116,39 +117,66 @@ class WeComMentionBridge:
             return priv_conn and getattr(channel, "_ws_client", None) is not None
         return True
 
-    def _owned_wecom_channel_ids(self, gateway: Gateway, sender_user_id: int) -> set[str]:
+    def _scoped_wecom_channel_ids(
+        self,
+        gateway: Gateway,
+        *,
+        sender_user_id: int | None,
+        agent_ids: set[str],
+        node_ids: set[str],
+    ) -> tuple[set[str], set[str]]:
+        """Return ``(conversation_bound_channel_ids, sender_owned_channel_ids)``."""
         repos = getattr(gateway, "_repos", None)
         if repos is None:
-            return set()
+            return set(), set()
+        bound: set[str] = set()
         owned: set[str] = set()
         channel_repo = getattr(repos, "channel_repo", None)
         if channel_repo is not None:
             for row in channel_repo.list_all(include_disabled=False):
-                if (
-                    getattr(row, "kind", None) == "wecom"
-                    and getattr(row, "user_id", None) == sender_user_id
-                ):
-                    owned.add(str(row.channel_id))
+                if getattr(row, "kind", None) != "wecom":
+                    continue
+                cid = str(row.channel_id)
+                if agent_ids and getattr(row, "agent_id", None) in agent_ids:
+                    bound.add(cid)
+                if sender_user_id is not None and getattr(row, "user_id", None) == sender_user_id:
+                    owned.add(cid)
         codex_repo = getattr(repos, "codex_channel_repo", None)
         if codex_repo is not None:
-            for row in codex_repo.list_by_owner(sender_user_id):
-                if getattr(row, "enabled", False):
-                    owned.add(str(row.channel_id))
-        return owned
+            for row in codex_repo.list_all(include_disabled=False):
+                if not getattr(row, "enabled", False):
+                    continue
+                cid = str(row.channel_id)
+                if node_ids and getattr(row, "node_id", None) in node_ids:
+                    bound.add(cid)
+                if (
+                    sender_user_id is not None
+                    and getattr(row, "owner_user_id", None) == sender_user_id
+                ):
+                    owned.add(cid)
+        return bound, owned
 
     def _list_wecom_channels(
-        self, gateway: Gateway, *, sender_user_id: int | None = None
+        self,
+        gateway: Gateway,
+        *,
+        sender_user_id: int | None = None,
+        agent_ids: set[str] | None = None,
+        node_ids: set[str] | None = None,
     ) -> list[tuple[Literal["wecom", "wecom-codex"], str]]:
         from octop.infra.gateway.wecom import CodexWeComChannel, WeComChannel  # noqa: PLC0415
 
         manager = gateway.channel_manager
         if manager is None:
             return []
-        owned_ids = (
-            self._owned_wecom_channel_ids(gateway, sender_user_id)
-            if sender_user_id is not None
-            else set()
+        bound_ids, owned_ids = self._scoped_wecom_channel_ids(
+            gateway,
+            sender_user_id=sender_user_id,
+            agent_ids=agent_ids or set(),
+            node_ids=node_ids or set(),
         )
+        bound_codex: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        bound_wecom: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         owned_codex: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         owned_wecom: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         other_codex: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
@@ -157,11 +185,27 @@ class WeComMentionBridge:
             channel = manager.get_channel(channel_id)
             if channel is None or not self._is_channel_ready(channel):
                 continue
+            is_bound = channel_id in bound_ids
             is_owned = channel_id in owned_ids
             if isinstance(channel, CodexWeComChannel):
-                (owned_codex if is_owned else other_codex).append(("wecom-codex", channel_id))
+                item: tuple[Literal["wecom", "wecom-codex"], str] = ("wecom-codex", channel_id)
+                if is_bound:
+                    bound_codex.append(item)
+                elif is_owned:
+                    owned_codex.append(item)
+                else:
+                    other_codex.append(item)
             elif isinstance(channel, WeComChannel):
-                (owned_wecom if is_owned else other_wecom).append(("wecom", channel_id))
+                item_w: tuple[Literal["wecom", "wecom-codex"], str] = ("wecom", channel_id)
+                if is_bound:
+                    bound_wecom.append(item_w)
+                elif is_owned:
+                    owned_wecom.append(item_w)
+                else:
+                    other_wecom.append(item_w)
+        bound = bound_codex + bound_wecom
+        if bound:
+            return bound
         owned = owned_codex + owned_wecom
         if owned:
             return owned
@@ -206,6 +250,9 @@ class WeComMentionBridge:
         target_id: str,
         target_label: str = "",
         message_text: str = "",
+        bot_im_user_ids: list[str] | None = None,
+        agent_id: str | None = None,
+        node_id: str | None = None,
     ) -> dict[str, Any]:
         """Push a Workspace ``@mention`` to each mentioned user's WeCom and arm reply routing."""
         self._prune_expired()
@@ -216,8 +263,24 @@ class WeComMentionBridge:
         if not unique_ids:
             return {"notified": notified, "skipped": skipped}
 
+        target_agent_ids: set[str] = {agent_id.strip()} if agent_id and agent_id.strip() else set()
+        target_node_ids: set[str] = {node_id.strip()} if node_id and node_id.strip() else set()
+        for bid in bot_im_user_ids or []:
+            parsed_bot = parse_bot(bid.strip())
+            if parsed_bot is None:
+                continue
+            kind, ref = parsed_bot
+            if kind == "codex":
+                target_node_ids.add(ref)
+            else:
+                target_agent_ids.add(ref)
+
         channels = await asyncio.to_thread(
-            self._list_wecom_channels, gateway, sender_user_id=sender.id
+            self._list_wecom_channels,
+            gateway,
+            sender_user_id=sender.id,
+            agent_ids=target_agent_ids,
+            node_ids=target_node_ids,
         )
         if not channels:
             return {

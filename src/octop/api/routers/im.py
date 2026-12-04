@@ -997,6 +997,9 @@ class NotifyWecomMentionsBody(BaseModel):
     target_id: str = Field(..., min_length=1, max_length=200)
     target_label: str = Field(default="", max_length=200)
     message_text: str = Field(default="", max_length=10000)
+    bot_im_user_ids: list[str] = Field(default_factory=list, max_length=50)
+    agent_id: str | None = Field(default=None, max_length=120)
+    node_id: str | None = Field(default=None, max_length=120)
 
 
 class NotifyWecomMentionsOut(BaseModel):
@@ -1025,5 +1028,8 @@ async def notify_wecom_mentions(
         target_id=body.target_id,
         target_label=body.target_label,
         message_text=body.message_text,
+        bot_im_user_ids=body.bot_im_user_ids,
+        agent_id=body.agent_id,
+        node_id=body.node_id,
     )
     return NotifyWecomMentionsOut(**res)

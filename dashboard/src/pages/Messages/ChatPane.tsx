@@ -594,6 +594,9 @@ export default function ChatPane({
         : at.atUserIDList.filter((id) => id !== AT_ALL && !botKind(id));
       const targetId = isGroup ? conversation.groupID : conversation.userID;
       if (humanMentions.length > 0 && targetId) {
+        const botImUserIds = current
+          .filter((m) => !!botKind(m.userID))
+          .map((m) => m.userID);
         void imApi
           .notifyWecomMentions({
             mentioned_im_user_ids: humanMentions,
@@ -601,6 +604,9 @@ export default function ChatPane({
             target_id: targetId,
             target_label: conversation.showName || "",
             message_text: text,
+            bot_im_user_ids: botImUserIds,
+            agent_id: discussion?.agent_id ?? null,
+            node_id: discussion?.node_id ?? null,
           })
           .then((res) => {
             if (res.notified.length > 0) {
