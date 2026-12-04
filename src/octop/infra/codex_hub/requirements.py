@@ -1193,12 +1193,18 @@ class RequirementService:
         return out
 
     def _priority_model_ref(self) -> str | None:
-        provider, model = self._services.settings_repo.get_active_model()
-        if not provider or not model:
-            return None
-        ref = f"{provider}/{model}"
         providers = ProviderStore(provider_repo=self._services.provider_repo)
-        return ref if providers.is_model_ref_usable(ref) else None
+        provider, model = self._services.settings_repo.get_active_model()
+        active_ref = f"{provider}/{model}" if provider and model else None
+        if active_ref and "gpt" in model.lower() and providers.is_model_ref_usable(active_ref):
+            return active_ref
+        for candidate in providers.list_auto_route_candidates(needs_multimodal=False):
+            _, _, model_id = candidate.ref.partition("/")
+            if "gpt" in model_id.lower():
+                return candidate.ref
+        if active_ref and providers.is_model_ref_usable(active_ref):
+            return active_ref
+        return None
 
     async def suggestions(
         self,

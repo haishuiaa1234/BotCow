@@ -639,3 +639,32 @@ def test_with_source_appends_a_link_and_rejects_other_schemes() -> None:
     )
     with pytest.raises(OctopError):
         with_source("d", "javascript:alert(1)")
+
+
+def test_priority_model_ref_prefers_gpt_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from octop.infra.agents.providers.store import AutoRouteCandidate
+    from octop.infra.codex_hub import requirements as req_mod
+
+    class FakeProviderStore:
+        def __init__(self, provider_repo: object) -> None:
+            self.provider_repo = provider_repo
+
+        def is_model_ref_usable(self, ref: str) -> bool:
+            return ref in {"anthropic/claude-sonnet-4", "openai/gpt-5.4"}
+
+        def list_auto_route_candidates(self, *, needs_multimodal: bool) -> list[AutoRouteCandidate]:
+            assert not needs_multimodal
+            return [
+                AutoRouteCandidate(ref="anthropic/claude-sonnet-4", max_input_tokens=200_000),
+                AutoRouteCandidate(ref="openai/gpt-5.4", max_input_tokens=128_000),
+            ]
+
+    monkeypatch.setattr(req_mod, "ProviderStore", FakeProviderStore)
+    service = req_mod.RequirementService.__new__(req_mod.RequirementService)
+    service._services = SimpleNamespace(
+        settings_repo=SimpleNamespace(get_active_model=lambda: ("anthropic", "claude-sonnet-4")),
+        provider_repo=object(),
+    )
+    assert service._priority_model_ref() == "openai/gpt-5.4"
