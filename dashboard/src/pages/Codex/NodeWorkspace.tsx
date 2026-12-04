@@ -311,8 +311,8 @@ async function readThreadTurns(
 /** Background refresh of the session list / open session (changes made in the
  * Codex app or IDE do not reach this page as live events). */
 export const AUTO_REFRESH_MS = 8000;
-/** Allow for fractional scroll positions at the bottom. */
-const STICK_PX = 2;
+/** Allow for fractional scroll positions and high-DPI subpixel offsets at the bottom. */
+const STICK_PX = 24;
 
 /** Only compared when the session's `updatedAt` moved, not on every tick. */
 function itemsSignature(items: CodexItem[]): string {
@@ -1210,7 +1210,7 @@ export default function NodeWorkspace({
 
   useLayoutEffect(() => {
     if (isVisible && tab === "chat") followMessages();
-  });
+  }, [isVisible, tab, threadId, items, followMessages]);
 
   useLayoutEffect(() => {
     const messages = messagesRef.current;
@@ -1218,10 +1218,21 @@ export default function NodeWorkspace({
     if (!isVisible || tab !== "chat" || !messages || !messageItems) return;
     if (typeof ResizeObserver === "undefined") return;
     // Markdown, images and embedded answers can resize after the React commit.
-    const observer = new ResizeObserver(followMessages);
+    let rafId = 0;
+    const scheduleFollow = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        followMessages();
+      });
+    };
+    const observer = new ResizeObserver(scheduleFollow);
     observer.observe(messages);
     observer.observe(messageItems);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [isVisible, tab, online, denied, followMessages]);
 
   busyRef.current =
