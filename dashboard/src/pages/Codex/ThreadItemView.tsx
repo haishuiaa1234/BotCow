@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Button,
   Collapse,
@@ -151,7 +151,7 @@ export function RemoteImage({
   return <Image src={src} alt={fileName(path)} className={styles.thumb} />;
 }
 
-export default function ThreadItemView({
+function ThreadItemView({
   item,
   session,
   onOpenFile,
@@ -476,3 +476,5 @@ export default function ThreadItemView({
       );
   }
 }
+
+export default memo(ThreadItemView);

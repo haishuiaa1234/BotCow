@@ -57,13 +57,14 @@ function CodexProcessSummary({
   ).length;
   const toolCount = contentItems.length - thinkingCount;
   const [expanded, setExpanded] = useState(false);
+  const userToggledRef = useRef(false);
   const prevStreaming = useRef(isStreaming);
 
   useEffect(() => {
     if (prevStreaming.current === isStreaming) return;
     const wasStreaming = prevStreaming.current;
     prevStreaming.current = isStreaming;
-    if (isStreaming || wasStreaming) {
+    if ((isStreaming || wasStreaming) && !userToggledRef.current) {
       setExpanded(false);
     }
   }, [isStreaming]);
@@ -105,7 +106,10 @@ function CodexProcessSummary({
           styles.processSummaryToggle,
           liveHint && styles.processSummaryToggleLive,
         )}
-        onClick={() => setExpanded((value) => !value)}
+        onClick={() => {
+          userToggledRef.current = true;
+          setExpanded((value) => !value);
+        }}
         aria-expanded={expanded}
         aria-busy={liveHint ? true : undefined}
       >

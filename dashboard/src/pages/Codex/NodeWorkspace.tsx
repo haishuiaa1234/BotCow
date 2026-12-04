@@ -315,8 +315,31 @@ export const AUTO_REFRESH_MS = 8000;
 const STICK_PX = 24;
 
 /** Only compared when the session's `updatedAt` moved, not on every tick. */
-function itemsSignature(items: CodexItem[]): string {
-  return JSON.stringify(items);
+function itemsEqual(a: CodexItem[], b: CodexItem[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (x === y) continue;
+    if (
+      x.id !== y.id ||
+      x.type !== y.type ||
+      x.status !== y.status ||
+      x.text !== y.text ||
+      x.command !== y.command ||
+      x.aggregatedOutput !== y.aggregatedOutput ||
+      x.query !== y.query ||
+      x[TURN_ID] !== y[TURN_ID] ||
+      x.content !== y.content ||
+      x.changes !== y.changes ||
+      x.result !== y.result ||
+      x.error !== y.error
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Flatten turns, tagging every item with its turn for process grouping. */
@@ -1297,9 +1320,7 @@ export default function NodeWorkspace({
           const overlap = prev.findIndex(({ id }) => ids.has(id));
           const merged =
             overlap < 0 ? next : [...prev.slice(0, overlap), ...next];
-          return itemsSignature(prev) === itemsSignature(merged)
-            ? prev
-            : merged;
+          return itemsEqual(prev, merged) ? prev : merged;
         });
       } catch {
         // Best effort: the manual refresh still reports errors.
@@ -1826,21 +1847,36 @@ export default function NodeWorkspace({
     [],
   );
 
-  const openFile = (href: string) => {
-    const ref = resolveFile(href);
-    if (ref) setPreview(ref);
-  };
+  const openFile = useCallback(
+    (href: string) => {
+      const ref = resolveFile(href);
+      if (ref) setPreview(ref);
+    },
+    [resolveFile],
+  );
 
-  const downloadFile = async (href: string) => {
-    const ref = resolveFile(href);
-    const current = sessionRef.current;
-    if (!ref || !current) return;
-    try {
-      await downloadCodexFile(current, ref.path, threadId);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : t("codexHub.failed"));
-    }
-  };
+  const downloadFile = useCallback(
+    async (href: string) => {
+      const ref = resolveFile(href);
+      const current = sessionRef.current;
+      if (!ref || !current) return;
+      try {
+        await downloadCodexFile(current, ref.path, threadId);
+      } catch (err) {
+        message.error(
+          err instanceof Error ? err.message : t("codexHub.failed"),
+        );
+      }
+    },
+    [resolveFile, threadId, t],
+  );
+
+  const handleDownloadFile = useCallback(
+    (href: string) => {
+      void downloadFile(href);
+    },
+    [downloadFile],
+  );
 
   const interrupt = async () => {
     const session = sessionRef.current;
@@ -2296,6 +2332,15 @@ export default function NodeWorkspace({
     showGroupReply,
   ]);
 
+  const onUserActionRef = useRef(onUserAction);
+  onUserActionRef.current = onUserAction;
+  const stableUserAction = useCallback(
+    (action: UserMessageAction, item: CodexItem) => {
+      onUserActionRef.current(action, item);
+    },
+    [],
+  );
+
   const chatPane = (
     <>
       <div
@@ -2434,7 +2479,7 @@ export default function NodeWorkspace({
                     session={session}
                     threadId={threadId}
                     onOpenFile={openFile}
-                    onDownloadFile={(href) => void downloadFile(href)}
+                    onDownloadFile={handleDownloadFile}
                     isStreaming={processIsStreaming(processKey, runningTurn)}
                   />
                 );
@@ -2446,9 +2491,11 @@ export default function NodeWorkspace({
                   session={session}
                   threadId={threadId}
                   onOpenFile={openFile}
-                  onDownloadFile={(href) => void downloadFile(href)}
+                  onDownloadFile={handleDownloadFile}
                   onUserAction={
-                    canOperate && canOperateMachine ? onUserAction : undefined
+                    canOperate && canOperateMachine
+                      ? stableUserAction
+                      : undefined
                   }
                 />
               );
