@@ -5,6 +5,7 @@ import cx from "classnames";
 import {
   CheckCircle,
   Loader2,
+  Monitor,
   Plug,
   Plus,
   RadioTower,
@@ -17,6 +18,7 @@ import {
 } from "../../../api/modules/codexChannels";
 import { codexHubApi, type CodexNode } from "../../../api/modules/codexHub";
 import { CardSkeleton } from "../../../components/Skeleton";
+import selectorStyles from "../../../components/AgentSelector.module.less";
 import { CHANNEL_ICONS } from "./components/constants";
 import CodexChannelDrawer from "./components/CodexChannelDrawer";
 import styles from "./index.module.less";
@@ -26,12 +28,17 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
   const label = (key: string) => t(`channels.codex.${key}`);
   const [rows, setRows] = useState<CodexChannel[]>([]);
   const [nodes, setNodes] = useState<CodexNode[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | undefined>(
+    nodeId,
+  );
   const [editing, setEditing] = useState<CodexChannel | null>();
   const [loading, setLoading] = useState(true);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string>();
   const [probing, setProbing] = useState<string>();
   const [feedback, setFeedback] = useState<{ key: string; ok: boolean }>();
+
+  const activeNodeId = nodeId ?? selectedNodeId;
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -40,12 +47,18 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
         codexChannelsApi.list(nodeId),
         codexHubApi.listBots(),
       ]);
+      const operable = machines
+        .filter((node) => node.access === "operate" && node.kind !== "claude")
+        .sort((a, b) => Number(b.online) - Number(a.online));
       setRows(channels);
-      setNodes(
-        machines.filter(
-          (node) => node.access === "operate" && node.kind !== "claude",
-        ),
-      );
+      setNodes(operable);
+      if (!nodeId) {
+        setSelectedNodeId((cur) =>
+          cur && operable.some((n) => n.node_id === cur)
+            ? cur
+            : operable[0]?.node_id,
+        );
+      }
     } catch {
       setFeedback({ key: "loadError", ok: false });
     } finally {
@@ -115,7 +128,9 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
     }
   };
 
-  const nodeNames = new Map(nodes.map((node) => [node.node_id, node.name]));
+  const visibleRows = activeNodeId
+    ? rows.filter((row) => row.node_id === activeNodeId)
+    : rows;
 
   const renderStatusBadge = (row: CodexChannel) => {
     if (probing === row.channel_id) {
@@ -159,9 +174,63 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
 
   return (
     <div className={styles.channelsPanel}>
+      {!nodeId && nodes.length > 0 && (
+        <div
+          className={selectorStyles.wrap}
+          style={{
+            marginBottom: 14,
+            padding: "8px 12px",
+            borderRadius: "var(--fn-radius-lg)",
+            border: "1px solid var(--fn-border-secondary)",
+            background: "var(--fn-bg-primary)",
+          }}
+        >
+          <div className={selectorStyles.row}>
+            <span className={selectorStyles.label}>Codex</span>
+            <div
+              className={selectorStyles.track}
+              style={{ flexWrap: "wrap", gap: "6px 8px" }}
+            >
+              {nodes.map((node) => {
+                const active = node.node_id === activeNodeId;
+                return (
+                  <button
+                    key={node.node_id}
+                    type="button"
+                    className={
+                      active ? selectorStyles.chipActive : selectorStyles.chip
+                    }
+                    style={
+                      active
+                        ? ({
+                            "--chip-accent": "#10b981",
+                          } as React.CSSProperties)
+                        : undefined
+                    }
+                    onClick={() => setSelectedNodeId(node.node_id)}
+                  >
+                    <span className={selectorStyles.chipIcon}>
+                      <Monitor size={13} />
+                    </span>
+                    <span className={selectorStyles.chipName}>{node.name}</span>
+                    <span
+                      className={selectorStyles.stateDot}
+                      data-state={node.online ? "running" : "stopped"}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className={styles.channelsToolbar}>
         <span className={styles.channelsStats}>
-          {`${label("wecom")} · ${rows.length}`}
+          {t("channels.statsSummary", {
+            supported: 1,
+            configured: visibleRows.length,
+          })}
         </span>
         <Flex gap={8}>
           <Button
@@ -171,14 +240,15 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
           >
             {label("refresh")}
           </Button>
-          <Button
-            type="primary"
-            icon={<Plus size={14} />}
-            disabled={!nodes.length}
-            onClick={() => open(null)}
-          >
-            {label("add")}
-          </Button>
+          {nodes.length > 0 && (
+            <Button
+              type="primary"
+              icon={<Plus size={14} />}
+              onClick={() => open(null)}
+            >
+              {label("add")}
+            </Button>
+          )}
         </Flex>
       </div>
 
@@ -192,41 +262,68 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
           style={{ marginBottom: 12 }}
         />
       )}
-      {!loading && !nodes.length && (
-        <Alert
-          type="info"
-          showIcon
-          message={label("noNodes")}
-          style={{ marginBottom: 12 }}
-        />
-      )}
 
       {loading && rows.length === 0 ? (
         <div className={styles.channelsBody}>
-          <CardSkeleton count={3} />
+          <CardSkeleton count={1} />
         </div>
-      ) : rows.length === 0 ? (
+      ) : !nodes.length ? (
         <div className={styles.channelsBody}>
-          <Empty description={label("empty")} style={{ marginTop: 32 }}>
-            {nodes.length > 0 && (
-              <Button
-                type="primary"
-                icon={<Plus size={14} />}
-                onClick={() => open(null)}
-              >
-                {label("add")}
-              </Button>
-            )}
-          </Empty>
+          <Empty description={label("noNodes")} style={{ marginTop: 32 }} />
+        </div>
+      ) : visibleRows.length === 0 ? (
+        <div className={styles.channelsBody}>
+          <div className={styles.channelsGrid}>
+            <div
+              role="button"
+              tabIndex={0}
+              className={cx(
+                styles.channelCard,
+                styles.normal,
+                hoverId === "preset-wecom" && styles.hover,
+              )}
+              onClick={() => open(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  open(null);
+                }
+              }}
+              onMouseEnter={() => setHoverId("preset-wecom")}
+              onMouseLeave={() => setHoverId(null)}
+            >
+              <div className={styles.cardTop}>
+                <img
+                  src={CHANNEL_ICONS.wecom}
+                  alt={label("wecom")}
+                  className={styles.channelIcon}
+                />
+                <span className={styles.cardTitle}>{label("wecom")}</span>
+                <span onClick={(e) => e.stopPropagation()}>
+                  <Switch
+                    size="small"
+                    checked={false}
+                    onChange={() => open(null)}
+                  />
+                </span>
+              </div>
+              <p className={styles.cardDescription}>
+                {t("channels.wecomDesc")}
+              </p>
+              <div className={styles.cardBottom}>
+                <span className={cx(styles.statusBadge, styles.statusInactive)}>
+                  <Plug size={14} />
+                  {label("disabled")}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       ) : (
         <div className={styles.channelsBody}>
           <div className={styles.channelsGrid}>
-            {rows.map((row) => {
-              const machineLabel = !nodeId
-                ? nodeNames.get(row.node_id) ?? row.node_id
-                : null;
-              const desc = [machineLabel, row.bot_id, label(row.session_scope)]
+            {visibleRows.map((row) => {
+              const desc = [row.bot_id, label(row.session_scope)]
                 .filter(Boolean)
                 .join(" · ");
               return (
@@ -318,7 +415,7 @@ export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
       <CodexChannelDrawer
         open={editing !== undefined}
         editing={editing ?? null}
-        defaultNodeId={nodeId}
+        defaultNodeId={activeNodeId}
         nodes={nodes}
         onClose={() => setEditing(undefined)}
         onSaved={async () => {
