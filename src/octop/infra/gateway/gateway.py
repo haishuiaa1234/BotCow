@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from octop.infra.agents.manager import AgentManager
     from octop.infra.codex_hub.relay import CodexRelay
     from octop.infra.db.services import RepoBundle
+    from octop.infra.openim.wecom_bridge import WeComMentionBridge
 
 logger = logging.getLogger(__name__)
 
@@ -124,12 +125,14 @@ class Gateway:
         trajectory_service: Any | None = None,
         instance_id: str | None = None,
         codex_relay: CodexRelay | None = None,
+        wecom_bridge: WeComMentionBridge | None = None,
     ) -> None:
         self._agent_manager = agent_manager
         self._repos = repos
         self._instance_id = instance_id or uuid.uuid4().hex
         self._trajectory_service = trajectory_service
         self._codex_relay = codex_relay
+        self._wecom_bridge = wecom_bridge
         self._codex_turns = CodexWeComTurns(codex_relay, repos) if codex_relay else None
         self._thread_registry = ThreadRegistry(
             session_repo=repos.session_repo,
@@ -876,9 +879,12 @@ class Gateway:
         turns = self._codex_turns
         if turns is None:
             raise RuntimeError("Codex Relay unavailable")
+        processor: Any = lambda message: turns.process(row.channel_id, message)  # noqa: E731
+        if self._wecom_bridge is not None:
+            processor = self._wecom_bridge.wrap_processor(row.channel_id, processor)
         await self._require_channel_manager().add_channel(
             CodexWeComChannel(
-                lambda message: turns.process(row.channel_id, message),
+                processor,
                 config=WeComConfig.from_dict(connection_config(self._repos, row)),
                 channel_id=row.channel_id,
             )
@@ -921,9 +927,14 @@ class Gateway:
             wecom_config = WeComConfig.from_dict(config)
             if missing := wecom_config.missing_credentials():
                 raise ChannelCredentialsError(row.kind, missing)
+            wecom_processor = (
+                self._wecom_bridge.wrap_processor(row.channel_id, processor)
+                if self._wecom_bridge is not None
+                else processor
+            )
             await manager.add_channel(
                 WeComChannel(
-                    processor,
+                    wecom_processor,
                     config=wecom_config,
                     tenant_id=row.agent_id,
                     channel_id=row.channel_id,

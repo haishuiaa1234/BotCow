@@ -567,6 +567,19 @@ export default function ChatPane({
       setDraft("");
       picked.current.clear();
       askBots(text, at.atUserIDList, current);
+      const humanMentions = at.atUserIDList.filter((id) => !botKind(id));
+      const targetId = isGroup ? conversation.groupID : conversation.userID;
+      if (humanMentions.length > 0 && targetId) {
+        void imApi
+          .notifyWecomMentions({
+            mentioned_im_user_ids: humanMentions,
+            target_kind: isGroup ? "group" : "direct",
+            target_id: targetId,
+            target_label: conversation.showName || "",
+            message_text: text,
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       if (attached)
         toast.error(apiErrorMessage(err, t("messages.sendFailed"), t));

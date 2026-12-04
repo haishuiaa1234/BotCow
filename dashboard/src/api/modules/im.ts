@@ -411,4 +411,18 @@ export const imApi = {
       `/im/groups/${encodeURIComponent(groupId)}/ask`,
       { method: "POST", body: JSON.stringify(body) },
     ),
+  notifyWecomMentions: (body: {
+    mentioned_im_user_ids: string[];
+    target_kind: "group" | "direct";
+    target_id: string;
+    target_label?: string;
+    message_text?: string;
+  }) =>
+    request<{
+      notified: { im_user_id: string; user_id: number; wecom_userid: string }[];
+      skipped: { im_user_id: string; reason: string }[];
+    }>("/im/mentions/notify-wecom", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };

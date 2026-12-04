@@ -35,6 +35,7 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.gateway import Gateway
 from octop.infra.openim.client import OpenIMClient
 from octop.infra.openim.service import OpenIMService
+from octop.infra.openim.wecom_bridge import WeComMentionBridge
 from octop.infra.proactive.scheduler import ProactiveCareScheduler
 from octop.infra.proactive.service import ProactiveCareService
 from octop.infra.setup import password_file as _wizard_pw
@@ -333,6 +334,7 @@ class OctopServer:
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
         self.codex_relay = CodexRelay()
         self._openim: OpenIMService | None = None
+        self.wecom_bridge = WeComMentionBridge(self.openim)
         self._started = False
         self._started_at: int | None = None
         self.instance_id = uuid.uuid4().hex
@@ -579,6 +581,7 @@ class OctopServer:
             trajectory_service=trajectory_service,
             instance_id=self.instance_id,
             codex_relay=self.codex_relay,
+            wecom_bridge=self.wecom_bridge,
         )
         await gateway.boot(serve_background=self._serve_background)
 

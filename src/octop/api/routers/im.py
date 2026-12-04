@@ -986,3 +986,41 @@ async def ask_experts(
         locale=resolve_request_locale(request),
     )
     return AskOut()
+
+
+class NotifyWecomMentionsBody(BaseModel):
+    mentioned_im_user_ids: list[str] = Field(..., min_length=1, max_length=50)
+    target_kind: Literal["group", "direct"]
+    target_id: str = Field(..., min_length=1, max_length=200)
+    target_label: str = Field(default="", max_length=200)
+    message_text: str = Field(default="", max_length=10000)
+
+
+class NotifyWecomMentionsOut(BaseModel):
+    notified: list[dict[str, Any]]
+    skipped: list[dict[str, str]]
+
+
+@router.post(
+    "/im/mentions/notify-wecom",
+    summary="Push Workspace @mentions to linked WeCom accounts for two-way reply",
+    response_model=NotifyWecomMentionsOut,
+)
+async def notify_wecom_mentions(
+    body: NotifyWecomMentionsBody,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> NotifyWecomMentionsOut:
+    if server.app_runtime is None:
+        raise OctopError(ErrorCode.IM_NOT_CONFIGURED, "Gateway is not running")
+    res = await server.wecom_bridge.notify_mentions(
+        gateway=server.app_runtime.gateway,
+        user_repo=server.services.user_repo,
+        sender=user,
+        mentioned_im_user_ids=body.mentioned_im_user_ids,
+        target_kind=body.target_kind,
+        target_id=body.target_id,
+        target_label=body.target_label,
+        message_text=body.message_text,
+    )
+    return NotifyWecomMentionsOut(**res)

@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from octop_gateway.models import ChannelSubject, InboundMessage, MessageEvent, TextContent
+from octop_gateway.utils import extract_text
+
+from octop.infra.gateway.wecom import CodexWeComChannel, WeComChannel
+from octop.infra.openim.wecom_bridge import WeComMentionBridge
+from octop.infra.users.identity import User
+
+
+def _make_inbound(sender: str, text: str, *, chat_type: str = "single") -> InboundMessage:
+    return InboundMessage(
+        channel_type="wecom",
+        channel_id="ch-1",
+        channel_subject=ChannelSubject(subject_id=sender, metadata={"chat_type": chat_type}),
+        content=[TextContent(text=text)],
+        metadata={"chat_type": chat_type},
+    )
+
+
+def _make_gateway(*, codex_only: bool = False) -> MagicMock:
+    ch = MagicMock(spec=CodexWeComChannel if codex_only else WeComChannel)
+    ch.is_connected = True
+    manager = MagicMock()
+    manager.channel_ids = ["ch-1"]
+    manager.get_channel.return_value = ch
+    gw = MagicMock()
+    gw.channel_manager = manager
+    gw.push_text = AsyncMock()
+    return gw
+
+
+def _make_user_repo() -> MagicMock:
+    repo = MagicMock()
+    users = {
+        1: SimpleNamespace(id=1, username="alice", display_name="Alice", disabled=False),
+        2: SimpleNamespace(id=2, username="bob", display_name="Bob", disabled=False),
+        3: SimpleNamespace(id=3, username="charlie", display_name="Charlie", disabled=False),
+    }
+    identities = {
+        2: [SimpleNamespace(kind="wecom", subject="wx_bob")],
+        3: [SimpleNamespace(kind="oidc", subject="oidc_charlie")],
+    }
+    repo.get.side_effect = lambda uid: users.get(uid)
+    repo.list_sso_identities.side_effect = lambda uid: identities.get(uid, [])
+    return repo
+
+
+@pytest.mark.asyncio
+async def test_notify_mentions_and_two_way_group_reply() -> None:
+    openim = MagicMock()
+    openim.ensure_users = AsyncMock()
+    openim.client = MagicMock()
+    openim.client.send_group_text = AsyncMock()
+    openim.client.send_direct_text = AsyncMock()
+
+    bridge = WeComMentionBridge(lambda: openim)
+    gw = _make_gateway()
+    user_repo = _make_user_repo()
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2", "octop_3", "expert_x"],
+        target_kind="group",
+        target_id="grp_100",
+        target_label="需求讨论",
+        message_text="@Bob 请看下这个接口",
+    )
+
+    assert res["notified"] == [{"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob"}]
+    assert res["skipped"] == [{"im_user_id": "octop_3", "reason": "no_wecom_identity"}]
+    gw.push_text.assert_awaited_once()
+    push_args = gw.push_text.await_args
+    assert push_args.args[0] == "wecom"
+    assert push_args.args[1] == "ch-1"
+    assert push_args.args[2].subject_id == "wx_bob"
+    assert "需求讨论" in push_args.args[3]
+    assert "@Bob 请看下这个接口" in push_args.args[3]
+
+    # Inbound private reply from wx_bob routes back to OpenIM group
+    inner_called = False
+
+    async def inner(msg: InboundMessage) -> AsyncIterator[MessageEvent]:
+        nonlocal inner_called
+        inner_called = True
+        yield MessageEvent.text("ai reply")
+
+    wrapped = bridge.wrap_processor("ch-1", inner)
+
+    # Group message should bypass bridge
+    group_events = [e async for e in wrapped(_make_inbound("wx_bob", "hello", chat_type="group"))]
+    assert inner_called is True
+    assert [extract_text(e.content) for e in group_events] == ["ai reply"]
+
+    # Private message should forward to OpenIM group
+    inner_called = False
+    events = [e async for e in wrapped(_make_inbound("wx_bob", "收到，我马上看"))]
+    assert inner_called is False
+    openim.ensure_users.assert_awaited_once_with([2])
+    openim.client.send_group_text.assert_awaited_once_with(
+        sender_user_id="octop_2",
+        sender_nickname="Bob",
+        group_id="grp_100",
+        text="收到，我马上看",
+    )
+    assert "已转发至 Workspace" in extract_text(events[0].content)
+
+    # /exit clears route and restores AI handling
+    exit_events = [e async for e in wrapped(_make_inbound("wx_bob", "/exit"))]
+    assert "已退出 Workspace 对话桥接" in extract_text(exit_events[0].content)
+    assert bridge.get_route("ch-1", "wx_bob") is None
+
+    after_events = [e async for e in wrapped(_make_inbound("wx_bob", "hi ai"))]
+    assert inner_called is True
+    assert [extract_text(e.content) for e in after_events] == ["ai reply"]
+
+
+@pytest.mark.asyncio
+async def test_direct_mention_reply_uses_sender_as_recipient_and_codex_fallback() -> None:
+    openim = MagicMock()
+    openim.ensure_users = AsyncMock()
+    openim.client = MagicMock()
+    openim.client.send_direct_text = AsyncMock()
+
+    bridge = WeComMentionBridge(lambda: openim)
+    gw = _make_gateway(codex_only=True)
+    user_repo = _make_user_repo()
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="direct",
+        target_id="octop_2",
+        message_text="在吗？",
+    )
+    assert len(res["notified"]) == 1
+    assert gw.push_text.await_args.args[0] == "wecom-codex"
+
+    async def inner(msg: InboundMessage) -> AsyncIterator[MessageEvent]:
+        yield MessageEvent.text("ai")
+
+    wrapped = bridge.wrap_processor("ch-1", inner)
+    _ = [e async for e in wrapped(_make_inbound("wx_bob", "在的"))]
+    openim.client.send_direct_text.assert_awaited_once_with(
+        sender_user_id="octop_2",
+        sender_nickname="Bob",
+        recipient="octop_1",
+        text="在的",
+    )
