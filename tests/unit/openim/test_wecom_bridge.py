@@ -284,18 +284,22 @@ async def test_prefers_sender_owned_wecom_channel() -> None:
 
     ch_other = MagicMock(spec=WeComChannel)
     ch_other.is_connected = True
+    ch_owned_wecom = MagicMock(spec=WeComChannel)
+    ch_owned_wecom.is_connected = True
     ch_owned = MagicMock(spec=CodexWeComChannel)
     ch_owned.is_connected = True
     manager = MagicMock()
-    manager.channel_ids = ["ch-other", "ch-owned"]
+    manager.channel_ids = ["ch-other", "ch-owned-wecom", "ch-owned"]
     manager.get_channel.side_effect = lambda cid: {
         "ch-other": ch_other,
+        "ch-owned-wecom": ch_owned_wecom,
         "ch-owned": ch_owned,
     }.get(cid)
 
     repos = MagicMock()
     repos.channel_repo.list_all.return_value = [
         SimpleNamespace(channel_id="ch-other", kind="wecom", user_id=99),
+        SimpleNamespace(channel_id="ch-owned-wecom", kind="wecom", user_id=1),
     ]
     repos.codex_channel_repo.list_by_owner.return_value = [
         SimpleNamespace(channel_id="ch-owned", owner_user_id=1, enabled=True),

@@ -149,23 +149,23 @@ class WeComMentionBridge:
             if sender_user_id is not None
             else set()
         )
-        owned_primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
-        owned_fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
-        other_primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
-        other_fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        owned_codex: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        owned_wecom: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        other_codex: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        other_wecom: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         for channel_id in manager.channel_ids:
             channel = manager.get_channel(channel_id)
             if channel is None or not self._is_channel_ready(channel):
                 continue
             is_owned = channel_id in owned_ids
             if isinstance(channel, CodexWeComChannel):
-                (owned_fallback if is_owned else other_fallback).append(("wecom-codex", channel_id))
+                (owned_codex if is_owned else other_codex).append(("wecom-codex", channel_id))
             elif isinstance(channel, WeComChannel):
-                (owned_primary if is_owned else other_primary).append(("wecom", channel_id))
-        owned = owned_primary + owned_fallback
+                (owned_wecom if is_owned else other_wecom).append(("wecom", channel_id))
+        owned = owned_codex + owned_wecom
         if owned:
             return owned
-        return other_primary + other_fallback
+        return other_codex + other_wecom
 
     def _resolve_targets_sync(
         self, user_repo: UserRepo, user_ids: list[int]
