@@ -397,6 +397,29 @@ class RequirementAcceptanceBody(BaseModel):
     )
 
 
+class ManualAcceptanceFileBody(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    content: str = Field(
+        min_length=1, max_length=140_000_000, description="Original file bytes as Base64"
+    )
+
+
+class ManualAcceptanceBody(BaseModel):
+    expectedRevision: int = Field(ge=1, description="Content revision reviewed by the responsible")
+    expectedDeliveryId: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Current delivery, or null for the first submission",
+    )
+    note: str = Field(
+        min_length=1,
+        max_length=4000,
+        description="Manual handling result; required even without a file",
+    )
+    url: str | None = Field(default=None, max_length=2048)
+    file: ManualAcceptanceFileBody | None = None
+
+
 class RequirementHandlingBody(BaseModel):
     mode: Literal["agent", "manual"] = Field(description="Requested requirement handling mode")
 
@@ -1021,6 +1044,24 @@ async def assigned_requirement_detail(
     server: Any = Depends(get_server),
 ) -> AssignedRequirementDetail:
     return await _requirements(server).assigned_detail(user, number)
+
+
+@router.post(
+    "/codex/requirements/assigned/{number}/manual-acceptance",
+    summary="Responsible submits a manual handling result for submitter acceptance",
+    description="Derives the responsible name from the authenticated user. Only manual requirements allow this action; files are optional and Agent delivery remains automated.",
+    response_model=AssignedRequirementDetail,
+)
+async def submit_manual_acceptance(
+    number: str,
+    body: ManualAcceptanceBody,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> AssignedRequirementDetail:
+    return await _requirements(server).submit_manual_acceptance(
+        user, number, body.model_dump(mode="json")
+    )
 
 
 @router.get(

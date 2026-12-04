@@ -344,6 +344,46 @@ class HttpRequirementPlatform:
             response.headers.get("content-type", "application/octet-stream"),
         )
 
+    async def submit_manual_acceptance(
+        self, number: str, name: str, body: dict[str, Any]
+    ) -> AssignedRequirementDetail:
+        key = (
+            "octop-manual-"
+            + hashlib.sha256(json.dumps([number, name, body], sort_keys=True).encode()).hexdigest()
+        )
+        data = await self._request(
+            "POST",
+            self._external_url
+            + "/assigned-requirements/"
+            + quote(number, safe="")
+            + "/manual-acceptance",
+            body,
+            key,
+            params={"name": name},
+        )
+        result = AssignedRequirementDetail.model_validate(data, strict=True)
+        if result.requirementNo != number or result.responsibleName.strip() != name:
+            raise _platform_error("manual acceptance response does not match the caller")
+        snapshot = platform_snapshot(data, number)
+        if snapshot:
+            result.status = snapshot.status
+            result.progress = snapshot.progress
+        return result
+
+    async def confirm_responsible(self, number: str, name: str, revision: int) -> None:
+        key = (
+            "octop-responsible-"
+            + hashlib.sha256(f"{number}:{name}:{revision}".encode()).hexdigest()
+        )
+        data = await self._request(
+            "POST",
+            self._external_url + "/requirements/" + quote(number, safe="") + "/responsible",
+            {"name": name, "expectedRevision": revision},
+            key,
+        )
+        if data.get("responsibleName", "").strip() != name.strip():
+            raise _platform_error("platform did not confirm the handoff responsible")
+
     async def accept(self, number: str, delivery_id: str, decision: str, note: str) -> None:
         body = {"expectedDeliveryId": delivery_id, "decision": decision, "note": note}
         key = (
@@ -709,6 +749,9 @@ class RequirementService:
                 row.requirement_id,
                 instructions,
                 files,
+            )
+            await self._platform.confirm_responsible(
+                row.number, (recipient.display_name or recipient.username).strip(), data["revision"]
             )
             responsible = self._services.user_repo.get(responsible_id)
             event = _event(
@@ -1085,6 +1128,20 @@ class RequirementService:
         assert isinstance(self._platform, HttpRequirementPlatform)
         name = (user.display_name or "").strip() or user.username.strip()
         return await self._platform.download(number, file_id, assignee=name)
+
+    async def submit_manual_acceptance(
+        self, user: User, number: str, body: dict[str, Any]
+    ) -> AssignedRequirementDetail:
+        detail = await self.assigned_detail(user, number)
+        if detail.handlingMode != "manual" or not detail.canSubmitManualAcceptance:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, "only an assigned manual requirement can submit acceptance"
+            )
+        assert isinstance(self._platform, HttpRequirementPlatform)
+        name = (user.display_name or "").strip() or user.username.strip()
+        result = await self._platform.submit_manual_acceptance(number, name, body)
+        result.workspace = detail.workspace
+        return result
 
     async def draft(
         self, user: User, node_id: str, thread_id: str, relay: RpcCaller

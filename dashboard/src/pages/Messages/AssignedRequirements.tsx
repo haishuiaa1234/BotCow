@@ -22,6 +22,7 @@ import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "../../utils/antdMessage";
 import styles from "./index.module.less";
+import ManualAcceptanceAction from "./ManualAcceptanceAction";
 
 const FilePreview = lazy(() => import("../Codex/FilePreview"));
 type OpenWorkspace = (nodeId: string, threadId: string) => void;
@@ -116,6 +117,7 @@ function AssignedDetail({
           data && (
             <Space direction="vertical" style={{ width: "100%" }}>
               <Typography.Title level={5}>{data.title}</Typography.Title>
+              <ManualAcceptanceAction number={number} onSubmitted={refresh} />
               {data.workspace ? (
                 <WorkspaceLink
                   workspace={data.workspace}

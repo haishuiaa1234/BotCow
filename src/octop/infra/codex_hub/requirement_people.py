@@ -1,6 +1,10 @@
 """Read-only requirement assignments across a person's login identities."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+from octop.infra.codex_hub.requirement_sync import RequirementDelivery
 
 
 class RequirementWorkspace(BaseModel):
@@ -30,6 +34,10 @@ class AssignedRequirementFile(BaseModel):
 class AssignedRequirementDetail(AssignedRequirement):
     acceptanceCriteria: str
     files: list[AssignedRequirementFile]
+    revision: int = 1
+    handlingMode: Literal["agent", "manual"] = "agent"
+    canSubmitManualAcceptance: bool = False
+    delivery: RequirementDelivery | None = None
 
 
 class AssignedRequirements(BaseModel):

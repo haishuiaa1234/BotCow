@@ -11,6 +11,7 @@ import { message } from "../../utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
 import { codexChatPath } from "../Codex/codexChat";
 import styles from "./index.module.less";
+import ManualAcceptanceAction from "./ManualAcceptanceAction";
 
 function AcceptHandoff({
   item,
@@ -244,6 +245,12 @@ export default function RequirementHandoffs({
             >
               {t("codexHub.requirement.openHandoff")}
             </a>
+          )}
+          {item.status === "accepted" && (
+            <ManualAcceptanceAction
+              number={item.number}
+              onSubmitted={updated}
+            />
           )}
         </article>
       ))}

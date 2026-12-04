@@ -207,6 +207,18 @@ export interface CodexAssignedRequirementDetail
   extends CodexAssignedRequirement {
   acceptanceCriteria: string;
   files: { fileId: string; fileName: string; role: string; size: number }[];
+  revision?: number;
+  handlingMode?: "agent" | "manual";
+  canSubmitManualAcceptance?: boolean;
+  delivery?: CodexRequirement["delivery"] | null;
+}
+
+export interface ManualAcceptanceBody {
+  expectedRevision: number;
+  expectedDeliveryId: string | null;
+  note: string;
+  url: string | null;
+  file: { name: string; content: string } | null;
 }
 
 /** Text fields sent to the requirement platform when submitting. */
@@ -417,6 +429,13 @@ export const codexHubApi = {
   getAssignedRequirement: (number: string) =>
     request<CodexAssignedRequirementDetail>(
       `/codex/requirements/assigned/${encodeURIComponent(number)}`,
+    ),
+  submitManualAcceptance: (number: string, body: ManualAcceptanceBody) =>
+    request<CodexAssignedRequirementDetail>(
+      `/codex/requirements/assigned/${encodeURIComponent(
+        number,
+      )}/manual-acceptance`,
+      json(body),
     ),
   downloadAssignedRequirementDocument: (
     number: string,
