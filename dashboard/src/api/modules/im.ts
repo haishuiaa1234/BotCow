@@ -421,7 +421,7 @@ export const imApi = {
   }) =>
     request<{
       notified: { im_user_id: string; user_id: number; wecom_userid: string }[];
-      skipped: { im_user_id: string; reason: string }[];
+      skipped: { im_user_id: string; reason: string; detail?: string }[];
     }>("/im/mentions/notify-wecom", {
       method: "POST",
       body: JSON.stringify(body),

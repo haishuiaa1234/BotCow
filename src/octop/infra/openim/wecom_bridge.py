@@ -116,25 +116,25 @@ class WeComMentionBridge:
             return priv_conn and getattr(channel, "_ws_client", None) is not None
         return True
 
-    def _pick_wecom_channel(
+    def _list_wecom_channels(
         self, gateway: Gateway
-    ) -> tuple[Literal["wecom", "wecom-codex"], str] | None:
+    ) -> list[tuple[Literal["wecom", "wecom-codex"], str]]:
         from octop.infra.gateway.wecom import CodexWeComChannel, WeComChannel  # noqa: PLC0415
 
         manager = gateway.channel_manager
         if manager is None:
-            return None
-        fallback: tuple[Literal["wecom", "wecom-codex"], str] | None = None
+            return []
+        primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         for channel_id in manager.channel_ids:
             channel = manager.get_channel(channel_id)
             if channel is None or not self._is_channel_ready(channel):
                 continue
             if isinstance(channel, CodexWeComChannel):
-                if fallback is None:
-                    fallback = ("wecom-codex", channel_id)
+                fallback.append(("wecom-codex", channel_id))
             elif isinstance(channel, WeComChannel):
-                return ("wecom", channel_id)
-        return fallback
+                primary.append(("wecom", channel_id))
+        return primary + fallback
 
     def _resolve_targets_sync(
         self, user_repo: UserRepo, user_ids: list[int]
@@ -185,13 +185,12 @@ class WeComMentionBridge:
         if not unique_ids:
             return {"notified": notified, "skipped": skipped}
 
-        picked = self._pick_wecom_channel(gateway)
-        if picked is None:
+        channels = self._list_wecom_channels(gateway)
+        if not channels:
             return {
                 "notified": notified,
                 "skipped": [{"im_user_id": i, "reason": "no_wecom_channel"} for i in unique_ids],
             }
-        channel_type, channel_id = picked
 
         sender_name = (sender.display_name or "").strip() or sender.username
         preview = clip(message_text, _MESSAGE_PREVIEW_LIMIT) if message_text.strip() else ""
@@ -240,44 +239,61 @@ class WeComMentionBridge:
 
         async def _push_one(
             im_id: str, uid: int, row: Any, wecom_id: str
-        ) -> tuple[str, int, Any, str, Exception | None]:
-            try:
-                await gateway.push_text(
-                    channel_type,
-                    channel_id,
-                    ChannelSubject(subject_id=wecom_id, metadata={"chat_type": "single"}),
-                    push_text,
-                )
-                return im_id, uid, row, wecom_id, None
-            except Exception as exc:
-                return im_id, uid, row, wecom_id, exc
+        ) -> tuple[
+            str, int, Any, str, Literal["wecom", "wecom-codex"] | None, str | None, Exception | None
+        ]:
+            last_exc: Exception | None = None
+            for ch_type, ch_id in channels:
+                try:
+                    await gateway.push_text(
+                        ch_type,
+                        ch_id,
+                        ChannelSubject(
+                            subject_id=wecom_id,
+                            chat_type="single",
+                            metadata={"chat_type": "single", "chat_id": wecom_id},
+                        ),
+                        push_text,
+                    )
+                    return im_id, uid, row, wecom_id, ch_type, ch_id, None
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning(
+                        "WeCom @mention push failed: channel=%s wecom_userid=%s err=%s",
+                        ch_id,
+                        wecom_id,
+                        exc,
+                    )
+            return im_id, uid, row, wecom_id, None, None, last_exc
 
         results = await asyncio.gather(*(_push_one(*item) for item in to_push))
         now = time.time()
-        for im_id, uid, row, wecom_id, exc in results:
-            if exc is not None:
-                logger.warning(
-                    "WeCom @mention push failed: channel=%s wecom_userid=%s err=%s",
-                    channel_id,
-                    wecom_id,
-                    exc,
-                )
-                skipped.append({"im_user_id": im_id, "reason": "push_failed"})
+        for im_id, uid, row, wecom_id, ch_type, ch_id, exc in results:
+            if exc is not None or ch_type is None or ch_id is None:
+                detail = str(exc).strip()[:200] if exc is not None else "unknown error"
+                skipped.append({"im_user_id": im_id, "reason": "push_failed", "detail": detail})
                 continue
             nickname = (row.display_name or "").strip() or row.username
-            self._routes[(channel_id, wecom_id)] = WorkspaceTarget(
+            self._routes[(ch_id, wecom_id)] = WorkspaceTarget(
                 target_kind=target_kind,
                 target_id=reply_target_id,
                 target_label=effective_label,
                 octop_user_id=uid,
                 octop_nickname=nickname,
-                channel_id=channel_id,
-                channel_type=channel_type,
+                channel_id=ch_id,
+                channel_type=ch_type,
                 wecom_userid=wecom_id,
                 created_at=now,
                 expires_at=now + self._route_ttl_seconds,
             )
-            notified.append({"im_user_id": im_id, "user_id": uid, "wecom_userid": wecom_id})
+            notified.append(
+                {
+                    "im_user_id": im_id,
+                    "user_id": uid,
+                    "wecom_userid": wecom_id,
+                    "channel_id": ch_id,
+                }
+            )
 
         if notified:
             await asyncio.to_thread(
@@ -285,7 +301,7 @@ class WeComMentionBridge:
                 actor=sender.username,
                 action="im.wecom_mention_push",
                 target=f"{target_kind}:{reply_target_id}",
-                payload={"channel_id": channel_id, "notified": notified},
+                payload={"notified": notified},
             )
 
         return {"notified": notified, "skipped": skipped}

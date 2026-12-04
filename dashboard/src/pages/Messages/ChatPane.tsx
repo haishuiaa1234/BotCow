@@ -611,6 +611,13 @@ export default function ChatPane({
                 toast.warning("未检测到已连接的企业微信通道，无法推送 @ 提醒");
               } else if (reasons.has("no_wecom_identity")) {
                 toast.warning("被 @ 成员尚未绑定企业微信账号，无法推送提醒");
+              } else if (reasons.has("push_failed")) {
+                const detail = res.skipped.find((s) => s.detail)?.detail;
+                toast.warning(
+                  detail
+                    ? `企业微信推送失败：${detail}`
+                    : "企业微信推送失败，请检查机器人可见范围或通道状态",
+                );
               }
             }
           })

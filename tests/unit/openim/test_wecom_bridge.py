@@ -86,7 +86,9 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
         message_text="@Bob 请看下这个接口",
     )
 
-    assert res["notified"] == [{"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob"}]
+    assert res["notified"] == [
+        {"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob", "channel_id": "ch-1"}
+    ]
     assert res["skipped"] == [{"im_user_id": "octop_3", "reason": "no_wecom_identity"}]
     gw.push_text.assert_awaited_once()
     push_args = gw.push_text.await_args
@@ -210,3 +212,64 @@ async def test_batch_resolution_audit_and_ttl_expiry() -> None:
 
     await asyncio.sleep(0.06)
     assert bridge.get_route("ch-1", "wx_bob") is None
+
+
+@pytest.mark.asyncio
+async def test_multi_channel_fallback_and_push_failed_detail() -> None:
+    openim = MagicMock()
+    bridge = WeComMentionBridge(lambda: openim)
+    user_repo = _make_user_repo(with_batch=True)
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    ch1 = MagicMock(spec=WeComChannel)
+    ch1.is_connected = True
+    ch2 = MagicMock(spec=WeComChannel)
+    ch2.is_connected = True
+    manager = MagicMock()
+    manager.channel_ids = ["ch-1", "ch-2"]
+    manager.get_channel.side_effect = lambda cid: {"ch-1": ch1, "ch-2": ch2}.get(cid)
+    gw = MagicMock()
+    gw.channel_manager = manager
+
+    async def push_side_effect(
+        ch_type: str, ch_id: str, subject: ChannelSubject, text: str
+    ) -> None:
+        if ch_id == "ch-1":
+            raise RuntimeError("bot visible scope denied")
+
+    gw.push_text = AsyncMock(side_effect=push_side_effect)
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_300",
+        target_label="联调群",
+        message_text="ping",
+    )
+    assert res["notified"] == [
+        {"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob", "channel_id": "ch-2"}
+    ]
+
+    # When all channels fail, detail is returned in skipped
+    gw.push_text = AsyncMock(side_effect=RuntimeError("errcode 60020: not allow"))
+    res_fail = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_300",
+        target_label="联调群",
+        message_text="ping",
+    )
+    assert res_fail["notified"] == []
+    assert res_fail["skipped"] == [
+        {
+            "im_user_id": "octop_2",
+            "reason": "push_failed",
+            "detail": "errcode 60020: not allow",
+        }
+    ]
