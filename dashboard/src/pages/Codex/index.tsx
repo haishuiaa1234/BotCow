@@ -34,6 +34,11 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
 import ResponsibleModal from "../../components/ResponsibleModal";
+import {
+  codexChannelsApi,
+  type CodexChannel,
+} from "../../api/modules/codexChannels";
+import CodexChannelDrawer from "../Agent/Channels/components/CodexChannelDrawer";
 import { ShareBadge } from "./MachineSwitcher";
 import { codexChatPath } from "./codexChat";
 import { useAllCodexNodes } from "./useAllCodexNodes";
@@ -78,6 +83,10 @@ export default function CodexHubPage({
   const [membersOpen, setMembersOpen] = useState(false);
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
   const [assigning, setAssigning] = useState<CodexNode | null>(null);
+  const [wecomTarget, setWecomTarget] = useState<{
+    nodeId: string;
+    editing: CodexChannel | null;
+  } | null>(null);
   const me = useCurrentUser();
   const {
     canEnroll,
@@ -138,6 +147,9 @@ export default function CodexHubPage({
           : t("codexHub.node.makeShared"),
       },
       { key: "responsible", label: t("responsible.menu") },
+      ...(n.kind !== "claude"
+        ? [{ key: "wecom", label: t("channels.codex.wecom") }]
+        : []),
       { key: "token", label: t("codexHub.node.rotateToken") },
       { key: "delete", danger: true, label: t("codexHub.node.delete") },
     ],
@@ -148,6 +160,16 @@ export default function CodexHubPage({
         setRenaming(n);
       } else if (key === "responsible") {
         setAssigning(n);
+      } else if (key === "wecom") {
+        void codexChannelsApi
+          .list()
+          .then((list) => {
+            const existing = list.find((c) => c.node_id === n.node_id) ?? null;
+            setWecomTarget({ nodeId: n.node_id, editing: existing });
+          })
+          .catch(() => {
+            setWecomTarget({ nodeId: n.node_id, editing: null });
+          });
       } else if (key === "share") {
         void codexHubApi
           .updateNode(n.node_id, { name: n.name, shared: !n.shared })
@@ -362,6 +384,18 @@ export default function CodexHubPage({
           }}
         />
       )}
+      <CodexChannelDrawer
+        open={wecomTarget !== null}
+        editing={wecomTarget?.editing ?? null}
+        defaultNodeId={wecomTarget?.nodeId}
+        nodes={nodes.filter(
+          (node) => node.access === "operate" && node.kind !== "claude",
+        )}
+        onClose={() => setWecomTarget(null)}
+        onSaved={() => {
+          void reload();
+        }}
+      />
       {connectDialogs}
       {team && (
         <MembersDrawer

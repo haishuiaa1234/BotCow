@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from octop.api.deps import get_server, require_permission
@@ -14,8 +16,12 @@ from octop.infra.codex_hub.channel_service import ChannelSettings, CodexChannelS
 from octop.infra.codex_hub.wecom import connection_config, owner_can_operate
 from octop.infra.db.repos.codex_channels import CodexChannelRow
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.gateway.channels import qr_bind
 from octop.infra.users.identity import User
 from octop.infra.utils.locale import resolve_request_locale
+
+logger = logging.getLogger(__name__)
+_SCODE_RE = re.compile(r"^[A-Za-z0-9._-]{1,200}$")
 
 router = APIRouter(prefix="/codex/channels", dependencies=[Depends(require_permission("channels"))])
 _codex_user = require_permission("codex_hub")
@@ -129,3 +135,40 @@ async def test_channel(
         agent_id="", kind="wecom", config=config, locale=resolve_request_locale(request)
     )
     return ProbeOut(ok=bool(result.get("ok")), node_online=online)
+
+
+@router.post(
+    "/wecom/qrcode/generate",
+    summary="Generate a WeCom AI Bot registration QR code for Codex",
+)
+async def codex_wecom_qrcode_generate(
+    _user: User = Depends(_codex_user),
+) -> dict[str, Any]:
+    """Generate a WeCom AI Bot QR code without requiring an Agent ID."""
+    try:
+        return await qr_bind.wecom_qr_generate()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to fetch Codex WeCom QR code")
+        raise HTTPException(status_code=502, detail=f"Failed to fetch QR code: {exc}") from exc
+
+
+@router.post(
+    "/wecom/qrcode/poll",
+    summary="Poll WeCom AI Bot QR registration result for Codex",
+)
+async def codex_wecom_qrcode_poll(
+    scode: str = Body(..., embed=True),
+    _user: User = Depends(_codex_user),
+) -> dict[str, Any]:
+    """Poll WeCom QR scan result and return bot credentials when confirmed."""
+    if not _SCODE_RE.match(scode):
+        raise HTTPException(status_code=400, detail="Invalid scode")
+    try:
+        return await qr_bind.wecom_qr_poll(scode)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to poll Codex WeCom QR result")
+        raise HTTPException(status_code=502, detail=f"Failed to poll QR result: {exc}") from exc

@@ -35,4 +35,19 @@ export const codexChannelsApi = {
     request<{ ok: boolean; node_online: boolean }>(`${path(id)}/test`, {
       method: "POST",
     }),
+  wecomQrcodeGenerate: () =>
+    request<{ scode: string; auth_url: string }>(
+      `${base}/wecom/qrcode/generate`,
+      { method: "POST" },
+    ),
+  wecomQrcodePoll: (scode: string) =>
+    request<{
+      status: "waiting" | "success" | "error";
+      bot_id?: string;
+      secret?: string;
+      reason?: string;
+    }>(`${base}/wecom/qrcode/poll`, {
+      method: "POST",
+      body: JSON.stringify({ scode }),
+    }),
 };

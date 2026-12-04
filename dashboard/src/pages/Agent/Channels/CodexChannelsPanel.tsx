@@ -3,15 +3,10 @@ import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
-  Drawer,
   Empty,
   Flex,
-  Form,
-  Input,
   List,
   Popconfirm,
-  Select,
-  Switch,
   Tag,
   Tooltip,
   Typography,
@@ -20,9 +15,9 @@ import { Pencil, Plus, RadioTower, RefreshCw, Trash2 } from "lucide-react";
 import {
   codexChannelsApi,
   type CodexChannel,
-  type CodexChannelSettings,
 } from "../../../api/modules/codexChannels";
 import { codexHubApi, type CodexNode } from "../../../api/modules/codexHub";
+import CodexChannelDrawer from "./components/CodexChannelDrawer";
 
 export default function CodexChannelsPanel() {
   const { t } = useTranslation();
@@ -31,12 +26,8 @@ export default function CodexChannelsPanel() {
   const [nodes, setNodes] = useState<CodexNode[]>([]);
   const [editing, setEditing] = useState<CodexChannel | null>();
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [probing, setProbing] = useState<string>();
   const [feedback, setFeedback] = useState<{ key: string; ok: boolean }>();
-  const [formError, setFormError] = useState(false);
-  const [form] = Form.useForm<CodexChannelSettings>();
-  const scope = Form.useWatch("session_scope", form);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -64,31 +55,6 @@ export default function CodexChannelsPanel() {
 
   const open = (row: CodexChannel | null) => {
     setEditing(row);
-    setFormError(false);
-  };
-
-  const save = async (values: CodexChannelSettings) => {
-    setSaving(true);
-    setFormError(false);
-    try {
-      await codexChannelsApi.save(
-        {
-          ...values,
-          secret: values.secret?.trim() || undefined,
-          fixed_thread_id:
-            values.session_scope === "fixed" ? values.fixed_thread_id : null,
-          allowed_groups: values.allowed_groups ?? [],
-        },
-        editing?.channel_id,
-      );
-      setEditing(undefined);
-      setFeedback(undefined);
-      await reload();
-    } catch {
-      setFormError(true);
-    } finally {
-      setSaving(false);
-    }
   };
 
   const probe = async (row: CodexChannel) => {
@@ -238,119 +204,16 @@ export default function CodexChannelsPanel() {
           </List.Item>
         )}
       />
-      <Drawer
+      <CodexChannelDrawer
         open={editing !== undefined}
-        destroyOnHidden
-        width={480}
-        styles={{ wrapper: { maxWidth: "100vw" } }}
-        title={label(editing ? "edit" : "add")}
-        onClose={() => {
-          if (!saving) setEditing(undefined);
+        editing={editing ?? null}
+        nodes={nodes}
+        onClose={() => setEditing(undefined)}
+        onSaved={async () => {
+          setFeedback(undefined);
+          await reload();
         }}
-        extra={
-          <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {label("save")}
-          </Button>
-        }
-      >
-        {formError && (
-          <Alert
-            type="error"
-            showIcon
-            message={label("saveError")}
-            style={{ marginBottom: 16 }}
-          />
-        )}
-        <Form
-          form={form}
-          preserve={false}
-          layout="vertical"
-          initialValues={
-            editing ?? {
-              enabled: true,
-              session_scope: "group",
-              allowed_users: [],
-              allowed_groups: [],
-            }
-          }
-          onFinish={(values) => void save(values)}
-        >
-          <Form.Item
-            name="name"
-            label={label("name")}
-            rules={[{ required: true, whitespace: true }]}
-          >
-            <Input maxLength={80} />
-          </Form.Item>
-          <Form.Item
-            name="node_id"
-            label={label("machine")}
-            rules={[{ required: true }]}
-          >
-            <Select
-              options={nodes.map((node) => ({
-                value: node.node_id,
-                label: node.name,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item
-            name="bot_id"
-            label={label("botId")}
-            rules={[{ required: true, whitespace: true }]}
-          >
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item
-            name="secret"
-            label={label("secret")}
-            rules={[{ required: !editing, whitespace: true }]}
-          >
-            <Input.Password
-              autoComplete="new-password"
-              placeholder={editing ? label("keepSecret") : undefined}
-            />
-          </Form.Item>
-          <Form.Item
-            name="session_scope"
-            label={label("scope")}
-            rules={[{ required: true }]}
-          >
-            <Select
-              options={["group", "user", "fixed"].map((key) => ({
-                value: key,
-                label: label(key),
-              }))}
-            />
-          </Form.Item>
-          {scope === "fixed" && (
-            <Form.Item
-              name="fixed_thread_id"
-              label={label("thread")}
-              rules={[{ required: true, whitespace: true }]}
-            >
-              <Input />
-            </Form.Item>
-          )}
-          <Form.Item
-            name="allowed_users"
-            label={label("users")}
-            rules={[{ required: true, type: "array", min: 1 }]}
-          >
-            <Select mode="tags" tokenSeparators={[",", " ", "，"]} />
-          </Form.Item>
-          <Form.Item name="allowed_groups" label={label("groups")}>
-            <Select mode="tags" tokenSeparators={[",", " ", "，"]} />
-          </Form.Item>
-          <Form.Item
-            name="enabled"
-            label={label("enabled")}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-        </Form>
-      </Drawer>
+      />
     </Flex>
   );
 }
