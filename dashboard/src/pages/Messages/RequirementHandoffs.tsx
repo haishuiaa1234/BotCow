@@ -27,7 +27,7 @@ function AcceptHandoff({
   const [browse, setBrowse] = useState("");
   const [stack, setStack] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<CodexRequirementHandoff["error"]>(null);
   const { data, loading, error } = useRequest(
     () => codexHubApi.handoffDirectories(item.request_id, browse),
     { refreshDeps: [browse] },
@@ -40,14 +40,14 @@ function AcceptHandoff({
   const accept = async () => {
     if (!parent.trim() || busy) return;
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const result = await codexHubApi.acceptRequirementHandoff(
         item.request_id,
         parent.trim(),
       );
       onSaved();
-      if (result.status === "failed") setFailed(true);
+      if (result.status === "failed") setFailed(result.error ?? "prepare");
       else onClose();
     } catch (err) {
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
@@ -139,7 +139,7 @@ function AcceptHandoff({
       {failed && (
         <Alert
           type="error"
-          message={t("codexHub.requirement.transferFailedHint")}
+          message={t(`codexHub.requirement.transferErrors.${failed}`)}
         />
       )}
     </Modal>
@@ -200,7 +200,11 @@ export default function RequirementHandoffs({
           {item.status === "failed" && (
             <Alert
               type="warning"
-              message={t("codexHub.requirement.transferFailedHint")}
+              message={t(
+                `codexHub.requirement.transferErrors.${
+                  item.error ?? "prepare"
+                }`,
+              )}
             />
           )}
           {item.cwd && (

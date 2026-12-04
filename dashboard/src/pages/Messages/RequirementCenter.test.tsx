@@ -39,6 +39,9 @@ vi.mock("../../api/modules/codexHub", async () => {
     codexHubApi: {
       listSubmittedRequirements: vi.fn(),
       listAssignedRequirements: vi.fn(),
+      getAssignedRequirement: vi.fn().mockResolvedValue(undefined),
+      submitManualAcceptance: vi.fn(),
+      downloadAssignedRequirementDocument: vi.fn(),
       getRequirement: vi.fn(),
       listBots: vi.fn(),
       withdrawRequirement: vi.fn(),
@@ -46,6 +49,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       downloadRequirementFile: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
       setRequirementHandlingMode: vi.fn(),
+      retryRequirementScore: vi.fn(),
       cancelRequirementHandoff: vi.fn(),
     },
   };
@@ -362,7 +366,7 @@ it("downloads the authenticated delivery package and submits feedback for the cu
 
 function renderCenter() {
   return render(
-    <ConfigProvider prefixCls="octop">
+    <ConfigProvider prefixCls="octop" theme={{ token: { motion: false } }}>
       <MemoryRouter>
         <RequirementCenter />
       </MemoryRouter>
@@ -720,4 +724,36 @@ it("keeps the current handling mode when the platform rejects the change", async
   );
   expect(screen.getByRole("button", { name: "returnToAgent" })).toBeVisible();
   expect(screen.queryByText("agentHandling")).toBeNull();
+});
+
+it("retries failed scoring directly from the card and shows the pending state", async () => {
+  const failed: CodexRequirement = {
+    ...detail,
+    can_accept: true,
+    platform_status: "Scoring",
+    events: [detail.events[0], { at: 2, by: null, kind: "scoreFailed" }],
+  };
+  const pending: CodexRequirement = {
+    ...failed,
+    events: [detail.events[0], { at: 3, by: null, kind: "scorePending" }],
+  };
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue(failed);
+  vi.mocked(codexHubApi.retryRequirementScore).mockImplementation(async () => {
+    vi.mocked(codexHubApi.getRequirement).mockResolvedValue(pending);
+    return pending;
+  });
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "retryScore" }));
+  await waitFor(() =>
+    expect(codexHubApi.retryRequirementScore).toHaveBeenCalledWith(
+      "node-1",
+      "thread-1",
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "retryScore" })).toBeNull(),
+  );
+  expect(
+    await screen.findByRole("button", { name: /scoreButton.*scorePending/ }),
+  ).toBeVisible();
 });

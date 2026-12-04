@@ -34,7 +34,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         "title": "Report change",
         "description": "Latest platform content",
         "acceptanceCriteria": "All rows",
-        "status": "Published",
+        "status": "Scoring",
         "responsibleName": "顾佳恒",
         "progress": 10,
         "files": [
@@ -43,6 +43,10 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/responsible") and fail_responsible:
+            return httpx.Response(
+                409, json={"code": "INVALID_STATE", "message": "platform refused"}
+            )
         if request.url.path == "/api/v1/external/assigned-requirements":
             return httpx.Response(
                 200, json={"items": [data], "total": 1, "page": 1, "pageSize": 10}
@@ -64,6 +68,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert created.status_code == 200, created.text
     methods: list[tuple[str, dict[str, Any]]] = []
     fail_directory = True
+    fail_responsible = True
 
     async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         assert node == target
@@ -122,9 +127,17 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     )
     assert failed.status_code == 200, failed.text
     assert failed.json()["status"] == "failed"
-    assert failed.json()["error"] == "prepare"
+    assert failed.json()["error"] == "directory"
     assert not any(method in {"thread/start", "fs/writeFile"} for method, _ in methods)
     fail_directory = False
+    failed_sync = await client.post(
+        decision_path + "/accept", headers=ctx["bob"], json={"parent_directory": "E:/work"}
+    )
+    assert failed_sync.json()["status"] == "failed"
+    assert failed_sync.json()["error"] == "responsible"
+    assert any(method == "thread/archive" for method, _ in methods)
+    fail_responsible = False
+    methods.clear()
     accepted = await client.post(
         f"/api/codex/requirement-handoffs/{request_id}/accept",
         headers=ctx["bob"],

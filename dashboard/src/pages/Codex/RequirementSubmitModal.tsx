@@ -995,7 +995,11 @@ export default function RequirementSubmitModal({
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message={t("codexHub.requirement.notEditable")}
+            message={t(
+              editing.platform_status === "Scoring"
+                ? "codexHub.requirement.scoringNotEditable"
+                : "codexHub.requirement.notEditable",
+            )}
           />
         )}
         {loading && !review && !requirement && (

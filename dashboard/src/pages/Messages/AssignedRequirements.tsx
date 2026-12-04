@@ -117,7 +117,6 @@ function AssignedDetail({
           data && (
             <Space direction="vertical" style={{ width: "100%" }}>
               <Typography.Title level={5}>{data.title}</Typography.Title>
-              <ManualAcceptanceAction number={number} onSubmitted={refresh} />
               {data.workspace ? (
                 <WorkspaceLink
                   workspace={data.workspace}
@@ -309,6 +308,10 @@ export default function AssignedRequirements({
               {descriptionLinks(item.description)}
             </Typography.Paragraph>
             <div className={styles.requirementActions}>
+              <ManualAcceptanceAction
+                number={item.requirementNo}
+                onSubmitted={refresh}
+              />
               <Button
                 size="small"
                 onClick={() => {

@@ -376,3 +376,54 @@ async def test_manual_handling_sync_permissions_and_platform_failure(
     assert (
         await client.post(path + "/handling", headers=ctx["bob"], json={"mode": "invalid"})
     ).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_score_retry_is_submitter_only_and_refreshes_failure(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, server, admin = env
+    ctx = await _team_with_node(client, admin)
+    path = f"/api/codex/nodes/{ctx['node_id']}/threads/retry/requirement"
+    data: dict[str, Any] = {
+        "requirementNo": "REQ-RETRY",
+        "revision": 1,
+        "status": "Scoring",
+        "assessment": {"status": "FAILED", "summary": "expert unavailable"},
+    }
+    writes: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/score-retry"):
+            writes.append(request)
+            assert json.loads(request.content) == {"expectedRevision": 1}
+            assert request.headers["idempotency-key"].startswith("octop-score-retry-")
+            data["assessment"] = {"status": "SCORING", "summary": "queued"}
+        return httpx.Response(200, json=data)
+
+    platform = HttpRequirementPlatform(
+        "https://req.example", "token", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr("octop.api.routers.codex_hub.platform_from_config", lambda _: platform)
+    created = await client.post(
+        path,
+        headers=ctx["alice"],
+        json={
+            "hospital_project_id": "J400",
+            "title": "Report",
+            "description": "Details",
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert any(e["kind"] == "scoreFailed" for e in created.json()["events"])
+    assert (await client.post(path + "/score-retry", headers=ctx["bob"])).status_code == 403
+    assert writes == []
+    retried = await client.post(path + "/score-retry", headers=ctx["alice"])
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["can_accept"] is True
+    assert len(writes) == 1
+    assert any(e["kind"] == "scorePending" for e in retried.json()["events"])
+    assert not any(e["kind"] == "scoreFailed" for e in retried.json()["events"])
+    schema = client._octop_app.openapi()  # type: ignore[attr-defined]
+    route = "/api/codex/nodes/{node_id}/threads/{thread_id}/requirement/score-retry"
+    assert schema["paths"][route]["post"]["summary"]

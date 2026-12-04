@@ -200,7 +200,17 @@ export interface CodexRequirementHandoff {
   cwd: string | null;
   repository_ready: boolean;
   target_thread_id: string | null;
-  error: "clone" | "prepare" | "interrupted" | null;
+  error:
+    | "clone"
+    | "prepare"
+    | "interrupted"
+    | "directory"
+    | "download"
+    | "create_chat"
+    | "copy_documents"
+    | "responsible"
+    | "save"
+    | null;
 }
 
 export interface CodexAssignedRequirementDetail
@@ -255,6 +265,7 @@ export interface CodexRequirementSubmitBody extends CodexRequirementText {
 export interface CodexRequirementEdit extends CodexRequirementText {
   expected_revision: number;
   editable: boolean;
+  platform_status?: string | null;
   existing_attachments: string[];
 }
 
@@ -492,6 +503,11 @@ export const codexHubApi = {
     request<CodexRequirement>(
       `${requirementPath(nodeId, threadId)}/acceptance`,
       json(body),
+    ),
+  retryRequirementScore: (nodeId: string, threadId: string) =>
+    request<CodexRequirement | null>(
+      `${requirementPath(nodeId, threadId)}/score-retry`,
+      json({}),
     ),
   setRequirementHandlingMode: (
     nodeId: string,

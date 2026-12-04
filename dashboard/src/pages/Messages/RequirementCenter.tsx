@@ -97,6 +97,7 @@ function RequirementCard({
   const [editing, setEditing] = useState<CodexRequirement | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const [changingHandling, setChangingHandling] = useState(false);
+  const [retryingScore, setRetryingScore] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffNode, setHandoffNode] = useState<string>();
   const [handoffLoading, setHandoffLoading] = useState(false);
@@ -223,6 +224,26 @@ function RequirementCard({
     }
     onWithdrawn(item.requirement_id);
     message.success(t("codexHub.requirement.withdrawn"));
+  };
+
+  const retryScore = async () => {
+    if (!canOperate || retryingScore) return;
+    setRetryingScore(true);
+    cancel();
+    try {
+      const updated = await codexHubApi.retryRequirementScore(
+        item.node_id,
+        item.thread_id,
+      );
+      if (updated) mutate(updated);
+      onUpdated();
+      message.success(t("codexHub.requirement.scoreRetryQueued"));
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      refresh();
+      setRetryingScore(false);
+    }
   };
 
   const changeHandling = async () => {
@@ -448,6 +469,17 @@ function RequirementCard({
         </Button>
         {canOperate && (
           <>
+            {req?.can_accept &&
+              score?.kind === "scoreFailed" &&
+              req.platform_status === "Scoring" && (
+                <Button
+                  size="small"
+                  loading={retryingScore}
+                  onClick={() => void retryScore()}
+                >
+                  {t("codexHub.requirement.retryScore")}
+                </Button>
+              )}
             {req?.can_accept && status !== "withdrawn" && (
               <Popconfirm
                 title={t(

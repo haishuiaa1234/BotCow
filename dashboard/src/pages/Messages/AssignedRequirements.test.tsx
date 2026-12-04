@@ -153,3 +153,22 @@ it("shows full details and opens the linked target workspace", async () => {
   );
   expect(open).toHaveBeenCalledWith("2JQPEQ", "handoff-1");
 });
+
+it("shows manual acceptance directly on the responsible requirement card", async () => {
+  vi.mocked(codexHubApi.getAssignedRequirement).mockResolvedValue({
+    ...item,
+    acceptanceCriteria: "All rows",
+    files: [],
+    revision: 1,
+    handlingMode: "manual",
+    canSubmitManualAcceptance: true,
+  });
+  render(<AssignedRequirements />);
+  const button = await screen.findByRole("button", {
+    name: "codexHub.requirement.submitManualAcceptance",
+  });
+  expect(button.closest("article")).toHaveTextContent("REQ-WECOM");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
+});

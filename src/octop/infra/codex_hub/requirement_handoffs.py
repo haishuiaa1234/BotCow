@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Literal
@@ -25,6 +26,13 @@ if TYPE_CHECKING:
 # REPORT_BRANCH = "master"  # Automatic cloning is paused; use the selected existing workspace.
 TRANSFER_PREFIX = "codex_requirement_transfer:"
 PREPARATION_LEASE = 1800
+logger = logging.getLogger(__name__)
+
+
+class HandoffPreparationError(Exception):
+    def __init__(self, stage: str) -> None:
+        self.stage = stage
+        super().__init__(stage)
 
 
 class RequirementHandoffRequest(BaseModel):
@@ -47,7 +55,20 @@ class RequirementHandoffRequest(BaseModel):
     cwd: str | None = None
     repository_ready: bool = False
     target_thread_id: str | None = None
-    error: Literal["clone", "prepare", "interrupted"] | None = None
+    error: (
+        Literal[
+            "clone",
+            "prepare",
+            "interrupted",
+            "directory",
+            "download",
+            "create_chat",
+            "copy_documents",
+            "responsible",
+            "save",
+        ]
+        | None
+    ) = None
 
     def encoded(self) -> str:
         return self.model_dump_json()
@@ -272,6 +293,7 @@ class RequirementHandoffs:
             if row.requirement_id != current.requirement_id:
                 raise OctopError(ErrorCode.FORBIDDEN, "source requirement changed")
             # Use the selected existing checkout directly, including any local changes.
+            stage = "directory"
             await self.relay.call(current.target_node_id, "fs/readDirectory", {"path": cwd})
             # Automatic clone and origin checks are paused while reusing an existing workspace.
             # stage = "clone"
@@ -329,6 +351,10 @@ class RequirementHandoffs:
             )
             return self._get(request_id)
         except BaseException as exc:
+            if isinstance(exc, HandoffPreparationError):
+                stage = exc.stage
+            if isinstance(exc, Exception):
+                logger.exception("Requirement handoff %s failed at %s", request_id, stage)
             failed = current.model_copy(
                 update={
                     "status": "failed",

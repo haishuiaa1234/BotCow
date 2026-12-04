@@ -276,7 +276,10 @@ class RequirementUpdateBody(RequirementSubmitBody):
 
 class RequirementEditOut(BaseModel):
     expected_revision: int = Field(description="Current platform revision, used when updating")
-    editable: bool = Field(description="False once claimed or processed on the platform")
+    editable: bool = Field(description="Whether the current platform state allows content updates")
+    platform_status: str | None = Field(
+        default=None, description="Current platform lifecycle status"
+    )
     hospital_project_id: str = Field(description="Original hospital project; cannot be changed")
     title: str
     description: str
@@ -1279,6 +1282,25 @@ async def mark_requirement_manual_handling(
     server: Any = Depends(get_server),
 ) -> RequirementOut | None:
     value = await _requirements(server).set_handling_mode(user, node_id, thread_id, "manual")
+    if value:
+        value["can_accept"] = value["created_by"] == user.username
+    return RequirementOut(**value) if value else None
+
+
+@router.post(
+    _REQ_PATH + "/score-retry",
+    summary="Retry failed requirement scoring",
+    description="Requires operate access and the original submitter. The platform validates the current revision and scoring job before reusing saved materials.",
+    response_model=RequirementOut | None,
+)
+async def retry_requirement_score(
+    node_id: str,
+    thread_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> RequirementOut | None:
+    value = await _requirements(server).retry_score(user, node_id, thread_id)
     if value:
         value["can_accept"] = value["created_by"] == user.username
     return RequirementOut(**value) if value else None

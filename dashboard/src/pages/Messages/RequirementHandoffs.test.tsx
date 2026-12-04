@@ -92,7 +92,7 @@ it("keeps a failed preparation visible and allows retrying", async () => {
   vi.mocked(codexHubApi.acceptRequirementHandoff).mockResolvedValue({
     ...request,
     status: "failed",
-    error: "prepare",
+    error: "responsible",
   });
   render(<RequirementHandoffs />);
   fireEvent.click(
@@ -111,7 +111,7 @@ it("keeps a failed preparation visible and allows retrying", async () => {
   );
   await waitFor(() =>
     expect(
-      dialog.getByText("codexHub.requirement.transferFailedHint"),
+      dialog.getByText("codexHub.requirement.transferErrors.responsible"),
     ).toBeVisible(),
   );
   expect(dialog.getByRole("textbox")).toHaveValue("D:\\projects");
