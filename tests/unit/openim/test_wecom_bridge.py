@@ -273,3 +273,55 @@ async def test_multi_channel_fallback_and_push_failed_detail() -> None:
             "detail": "errcode 60020: not allow",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_prefers_sender_owned_wecom_channel() -> None:
+    openim = MagicMock()
+    bridge = WeComMentionBridge(lambda: openim)
+    user_repo = _make_user_repo(with_batch=True)
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    ch_other = MagicMock(spec=WeComChannel)
+    ch_other.is_connected = True
+    ch_owned = MagicMock(spec=CodexWeComChannel)
+    ch_owned.is_connected = True
+    manager = MagicMock()
+    manager.channel_ids = ["ch-other", "ch-owned"]
+    manager.get_channel.side_effect = lambda cid: {
+        "ch-other": ch_other,
+        "ch-owned": ch_owned,
+    }.get(cid)
+
+    repos = MagicMock()
+    repos.channel_repo.list_all.return_value = [
+        SimpleNamespace(channel_id="ch-other", kind="wecom", user_id=99),
+    ]
+    repos.codex_channel_repo.list_by_owner.return_value = [
+        SimpleNamespace(channel_id="ch-owned", owner_user_id=1, enabled=True),
+    ]
+
+    gw = MagicMock()
+    gw.channel_manager = manager
+    gw._repos = repos
+    gw.push_text = AsyncMock()
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_400",
+        target_label="私有通道测试",
+        message_text="hi",
+    )
+    assert res["notified"] == [
+        {
+            "im_user_id": "octop_2",
+            "user_id": 2,
+            "wecom_userid": "wx_bob",
+            "channel_id": "ch-owned",
+        }
+    ]
+    assert gw.push_text.await_args.args[1] == "ch-owned"

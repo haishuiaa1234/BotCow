@@ -116,25 +116,56 @@ class WeComMentionBridge:
             return priv_conn and getattr(channel, "_ws_client", None) is not None
         return True
 
+    def _owned_wecom_channel_ids(self, gateway: Gateway, sender_user_id: int) -> set[str]:
+        repos = getattr(gateway, "_repos", None)
+        if repos is None:
+            return set()
+        owned: set[str] = set()
+        channel_repo = getattr(repos, "channel_repo", None)
+        if channel_repo is not None:
+            for row in channel_repo.list_all(include_disabled=False):
+                if (
+                    getattr(row, "kind", None) == "wecom"
+                    and getattr(row, "user_id", None) == sender_user_id
+                ):
+                    owned.add(str(row.channel_id))
+        codex_repo = getattr(repos, "codex_channel_repo", None)
+        if codex_repo is not None:
+            for row in codex_repo.list_by_owner(sender_user_id):
+                if getattr(row, "enabled", False):
+                    owned.add(str(row.channel_id))
+        return owned
+
     def _list_wecom_channels(
-        self, gateway: Gateway
+        self, gateway: Gateway, *, sender_user_id: int | None = None
     ) -> list[tuple[Literal["wecom", "wecom-codex"], str]]:
         from octop.infra.gateway.wecom import CodexWeComChannel, WeComChannel  # noqa: PLC0415
 
         manager = gateway.channel_manager
         if manager is None:
             return []
-        primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
-        fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        owned_ids = (
+            self._owned_wecom_channel_ids(gateway, sender_user_id)
+            if sender_user_id is not None
+            else set()
+        )
+        owned_primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        owned_fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        other_primary: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
+        other_fallback: list[tuple[Literal["wecom", "wecom-codex"], str]] = []
         for channel_id in manager.channel_ids:
             channel = manager.get_channel(channel_id)
             if channel is None or not self._is_channel_ready(channel):
                 continue
+            is_owned = channel_id in owned_ids
             if isinstance(channel, CodexWeComChannel):
-                fallback.append(("wecom-codex", channel_id))
+                (owned_fallback if is_owned else other_fallback).append(("wecom-codex", channel_id))
             elif isinstance(channel, WeComChannel):
-                primary.append(("wecom", channel_id))
-        return primary + fallback
+                (owned_primary if is_owned else other_primary).append(("wecom", channel_id))
+        owned = owned_primary + owned_fallback
+        if owned:
+            return owned
+        return other_primary + other_fallback
 
     def _resolve_targets_sync(
         self, user_repo: UserRepo, user_ids: list[int]
@@ -185,7 +216,9 @@ class WeComMentionBridge:
         if not unique_ids:
             return {"notified": notified, "skipped": skipped}
 
-        channels = self._list_wecom_channels(gateway)
+        channels = await asyncio.to_thread(
+            self._list_wecom_channels, gateway, sender_user_id=sender.id
+        )
         if not channels:
             return {
                 "notified": notified,
