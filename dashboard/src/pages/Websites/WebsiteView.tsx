@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ExportOutlined } from "@ant-design/icons";
 import { Alert, Button, Space, Spin, Tooltip, Typography } from "antd";
-import { Info, Maximize2, Minimize2, RefreshCw } from "lucide-react";
+import {
+  ExternalLink,
+  Info,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+} from "lucide-react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
@@ -129,7 +134,7 @@ export default function WebsiteView() {
             {site.auth_mode === "octop" ? (
               <Button
                 size="small"
-                icon={<ExportOutlined />}
+                icon={<ExternalLink size={13} />}
                 aria-label={t("websites.openNew")}
                 onClick={sso.openNew}
               >

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CopyOutlined, KeyOutlined } from "@ant-design/icons";
+import { Copy, KeyRound } from "lucide-react";
 import {
   Alert,
   App,
@@ -250,7 +250,7 @@ export default function WebsiteManagement() {
                 {row.auth_mode === "octop" && (
                   <Button
                     size="small"
-                    icon={<KeyOutlined />}
+                    icon={<KeyRound size={14} />}
                     aria-label={t("websites.ssoSecret")}
                     onClick={() => setSecretTarget(row)}
                   >
@@ -466,7 +466,7 @@ export default function WebsiteManagement() {
                 readOnly
               />
               <Button
-                icon={<CopyOutlined />}
+                icon={<Copy size={14} />}
                 title={t("websites.copy")}
                 onClick={() => void copySecret()}
               />

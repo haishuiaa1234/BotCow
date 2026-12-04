@@ -3,7 +3,8 @@
  * Prevent CSS-in-JS styles from third-party components from overriding
  */
 
-/* Protect red asterisk for Ant Design form required marks */
+/* Protect red asterisk for Ant Design form required marks (prefixCls="octop" and default "ant") */
+.octop-form-item-required::before,
 .ant-form-item-required::before {
   color: var(--fn-color-danger) !important;
 }

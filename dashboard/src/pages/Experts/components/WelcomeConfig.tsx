@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Input, Segmented } from "antd";
-import { PlusOutlined, DeleteOutlined } from "@ant-design/icons";
+import { Plus, Trash2 } from "lucide-react";
 import { agentChatApi } from "@/api/modules/agentChat";
 import { iconForName } from "./iconForName";
 import { pastelIconBackground } from "@/utils/pastelIconBackground";
@@ -309,7 +309,7 @@ const WelcomeConfig = forwardRef<WelcomeConfigRef, WelcomeConfigProps>(
                 <h4>{t("experts.quickPromptsTitle")}</h4>
                 <Button
                   type="dashed"
-                  icon={<PlusOutlined />}
+                  icon={<Plus size={14} />}
                   disabled={disabled}
                   onClick={addQuickPrompt}
                 >
@@ -327,7 +327,7 @@ const WelcomeConfig = forwardRef<WelcomeConfigRef, WelcomeConfigProps>(
                       <Button
                         type="text"
                         danger
-                        icon={<DeleteOutlined />}
+                        icon={<Trash2 size={14} />}
                         disabled={disabled}
                         onClick={() => removeQuickPrompt(index)}
                       />
@@ -510,7 +510,7 @@ const WelcomeConfig = forwardRef<WelcomeConfigRef, WelcomeConfigProps>(
                 <h4>{t("experts.composerActionsTitle")}</h4>
                 <Button
                   type="dashed"
-                  icon={<PlusOutlined />}
+                  icon={<Plus size={14} />}
                   disabled={disabled}
                   onClick={addComposerAction}
                 >
@@ -534,7 +534,7 @@ const WelcomeConfig = forwardRef<WelcomeConfigRef, WelcomeConfigProps>(
                         aria-label={t("experts.removeComposerAction", {
                           number: index + 1,
                         })}
-                        icon={<DeleteOutlined />}
+                        icon={<Trash2 size={14} />}
                         disabled={disabled}
                         onClick={() => removeComposerAction(index)}
                       />

@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.2.4",
-    "@ant-design/icons": "^5.6.1",
     "@codemirror/language": "^6.11.0",
     "@codemirror/language-data": "^6.5.1",
     "@excalidraw/excalidraw": "0.18.1",
