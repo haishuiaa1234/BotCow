@@ -101,6 +101,7 @@ function RequirementCard({
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffNode, setHandoffNode] = useState<string>();
   const [handoffLoading, setHandoffLoading] = useState(false);
+  const [handoffError, setHandoffError] = useState("");
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
   const [preview, setPreview] = useState<{
@@ -275,18 +276,31 @@ function RequirementCard({
   const handoff = async () => {
     if (!handoffNode || handoffLoading) return;
     setHandoffLoading(true);
+    setHandoffError("");
+    let current = req;
     try {
+      if (itemHandlingMode !== "manual") {
+        const handling = await codexHubApi.setRequirementHandlingMode(
+          item.node_id,
+          item.thread_id,
+          "manual",
+        );
+        if (handling) {
+          current = handling;
+          mutate(handling);
+        }
+      }
       const updated = await codexHubApi.handoffRequirement(
         item.node_id,
         item.thread_id,
         { target_node_id: handoffNode },
       );
-      if (req) mutate({ ...req, handoff_request: updated });
+      if (current) mutate({ ...current, handoff_request: updated });
       setHandoffOpen(false);
       onUpdated();
       message.success(t("codexHub.requirement.handoffSaved"));
     } catch (err) {
-      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+      setHandoffError(apiErrorMessage(err, t("codexHub.failed"), t));
     } finally {
       setHandoffLoading(false);
     }
@@ -474,69 +488,45 @@ function RequirementCard({
         </Button>
         {canOperate && (
           <>
-            {req?.can_accept &&
-              score?.kind === "scoreFailed" &&
-              req.platform_status === "Scoring" && (
-                <Button
-                  size="small"
-                  loading={retryingScore}
-                  onClick={() => void retryScore()}
-                >
-                  {t("codexHub.requirement.retryScore")}
-                </Button>
-              )}
             {req?.can_accept && status !== "withdrawn" && (
-              <Popconfirm
-                title={t(
-                  `codexHub.requirement.${
-                    itemHandlingMode === "manual"
-                      ? "confirmAgentHandling"
-                      : "confirmManualHandling"
-                  }`,
-                )}
-                okText={t("common.confirm")}
-                cancelText={t("common.cancel")}
-                okButtonProps={{ loading: changingHandling }}
-                onConfirm={changeHandling}
-              >
-                <Button
-                  className={styles.requirementSecondaryBtn}
-                  size="small"
-                  type="text"
-                  loading={changingHandling}
-                >
-                  {t(
-                    `codexHub.requirement.${
-                      itemHandlingMode === "manual"
-                        ? "returnToAgent"
-                        : "manualHandling"
-                    }`,
+              <>
+                {!req.handoff?.target_thread_id &&
+                  !["accepted", "pending", "preparing", "failed"].includes(
+                    req.handoff_request?.status ?? "",
+                  ) && (
+                    <Button
+                      className={styles.requirementSecondaryBtn}
+                      size="small"
+                      type="text"
+                      onClick={() => {
+                        setHandoffNode(undefined);
+                        setHandoffError("");
+                        setHandoffOpen(true);
+                      }}
+                    >
+                      {t("codexHub.requirement.manualHandling")}
+                    </Button>
                   )}
-                </Button>
-              </Popconfirm>
+                {itemHandlingMode === "manual" && (
+                  <Popconfirm
+                    title={t("codexHub.requirement.confirmAgentHandling")}
+                    okText={t("common.confirm")}
+                    cancelText={t("common.cancel")}
+                    okButtonProps={{ loading: changingHandling }}
+                    onConfirm={changeHandling}
+                  >
+                    <Button
+                      className={styles.requirementSecondaryBtn}
+                      size="small"
+                      type="text"
+                      loading={changingHandling}
+                    >
+                      {t("codexHub.requirement.returnToAgent")}
+                    </Button>
+                  </Popconfirm>
+                )}
+              </>
             )}
-            {itemHandlingMode === "manual" &&
-              !req?.handoff?.target_thread_id &&
-              req?.handoff_request?.status !== "accepted" && (
-                <Button
-                  className={styles.requirementSecondaryBtn}
-                  size="small"
-                  type="text"
-                  onClick={() => {
-                    setHandoffNode(undefined);
-                    setHandoffOpen(true);
-                  }}
-                  disabled={
-                    !machines.some(
-                      (node) =>
-                        node.platform !== "claude" &&
-                        node.node_id !== item.node_id,
-                    )
-                  }
-                >
-                  {t("codexHub.requirement.handoff")}
-                </Button>
-              )}
             <Button
               size="small"
               icon={<Pencil size={14} />}
@@ -626,19 +616,27 @@ function RequirementCard({
         )}
       <Modal
         open={handoffOpen}
-        title={t("codexHub.requirement.handoffTitle")}
-        okText={t("codexHub.requirement.handoff")}
+        title={t("codexHub.requirement.manualHandlingMachineTitle")}
+        okText={t("codexHub.requirement.manualHandlingConfirm")}
         cancelText={t("common.cancel")}
         confirmLoading={handoffLoading}
-        okButtonProps={{ disabled: !handoffNode }}
+        okButtonProps={{ disabled: !handoffNode || handoffLoading }}
+        cancelButtonProps={{ disabled: handoffLoading }}
+        closable={!handoffLoading}
+        maskClosable={!handoffLoading}
+        keyboard={!handoffLoading}
         onOk={handoff}
         onCancel={() => setHandoffOpen(false)}
       >
+        <p>{t("codexHub.requirement.confirmManualHandling")}</p>
         <p>{t("codexHub.requirement.transferRequestHint")}</p>
+        {handoffError && <Alert type="error" message={handoffError} />}
         <Select
           style={{ width: "100%" }}
           placeholder={t("codexHub.requirement.handoffMachinePlaceholder")}
           value={handoffNode}
+          disabled={handoffLoading}
+          aria-label={t("codexHub.requirement.handoffMachinePlaceholder")}
           onChange={setHandoffNode}
           options={machines
             .filter(
@@ -755,6 +753,18 @@ function RequirementCard({
                   {t("codexHub.requirement.noScoreAdvice")}
                 </p>
               )}
+              {canOperate &&
+                req?.can_accept &&
+                score?.kind === "scoreFailed" &&
+                req.platform_status === "Scoring" && (
+                  <Button
+                    size="small"
+                    loading={retryingScore}
+                    onClick={() => void retryScore()}
+                  >
+                    {t("codexHub.requirement.retryScore")}
+                  </Button>
+                )}
             </>
           ) : panel === "details" ? (
             <>

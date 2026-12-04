@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ConfigProvider } from "antd";
@@ -49,6 +50,7 @@ vi.mock("../../api/modules/codexHub", async () => {
       downloadRequirementFile: vi.fn(),
       acceptRequirementDelivery: vi.fn(),
       setRequirementHandlingMode: vi.fn(),
+      handoffRequirement: vi.fn(),
       retryRequirementScore: vi.fn(),
       cancelRequirementHandoff: vi.fn(),
     },
@@ -647,56 +649,80 @@ it("leaves read-only requirements visible without update or withdrawal actions",
   ).not.toBeInTheDocument();
 });
 
-it("confirms and cancels handling changes and can return to Agent handling", async () => {
+it("confirms manual handling with a machine and retries a failed handoff without switching mode again", async () => {
+  const manual = {
+    ...detail,
+    can_accept: true,
+    handling_mode: "manual" as const,
+  };
   vi.mocked(codexHubApi.getRequirement).mockResolvedValue({
     ...detail,
     can_accept: true,
   });
+  vi.mocked(codexHubApi.listBots).mockResolvedValue([
+    machine,
+    { ...machine, node_id: "target", name: "Gu Windows" },
+  ]);
   vi.mocked(codexHubApi.setRequirementHandlingMode).mockImplementation(
-    async (_node, _thread, mode) => {
-      const updated = { ...detail, can_accept: true, handling_mode: mode };
-      vi.mocked(codexHubApi.getRequirement).mockResolvedValue(updated);
-      return updated;
+    async () => {
+      vi.mocked(codexHubApi.getRequirement).mockResolvedValue(manual);
+      return manual;
     },
   );
+  vi.mocked(codexHubApi.handoffRequirement)
+    .mockRejectedValueOnce(new Error("transfer unavailable"))
+    .mockResolvedValueOnce(handoffRequest);
   renderCenter();
-  const manualButton = await screen.findByRole("button", {
-    name: "manualHandling",
-  });
-  fireEvent.click(manualButton);
-  await waitFor(
-    () => expect(screen.getByText("confirmManualHandling")).toBeVisible(),
-    { timeout: 3000 },
+  const manualButton = await screen.findByRole(
+    "button",
+    { name: "manualHandling" },
+    { timeout: 5000 },
   );
+  expect(screen.queryByRole("button", { name: "handoff" })).toBeNull();
+  fireEvent.click(manualButton);
+  let dialog = within(await screen.findByRole("dialog"));
+  expect(
+    dialog.getByRole("button", { name: "manualHandlingConfirm" }),
+  ).toBeDisabled();
+  fireEvent.click(dialog.getByRole("button", { name: "cancel" }));
   expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "cancel" }));
-  expect(codexHubApi.setRequirementHandlingMode).not.toHaveBeenCalled();
-  for (const [label, confirmation, mode, nextLabel] of [
-    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
-    ["returnToAgent", "confirmAgentHandling", "agent", "manualHandling"],
-    ["manualHandling", "confirmManualHandling", "manual", "returnToAgent"],
-  ] as const) {
-    fireEvent.click(await screen.findByRole("button", { name: label }));
-    await waitFor(() => expect(screen.getByText(confirmation)).toBeVisible(), {
-      timeout: 3000,
-    });
-    const calls = vi.mocked(codexHubApi.setRequirementHandlingMode).mock.calls
-      .length;
-    fireEvent.click(screen.getByRole("button", { name: "confirm" }));
-    await waitFor(() =>
-      expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledTimes(
-        calls + 1,
-      ),
-    );
-    expect(codexHubApi.setRequirementHandlingMode).toHaveBeenLastCalledWith(
-      "node-1",
-      "thread-1",
-      mode,
-    );
-    expect(
-      await screen.findByRole("button", { name: nextLabel }),
-    ).toBeVisible();
-  }
+  expect(codexHubApi.handoffRequirement).not.toHaveBeenCalled();
+  fireEvent.click(manualButton);
+  dialog = within(await screen.findByRole("dialog"));
+  fireEvent.mouseDown(dialog.getByRole("combobox"));
+  fireEvent.click(
+    await screen.findByText("Gu Windows", {
+      selector: ".octop-select-item-option-content",
+    }),
+  );
+  fireEvent.click(
+    dialog.getByRole("button", { name: "manualHandlingConfirm" }),
+  );
+  await waitFor(() => expect(dialog.getByRole("alert")).toBeVisible());
+  expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledWith(
+    "node-1",
+    "thread-1",
+    "manual",
+  );
+  expect(codexHubApi.handoffRequirement).toHaveBeenCalledWith(
+    "node-1",
+    "thread-1",
+    { target_node_id: "target" },
+  );
+  expect(
+    vi.mocked(codexHubApi.setRequirementHandlingMode).mock
+      .invocationCallOrder[0],
+  ).toBeLessThan(
+    vi.mocked(codexHubApi.handoffRequirement).mock.invocationCallOrder[0],
+  );
+  fireEvent.click(
+    dialog.getByRole("button", { name: "manualHandlingConfirm" }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.handoffRequirement).toHaveBeenCalledTimes(2),
+  );
+  expect(codexHubApi.setRequirementHandlingMode).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("keeps the current handling mode when the platform rejects the change", async () => {
@@ -726,7 +752,7 @@ it("keeps the current handling mode when the platform rejects the change", async
   expect(screen.queryByText("agentHandling")).toBeNull();
 });
 
-it("retries failed scoring directly from the card and shows the pending state", async () => {
+it("shows scoring retry only inside the failed score details and refreshes pending state", async () => {
   const failed: CodexRequirement = {
     ...detail,
     can_accept: true,
@@ -743,6 +769,13 @@ it("retries failed scoring directly from the card and shows the pending state", 
     return pending;
   });
   renderCenter();
+  const scoreButton = await screen.findByRole(
+    "button",
+    { name: /scoreButton.*scoreFailed/ },
+    { timeout: 5000 },
+  );
+  expect(screen.queryByRole("button", { name: "retryScore" })).toBeNull();
+  fireEvent.click(scoreButton);
   fireEvent.click(await screen.findByRole("button", { name: "retryScore" }));
   await waitFor(() =>
     expect(codexHubApi.retryRequirementScore).toHaveBeenCalledWith(

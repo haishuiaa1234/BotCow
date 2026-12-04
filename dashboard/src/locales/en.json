@@ -8397,6 +8397,8 @@
       "manualHandlingSaved": "Marked for manual handling",
       "handoff": "Hand off to another machine",
       "handoffTitle": "Choose a development machine",
+      "manualHandlingMachineTitle": "Switch to manual handling and choose a machine",
+      "manualHandlingConfirm": "Confirm and send handoff request",
       "handoffMachinePlaceholder": "Choose an online machine",
       "handoffSaved": "Handoff request sent; waiting for the target owner",
       "handoffTarget": "Handed off to {{machine}}",

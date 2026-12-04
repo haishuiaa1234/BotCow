@@ -8397,6 +8397,8 @@
       "manualHandlingSaved": "已标记为人工处理",
       "handoff": "转派到其他机器",
       "handoffTitle": "选择开发机器",
+      "manualHandlingMachineTitle": "转为人工处理并选择机器",
+      "manualHandlingConfirm": "确认并发送转派申请",
       "handoffMachinePlaceholder": "选择顾佳恒等在线机器",
       "handoffSaved": "已发送转交申请，等待目标负责人确认",
       "handoffTarget": "已转派到 {{machine}}",
