@@ -26,7 +26,7 @@ class ChannelSettings(BaseModel):
     secret: SecretStr | None = Field(default=None, description="Required on create; write-only.")
     session_scope: SessionScope = "group"
     fixed_thread_id: Identifier | None = None
-    allowed_users: list[Identifier] = Field(min_length=1, max_length=100)
+    allowed_users: list[Identifier] = Field(default_factory=list, max_length=100)
     allowed_groups: list[Identifier] = Field(default_factory=list, max_length=100)
     enabled: bool = True
 
@@ -56,7 +56,7 @@ class CodexChannelService:
             raise OctopError(ErrorCode.FORBIDDEN, "Codex operate access required")
         users, groups = sorted(set(body.allowed_users)), sorted(set(body.allowed_groups))
         if (body.session_scope == "fixed") != bool(body.fixed_thread_id) or (
-            body.session_scope == "fixed" and (len(groups) > 1 or (not groups and len(users) != 1))
+            body.session_scope == "fixed" and (len(groups) > 1 or (not groups and len(users) > 1))
         ):
             raise OctopError(ErrorCode.CODEX_CHANNEL_INVALID_BINDING, "invalid fixed binding")
         if any(

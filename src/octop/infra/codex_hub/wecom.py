@@ -37,12 +37,12 @@ def source_key(
     message: InboundMessage, scope: str, users: set[str], groups: set[str]
 ) -> str | None:
     sender = message.channel_subject.subject_id if message.channel_subject else ""
-    if not sender or sender == "unknown" or sender not in users:
+    if not sender or sender == "unknown" or (users and sender not in users):
         return None
     chat_type = message.metadata.get("chat_type")
     if chat_type == "group":
         group = message.metadata.get("chat_id")
-        if not isinstance(group, str) or not group or group not in groups:
+        if not isinstance(group, str) or not group or (groups and group not in groups):
             return None
         parts = ["group", group] if scope == "group" else ["group", group, sender]
     elif chat_type == "single" and not (scope == "fixed" and groups):

@@ -19,13 +19,15 @@ def test_source_keys_keep_private_and_group_context_separate():
         metadata={"chat_type": "single"},
         content=[TextContent(text="hello")],
     )
+    assert source_key(message, "group", set(), set()) == '["user","alice"]'
     assert source_key(message, "group", {"alice"}, set()) == '["user","alice"]'
     message.metadata = {"chat_type": "group", "chat_id": "team"}
     assert source_key(message, "group", {"alice"}, {"team"}) == '["group","team"]'
     assert source_key(message, "user", {"alice"}, {"team"}) == '["group","team","alice"]'
     assert source_key(message, "fixed", {"alice"}, {"team"}) == '["fixed"]'
     assert source_key(message, "group", {"bob"}, {"team"}) is None
-    assert source_key(message, "group", {"alice"}, set()) is None
+    assert source_key(message, "group", {"alice"}, set()) == '["group","team"]'
+    assert source_key(message, "group", {"alice"}, {"other"}) is None
     message.metadata.pop("chat_id")
     assert source_key(message, "group", {"alice"}, {"team"}) is None
 

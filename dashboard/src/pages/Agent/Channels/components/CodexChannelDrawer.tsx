@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
+  Collapse,
   Drawer,
   Flex,
   Form,
@@ -147,9 +148,11 @@ export default function CodexChannelDrawer({
       await codexChannelsApi.save(
         {
           ...values,
+          session_scope: values.session_scope ?? "group",
           secret: values.secret?.trim() || undefined,
           fixed_thread_id:
             values.session_scope === "fixed" ? values.fixed_thread_id : null,
+          allowed_users: values.allowed_users ?? [],
           allowed_groups: values.allowed_groups ?? [],
         },
         editing?.channel_id,
@@ -333,43 +336,71 @@ export default function CodexChannelDrawer({
           />
         </Form.Item>
         <Form.Item
-          name="session_scope"
-          label={label("scope")}
-          rules={[{ required: true }]}
-        >
-          <Select
-            options={["group", "user", "fixed"].map((key) => ({
-              value: key,
-              label: label(key),
-            }))}
-          />
-        </Form.Item>
-        {scope === "fixed" && (
-          <Form.Item
-            name="fixed_thread_id"
-            label={label("thread")}
-            rules={[{ required: true, whitespace: true }]}
-          >
-            <Input />
-          </Form.Item>
-        )}
-        <Form.Item
-          name="allowed_users"
-          label={label("users")}
-          rules={[{ required: true, type: "array", min: 1 }]}
-        >
-          <Select mode="tags" tokenSeparators={[",", " ", "，"]} />
-        </Form.Item>
-        <Form.Item name="allowed_groups" label={label("groups")}>
-          <Select mode="tags" tokenSeparators={[",", " ", "，"]} />
-        </Form.Item>
-        <Form.Item
           name="enabled"
           label={label("enabled")}
           valuePropName="checked"
         >
           <Switch />
         </Form.Item>
+        <Collapse
+          ghost
+          size="small"
+          items={[
+            {
+              key: "advanced",
+              forceRender: true,
+              label: label(
+                "advanced",
+                "高级设置（会话绑定与白名单，默认全部可用）",
+              ),
+              children: (
+                <>
+                  <Form.Item
+                    name="session_scope"
+                    label={label("scope")}
+                    rules={[{ required: true }]}
+                  >
+                    <Select
+                      options={["group", "user", "fixed"].map((key) => ({
+                        value: key,
+                        label: label(key),
+                      }))}
+                    />
+                  </Form.Item>
+                  {scope === "fixed" && (
+                    <Form.Item
+                      name="fixed_thread_id"
+                      label={label("thread")}
+                      rules={[{ required: true, whitespace: true }]}
+                    >
+                      <Input />
+                    </Form.Item>
+                  )}
+                  <Form.Item name="allowed_users" label={label("users")}>
+                    <Select
+                      mode="tags"
+                      tokenSeparators={[",", " ", "，"]}
+                      placeholder={label(
+                        "usersOptional",
+                        "留空表示默认所有人可用",
+                      )}
+                    />
+                  </Form.Item>
+                  <Form.Item name="allowed_groups" label={label("groups")}>
+                    <Select
+                      mode="tags"
+                      tokenSeparators={[",", " ", "，"]}
+                      placeholder={label(
+                        "groupsOptional",
+                        "留空表示默认所有群可用",
+                      )}
+                    />
+                  </Form.Item>
+                </>
+              ),
+            },
+          ]}
+        />
       </Form>
     </Drawer>
   );
