@@ -1,7 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Button, Empty, Space, Spin, Tag, Tree, Typography } from "antd";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Button, Empty, Input, Space, Spin, Tag, Tree, Typography } from "antd";
 import type { DataNode, EventDataNode } from "antd/es/tree";
-import { Download, RefreshCw, Save } from "lucide-react";
+import { Download, RefreshCw, Save, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   base64ToBytes,
@@ -11,7 +18,9 @@ import {
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
 import { message } from "@/utils/antdMessage";
+import { modal } from "@/utils/antdModal";
 import { downloadCodexFile } from "./downloadFile";
+import { useSplitSideWidth } from "./useSplitSideWidth";
 import styles from "./index.module.less";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -63,6 +72,25 @@ function attach(
   );
 }
 
+function filterTreeNodes(nodes: DataNode[], query: string): DataNode[] {
+  const result: DataNode[] = [];
+  for (const node of nodes) {
+    const title = typeof node.title === "string" ? node.title : "";
+    const filteredChildren = node.children
+      ? filterTreeNodes(node.children, query)
+      : undefined;
+    if (
+      title.toLowerCase().includes(query) ||
+      (filteredChildren && filteredChildren.length > 0)
+    ) {
+      result.push(
+        filteredChildren ? { ...node, children: filteredChildren } : node,
+      );
+    }
+  }
+  return result;
+}
+
 /** CloudCLI-style file explorer + CodeMirror editor for one workspace. */
 export default function WorkspaceFiles({
   session,
@@ -75,6 +103,7 @@ export default function WorkspaceFiles({
 }) {
   const { t } = useTranslation();
   const [tree, setTree] = useState<DataNode[]>([]);
+  const [filter, setFilter] = useState("");
   const [treeLoading, setTreeLoading] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [view, setView] = useState<FileView | null>(null);
@@ -83,6 +112,11 @@ export default function WorkspaceFiles({
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const dirty = view?.kind === "text" && draft !== view.text;
+  const split = useSplitSideWidth("octop_codex_files_side_width");
+  const visibleTree = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? filterTreeNodes(tree, q) : tree;
+  }, [tree, filter]);
 
   const list = useCallback(
     async (dir: string) => {
@@ -123,8 +157,7 @@ export default function WorkspaceFiles({
     }
   };
 
-  const open = async (target: string) => {
-    if (dirty && !window.confirm(t("codexHub.files.discard"))) return;
+  const loadFile = async (target: string) => {
     setPath(target);
     setView(null);
     setFileLoading(true);
@@ -140,6 +173,22 @@ export default function WorkspaceFiles({
     } finally {
       setFileLoading(false);
     }
+  };
+
+  const open = (target: string) => {
+    if (target === path) return;
+    if (dirty) {
+      modal.confirm({
+        title: t("codexHub.files.unsaved"),
+        content: t("codexHub.files.discard"),
+        okText: t("codexHub.files.discardConfirm"),
+        okButtonProps: { danger: true },
+        cancelText: t("common.cancel"),
+        onOk: () => loadFile(target),
+      });
+      return;
+    }
+    void loadFile(target);
   };
 
   const save = async () => {
@@ -172,8 +221,14 @@ export default function WorkspaceFiles({
   };
 
   return (
-    <div className={styles.panelSplit}>
-      <div className={styles.panelSide}>
+    <div
+      className={styles.panelSplit}
+      data-resizing={split.resizing || undefined}
+    >
+      <div
+        className={styles.panelSide}
+        style={{ flexBasis: `${split.width}px` }}
+      >
         <div className={styles.columnHead}>
           <Text type="secondary" ellipsis title={root}>
             {root}
@@ -185,18 +240,36 @@ export default function WorkspaceFiles({
             onClick={() => void loadRoot()}
           />
         </div>
+        <div className={styles.fileFilterBox}>
+          <Input
+            size="small"
+            allowClear
+            prefix={<Search size={12} />}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t("codexHub.files.filterPlaceholder")}
+          />
+        </div>
         <Spin spinning={treeLoading}>
           <Tree.DirectoryTree
-            treeData={tree}
+            treeData={visibleTree}
             loadData={loadChildren}
             expandAction="click"
             selectedKeys={path ? [path] : []}
             onSelect={(_keys, info) => {
-              if (info.node.isLeaf) void open(String(info.node.key));
+              if (info.node.isLeaf) open(String(info.node.key));
             }}
           />
         </Spin>
       </div>
+      <div
+        className={styles.panelResizer}
+        role="separator"
+        aria-orientation="vertical"
+        title={t("messageCenter.resizeDock")}
+        onPointerDown={split.onResizeStart}
+        onDoubleClick={split.resetWidth}
+      />
       <div className={styles.panelMain}>
         {!path ? (
           <Empty

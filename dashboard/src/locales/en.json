@@ -8754,8 +8754,14 @@
       "binary": "Binary file; no preview",
       "tooLarge": "File is over 1 MB; not previewed in the browser",
       "discard": "This file has unsaved changes. Discard them?",
+      "discardConfirm": "Discard",
+      "filterPlaceholder": "Filter files...",
       "readOnly": "Read-only",
       "unsaved": "Unsaved"
+    },
+    "chatScroll": {
+      "scrollToBottom": "Scroll to bottom",
+      "newOutput": "New output, scroll to bottom"
     },
     "git": {
       "switched": "Switched to {{branch}}",
@@ -9035,6 +9041,9 @@
     "sectionMentions": "Mentions",
     "copyPath": "Copy path",
     "pathCopied": "Path copied",
+    "collapseDock": "Collapse collaboration panel",
+    "expandDock": "Expand collaboration panel",
+    "resizeDock": "Drag to resize, double-click to reset",
     "unavailable": "Messaging is unavailable",
     "shareRequests": "Share requests",
     "myResponsibility": "My responsibility",

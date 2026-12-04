@@ -66,11 +66,11 @@
   display: inline-block;
 
   &.agent {
-    background: #52c41a;
+    background: var(--fn-color-success);
   }
 
   &.user {
-    background: #faad14;
+    background: var(--fn-color-warning);
     animation: userDotPulse 1.5s ease-in-out infinite;
   }
 }
@@ -285,9 +285,13 @@
 }
 
 .stateTagStreaming {
-  background: color-mix(in srgb, #52c41a 16%, var(--fn-bg-secondary, #f0f0f0));
-  color: #389e0d;
-  border-color: color-mix(in srgb, #52c41a 35%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--fn-color-success) 16%,
+    var(--fn-bg-secondary, #f0f0f0)
+  );
+  color: var(--fn-color-success);
+  border-color: color-mix(in srgb, var(--fn-color-success) 35%, transparent);
 }
 
 .stateTagTakeover {

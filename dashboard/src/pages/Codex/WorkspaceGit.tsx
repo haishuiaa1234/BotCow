@@ -25,6 +25,7 @@ import {
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import { useSplitSideWidth } from "./useSplitSideWidth";
 import styles from "./index.module.less";
 
 const { Text } = Typography;
@@ -68,6 +69,7 @@ export default function WorkspaceGit({
 }) {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
+  const split = useSplitSideWidth("octop_codex_git_side_width");
   const [status, setStatus] = useState<CodexGitStatus | null>(null);
   const [branches, setBranches] = useState<string[]>([]);
   const [commits, setCommits] = useState<CodexGitCommit[]>([]);
@@ -205,8 +207,14 @@ export default function WorkspaceGit({
   };
 
   return (
-    <div className={styles.panelSplit}>
-      <div className={styles.panelSide}>
+    <div
+      className={styles.panelSplit}
+      data-resizing={split.resizing || undefined}
+    >
+      <div
+        className={styles.panelSide}
+        style={{ flexBasis: `${split.width}px` }}
+      >
         <div className={styles.columnHead}>
           <Space size={6} wrap>
             {canWrite && branches.length > 0 ? (
@@ -321,6 +329,14 @@ export default function WorkspaceGit({
           )}
         </Spin>
       </div>
+      <div
+        className={styles.panelResizer}
+        role="separator"
+        aria-orientation="vertical"
+        title={t("messageCenter.resizeDock")}
+        onPointerDown={split.onResizeStart}
+        onDoubleClick={split.resetWidth}
+      />
       <div className={styles.panelMain}>
         {!selected ? (
           <Empty

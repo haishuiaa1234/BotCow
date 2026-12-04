@@ -414,21 +414,122 @@
 }
 
 .taskPanel {
+  position: relative;
   flex: 0 0 clamp(210px, 28%, 340px);
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--fn-border-secondary);
+  background: var(--fn-bg-primary);
 
   > .dockHead {
     flex-shrink: 0;
     overflow-x: auto;
   }
+
+  &[data-resizing="true"] {
+    user-select: none;
+  }
 }
 
 .codexTaskPanel {
   flex-basis: clamp(270px, 34%, 410px);
+}
+
+.taskPanelCollapsed {
+  flex: 0 0 44px !important;
+  width: 44px;
+  align-items: center;
+  padding: 8px 0;
+  gap: 6px;
+}
+
+.dockResizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 4;
+  transition: background-color var(--fn-transition-fast);
+
+  &:hover,
+  .taskPanel[data-resizing="true"] & {
+    background: var(--fn-color-brand);
+    opacity: 0.45;
+  }
+}
+
+.dockCollapseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--fn-radius-md, 6px);
+  background: transparent;
+  color: var(--fn-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--fn-transition-fast),
+    color var(--fn-transition-fast),
+    border-color var(--fn-transition-fast);
+
+  &:hover,
+  &:focus-visible {
+    background: var(--fn-fill-tertiary);
+    color: var(--fn-text-primary);
+  }
+}
+
+.dockCollapsedDivider {
+  width: 22px;
+  height: 1px;
+  background: var(--fn-border-secondary);
+  margin: 2px 0;
+}
+
+.dockRailBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--fn-radius-md, 6px);
+  background: transparent;
+  color: var(--fn-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--fn-transition-fast),
+    color var(--fn-transition-fast),
+    border-color var(--fn-transition-fast);
+
+  &:hover,
+  &:focus-visible {
+    background: var(--fn-fill-tertiary);
+    color: var(--fn-text-primary);
+  }
+
+  &[data-active="true"] {
+    background: var(--fn-color-brand-bg);
+    border-color: var(--fn-color-brand-border);
+    color: var(--fn-color-brand);
+  }
+}
+
+.dockRailBadge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  pointer-events: none;
 }
 
 .taskList {
@@ -674,10 +775,22 @@
 
 @media (max-width: 767px) {
   .taskPanel {
-    flex: 0 1 auto;
+    flex: 0 1 auto !important;
     max-height: min(25dvh, 220px);
     border-left: 0;
     border-top: 1px solid var(--fn-border-secondary);
+  }
+
+  .taskPanelCollapsed {
+    width: auto;
+    flex-direction: row;
+    justify-content: center;
+    padding: 4px 8px;
+  }
+
+  .dockResizer,
+  .dockCollapsedDivider {
+    display: none;
   }
 }
 

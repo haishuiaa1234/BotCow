@@ -8754,8 +8754,14 @@
       "binary": "二进制文件，无法预览",
       "tooLarge": "文件超过 1 MB，不在网页中预览",
       "discard": "当前文件有未保存的修改，确定放弃？",
+      "discardConfirm": "放弃修改",
+      "filterPlaceholder": "筛选文件...",
       "readOnly": "只读",
       "unsaved": "未保存"
+    },
+    "chatScroll": {
+      "scrollToBottom": "回到底部",
+      "newOutput": "有新输出，回到底部"
     },
     "git": {
       "switched": "已切换到 {{branch}}",
@@ -9035,6 +9041,9 @@
     "sectionMentions": "@ 我的消息",
     "copyPath": "复制路径",
     "pathCopied": "已复制路径",
+    "collapseDock": "收起协作面板",
+    "expandDock": "展开协作面板",
+    "resizeDock": "拖拽调整宽度，双击恢复默认",
     "unavailable": "消息服务暂不可用",
     "shareRequests": "共享申请",
     "myResponsibility": "我负责",

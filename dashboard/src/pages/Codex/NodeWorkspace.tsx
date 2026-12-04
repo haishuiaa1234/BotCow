@@ -27,6 +27,7 @@ import {
   Typography,
 } from "antd";
 import {
+  ArrowDown,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -585,6 +586,21 @@ export default function NodeWorkspace({
   // Auto-refresh bookkeeping: whether the reader follows the bottom, the
   // last `updatedAt` already shown per thread, and what must not be disturbed.
   const stickRef = useRef(true);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const scrollToBottom = useCallback(() => {
+    const el = messagesRef.current;
+    stickRef.current = true;
+    setShowScrollBottom(false);
+    if (!el) return;
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+  useEffect(() => {
+    setShowScrollBottom(false);
+  }, [threadId]);
   const seenUpdateRef = useRef(new Map<string, number | null>());
   const threadsRef = useRef<ThreadSummary[]>([]);
   const itemsRef = useRef<CodexItem[]>([]);
@@ -2276,8 +2292,12 @@ export default function NodeWorkspace({
         className={styles.messages}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stickRef.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX;
+          const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stickRef.current = dist <= STICK_PX;
+          const shouldShow = dist > 180;
+          setShowScrollBottom((prev) =>
+            prev === shouldShow ? prev : shouldShow,
+          );
         }}
       >
         {error && (
@@ -2505,6 +2525,33 @@ export default function NodeWorkspace({
           </Text>
         )}
       </div>
+      {showScrollBottom && (
+        <Tooltip
+          title={t(
+            runningTurn
+              ? "codexHub.chatScroll.newOutput"
+              : "codexHub.chatScroll.scrollToBottom",
+          )}
+          placement="left"
+        >
+          <button
+            type="button"
+            className={styles.scrollBottomBtn}
+            data-streaming={runningTurn ? "true" : undefined}
+            aria-label={t(
+              runningTurn
+                ? "codexHub.chatScroll.newOutput"
+                : "codexHub.chatScroll.scrollToBottom",
+            )}
+            onClick={scrollToBottom}
+          >
+            <ArrowDown size={15} />
+            {runningTurn && (
+              <span>{t("codexHub.chatScroll.scrollToBottom")}</span>
+            )}
+          </button>
+        </Tooltip>
+      )}
       {plan && plan.steps.length > 0 && <PlanCard plan={plan} />}
     </>
   );

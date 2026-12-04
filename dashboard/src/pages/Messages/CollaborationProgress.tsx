@@ -1,7 +1,31 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Alert, Badge, Empty, Pagination, Segmented, Spin } from "antd";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import {
+  Alert,
+  Badge,
+  Empty,
+  Pagination,
+  Segmented,
+  Spin,
+  Tooltip,
+} from "antd";
 import { useRequest } from "ahooks";
-import { Bell, ClipboardList, ListChecks, Share2, Wrench } from "lucide-react";
+import {
+  Bell,
+  ClipboardList,
+  ListChecks,
+  PanelRightClose,
+  PanelRightOpen,
+  Share2,
+  Wrench,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { openBotTask } from "../Codex/codexChat";
@@ -27,6 +51,54 @@ import {
 import styles from "./index.module.less";
 
 const PAGE_SIZE = 10;
+const DOCK_COLLAPSED_KEY = "octop_collab_dock_collapsed";
+const DOCK_WIDTH_KEY = "octop_collab_dock_width";
+const MIN_DOCK_WIDTH = 260;
+const MAX_DOCK_WIDTH = 560;
+
+function readDockCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(DOCK_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDockCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(DOCK_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readDockWidth(): number | null {
+  try {
+    const raw = Number(window.localStorage.getItem(DOCK_WIDTH_KEY));
+    if (
+      Number.isFinite(raw) &&
+      raw >= MIN_DOCK_WIDTH &&
+      raw <= MAX_DOCK_WIDTH
+    ) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeDockWidth(width: number | null): void {
+  try {
+    if (width == null) {
+      window.localStorage.removeItem(DOCK_WIDTH_KEY);
+    } else {
+      window.localStorage.setItem(DOCK_WIDTH_KEY, String(Math.round(width)));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type Props = {
   myTools?: ReactNode;
@@ -84,6 +156,55 @@ export default function CollaborationProgress(props: Props) {
   );
   const [scope, setScope] = useState<Scope>("session");
   const [selectedCard, setSelectedCard] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<boolean>(readDockCollapsed);
+  const [dockWidth, setDockWidth] = useState<number | null>(readDockWidth);
+  const [resizing, setResizing] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const latestWidthRef = useRef<number | null>(dockWidth);
+  latestWidthRef.current = dockWidth;
+
+  const setDockCollapsed = useCallback((next: boolean) => {
+    setCollapsed(next);
+    writeDockCollapsed(next);
+  }, []);
+
+  const handleResizeStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth =
+        asideRef.current?.getBoundingClientRect().width ??
+        latestWidthRef.current ??
+        340;
+      setResizing(true);
+      const onMove = (moveEvent: PointerEvent) => {
+        const delta = startX - moveEvent.clientX;
+        const clamped = Math.max(
+          MIN_DOCK_WIDTH,
+          Math.min(MAX_DOCK_WIDTH, Math.round(startWidth + delta)),
+        );
+        latestWidthRef.current = clamped;
+        setDockWidth(clamped);
+      };
+      const onUp = () => {
+        setResizing(false);
+        writeDockWidth(latestWidthRef.current);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    },
+    [],
+  );
+
+  const resetDockWidth = useCallback(() => {
+    setDockWidth(null);
+    writeDockWidth(null);
+  }, []);
+
   useEffect(() => {
     setSelectedCard(null);
   }, [props.nodeId]);
@@ -108,13 +229,111 @@ export default function CollaborationProgress(props: Props) {
     (r) => r.resource_id && r.session_kind !== "agent",
   ).length;
   const title = t("codexHub.collaboration.progress.title");
+  const railTabs: {
+    value: View;
+    label: string;
+    icon: ReactNode;
+    badge?: number;
+  }[] = [
+    {
+      value: "requirements",
+      label: t("codexHub.requirement.centerTitle"),
+      icon: <ClipboardList size={15} />,
+    },
+    {
+      value: "tasks",
+      label: title,
+      icon: <ListChecks size={15} />,
+    },
+    {
+      value: "messages",
+      label: t("messageCenter.title"),
+      icon: <Bell size={15} />,
+      badge: mentions.unread,
+    },
+    ...(mode === "codex" && props.myTools
+      ? [
+          {
+            value: "tools" as const,
+            label: t("toolDevelopment.mine"),
+            icon: <Wrench size={15} />,
+          },
+        ]
+      : []),
+    ...(mode === "codex"
+      ? [
+          {
+            value: "requests" as const,
+            label: t("sessionSharing.requests"),
+            icon: <Share2 size={15} />,
+            badge: pendingShareCount,
+          },
+        ]
+      : []),
+  ];
+
+  if (collapsed) {
+    return (
+      <aside
+        ref={asideRef}
+        className={`${styles.taskPanel} ${styles.taskPanelCollapsed}`}
+        data-collapsed="true"
+        aria-label={title}
+      >
+        <Tooltip title={t("messageCenter.expandDock")} placement="left">
+          <button
+            type="button"
+            className={styles.dockCollapseBtn}
+            aria-label={t("messageCenter.expandDock")}
+            onClick={() => setDockCollapsed(false)}
+          >
+            <PanelRightOpen size={16} />
+          </button>
+        </Tooltip>
+        <div className={styles.dockCollapsedDivider} />
+        {railTabs.map((item) => (
+          <Tooltip key={item.value} title={item.label} placement="left">
+            <button
+              type="button"
+              className={styles.dockRailBtn}
+              data-active={view === item.value || undefined}
+              aria-label={item.label}
+              onClick={() => {
+                setView(item.value);
+                setDockCollapsed(false);
+              }}
+            >
+              {item.icon}
+              {item.badge != null && item.badge > 0 && (
+                <span className={styles.dockRailBadge}>
+                  <Badge size="small" count={item.badge} />
+                </span>
+              )}
+            </button>
+          </Tooltip>
+        ))}
+      </aside>
+    );
+  }
+
   return (
     <aside
+      ref={asideRef}
       className={`${styles.taskPanel} ${
         mode === "codex" ? styles.codexTaskPanel : ""
       }`}
+      data-resizing={resizing || undefined}
+      style={dockWidth != null ? { flexBasis: `${dockWidth}px` } : undefined}
       aria-label={title}
     >
+      <div
+        className={styles.dockResizer}
+        role="separator"
+        aria-orientation="vertical"
+        title={t("messageCenter.resizeDock")}
+        onPointerDown={handleResizeStart}
+        onDoubleClick={resetDockWidth}
+      />
       <div className={styles.dockHead}>
         <Segmented<View>
           size="small"
@@ -190,6 +409,16 @@ export default function CollaborationProgress(props: Props) {
               : []),
           ]}
         />
+        <Tooltip title={t("messageCenter.collapseDock")} placement="left">
+          <button
+            type="button"
+            className={styles.dockCollapseBtn}
+            aria-label={t("messageCenter.collapseDock")}
+            onClick={() => setDockCollapsed(true)}
+          >
+            <PanelRightClose size={15} />
+          </button>
+        </Tooltip>
       </div>
       {view === "requirements" ? (
         <RequirementCenter

@@ -60,6 +60,10 @@ export const websiteLocales = {
     mixedContent:
       "浏览器可能会阻止在 HTTPS 工作台内加载 HTTP 网站。如果页面空白，可点击“新标签页打开”。",
     newTabHint: "此网站设置为独立打开，请点击上方“新标签页打开”。",
+    refresh: "刷新",
+    fullscreen: "隐藏顶栏",
+    exitFullscreen: "显示顶栏",
+    loading: "正在加载网站...",
   },
   en: {
     title: "Business websites",
@@ -121,5 +125,9 @@ export const websiteLocales = {
     mixedContent:
       "Your browser may block HTTP websites embedded in this HTTPS dashboard. If the page is blank, use “Open in new tab”.",
     newTabHint: "This website opens separately. Click “Open in new tab” above.",
+    refresh: "Refresh",
+    fullscreen: "Hide toolbar",
+    exitFullscreen: "Show toolbar",
+    loading: "Loading website...",
   },
 };

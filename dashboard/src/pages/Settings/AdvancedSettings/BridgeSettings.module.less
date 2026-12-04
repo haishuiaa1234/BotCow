@@ -276,11 +276,15 @@
 }
 
 .statusBadgeOk {
-  color: #389e0d;
-  background: color-mix(in srgb, #52c41a 14%, var(--fn-bg-elevated, #fff));
+  color: var(--fn-color-success);
+  background: color-mix(
+    in srgb,
+    var(--fn-color-success) 14%,
+    var(--fn-bg-elevated, #fff)
+  );
   border-color: color-mix(
     in srgb,
-    #52c41a 35%,
+    var(--fn-color-success) 35%,
     var(--fn-border-secondary, #e5e7eb)
   );
 }
