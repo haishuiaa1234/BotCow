@@ -794,7 +794,45 @@
 
   :global(.octop-btn) {
     justify-content: flex-start;
+    border-radius: 0;
   }
+
+  > :not(:first-child) {
+    margin-top: 2px;
+    padding-top: 4px;
+    border-top: 1px solid var(--fn-border-secondary);
+  }
+}
+
+:global(.octop-alert).requirementHandoffBanner {
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: var(--fn-radius-md, 6px);
+  font-size: 12px;
+  line-height: 1.35;
+  align-items: center;
+
+  :global(.octop-alert-content) {
+    min-width: 0;
+  }
+
+  :global(.octop-alert-message) {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  :global(.octop-alert-description) {
+    font-size: 11.5px;
+    line-height: 1.3;
+    margin-top: 1px;
+  }
+}
+
+:global(.octop-btn).requirementHandoffAction {
+  height: 22px;
+  padding-inline: 4px;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 @container (max-width: 325px) {

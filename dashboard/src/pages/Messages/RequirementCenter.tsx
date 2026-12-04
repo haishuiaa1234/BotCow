@@ -600,12 +600,15 @@ function RequirementCard({
       {req?.handoff?.target_thread_id && (
         <Alert
           type="info"
+          className={styles.requirementHandoffBanner}
           message={t("codexHub.requirement.handoffTarget", {
             machine: req.handoff.target_node_name ?? req.handoff.target_node_id,
           })}
           action={
             <Button
               size="small"
+              type="link"
+              className={styles.requirementHandoffAction}
               onClick={() =>
                 req.handoff?.target_node_id && req.handoff?.target_thread_id
                   ? onOpen?.(
@@ -625,6 +628,7 @@ function RequirementCard({
         !req.handoff?.target_thread_id && (
           <Alert
             type={req.handoff_request.status === "failed" ? "warning" : "info"}
+            className={styles.requirementHandoffBanner}
             message={t(
               `codexHub.requirement.transferStates.${req.handoff_request.status}`,
             )}
@@ -634,6 +638,8 @@ function RequirementCard({
               ["pending", "failed"].includes(req.handoff_request.status) ? (
                 <Button
                   size="small"
+                  type="link"
+                  className={styles.requirementHandoffAction}
                   onClick={async () => {
                     try {
                       const updated =
