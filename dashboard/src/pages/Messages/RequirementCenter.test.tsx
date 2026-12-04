@@ -16,8 +16,10 @@ import {
 } from "../../api/modules/codexHub";
 import RequirementCenter from "./RequirementCenter";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+import { copyText } from "../../utils/copyText";
 
 vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
+vi.mock("../../utils/copyText", () => ({ copyText: vi.fn() }));
 
 vi.mock("../../hooks/useServerTimezone", () => ({
   useServerTimezone: () => "UTC",
@@ -180,6 +182,19 @@ it("shows submitted details and supports authenticated file preview and download
       "doc-1",
       expect.any(AbortSignal),
     ),
+  );
+});
+
+it("copies score suggestions from the score details", async () => {
+  vi.mocked(codexHubApi.getRequirement).mockResolvedValue(detail);
+  vi.mocked(copyText).mockResolvedValue(true);
+  renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: /scoreButton/ }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "copyScoreSuggestions" }),
+  );
+  await waitFor(() =>
+    expect(copyText).toHaveBeenCalledWith("Add an empty-data example"),
   );
 });
 

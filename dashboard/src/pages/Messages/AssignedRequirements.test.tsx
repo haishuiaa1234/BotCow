@@ -50,6 +50,7 @@ it("shows platform assignments without needing source-session access and pages t
   );
   expect(screen.getByText("顾佳恒")).toBeVisible();
   expect(screen.getByText("J400")).toBeVisible();
+  expect(screen.queryByText("报告内容")).toBeNull();
   fireEvent.click(screen.getByTitle("Next Page"));
   await screen.findByText("REQ-SSO");
   expect(codexHubApi.listAssignedRequirements).toHaveBeenLastCalledWith(2);
@@ -88,16 +89,19 @@ it.each([
 ])(
   "makes normal and escaped requirement source links clickable: %s",
   async (source) => {
-    vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
-      items: [
-        { ...item, description: `报告说明\n需求原文：${source}\n验收条件` },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 10,
-      platform_url: "https://req.example",
+    vi.mocked(codexHubApi.getAssignedRequirement).mockResolvedValue({
+      ...item,
+      description: `报告说明\n需求原文：${source}\n验收条件`,
+      acceptanceCriteria: "",
+      files: [],
     });
     render(<AssignedRequirements />);
+    expect(screen.queryByRole("link", { name: "查看 Codex 会话" })).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "codexHub.requirement.viewDetails",
+      }),
+    );
     const link = await screen.findByRole("link", { name: "查看 Codex 会话" });
     expect(link).toHaveAttribute(
       "href",
@@ -110,23 +114,21 @@ it.each([
 );
 
 it("keeps unsafe links and HTML as plain text", async () => {
-  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
-    items: [
-      {
-        ...item,
-        description:
-          "[危险链接](javascript:alert(1)) <img src=x onerror=alert(1)>",
-      },
-    ],
-    total: 1,
-    page: 1,
-    pageSize: 10,
-    platform_url: "https://req.example",
+  vi.mocked(codexHubApi.getAssignedRequirement).mockResolvedValue({
+    ...item,
+    description: "[危险链接](javascript:alert(1)) <img src=x onerror=alert(1)>",
+    acceptanceCriteria: "",
+    files: [],
   });
   render(<AssignedRequirements />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "codexHub.requirement.viewDetails",
+    }),
+  );
   await screen.findByText(/危险链接/);
   expect(screen.queryByRole("link", { name: "危险链接" })).toBeNull();
-  expect(screen.queryByRole("img")).toBeNull();
+  expect(document.querySelector("img[src='x']")).toBeNull();
 });
 
 it("shows full details and opens the linked target workspace", async () => {
@@ -149,12 +151,15 @@ it("shows full details and opens the linked target workspace", async () => {
   });
   const open = vi.fn();
   render(<AssignedRequirements onOpen={open} />);
+  await screen.findByText("REQ-WECOM");
+  expect(screen.queryByText("报告内容")).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", {
       name: "codexHub.requirement.viewDetails",
     }),
   );
   expect(await screen.findByText("验收通过")).toBeVisible();
+  expect(screen.getByText("报告内容")).toBeVisible();
   expect(screen.getByText("需求说明.md")).toBeVisible();
   fireEvent.click(
     screen.getByRole("link", { name: "codexHub.requirement.openWorkspace" }),

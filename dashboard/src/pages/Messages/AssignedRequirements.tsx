@@ -324,12 +324,6 @@ export default function AssignedRequirements({
               </div>
             </dl>
             <Progress percent={item.progress} size="small" />
-            <Typography.Paragraph
-              ellipsis={{ rows: 3, expandable: true }}
-              className={styles.requirementText}
-            >
-              {descriptionLinks(item.description)}
-            </Typography.Paragraph>
             {item.handoff && (
               <Typography.Paragraph type="secondary">
                 {t("codexHub.requirement.delegatedMachine", {

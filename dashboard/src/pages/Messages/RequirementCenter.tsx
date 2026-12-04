@@ -45,6 +45,7 @@ import {
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
+import { copyText } from "../../utils/copyText";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
@@ -488,20 +489,6 @@ function RequirementCard({
           >
             {t("codexHub.requirement.acceptanceButton")}
           </Button>
-          {canOperate &&
-            req?.can_accept &&
-            score?.kind === "scoreFailed" &&
-            req.platform_status === "Scoring" && (
-              <Button
-                size="small"
-                danger
-                className={styles.requirementStatusPill}
-                loading={retryingScore}
-                onClick={() => void retryScore()}
-              >
-                {t("codexHub.requirement.retryScore")}
-              </Button>
-            )}
         </div>
         {canOperate && (
           <div className={styles.requirementCommandGroup}>
@@ -760,22 +747,43 @@ function RequirementCard({
             <>
               {score ? (
                 <div>
-                  {score.score != null && (
-                    <strong>
-                      {t("codexHub.requirement.score", { score: score.score })}{" "}
-                    </strong>
-                  )}
-                  <Tag
-                    color={
-                      score.kind === "scorePassed"
-                        ? "green"
-                        : score.kind === "scorePending"
-                        ? "blue"
-                        : "red"
-                    }
-                  >
-                    {qualification}
-                  </Tag>
+                  <div className={styles.requirementScoreHeader}>
+                    <div>
+                      {score.score != null && (
+                        <strong>
+                          {t("codexHub.requirement.score", {
+                            score: score.score,
+                          })}{" "}
+                        </strong>
+                      )}
+                      <Tag
+                        color={
+                          score.kind === "scorePassed"
+                            ? "green"
+                            : score.kind === "scorePending"
+                            ? "blue"
+                            : "red"
+                        }
+                      >
+                        {qualification}
+                      </Tag>
+                    </div>
+                    {!!score.score_suggestions?.length && (
+                      <Button
+                        size="small"
+                        onClick={async () => {
+                          const ok = await copyText(
+                            score.score_suggestions!.join("\n"),
+                          );
+                          message[ok ? "success" : "error"](
+                            t(ok ? "common.copied" : "common.copyFailed"),
+                          );
+                        }}
+                      >
+                        {t("codexHub.requirement.copyScoreSuggestions")}
+                      </Button>
+                    )}
+                  </div>
                   {score.score_summary && (
                     <p className={styles.requirementText}>
                       {score.score_summary}
