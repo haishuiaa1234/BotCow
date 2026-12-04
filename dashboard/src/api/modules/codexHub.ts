@@ -174,6 +174,7 @@ export interface CodexAssignedRequirement {
     thread_id: string;
     node_name: string;
   } | null;
+  handoff?: CodexRequirementHandoff | null;
 }
 
 export interface CodexRequirementHandoff {

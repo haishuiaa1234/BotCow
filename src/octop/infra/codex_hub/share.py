@@ -162,7 +162,11 @@ async def start_fork(
             combined = f"{own.strip()}\n\n{instructions}"
     except OctopError:
         pass
-    params: dict[str, Any] = {"developerInstructions": combined}
+    params: dict[str, Any] = {
+        "developerInstructions": combined,
+        "threadSource": "user",
+        "ephemeral": False,
+    }
     if cwd:
         params["cwd"] = cwd
         params["projectId"] = (await ensure_project(relay, node_id, cwd))["id"]

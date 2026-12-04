@@ -1,4 +1,4 @@
-"""Recipient-approved requirement transfers and preparation on the recipient's machine."""
+"""Requirement transfers and workspace preparation on the target machine."""
 
 from __future__ import annotations
 
@@ -114,6 +114,13 @@ class RequirementHandoffs:
             raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "machine not found")
         return self.services.repos.responsible_repo.get("codex", node_id) or node.owner_user_id
 
+    def _is_responsible_login(self, user: User, expected_id: int) -> bool:
+        if user.id == expected_id:
+            return True
+        expected = self.services.user_repo.get(expected_id)
+        expected_label = (expected.display_name or expected.username).strip() if expected else ""
+        return bool(expected_label and expected_label == user.label.strip())
+
     def _get(self, request_id: str) -> RequirementHandoffRequest:
         request = next((item for item in self._all() if item.request_id == request_id), None)
         if request is None:
@@ -122,8 +129,11 @@ class RequirementHandoffs:
 
     def _receiver(self, user: User, request_id: str) -> RequirementHandoffRequest:
         request = self._get(request_id)
-        if self._responsible(request.target_node_id) != user.id:
-            raise OctopError(ErrorCode.FORBIDDEN, "only the target machine responsible may decide")
+        if not self._is_responsible_login(user, self._responsible(request.target_node_id)):
+            raise OctopError(
+                ErrorCode.FORBIDDEN,
+                "only the target machine responsible may choose a workspace",
+            )
         return request
 
     def _save(self, before: RequirementHandoffRequest, after: RequirementHandoffRequest) -> None:
@@ -136,7 +146,7 @@ class RequirementHandoffs:
         responsible_nodes = {
             node.node_id
             for node in self.services.codex_hub_repo.list_all_nodes()
-            if self._responsible(node.node_id) == user.id
+            if self._is_responsible_login(user, self._responsible(node.node_id))
         }
         items = []
         for item in self._all():
@@ -174,6 +184,14 @@ class RequirementHandoffs:
                 raise OctopError(ErrorCode.FORBIDDEN, "another handoff is pending", status=409)
             if previous.status == "accepted":
                 raise OctopError(ErrorCode.FORBIDDEN, "requirement already handed off", status=409)
+        target_user = self.services.user_repo.get(self._responsible(target_node_id))
+        if target_user is None:
+            raise OctopError(ErrorCode.FORBIDDEN, "target machine responsible no longer exists")
+        await self.requirements.confirm_handoff_responsible(
+            row.number,
+            (target_user.display_name or target_user.username).strip(),
+            int(data["revision"]),
+        )
         request = RequirementHandoffRequest(
             request_id=new_short_id(),
             requirement_id=row.requirement_id,

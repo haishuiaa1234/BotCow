@@ -1,6 +1,6 @@
 """Read-only requirement assignments across a person's login identities."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,7 @@ class AssignedRequirement(BaseModel):
     status: str
     progress: int
     workspace: RequirementWorkspace | None = None
+    handoff: dict[str, Any] | None = None
 
 
 class AssignedRequirementFile(BaseModel):

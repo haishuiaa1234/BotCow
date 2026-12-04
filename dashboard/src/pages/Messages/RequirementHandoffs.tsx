@@ -9,11 +9,8 @@ import {
 } from "../../api/modules/codexHub";
 import { message } from "../../utils/antdMessage";
 import { apiErrorMessage } from "../../utils/apiError";
-import { codexChatPath } from "../Codex/codexChat";
-import styles from "./index.module.less";
-import ManualAcceptanceAction from "./ManualAcceptanceAction";
 
-function AcceptHandoff({
+export function SelectHandoffWorkspace({
   item,
   onClose,
   onSaved,
@@ -64,8 +61,8 @@ function AcceptHandoff({
   return (
     <Modal
       open
-      title={t("codexHub.requirement.confirmTransfer")}
-      okText={t("codexHub.requirement.acceptAndPrepare")}
+      title={t("codexHub.requirement.selectWorkspace")}
+      okText={t("codexHub.requirement.prepareWorkspace")}
       cancelText={t("common.cancel")}
       confirmLoading={busy}
       okButtonProps={{ disabled: !parent.trim() || busy }}
@@ -143,128 +140,5 @@ function AcceptHandoff({
         />
       )}
     </Modal>
-  );
-}
-
-export default function RequirementHandoffs({
-  onOpen,
-  onChanged,
-}: {
-  onOpen?: (nodeId: string, threadId: string) => void;
-  onChanged?: () => void;
-}) {
-  const { t } = useTranslation();
-  const [selected, setSelected] = useState<CodexRequirementHandoff | null>(
-    null,
-  );
-  const { data, error, refresh } = useRequest(
-    () =>
-      codexHubApi.listRequirementHandoffs
-        ? codexHubApi.listRequirementHandoffs()
-        : Promise.resolve([] as CodexRequirementHandoff[]),
-    {
-      pollingInterval: 8000,
-      pollingWhenHidden: false,
-      refreshOnWindowFocus: true,
-    },
-  );
-  const updated = () => {
-    refresh();
-    onChanged?.();
-  };
-  if (error)
-    return (
-      <Alert
-        type="warning"
-        message={t("codexHub.requirement.transferListFailed")}
-        action={<Button onClick={refresh}>{t("common.retry")}</Button>}
-      />
-    );
-  const visible =
-    data?.filter((item) => !["cancelled", "rejected"].includes(item.status)) ??
-    [];
-  return (
-    <>
-      {visible.map((item) => (
-        <article key={item.request_id} className={styles.requirementCard}>
-          <strong>
-            {item.number} · {item.title}
-          </strong>
-          <p>
-            {t("codexHub.requirement.transferFrom", {
-              name: item.requested_by_name,
-              machine: item.target_node_name,
-            })}
-          </p>
-          <p>{t(`codexHub.requirement.transferStates.${item.status}`)}</p>
-          {item.status === "failed" && (
-            <Alert
-              type="warning"
-              message={t(
-                `codexHub.requirement.transferErrors.${
-                  item.error ?? "prepare"
-                }`,
-              )}
-            />
-          )}
-          {item.cwd && (
-            <Typography.Paragraph copyable>{item.cwd}</Typography.Paragraph>
-          )}
-          {item.status === "preparing" &&
-            Date.now() / 1000 - item.updated_at >= 1800 && (
-              <Button onClick={() => setSelected(item)}>
-                {t("common.retry")}
-              </Button>
-            )}
-          {["pending", "failed"].includes(item.status) && (
-            <Space wrap>
-              <Button onClick={() => setSelected(item)}>
-                {t("codexHub.requirement.confirmTransfer")}
-              </Button>
-              <Button
-                danger
-                onClick={async () => {
-                  try {
-                    await codexHubApi.rejectRequirementHandoff(item.request_id);
-                    updated();
-                  } catch (err) {
-                    message.error(
-                      apiErrorMessage(err, t("codexHub.failed"), t),
-                    );
-                  }
-                }}
-              >
-                {t("codexHub.requirement.rejectTransfer")}
-              </Button>
-            </Space>
-          )}
-          {item.status === "accepted" && item.target_thread_id && (
-            <a
-              href={codexChatPath(item.target_node_id, item.target_thread_id)}
-              onClick={(event) => {
-                if (!onOpen) return;
-                event.preventDefault();
-                onOpen(item.target_node_id, item.target_thread_id!);
-              }}
-            >
-              {t("codexHub.requirement.openHandoff")}
-            </a>
-          )}
-          {item.status === "accepted" && (
-            <ManualAcceptanceAction
-              number={item.number}
-              onSubmitted={updated}
-            />
-          )}
-        </article>
-      ))}
-      {selected && (
-        <AcceptHandoff
-          item={selected}
-          onClose={() => setSelected(null)}
-          onSaved={updated}
-        />
-      )}
-    </>
   );
 }

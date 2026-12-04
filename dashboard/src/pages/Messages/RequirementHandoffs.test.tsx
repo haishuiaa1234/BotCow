@@ -10,15 +10,13 @@ import {
   codexHubApi,
   type CodexRequirementHandoff,
 } from "../../api/modules/codexHub";
-import RequirementHandoffs from "./RequirementHandoffs";
+import { SelectHandoffWorkspace } from "./RequirementHandoffs";
 
 vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
-    listRequirementHandoffs: vi.fn(),
     handoffDirectories: vi.fn(),
     acceptRequirementHandoff: vi.fn(),
-    rejectRequirementHandoff: vi.fn(),
   },
 }));
 
@@ -45,7 +43,6 @@ const request: CodexRequirementHandoff = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(codexHubApi.listRequirementHandoffs).mockResolvedValue([request]);
   vi.mocked(codexHubApi.handoffDirectories).mockResolvedValue({
     roots: ["E:\\work"],
     entries: [],
@@ -60,17 +57,17 @@ beforeEach(() => {
 });
 
 it("uses the explicitly selected existing workspace without a requirement subdirectory", async () => {
-  render(<RequirementHandoffs />);
-  expect(await screen.findByText(/REQ-001/)).toBeVisible();
-  expect(codexHubApi.acceptRequirementHandoff).not.toHaveBeenCalled();
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: "codexHub.requirement.confirmTransfer",
-    }),
+  const onClose = vi.fn();
+  render(
+    <SelectHandoffWorkspace
+      item={request}
+      onClose={onClose}
+      onSaved={() => undefined}
+    />,
   );
   const dialog = within(await screen.findByRole("dialog"));
   const accept = dialog.getByRole("button", {
-    name: "codexHub.requirement.acceptAndPrepare",
+    name: "codexHub.requirement.prepareWorkspace",
   });
   expect(accept).toBeDisabled();
   expect(dialog.getByRole("textbox")).toHaveValue("");
@@ -85,7 +82,7 @@ it("uses the explicitly selected existing workspace without a requirement subdir
       "E:\\work",
     ),
   );
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
 });
 
 it("keeps a failed preparation visible and allows retrying", async () => {
@@ -94,11 +91,12 @@ it("keeps a failed preparation visible and allows retrying", async () => {
     status: "failed",
     error: "responsible",
   });
-  render(<RequirementHandoffs />);
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: "codexHub.requirement.confirmTransfer",
-    }),
+  render(
+    <SelectHandoffWorkspace
+      item={request}
+      onClose={() => undefined}
+      onSaved={() => undefined}
+    />,
   );
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.change(dialog.getByRole("textbox"), {
@@ -106,7 +104,7 @@ it("keeps a failed preparation visible and allows retrying", async () => {
   });
   fireEvent.click(
     dialog.getByRole("button", {
-      name: "codexHub.requirement.acceptAndPrepare",
+      name: "codexHub.requirement.prepareWorkspace",
     }),
   );
   await waitFor(() =>
@@ -117,7 +115,7 @@ it("keeps a failed preparation visible and allows retrying", async () => {
   expect(dialog.getByRole("textbox")).toHaveValue("D:\\projects");
   expect(
     dialog.getByRole("button", {
-      name: "codexHub.requirement.acceptAndPrepare",
+      name: "codexHub.requirement.prepareWorkspace",
     }),
   ).toBeEnabled();
 });

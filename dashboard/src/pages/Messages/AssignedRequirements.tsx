@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
   type CodexAssignedRequirement,
+  type CodexRequirementHandoff,
 } from "../../api/modules/codexHub";
 import { codexChatPath } from "../Codex/codexChat";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
@@ -23,6 +24,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { message } from "../../utils/antdMessage";
 import styles from "./index.module.less";
 import ManualAcceptanceAction from "./ManualAcceptanceAction";
+import { SelectHandoffWorkspace } from "./RequirementHandoffs";
 
 const FilePreview = lazy(() => import("../Codex/FilePreview"));
 type OpenWorkspace = (nodeId: string, threadId: string) => void;
@@ -220,6 +222,8 @@ export default function AssignedRequirements({
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  const [selectWorkspace, setSelectWorkspace] =
+    useState<CodexRequirementHandoff | null>(null);
   const [detailNumber, setDetailNumber] = useState<string | null>(null);
   const [selectedNo, setSelectedNo] = useState<string | null>(null);
   const { data, loading, error, refresh } = useRequest(
@@ -269,23 +273,42 @@ export default function AssignedRequirements({
             }}
           >
             <div className={styles.requirementHead}>
-              <a
-                className={styles.requirementTitleBlock}
-                href={`${data.platform_url}/?requirement=${encodeURIComponent(
-                  item.requirementNo,
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setSelectedNo(item.requirementNo)}
+              <div className={styles.requirementHeadMain}>
+                <a
+                  className={styles.requirementTitleBlock}
+                  href={`${data.platform_url}/?requirement=${encodeURIComponent(
+                    item.requirementNo,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setSelectedNo(item.requirementNo)}
+                >
+                  <span className={styles.requirementTitle}>{item.title}</span>
+                </a>
+                <div className={styles.requirementSubhead}>
+                  <span className={styles.taskMeta}>{item.requirementNo}</span>
+                  {item.handoff && (
+                    <Tag color="orange" className={styles.requirementModeTag}>
+                      {t("codexHub.requirement.manualHandling")}
+                    </Tag>
+                  )}
+                  <Tag style={{ marginInlineEnd: 0 }}>
+                    {t(`codexHub.requirement.statuses.${item.status}`, {
+                      defaultValue: item.status,
+                    })}
+                  </Tag>
+                </div>
+              </div>
+              <Button
+                size="small"
+                className={styles.requirementDetailToggle}
+                onClick={() => {
+                  setSelectedNo(item.requirementNo);
+                  setDetailNumber(item.requirementNo);
+                }}
               >
-                <span className={styles.requirementTitle}>{item.title}</span>
-                <span className={styles.taskMeta}>{item.requirementNo}</span>
-              </a>
-              <Tag style={{ marginInlineEnd: 0 }}>
-                {t(`codexHub.requirement.statuses.${item.status}`, {
-                  defaultValue: item.status,
-                })}
-              </Tag>
+                {t("codexHub.requirement.viewDetails")}
+              </Button>
             </div>
             <dl className={styles.requirementMeta}>
               <div>
@@ -307,20 +330,43 @@ export default function AssignedRequirements({
             >
               {descriptionLinks(item.description)}
             </Typography.Paragraph>
+            {item.handoff && (
+              <Typography.Paragraph type="secondary">
+                {t("codexHub.requirement.delegatedMachine", {
+                  machine: item.handoff.target_node_name,
+                })}
+                {item.handoff.cwd && <span> · {item.handoff.cwd}</span>}
+              </Typography.Paragraph>
+            )}
+            {item.handoff?.status === "failed" && (
+              <Alert
+                type="warning"
+                message={t(
+                  `codexHub.requirement.transferErrors.${
+                    item.handoff.error ?? "prepare"
+                  }`,
+                )}
+              />
+            )}
             <div className={styles.requirementActions}>
+              {item.handoff &&
+                !item.workspace &&
+                item.handoff.status !== "accepted" && (
+                  <Button
+                    size="small"
+                    loading={
+                      item.handoff.status === "preparing" &&
+                      Date.now() / 1000 - item.handoff.updated_at < 1800
+                    }
+                    onClick={() => setSelectWorkspace(item.handoff!)}
+                  >
+                    {t("codexHub.requirement.selectWorkspace")}
+                  </Button>
+                )}
               <ManualAcceptanceAction
                 number={item.requirementNo}
                 onSubmitted={refresh}
               />
-              <Button
-                size="small"
-                onClick={() => {
-                  setSelectedNo(item.requirementNo);
-                  setDetailNumber(item.requirementNo);
-                }}
-              >
-                {t("codexHub.requirement.viewDetails")}
-              </Button>
               {item.workspace && (
                 <WorkspaceLink workspace={item.workspace} onOpen={onOpen} />
               )}
@@ -328,6 +374,13 @@ export default function AssignedRequirements({
           </article>
         );
       })}
+      {selectWorkspace && (
+        <SelectHandoffWorkspace
+          item={selectWorkspace}
+          onClose={() => setSelectWorkspace(null)}
+          onSaved={refresh}
+        />
+      )}
       {data.total > data.pageSize && (
         <Pagination
           simple

@@ -903,7 +903,7 @@ async def incoming_requirement_handoffs(
 
 @router.get(
     "/codex/requirement-handoffs/{request_id}/directories",
-    summary="Browse target directories before accepting a handoff",
+    summary="Browse target directories for a delegated requirement",
     description="Only the current target machine responsible may browse. Paths respect configured workspace roots.",
     response_model=HandoffDirectories,
 )
@@ -918,8 +918,8 @@ async def handoff_directories(
 
 @router.post(
     "/codex/requirement-handoffs/{request_id}/accept",
-    summary="Confirm a handoff and prepare its selected workspace",
-    description="Only the target responsible may confirm. Uses the explicitly selected existing workspace directly, creates the chat and copies requirement documents. Does not clone or change the code checkout. Failed preparation remains retryable.",
+    summary="Choose a workspace for a delegated requirement",
+    description="The requirement is already delegated. Only the target responsible may choose the existing workspace. Creates a native Codex project and chat, copies requirement documents and sends a receipt acknowledgement. Does not clone the code checkout. Failed preparation remains retryable.",
     response_model=RequirementHandoffRequest,
 )
 async def accept_requirement_handoff(

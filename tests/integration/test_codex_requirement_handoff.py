@@ -20,6 +20,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     ctx = await _team_with_node(client, admin)
     assert server.user_manager
     await server.user_manager.set_display_name("bob", "顾佳恒")
+    await server.user_manager.set_display_name("carol", "顾佳恒")
     target_response = await client.post(
         f"/api/codex/teams/{ctx['team_id']}/nodes",
         headers=ctx["bob"],
@@ -69,6 +70,7 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     methods: list[tuple[str, dict[str, Any]]] = []
     fail_directory = True
     fail_responsible = True
+    fail_chat = True
 
     async def call(node: str, method: str, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         assert node == target
@@ -77,6 +79,8 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
             return {"project": {"id": "native-report", "roots": params["roots"]}}
         if method == "thread/start":
             return {"thread": {"id": "target-thread", "cwd": params["cwd"]}}
+        if method == "turn/start" and fail_chat:
+            raise ValueError("chat temporarily unavailable")
         if method == "command/exec":
             raise AssertionError("existing workspace must never run Git commands")
         if method == "fs/readDirectory" and fail_directory:
@@ -89,10 +93,20 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     handed = await client.post(
         path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
     )
+    assert handed.status_code == 502, handed.text
+    assert server.services.codex_hub_repo.list_requirement_transfers() == []
+    fail_responsible = False
+    handed = await client.post(
+        path + "/handoff", headers=ctx["alice"], json={"target_node_id": target}
+    )
     assert handed.status_code == 200, handed.text
     request_id = handed.json()["request_id"]
     assert handed.json()["status"] == "pending"
     assert methods == []
+    assigned_pending = await client.get("/api/codex/requirements/assigned", headers=ctx["bob"])
+    assert assigned_pending.status_code == 200, assigned_pending.text
+    assert assigned_pending.json()["items"][0]["handoff"]["request_id"] == request_id
+    assert assigned_pending.json()["items"][0]["workspace"] is None
     decision_path = f"/api/codex/requirement-handoffs/{request_id}"
     assert (await client.get("/api/codex/requirement-handoffs", headers=ctx["bob"])).json()[0][
         "request_id"
@@ -134,13 +148,13 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         decision_path + "/accept", headers=ctx["bob"], json={"parent_directory": "E:/work"}
     )
     assert failed_sync.json()["status"] == "failed"
-    assert failed_sync.json()["error"] == "responsible"
+    assert failed_sync.json()["error"] == "create_chat"
     assert any(method == "thread/archive" for method, _ in methods)
-    fail_responsible = False
+    fail_chat = False
     methods.clear()
     accepted = await client.post(
         f"/api/codex/requirement-handoffs/{request_id}/accept",
-        headers=ctx["bob"],
+        headers=ctx["carol"],
         json={"parent_directory": "E:/work"},
     )
     assert accepted.status_code == 200, accepted.text
@@ -153,7 +167,14 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
     assert next(params for method, params in methods if method == "project/create")["roots"] == [
         {"path": "e:/work"}
     ]
-    assert not any(method == "turn/start" for method, _ in methods)
+    initial = next(params for method, params in methods if method == "turn/start")
+    assert initial["threadId"] == "target-thread"
+    assert "sandboxPolicy" not in initial
+    assert "REQ-HANDOFF" in initial["input"][0]["text"]
+    assert "不修改文件" in initial["input"][0]["text"]
+    assert next(i for i, (method, _) in enumerate(methods) if method == "turn/start") > max(
+        i for i, (method, _) in enumerate(methods) if method == "fs/writeFile"
+    )
     writes = [params for method, params in methods if method == "fs/writeFile"]
     assert len(writes) == 2
     assert base64.b64decode(writes[-1]["dataBase64"]) == b"document bytes"
@@ -177,6 +198,9 @@ async def test_manual_handoff_delivers_files_and_scopes_access(
         "thread_id": "target-thread",
         "node_name": "Bob development",
     }
+    alias_assigned = await client.get("/api/codex/requirements/assigned", headers=ctx["carol"])
+    assert alias_assigned.status_code == 200
+    assert alias_assigned.json()["items"][0]["workspace"]["thread_id"] == "target-thread"
     detail = await client.get("/api/codex/requirements/assigned/REQ-HANDOFF", headers=ctx["bob"])
     assert detail.status_code == 200, detail.text
     assert detail.json()["workspace"]["thread_id"] == "target-thread"

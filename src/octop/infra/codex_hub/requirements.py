@@ -641,6 +641,11 @@ class RequirementService:
         fresh = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(fresh) if fresh else None
 
+    async def confirm_handoff_responsible(self, number: str, name: str, revision: int) -> None:
+        if not isinstance(self._platform, HttpRequirementPlatform):
+            raise _platform_error("requirement platform is not configured")
+        await self._platform.confirm_responsible(number, name, revision)
+
     def handoff_snapshot(self, user: User, node_id: str, thread_id: str) -> dict[str, Any] | None:
         if not self.session_access(user, node_id).can_read(thread_id):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read target session")
@@ -704,7 +709,7 @@ class RequirementService:
             or self._services.settings_repo.get(TRANSFER_PREFIX + request.requirement_id)
             != request.encoded()
         ):
-            raise OctopError(ErrorCode.FORBIDDEN, "handoff has not been approved")
+            raise OctopError(ErrorCode.FORBIDDEN, "handoff has not been prepared")
         node_id, thread_id, target_node_id, cwd = (
             request.source_node_id,
             request.source_thread_id,
@@ -716,7 +721,14 @@ class RequirementService:
             self._services.repos.responsible_repo.get("codex", target_node_id)
             or target.owner_user_id
         )
-        if responsible_id != recipient.id or row.requirement_id != request.requirement_id:
+        responsible = self._services.user_repo.get(responsible_id)
+        responsible_label = (
+            (responsible.display_name or responsible.username).strip() if responsible else ""
+        )
+        same_responsible = recipient.id == responsible_id or bool(
+            responsible_label and responsible_label == recipient.label.strip()
+        )
+        if not same_responsible or row.requirement_id != request.requirement_id:
             raise OctopError(ErrorCode.FORBIDDEN, "handoff recipient or source changed")
         current = self._dict(row)
         documents: list[dict[str, str]] = []
@@ -778,14 +790,28 @@ class RequirementService:
                     instructions,
                     files,
                 )
-                stage = "responsible"
-                await self._platform.confirm_responsible(
-                    row.number,
-                    (recipient.display_name or recipient.username).strip(),
-                    data["revision"],
+                # Empty Codex threads are omitted from ordinary desktop lists. Send a
+                # receipt after copying the files, retaining the machine's local policies.
+                stage = "create_chat"
+                await relay.call(
+                    target_node_id,
+                    "turn/start",
+                    {
+                        "threadId": target_thread_id,
+                        "input": [
+                            {
+                                "type": "text",
+                                "text": tr(
+                                    "requirements.handoff_received",
+                                    recipient.locale,
+                                    number=row.number,
+                                    title=current["title"],
+                                ),
+                            }
+                        ],
+                    },
                 )
                 stage = "save"
-                responsible = self._services.user_repo.get(responsible_id)
                 event = _event(
                     "manualHandoff",
                     user,
@@ -804,7 +830,9 @@ class RequirementService:
                     request_id=request.request_id,
                     confirmed_by=recipient.username,
                 )
-                for recipient_id in {user.id, responsible_id} - {target.owner_user_id}:
+                for recipient_id in {user.id, responsible_id, recipient.id} - {
+                    target.owner_user_id
+                }:
                     self._services.session_share_repo.upsert_share(
                         session_kind="codex",
                         resource_id=target_node_id,
@@ -905,9 +933,12 @@ class RequirementService:
             access = BotSessionAccess(self._services, node, user.id)
             for raw in self._services.codex_hub_repo.list_requirement_handoffs(node.node_id):
                 value = json.loads(raw)
-                if value["handoff"]["target_user_id"] == user.id and access.can_read(
-                    value["thread_id"]
-                ):
+                target = self._services.user_repo.get(value["handoff"]["target_user_id"])
+                target_label = (target.display_name or target.username).strip() if target else ""
+                same_responsible = user.id == value["handoff"]["target_user_id"] or bool(
+                    target_label and target_label == user.label.strip()
+                )
+                if same_responsible and access.can_read(value["thread_id"]):
                     items.append(value)
         return sorted(items, key=lambda item: item["handoff"]["at"], reverse=True)
 
@@ -1102,9 +1133,33 @@ class RequirementService:
         workspaces = await asyncio.get_running_loop().run_in_executor(
             None, self._assigned_workspaces, user, [item.requirementNo for item in result.items]
         )
+        handoffs = await asyncio.get_running_loop().run_in_executor(
+            None, self._assigned_handoffs, user
+        )
         for item in result.items:
             item.workspace = workspaces.get(item.requirementNo)
+            item.handoff = handoffs.get(item.requirementNo)
+            if item.handoff and (
+                not item.workspace or item.workspace.node_id != item.handoff["target_node_id"]
+            ):
+                item.workspace = None
         return result
+
+    def _assigned_handoffs(self, user: User) -> dict[str, dict[str, Any]]:
+        handoffs = {}
+        for raw in self._services.codex_hub_repo.list_requirement_transfers():
+            transfer = json.loads(raw)
+            if transfer["status"] in {"cancelled", "rejected"}:
+                continue
+            target = self._services.user_repo.get(transfer["target_user_id"])
+            if target is None or (
+                target.id != user.id
+                and (target.display_name or target.username).strip()
+                != (user.display_name or user.username).strip()
+            ):
+                continue
+            handoffs[transfer["number"]] = transfer
+        return handoffs
 
     def _assigned_workspaces(
         self, user: User, numbers: list[str]
@@ -1155,6 +1210,14 @@ class RequirementService:
             None, self._assigned_workspaces, user, [number]
         )
         result.workspace = workspaces.get(number)
+        handoffs = await asyncio.get_running_loop().run_in_executor(
+            None, self._assigned_handoffs, user
+        )
+        result.handoff = handoffs.get(number)
+        if result.handoff and (
+            not result.workspace or result.workspace.node_id != result.handoff["target_node_id"]
+        ):
+            result.workspace = None
         return result
 
     async def download_assigned_document(

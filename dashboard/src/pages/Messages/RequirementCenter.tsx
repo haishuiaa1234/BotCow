@@ -51,7 +51,6 @@ import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { codexChatPath } from "../Codex/codexChat";
 import RequirementSubmitModal from "../Codex/RequirementSubmitModal";
 import AssignedRequirements from "./AssignedRequirements";
-import RequirementHandoffs from "./RequirementHandoffs";
 import styles from "./index.module.less";
 
 const FilePreview = lazy(() => import("../Codex/FilePreview"));
@@ -1120,13 +1119,10 @@ export default function RequirementCenter({
       )}
       <div className={styles.taskList}>
         {scope === "myAssigned" ? (
-          <>
-            <RequirementHandoffs onOpen={onOpen} />
-            <AssignedRequirements
-              selectedThreadId={selectedThreadId}
-              onOpen={onOpen}
-            />
-          </>
+          <AssignedRequirements
+            selectedThreadId={selectedThreadId}
+            onOpen={onOpen}
+          />
         ) : (loading && !data) || hospitalQuery !== hospital.trim() ? (
           <Spin size="small" />
         ) : error ? (

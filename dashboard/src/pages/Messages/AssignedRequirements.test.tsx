@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { codexHubApi } from "../../api/modules/codexHub";
 import AssignedRequirements from "./AssignedRequirements";
@@ -8,6 +14,8 @@ vi.mock("../../api/modules/codexHub", () => ({
     listAssignedRequirements: vi.fn(),
     getAssignedRequirement: vi.fn(),
     downloadAssignedRequirementDocument: vi.fn(),
+    handoffDirectories: vi.fn(),
+    acceptRequirementHandoff: vi.fn(),
   },
 }));
 const item = {
@@ -171,4 +179,73 @@ it("shows manual acceptance directly on the responsible requirement card", async
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(button);
   await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
+});
+
+it("shows a delegated requirement once as a normal card with workspace selection and no approval", async () => {
+  const handoff = {
+    request_id: "handoff-1",
+    requirement_id: "req-1",
+    number: item.requirementNo,
+    title: item.title,
+    source_node_id: "source",
+    source_thread_id: "original",
+    requested_by: 1,
+    requested_by_name: "Alice",
+    target_node_id: "target",
+    target_node_name: "Gu Windows",
+    target_user_id: 6,
+    status: "pending" as const,
+    created_at: 1,
+    updated_at: 1,
+    cwd: null,
+    repository_ready: false,
+    target_thread_id: null,
+    error: null,
+  };
+  vi.mocked(codexHubApi.listAssignedRequirements).mockResolvedValue({
+    items: [{ ...item, handoff }],
+    total: 1,
+    page: 1,
+    pageSize: 10,
+    platform_url: "https://req.example",
+  });
+  vi.mocked(codexHubApi.handoffDirectories).mockResolvedValue({
+    roots: [],
+    entries: [],
+  });
+  vi.mocked(codexHubApi.acceptRequirementHandoff).mockResolvedValue({
+    ...handoff,
+    status: "accepted",
+    target_thread_id: "received",
+  });
+  render(<AssignedRequirements />);
+  const select = await screen.findByRole("button", {
+    name: "codexHub.requirement.selectWorkspace",
+  });
+  expect(select.closest("article")).toHaveTextContent(item.requirementNo);
+  expect(document.querySelectorAll("article")).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", {
+      name: "codexHub.requirement.rejectTransfer",
+    }),
+  ).toBeNull();
+  fireEvent.click(select);
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByRole("textbox"), {
+    target: { value: "E:\\reports" },
+  });
+  fireEvent.click(
+    dialog.getByRole("button", {
+      name: "codexHub.requirement.prepareWorkspace",
+    }),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.acceptRequirementHandoff).toHaveBeenCalledWith(
+      "handoff-1",
+      "E:\\reports",
+    ),
+  );
+  await waitFor(() =>
+    expect(codexHubApi.listAssignedRequirements).toHaveBeenCalledTimes(2),
+  );
 });
