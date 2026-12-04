@@ -212,6 +212,32 @@ class UserRepo:
             ).fetchall()
         return map_rows(rows, UserSsoIdentityRow)
 
+    def list_wecom_subjects(self, user_ids: builtins.list[int] | None = None) -> dict[int, str]:
+        """Return ``{user_id: wecom_userid}`` in one batch query for WeCom-linked users."""
+        if user_ids is not None and not user_ids:
+            return {}
+        sql = (
+            "SELECT i.user_id, i.subject "
+            "FROM user_sso_identities i "
+            "INNER JOIN sso_providers p ON p.id = i.provider_id "
+            "WHERE p.kind = 'wecom' AND i.subject IS NOT NULL AND i.subject != ''"
+        )
+        params: tuple[object, ...] = ()
+        if user_ids is not None:
+            placeholders = ", ".join("?" for _ in user_ids)
+            sql += f" AND i.user_id IN ({placeholders})"
+            params = tuple(user_ids)
+        sql += " ORDER BY i.created_at ASC, i.id ASC"
+        with self._db.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        out: dict[int, str] = {}
+        for row in rows:
+            uid = int(row["user_id"])
+            subj = str(row["subject"]).strip()
+            if subj and uid not in out:
+                out[uid] = subj
+        return out
+
     def upsert_sso_identity(
         self,
         user_id: int,

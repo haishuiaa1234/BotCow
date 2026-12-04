@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from octop_gateway.models import ChannelSubject, InboundMessage, MessageEvent
 
+from octop.infra.db.repos.audit import AuditRepo
 from octop.infra.db.repos.users import UserRepo
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
@@ -21,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 _USER_PREFIX = "octop_"
 _MESSAGE_PREVIEW_LIMIT = 1000
+_ROUTE_TTL_SECONDS = 24 * 3600
 _EXIT_COMMANDS = frozenset({"/exit", "/quit"})
+_STATUS_COMMANDS = frozenset({"/status"})
 
 
 def parse_im_user_id(value: str) -> int | None:
@@ -46,23 +51,61 @@ class WorkspaceTarget:
     channel_id: str
     channel_type: Literal["wecom", "wecom-codex"]
     wecom_userid: str
+    created_at: float = field(default_factory=time.time)
+    expires_at: float = field(default_factory=lambda: time.time() + _ROUTE_TTL_SECONDS)
 
 
 class WeComMentionBridge:
     """Bridges Workspace ``@mention`` notifications to WeCom and routes replies back."""
 
-    def __init__(self, openim_provider: Callable[[], OpenIMService] | None = None) -> None:
+    def __init__(
+        self,
+        openim_provider: Callable[[], OpenIMService] | None = None,
+        *,
+        route_ttl_seconds: float = _ROUTE_TTL_SECONDS,
+        audit_repo_provider: Callable[[], AuditRepo | None] | None = None,
+    ) -> None:
         self._openim_provider = openim_provider
+        self._route_ttl_seconds = route_ttl_seconds
+        self._audit_repo_provider = audit_repo_provider
         self._routes: dict[tuple[str, str], WorkspaceTarget] = {}
 
     def set_openim_provider(self, provider: Callable[[], OpenIMService]) -> None:
         self._openim_provider = provider
 
+    def set_audit_repo_provider(self, provider: Callable[[], AuditRepo | None]) -> None:
+        self._audit_repo_provider = provider
+
+    def _prune_expired(self, now: float | None = None) -> None:
+        ts = time.time() if now is None else now
+        expired = [k for k, v in self._routes.items() if v.expires_at <= ts]
+        for key in expired:
+            self._routes.pop(key, None)
+
     def get_route(self, channel_id: str, wecom_userid: str) -> WorkspaceTarget | None:
+        self._prune_expired()
         return self._routes.get((channel_id, wecom_userid))
 
     def clear_route(self, channel_id: str, wecom_userid: str) -> bool:
         return self._routes.pop((channel_id, wecom_userid), None) is not None
+
+    def _write_audit(
+        self, *, actor: str, action: str, target: str, payload: dict[str, Any]
+    ) -> None:
+        if self._audit_repo_provider is None:
+            return
+        repo = self._audit_repo_provider()
+        if repo is None:
+            return
+        try:
+            repo.write(
+                actor=actor,
+                action=action,
+                target=target,
+                payload=json.dumps(payload, ensure_ascii=False),
+            )
+        except Exception:
+            logger.debug("Audit write failed for %s", action, exc_info=True)
 
     def _is_channel_ready(self, channel: Any) -> bool:
         is_conn = getattr(channel, "is_connected", None)
@@ -93,6 +136,34 @@ class WeComMentionBridge:
                 return ("wecom", channel_id)
         return fallback
 
+    def _resolve_targets_sync(
+        self, user_repo: UserRepo, user_ids: list[int]
+    ) -> tuple[dict[int, Any], dict[int, str]]:
+        rows: dict[int, Any] = {}
+        wecom_map: dict[int, str] = {}
+        batch_fn = getattr(user_repo, "list_wecom_subjects", None)
+        if callable(batch_fn):
+            batch_res = batch_fn(user_ids)
+            if isinstance(batch_res, dict):
+                wecom_map = {int(k): str(v) for k, v in batch_res.items()}
+        for uid in user_ids:
+            row = user_repo.get(uid)
+            if row is not None and not row.disabled:
+                rows[uid] = row
+                if uid not in wecom_map and not callable(batch_fn):
+                    identities = user_repo.list_sso_identities(uid)
+                    wecom_id = next(
+                        (
+                            i.subject.strip()
+                            for i in identities
+                            if i.kind == "wecom" and i.subject.strip()
+                        ),
+                        "",
+                    )
+                    if wecom_id:
+                        wecom_map[uid] = wecom_id
+        return rows, wecom_map
+
     async def notify_mentions(
         self,
         *,
@@ -106,6 +177,7 @@ class WeComMentionBridge:
         message_text: str = "",
     ) -> dict[str, Any]:
         """Push a Workspace ``@mention`` to each mentioned user's WeCom and arm reply routing."""
+        self._prune_expired()
         notified: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = []
 
@@ -126,32 +198,49 @@ class WeComMentionBridge:
         if target_kind == "group":
             header = f"[Workspace 群聊「{target_label}」]" if target_label else "[Workspace 群聊]"
             reply_target_id = target_id
+            effective_label = target_label or target_id
         else:
             header = "[Workspace 私聊]"
             reply_target_id = im_user_id(sender.id)
+            effective_label = sender_name
 
         body_parts = [f"{header} {sender_name} @了你："]
         if preview:
             body_parts.append(preview)
-        body_parts.append("（直接回复本消息即可同步发回 Workspace，发送 /exit 退出对话桥接）")
+        body_parts.append(
+            "（直接回复本消息即可同步发回 Workspace；发送 /status 查看当前桥接会话，发送 /exit 退出）"
+        )
         push_text = "\n".join(body_parts)
 
+        parsed: list[tuple[str, int]] = []
         for im_id in unique_ids:
             uid = parse_im_user_id(im_id)
             if uid is None or uid == sender.id:
                 continue
-            row = await asyncio.to_thread(user_repo.get, uid)
-            if row is None or row.disabled:
+            parsed.append((im_id, uid))
+
+        if not parsed:
+            return {"notified": notified, "skipped": skipped}
+
+        rows, wecom_map = await asyncio.to_thread(
+            self._resolve_targets_sync, user_repo, [uid for _, uid in parsed]
+        )
+
+        to_push: list[tuple[str, int, Any, str]] = []
+        for im_id, uid in parsed:
+            row = rows.get(uid)
+            if row is None:
                 skipped.append({"im_user_id": im_id, "reason": "user_not_found"})
                 continue
-            identities = await asyncio.to_thread(user_repo.list_sso_identities, uid)
-            wecom_id = next(
-                (i.subject.strip() for i in identities if i.kind == "wecom" and i.subject.strip()),
-                None,
-            )
+            wecom_id = wecom_map.get(uid, "")
             if not wecom_id:
                 skipped.append({"im_user_id": im_id, "reason": "no_wecom_identity"})
                 continue
+            to_push.append((im_id, uid, row, wecom_id))
+
+        async def _push_one(
+            im_id: str, uid: int, row: Any, wecom_id: str
+        ) -> tuple[str, int, Any, str, Exception | None]:
             try:
                 await gateway.push_text(
                     channel_type,
@@ -159,7 +248,14 @@ class WeComMentionBridge:
                     ChannelSubject(subject_id=wecom_id, metadata={"chat_type": "single"}),
                     push_text,
                 )
+                return im_id, uid, row, wecom_id, None
             except Exception as exc:
+                return im_id, uid, row, wecom_id, exc
+
+        results = await asyncio.gather(*(_push_one(*item) for item in to_push))
+        now = time.time()
+        for im_id, uid, row, wecom_id, exc in results:
+            if exc is not None:
                 logger.warning(
                     "WeCom @mention push failed: channel=%s wecom_userid=%s err=%s",
                     channel_id,
@@ -168,19 +264,29 @@ class WeComMentionBridge:
                 )
                 skipped.append({"im_user_id": im_id, "reason": "push_failed"})
                 continue
-
             nickname = (row.display_name or "").strip() or row.username
             self._routes[(channel_id, wecom_id)] = WorkspaceTarget(
                 target_kind=target_kind,
                 target_id=reply_target_id,
-                target_label=target_label,
+                target_label=effective_label,
                 octop_user_id=uid,
                 octop_nickname=nickname,
                 channel_id=channel_id,
                 channel_type=channel_type,
                 wecom_userid=wecom_id,
+                created_at=now,
+                expires_at=now + self._route_ttl_seconds,
             )
             notified.append({"im_user_id": im_id, "user_id": uid, "wecom_userid": wecom_id})
+
+        if notified:
+            await asyncio.to_thread(
+                self._write_audit,
+                actor=sender.username,
+                action="im.wecom_mention_push",
+                target=f"{target_kind}:{reply_target_id}",
+                payload={"channel_id": channel_id, "notified": notified},
+            )
 
         return {"notified": notified, "skipped": skipped}
 
@@ -190,7 +296,7 @@ class WeComMentionBridge:
         sender = message.channel_subject.subject_id if message.channel_subject else ""
         if not sender:
             return False
-        return (channel_id, sender) in self._routes
+        return self.get_route(channel_id, sender) is not None
 
     def wrap_processor(
         self,
@@ -213,17 +319,28 @@ class WeComMentionBridge:
         self, channel_id: str, message: InboundMessage
     ) -> AsyncIterator[MessageEvent]:
         sender = message.channel_subject.subject_id if message.channel_subject else ""
-        route = self._routes.get((channel_id, sender))
+        route = self.get_route(channel_id, sender)
         if route is None:
             return
         text = (message.text or "").strip()
-        if text.lower() in _EXIT_COMMANDS:
+        cmd = text.lower()
+        if cmd in _EXIT_COMMANDS:
             self._routes.pop((channel_id, sender), None)
             yield MessageEvent.text("已退出 Workspace 对话桥接，后续消息将恢复由 AI 助手处理。")
             return
+        target_desc = (
+            f"群聊「{route.target_label}」"
+            if route.target_kind == "group"
+            else f"私聊「{route.target_label}」"
+        )
+        if cmd in _STATUS_COMMANDS:
+            yield MessageEvent.text(
+                f"当前正在桥接至 Workspace {target_desc}（发送 /exit 可退出对话桥接）。"
+            )
+            return
         if not text:
             yield MessageEvent.text(
-                "当前处于 Workspace 对话桥接中，请发送文本消息以回复到 Workspace，或发送 /exit 退出。"
+                f"当前处于 Workspace {target_desc}对话桥接中，请发送文本消息以回复，或发送 /exit 退出。"
             )
             return
         if self._openim_provider is None:
@@ -256,4 +373,15 @@ class WeComMentionBridge:
             )
             yield MessageEvent.text(f"转发到 Workspace 失败：{exc}")
             return
-        yield MessageEvent.text("已转发至 Workspace（发送 /exit 可退出对话桥接）。")
+
+        # Sliding TTL refresh on active conversation
+        now = time.time()
+        route.expires_at = now + self._route_ttl_seconds
+        await asyncio.to_thread(
+            self._write_audit,
+            actor=route.octop_nickname,
+            action="im.wecom_mention_reply",
+            target=f"{route.target_kind}:{route.target_id}",
+            payload={"channel_id": channel_id, "wecom_userid": sender},
+        )
+        yield MessageEvent.text(f"已转发至 Workspace {target_desc}（发送 /exit 可退出对话桥接）。")

@@ -71,12 +71,14 @@ class OpenIMService:
 
     def contacts(self) -> list[dict[str, Any]]:
         """Active workspace users, addressable in chats and groups."""
+        wecom_subjects = self._services.user_repo.list_wecom_subjects()
         return [
             {
                 "user_id": row.id,
                 "im_user_id": im_user_id(row.id),
                 "username": row.username,
                 "display_name": _nickname(row),
+                "wecom_bound": row.id in wecom_subjects,
             }
             for row in self._services.user_repo.list()
         ]

@@ -40,7 +40,7 @@ def _make_gateway(*, codex_only: bool = False, use_private_connected: bool = Fal
     return gw
 
 
-def _make_user_repo() -> MagicMock:
+def _make_user_repo(*, with_batch: bool = False) -> MagicMock:
     repo = MagicMock()
     users = {
         1: SimpleNamespace(id=1, username="alice", display_name="Alice", disabled=False),
@@ -53,6 +53,12 @@ def _make_user_repo() -> MagicMock:
     }
     repo.get.side_effect = lambda uid: users.get(uid)
     repo.list_sso_identities.side_effect = lambda uid: identities.get(uid, [])
+    if with_batch:
+        repo.list_wecom_subjects.side_effect = lambda uids=None: (
+            {2: "wx_bob"} if (uids is None or 2 in uids) else {}
+        )
+    else:
+        del repo.list_wecom_subjects
     return repo
 
 
@@ -116,7 +122,11 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
         group_id="grp_100",
         text="收到，我马上看",
     )
-    assert "已转发至 Workspace" in extract_text(events[0].content)
+    assert "已转发至 Workspace 群聊「需求讨论」" in extract_text(events[0].content)
+
+    # /status reports active bridge target
+    status_events = [e async for e in wrapped(_make_inbound("wx_bob", "/status"))]
+    assert "群聊「需求讨论」" in extract_text(status_events[0].content)
 
     # /exit clears route and restores AI handling
     exit_events = [e async for e in wrapped(_make_inbound("wx_bob", "/exit"))]
@@ -163,3 +173,40 @@ async def test_direct_mention_reply_uses_sender_as_recipient_and_codex_fallback(
         recipient="octop_1",
         text="在的",
     )
+
+
+@pytest.mark.asyncio
+async def test_batch_resolution_audit_and_ttl_expiry() -> None:
+    import asyncio
+
+    openim = MagicMock()
+    openim.ensure_users = AsyncMock()
+    openim.client = MagicMock()
+    openim.client.send_group_text = AsyncMock()
+
+    audit_repo = MagicMock()
+    bridge = WeComMentionBridge(
+        lambda: openim,
+        route_ttl_seconds=0.05,
+        audit_repo_provider=lambda: audit_repo,
+    )
+    gw = _make_gateway()
+    user_repo = _make_user_repo(with_batch=True)
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    res = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_200",
+        target_label="架构评审",
+        message_text="请评审",
+    )
+    assert len(res["notified"]) == 1
+    user_repo.list_wecom_subjects.assert_called_once_with([2])
+    audit_repo.write.assert_called()
+
+    await asyncio.sleep(0.06)
+    assert bridge.get_route("ch-1", "wx_bob") is None

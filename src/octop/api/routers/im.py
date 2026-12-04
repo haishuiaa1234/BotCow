@@ -47,6 +47,9 @@ class ContactOut(BaseModel):
     im_user_id: str = Field(description="OpenIM user id of this workspace user")
     username: str
     display_name: str
+    wecom_bound: bool = Field(
+        default=False, description="Whether this user has a linked WeCom SSO identity"
+    )
 
 
 class EnsureUsersBody(BaseModel):

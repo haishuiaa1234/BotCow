@@ -15,6 +15,7 @@ export interface ImContact {
   im_user_id: string;
   username: string;
   display_name: string;
+  wecom_bound?: boolean;
 }
 
 /** Experts, teams and Codex machines added to a group alongside people. */

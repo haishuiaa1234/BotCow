@@ -334,7 +334,10 @@ class OctopServer:
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
         self.codex_relay = CodexRelay()
         self._openim: OpenIMService | None = None
-        self.wecom_bridge = WeComMentionBridge(self.openim)
+        self.wecom_bridge = WeComMentionBridge(
+            self.openim,
+            audit_repo_provider=lambda: self.services.audit_repo if self.services else None,
+        )
         self._started = False
         self._started_at: int | None = None
         self.instance_id = uuid.uuid4().hex

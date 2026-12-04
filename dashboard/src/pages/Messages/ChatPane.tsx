@@ -221,6 +221,25 @@ export default function ChatPane({
   const composerRef = useRef<HTMLDivElement>(null);
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [wecomBoundIds, setWecomBoundIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  useEffect(() => {
+    if (!isGroup) return;
+    let alive = true;
+    void imApi
+      .contacts()
+      .then((list) => {
+        if (!alive) return;
+        setWecomBoundIds(
+          new Set(list.filter((c) => c.wecom_bound).map((c) => c.im_user_id)),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isGroup]);
   const [preview, setPreview] = useState<
     (ResultFile & { groupId: string }) | null
   >(null);
@@ -567,7 +586,12 @@ export default function ChatPane({
       setDraft("");
       picked.current.clear();
       askBots(text, at.atUserIDList, current);
-      const humanMentions = at.atUserIDList.filter((id) => !botKind(id));
+      const hasAtAll = at.atUserIDList.includes(AT_ALL);
+      const humanMentions = hasAtAll
+        ? current
+            .filter((m) => m.userID !== selfID && !botKind(m.userID))
+            .map((m) => m.userID)
+        : at.atUserIDList.filter((id) => id !== AT_ALL && !botKind(id));
       const targetId = isGroup ? conversation.groupID : conversation.userID;
       if (humanMentions.length > 0 && targetId) {
         void imApi
@@ -579,7 +603,9 @@ export default function ChatPane({
             message_text: text,
           })
           .then((res) => {
-            if (res.skipped.length > 0 && res.notified.length === 0) {
+            if (res.notified.length > 0) {
+              toast.success(`已通过企业微信提醒 ${res.notified.length} 位成员`);
+            } else if (res.skipped.length > 0) {
               const reasons = new Set(res.skipped.map((s) => s.reason));
               if (reasons.has("no_wecom_channel")) {
                 toast.warning("未检测到已连接的企业微信通道，无法推送 @ 提醒");
@@ -684,7 +710,11 @@ export default function ChatPane({
               (duplicateNames.has(name) || name === everyone)
                 ? `${name} (${m.userID})`
                 : name;
-            return { value, key: m.userID, label: value };
+            const label =
+              !botKind(m.userID) && wecomBoundIds.has(m.userID)
+                ? `${value}（企微可达）`
+                : value;
+            return { value, key: m.userID, label };
           }),
       ]
     : [];
