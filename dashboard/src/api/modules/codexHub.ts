@@ -270,6 +270,14 @@ export interface CodexRequirementEdit extends CodexRequirementText {
   existing_attachments: string[];
 }
 
+export interface CodexQualifiedExampleFile {
+  fileId: string;
+  fileName: string;
+  role: string;
+  size: number;
+  image: boolean;
+}
+
 export interface CodexRequirementUpdateBody extends CodexRequirementSubmitBody {
   expected_revision: number;
 }
@@ -430,6 +438,13 @@ export const codexHubApi = {
 
   listRequirements: (nodeId: string) =>
     request<CodexRequirement[]>(`/codex/nodes/${nodeId}/requirements`),
+  getQualifiedExampleFiles: () =>
+    request<CodexQualifiedExampleFile[]>("/codex/requirement-example"),
+  downloadQualifiedExampleFile: (fileId: string, signal?: AbortSignal) =>
+    requestBlob(
+      `/codex/requirement-example/files/${encodeURIComponent(fileId)}`,
+      { signal },
+    ),
   listAssignedRequirements: (page = 1) =>
     request<{
       items: CodexAssignedRequirement[];

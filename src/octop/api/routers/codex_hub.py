@@ -386,6 +386,14 @@ class RequirementOut(BaseModel):
     )
 
 
+class QualifiedExampleFileOut(BaseModel):
+    fileId: str
+    fileName: str
+    role: str = ""
+    size: int = 0
+    image: bool = False
+
+
 class OkOut(BaseModel):
     ok: bool = True
 
@@ -887,6 +895,49 @@ def _requirements(server: Any) -> RequirementService:
 
 def _handoffs(server: Any) -> RequirementHandoffs:
     return RequirementHandoffs(server.services, _requirements(server), _relay(server))
+
+
+@router.get(
+    "/codex/requirement-example",
+    summary="List materials for the qualified requirement example",
+    description="Returns bundled material metadata from production requirement REQ-20261118-007 revision 2. Requires Bot and submit-requirement permissions; no platform token is needed.",
+    response_model=list[QualifiedExampleFileOut],
+)
+async def qualified_requirement_example_files(
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> list[QualifiedExampleFileOut]:
+    return [
+        QualifiedExampleFileOut(**file)
+        for file in await _requirements(server).qualified_example_files(user)
+    ]
+
+
+@router.get(
+    "/codex/requirement-example/files/{file_id}",
+    summary="Download a material from the qualified requirement example",
+    description="Validates membership in the bundled example before returning document or screenshot bytes. Requires Bot and submit-requirement permissions.",
+    response_class=Response,
+)
+async def download_qualified_requirement_example_file(
+    file_id: str,
+    user: User = Depends(_codex_user),
+    _permission: User = Depends(require_permission("codex_requirement")),
+    server: Any = Depends(get_server),
+) -> Response:
+    content, filename, media_type = await _requirements(server).download_qualified_example_file(
+        user, file_id
+    )
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(

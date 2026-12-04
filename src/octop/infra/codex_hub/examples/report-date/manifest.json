@@ -1,0 +1,47 @@
+[
+  {
+    "fileId": "requirement.pptx",
+    "fileName": "新增报告日期占位符.pptx",
+    "role": "RequirementDocument",
+    "size": 93034,
+    "image": false,
+    "mediaType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "sha256": "561c22d208dde29256c9b2a2da7642fde954d7d1f436ca44fe04d22115bdf35b"
+  },
+  {
+    "fileId": "report-template.doc",
+    "fileName": "20261112-罗德忠-01197058-世和一号(Geneseeq Prime)-未完成报告-重庆大学附属三峡医院.doc",
+    "role": "ReportTemplate",
+    "size": 326656,
+    "image": false,
+    "mediaType": "application/msword",
+    "sha256": "135fd74a7080a3874473c75f4d1a2c0b7930ef6169fd69f39c351ff14bab1bc3"
+  },
+  {
+    "fileId": "report-output.doc",
+    "fileName": "20261116-罗德忠-01197058-世和一号(GeneseeqPrime)-重庆大学附属三峡医院.doc",
+    "role": "ReportTemplate",
+    "size": 487936,
+    "image": false,
+    "mediaType": "application/msword",
+    "sha256": "24baf907e8c3b5a4a256c153a8fc1014c57e1dee345bd9fad4d1a2ea6c5ae1f8"
+  },
+  {
+    "fileId": "positive-example.tsv",
+    "fileName": "BG2611110160data.tsv",
+    "role": "TestData",
+    "size": 26267,
+    "image": false,
+    "mediaType": "text/tab-separated-values",
+    "sha256": "c38088d794125da73d4e39b5e2098391d197e088adb2411bd2bed634a24b18a8"
+  },
+  {
+    "fileId": "report-date.png",
+    "fileName": "企业微信截图_17948115112101.png",
+    "role": "Screenshot",
+    "size": 204355,
+    "image": true,
+    "mediaType": "image/png",
+    "sha256": "6193232b07764a4a95a1d3f57057246f1e5d7b055a51d76bf6668422955cafe8"
+  }
+]

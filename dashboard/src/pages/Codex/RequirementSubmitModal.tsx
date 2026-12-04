@@ -43,6 +43,7 @@ import { dataUrlBase64, readAsDataUrl } from "./chatUtils";
 import { useRequirementPool } from "./requirementPool";
 import { codexChatPath } from "./codexChat";
 import styles from "./index.module.less";
+import QualifiedExampleMaterials from "./QualifiedExampleMaterials";
 
 const { Paragraph, Text, Link } = Typography;
 
@@ -1346,6 +1347,7 @@ export default function RequirementSubmitModal({
               <Paragraph className={styles.requirementExampleText}>
                 {t("codexHub.requirement.exampleAttachments")}
               </Paragraph>
+              {exampleOpen && <QualifiedExampleMaterials />}
             </div>
             <Text type="secondary">
               {t("codexHub.requirement.exampleCopyHint")}

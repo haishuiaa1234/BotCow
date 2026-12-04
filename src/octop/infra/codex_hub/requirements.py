@@ -26,6 +26,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.parse import quote, unquote
 from weakref import WeakValueDictionary
@@ -74,6 +75,7 @@ from octop.infra.utils.ulid import new_short_id
 
 logger = logging.getLogger(__name__)
 _handoff_locks: WeakValueDictionary[tuple[int, str, str], asyncio.Lock] = WeakValueDictionary()
+_QUALIFIED_EXAMPLE_DIR = Path(__file__).with_name("examples") / "report-date"
 
 # Lifecycle shown in the dashboard, in order; ``rejected`` ends it early.
 STATUSES = ("submitted", "accepted", "developing", "testing", "done", "rejected")
@@ -202,6 +204,11 @@ class RequirementPlatform(Protocol):
     async def get(self, number: str) -> dict[str, Any]:
         """Read the submitter's current ticket and revision."""
 
+    async def download(
+        self, number: str, file_id: str, *, image: bool = False
+    ) -> tuple[bytes, str, str]:
+        """Download a file that belongs to a requirement."""
+
     async def update(
         self, number: str, draft: RequirementDraft, *, revision: int, idempotency_key: str
     ) -> PlatformReceipt:
@@ -219,6 +226,11 @@ class LocalRequirementPlatform:
         return PlatformReceipt(number=f"REQ-{day}-{secrets.token_hex(3).upper()}")
 
     async def get(self, number: str) -> dict[str, Any]:
+        raise _platform_error("requirement platform token is not configured")
+
+    async def download(
+        self, number: str, file_id: str, *, image: bool = False
+    ) -> tuple[bytes, str, str]:
         raise _platform_error("requirement platform token is not configured")
 
     async def update(
@@ -541,6 +553,47 @@ class RequirementService:
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         row = self._services.codex_hub_repo.get_requirement(node_id, thread_id)
         return self._dict(row) if row else self.handoff_snapshot(user, node_id, thread_id)
+
+    async def qualified_example_files(self, user: User) -> list[dict[str, Any]]:
+        """Return metadata for the bundled, read-only qualified requirement example."""
+        manifest = await asyncio.to_thread(self._read_qualified_example_manifest)
+        return manifest
+
+    async def download_qualified_example_file(
+        self, user: User, file_id: str
+    ) -> tuple[bytes, str, str]:
+        """Read one bundled example file after fixed manifest membership validation."""
+        manifest = await asyncio.to_thread(self._read_qualified_example_manifest)
+        item = next((entry for entry in manifest if entry["fileId"] == file_id), None)
+        if item is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "file not in the qualified requirement example")
+        path = _QUALIFIED_EXAMPLE_DIR / file_id
+        try:
+            content = await asyncio.to_thread(path.read_bytes)
+        except OSError as exc:
+            raise OctopError(ErrorCode.NOT_FOUND, "qualified example file is unavailable") from exc
+        if hashlib.sha256(content).hexdigest() != item["sha256"]:
+            raise OctopError(
+                ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR,
+                "qualified example file checksum mismatch",
+            )
+        return content, item["fileName"], item["mediaType"]
+
+    @staticmethod
+    def _read_qualified_example_manifest() -> list[dict[str, Any]]:
+        try:
+            data = json.loads(
+                (_QUALIFIED_EXAMPLE_DIR / "manifest.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError) as exc:
+            raise OctopError(
+                ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR, "qualified example manifest unavailable"
+            ) from exc
+        if not isinstance(data, list):
+            raise OctopError(
+                ErrorCode.CODEX_REQUIREMENT_PLATFORM_ERROR, "qualified example manifest is invalid"
+            )
+        return [entry for entry in data if isinstance(entry, dict)]
 
     async def download_delivery_file(
         self, user: User, node_id: str, thread_id: str, file_id: str

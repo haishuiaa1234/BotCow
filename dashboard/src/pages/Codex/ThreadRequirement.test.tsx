@@ -124,6 +124,7 @@ const ticket = (body: {
 vi.mock("../../api/modules/codexHub", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/modules/codexHub")>()),
   codexHubApi: {
+    getQualifiedExampleFiles: async () => [],
     getRequirement: async () => stored,
     getRequirementHospitals: () => getHospitals(),
     getRequirementResponsibles: () => getResponsibles(),
