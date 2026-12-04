@@ -23,9 +23,14 @@ def _make_inbound(sender: str, text: str, *, chat_type: str = "single") -> Inbou
     )
 
 
-def _make_gateway(*, codex_only: bool = False) -> MagicMock:
+def _make_gateway(*, codex_only: bool = False, use_private_connected: bool = False) -> MagicMock:
     ch = MagicMock(spec=CodexWeComChannel if codex_only else WeComChannel)
-    ch.is_connected = True
+    if use_private_connected:
+        del ch.is_connected
+        ch._connected = True
+        ch._ws_client = object()
+    else:
+        ch.is_connected = True
     manager = MagicMock()
     manager.channel_ids = ["ch-1"]
     manager.get_channel.return_value = ch
@@ -131,7 +136,7 @@ async def test_direct_mention_reply_uses_sender_as_recipient_and_codex_fallback(
     openim.client.send_direct_text = AsyncMock()
 
     bridge = WeComMentionBridge(lambda: openim)
-    gw = _make_gateway(codex_only=True)
+    gw = _make_gateway(codex_only=True, use_private_connected=True)
     user_repo = _make_user_repo()
     sender = User(id=1, username="alice", role="member", display_name="Alice")
 

@@ -578,6 +578,16 @@ export default function ChatPane({
             target_label: conversation.showName || "",
             message_text: text,
           })
+          .then((res) => {
+            if (res.skipped.length > 0 && res.notified.length === 0) {
+              const reasons = new Set(res.skipped.map((s) => s.reason));
+              if (reasons.has("no_wecom_channel")) {
+                toast.warning("未检测到已连接的企业微信通道，无法推送 @ 提醒");
+              } else if (reasons.has("no_wecom_identity")) {
+                toast.warning("被 @ 成员尚未绑定企业微信账号，无法推送提醒");
+              }
+            }
+          })
           .catch(() => {});
       }
     } catch (err) {

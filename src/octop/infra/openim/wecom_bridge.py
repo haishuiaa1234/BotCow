@@ -64,6 +64,15 @@ class WeComMentionBridge:
     def clear_route(self, channel_id: str, wecom_userid: str) -> bool:
         return self._routes.pop((channel_id, wecom_userid), None) is not None
 
+    def _is_channel_ready(self, channel: Any) -> bool:
+        is_conn = getattr(channel, "is_connected", None)
+        if isinstance(is_conn, bool):
+            return is_conn
+        priv_conn = getattr(channel, "_connected", None)
+        if isinstance(priv_conn, bool):
+            return priv_conn and getattr(channel, "_ws_client", None) is not None
+        return True
+
     def _pick_wecom_channel(
         self, gateway: Gateway
     ) -> tuple[Literal["wecom", "wecom-codex"], str] | None:
@@ -75,7 +84,7 @@ class WeComMentionBridge:
         fallback: tuple[Literal["wecom", "wecom-codex"], str] | None = None
         for channel_id in manager.channel_ids:
             channel = manager.get_channel(channel_id)
-            if channel is None or not getattr(channel, "is_connected", False):
+            if channel is None or not self._is_channel_ready(channel):
                 continue
             if isinstance(channel, CodexWeComChannel):
                 if fallback is None:
