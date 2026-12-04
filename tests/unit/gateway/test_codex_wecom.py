@@ -2,7 +2,13 @@ import json
 from typing import Any
 
 import pytest
-from octop_gateway.models import ChannelSubject, InboundMessage, TextContent
+from octop_gateway.models import (
+    ChannelSubject,
+    FileContent,
+    ImageContent,
+    InboundMessage,
+    TextContent,
+)
 
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.wecom import CodexWeComTurns, source_key
@@ -145,3 +151,104 @@ async def test_wecom_runs_only_owned_turns_and_keeps_durable_bindings(tmp_path):
     assert len(calls) == calls_before
     await relay.detach_node(link)
     assert (await chat("alice"))[0].type == "error"
+
+
+@pytest.mark.asyncio
+async def test_wecom_forwards_image_and_file_attachments(tmp_path):
+    db = SqlitePool(tmp_path / "octop.db")
+    run_migrations(db)
+    repos = RepoBundle.from_pool(db)
+    owner = repos.user_repo.create(username="owner", password_hash="test", role="admin")
+    repos.codex_hub_repo.create_team(
+        team_id="team", name="Team", description=None, owner_user_id=owner
+    )
+    repos.codex_hub_repo.create_node(
+        node_id="node",
+        team_id="team",
+        owner_user_id=owner,
+        name="Machine",
+        token_hash="hash",
+        shared=False,
+    )
+    repos.codex_channel_repo.create(
+        channel_id="cxw",
+        owner_user_id=owner,
+        node_id="node",
+        name="WeCom",
+        session_scope="group",
+        config_json=json.dumps({"allowed_users": [], "allowed_groups": []}),
+    )
+    img_path = tmp_path / "shot.png"
+    img_path.write_bytes(b"\x89PNG\r\n")
+    doc_path = tmp_path / "report.csv"
+    doc_path.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    relay = CodexRelay()
+    calls: list[dict[str, Any]] = []
+
+    async def send(frame: dict[str, Any]) -> None:
+        rpc = frame["m"]
+        calls.append(rpc)
+        method = rpc["method"]
+        result: dict[str, Any] = {}
+        if method == "thread/start":
+            result = {"thread": {"id": "thread-1", "cwd": "/work"}}
+        elif method == "turn/start":
+            turn = {"id": "turn-1", "status": "completed"}
+            await relay.on_node_message(
+                link,
+                {
+                    "method": "turn/started",
+                    "params": {"threadId": "thread-1", "turn": turn},
+                },
+            )
+            await relay.on_node_message(
+                link,
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turnId": "turn-1",
+                        "item": {"id": "a1", "type": "agentMessage", "text": "Done"},
+                    },
+                },
+            )
+            await relay.on_node_message(
+                link,
+                {
+                    "method": "turn/completed",
+                    "params": {"threadId": "thread-1", "turn": turn},
+                },
+            )
+            result = {"turn": turn}
+        await relay.on_node_message(link, {"id": rpc["id"], "result": result})
+
+    link = await relay.attach_node("node", send, {})
+    turns = CodexWeComTurns(relay, repos)
+    message = InboundMessage(
+        channel_id="cxw",
+        channel_type="wecom",
+        channel_subject=ChannelSubject("alice"),
+        metadata={"chat_type": "single"},
+        content=[
+            TextContent(text="check these"),
+            ImageContent(local_path=str(img_path), mime_type="image/png"),
+            FileContent(local_path=str(doc_path), filename="report.csv"),
+        ],
+    )
+    events = [event async for event in turns.process("cxw", message)]
+    assert any(
+        isinstance(event.content[0], TextContent) and event.content[0].text == "Done"
+        for event in events
+        if event.content
+    )
+    methods = [c["method"] for c in calls]
+    assert "fs/createDirectory" in methods
+    assert "fs/writeFile" in methods
+    turn_call = next(c for c in calls if c["method"] == "turn/start")
+    turn_input = turn_call["params"]["input"]
+    assert turn_input[0]["type"] == "text"
+    assert "check these" in turn_input[0]["text"]
+    assert "/work/.codex-uploads/" in turn_input[0]["text"]
+    assert turn_input[1]["type"] == "image"
+    assert turn_input[1]["url"].startswith("data:image/png;base64,")

@@ -57,6 +57,9 @@ export default function CodexChannelDrawer({
   const scope = Form.useWatch("session_scope", form);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrSessionRef = useRef(0);
+  const handleSaveRef = useRef<(values: CodexChannelSettings) => Promise<void>>(
+    async () => undefined,
+  );
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -89,6 +92,14 @@ export default function CodexChannelDrawer({
               secret: poll.secret,
             });
             setQrState({ phase: "success", botId: poll.bot_id });
+            const current = form.getFieldsValue(true) as CodexChannelSettings;
+            if (current.node_id && String(current.name ?? "").trim()) {
+              void handleSaveRef.current({
+                ...current,
+                bot_id: poll.bot_id,
+                secret: poll.secret,
+              });
+            }
           } else if (poll.status === "error") {
             stopPolling();
             setQrState({
@@ -166,6 +177,7 @@ export default function CodexChannelDrawer({
       setSaving(false);
     }
   };
+  handleSaveRef.current = handleSave;
 
   return (
     <Drawer

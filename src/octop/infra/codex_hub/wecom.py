@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import re
+import uuid
 import weakref
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
-from octop_gateway.models import InboundMessage, MessageEvent, MessageEventType
+from octop_gateway.models import (
+    FileContent,
+    ImageContent,
+    InboundMessage,
+    MessageEvent,
+    MessageEventType,
+)
 
 from octop.i18n import tr
 from octop.infra.codex_hub.relay import CodexRelay
@@ -99,7 +109,8 @@ class CodexWeComTurns:
             yield MessageEvent.text(tr("channel.codex_denied", "zh"))
             return
         prompt = message.text.strip()
-        if not prompt or message.has_media:
+        images, files = _extract_media(message)
+        if not prompt and not images and not files:
             yield MessageEvent.text(tr("channel.codex_text_only", "zh"))
             return
         lock_key = (row.node_id, row.fixed_thread_id) if row.fixed_thread_id else (channel_id, key)
@@ -109,7 +120,7 @@ class CodexWeComTurns:
             return
         async with lock:
             try:
-                async for event in self._run(row, key, prompt):
+                async for event in self._run(row, key, prompt, images, files):
                     yield event
             except (OctopError, TimeoutError) as exc:
                 if isinstance(exc, OctopError) and exc.code == ErrorCode.CODEX_NODE_OFFLINE:
@@ -123,7 +134,12 @@ class CodexWeComTurns:
                 yield MessageEvent(type=MessageEventType.ERROR, error=tr(f"channel.{label}", "zh"))
 
     async def _run(
-        self, row: CodexChannelRow, key: str, prompt: str
+        self,
+        row: CodexChannelRow,
+        key: str,
+        prompt: str,
+        images: list[ImageContent],
+        files: list[FileContent],
     ) -> AsyncIterator[MessageEvent]:
         repo = self._repos.codex_channel_repo
         node = row.node_id
@@ -135,15 +151,14 @@ class CodexWeComTurns:
             result = await self._relay.call(
                 node, "thread/resume", {"threadId": thread, "excludeTurns": True}
             )
-            if (
-                _object(_object(_object(result).get("thread")).get("status")).get("type")
-                == "active"
-            ):
+            thread_obj = _object(_object(result).get("thread"))
+            if _object(thread_obj.get("status")).get("type") == "active":
                 yield MessageEvent.text(tr("channel.codex_busy", "zh"))
                 return
         else:
             result = await self._relay.call(node, "thread/start", {})
-            thread = _object(_object(result).get("thread")).get("id")
+            thread_obj = _object(_object(result).get("thread"))
+            thread = thread_obj.get("id")
             if not isinstance(thread, str) or not thread:
                 raise OctopError(ErrorCode.INTERNAL_ERROR, "missing Codex thread ID")
             await asyncio.to_thread(
@@ -154,6 +169,13 @@ class CodexWeComTurns:
                 thread_id=thread,
             )
         assert isinstance(thread, str)
+        thread_cwd = thread_obj.get("cwd") if isinstance(thread_obj.get("cwd"), str) else None
+        turn_input = await self._build_turn_input(
+            node=node, cwd=thread_cwd, prompt=prompt, images=images, files=files
+        )
+        if not turn_input:
+            yield MessageEvent.text(tr("channel.codex_text_only", "zh"))
+            return
         events: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue()
 
         def on_event(method: str, params: Any) -> None:
@@ -176,7 +198,7 @@ class CodexWeComTurns:
             start = await self._relay.call(
                 node,
                 "turn/start",
-                {"threadId": thread, "input": [{"type": "text", "text": prompt}]},
+                {"threadId": thread, "input": turn_input},
             )
             turn_id = _object(_object(start).get("turn")).get("id")
             if not turn_id:
@@ -229,3 +251,79 @@ class CodexWeComTurns:
         finally:
             stop()
             stop_requests()
+
+    async def _build_turn_input(
+        self,
+        *,
+        node: str,
+        cwd: str | None,
+        prompt: str,
+        images: list[ImageContent],
+        files: list[FileContent],
+    ) -> list[dict[str, Any]]:
+        uploaded_paths = await self._upload_files(node, cwd, files)
+        note = ""
+        if uploaded_paths:
+            lines = "\n".join(f"- {p}" for p in uploaded_paths)
+            note = f"已上传附件到工作目录：\n{lines}"
+        text = "\n\n".join(part for part in (prompt, note) if part)
+        items: list[dict[str, Any]] = []
+        if text:
+            items.append({"type": "text", "text": text})
+        for img in images:
+            data_url = await asyncio.to_thread(_image_data_url, img)
+            if data_url:
+                items.append({"type": "image", "url": data_url})
+        return items
+
+    async def _upload_files(
+        self, node: str, cwd: str | None, files: list[FileContent]
+    ) -> list[str]:
+        if not files:
+            return []
+        if not cwd:
+            return [f.filename or "attachment" for f in files]
+        sep = "\\" if "\\" in cwd and "/" not in cwd else "/"
+        upload_dir = f"{cwd.rstrip(sep)}{sep}.codex-uploads"
+        await self._relay.call(node, "fs/createDirectory", {"path": upload_dir, "recursive": True})
+        paths: list[str] = []
+        for f in files:
+            if not f.local_path:
+                continue
+            b64 = await asyncio.to_thread(_read_file_base64, f.local_path)
+            if not b64:
+                continue
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(f.filename or f.local_path).name)
+            remote_path = f"{upload_dir}{sep}{uuid.uuid4().hex[:8]}-{safe_name}"
+            await self._relay.call(node, "fs/writeFile", {"path": remote_path, "dataBase64": b64})
+            paths.append(remote_path)
+        return paths
+
+
+def _extract_media(message: InboundMessage) -> tuple[list[ImageContent], list[FileContent]]:
+    images: list[ImageContent] = []
+    files: list[FileContent] = []
+    for part in message.content:
+        if isinstance(part, ImageContent):
+            images.append(part)
+        elif isinstance(part, FileContent):
+            files.append(part)
+    return images, files
+
+
+def _read_file_base64(local_path: str) -> str | None:
+    p = Path(local_path)
+    if not p.is_file():
+        return None
+    return base64.b64encode(p.read_bytes()).decode("ascii")
+
+
+def _image_data_url(img: ImageContent) -> str | None:
+    if img.local_path:
+        b64 = _read_file_base64(img.local_path)
+        if b64:
+            mime = img.mime_type or "image/png"
+            return f"data:{mime};base64,{b64}"
+    if img.url:
+        return img.url
+    return None
