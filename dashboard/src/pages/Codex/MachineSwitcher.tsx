@@ -78,6 +78,13 @@ export default function MachineSwitcher({
 }) {
   const { t } = useTranslation();
   const label = heading ?? t("codexHub.node.title");
+  const sortedNodes = [...nodes].sort((a, b) => {
+    const aUsable = a.access !== "none" ? 1 : 0;
+    const bUsable = b.access !== "none" ? 1 : 0;
+    if (aUsable !== bUsable) return bUsable - aUsable;
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return 0;
+  });
   return (
     <section
       aria-label={label}
@@ -113,7 +120,7 @@ export default function MachineSwitcher({
               {t("codexHub.node.empty")}
             </Text>
           ))}
-        {nodes.map((n) => {
+        {sortedNodes.map((n) => {
           const menu = menuFor(n);
           const usable = n.access !== "none";
           const expanded = expandedNodeId === n.node_id;
@@ -128,6 +135,7 @@ export default function MachineSwitcher({
               className={[
                 styles.machineItem,
                 n.node_id === nodeId ? styles.machineActive : "",
+                !n.online && usable ? styles.machineOffline : "",
                 usable ? "" : styles.machineDisabled,
               ].join(" ")}
               onClick={() => usable && onSelect(n.node_id)}
