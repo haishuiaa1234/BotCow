@@ -288,6 +288,47 @@ describe("ThreadRequirement", { timeout: 20_000 }, () => {
     expect(getHospitals).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the qualified requirement example without changing the form", async () => {
+    render(
+      <ThreadRequirement
+        nodeId="n1"
+        threadId="t1"
+        canOperate
+        defaultTitle="x"
+      />,
+    );
+    openReportForm();
+    const description = await screen.findByDisplayValue("把小结填进报告");
+    fireEvent.change(description, { target: { value: "我的需求内容" } });
+
+    fireEvent.click(
+      await screen.findByText("codexHub.requirement.viewQualifiedExample"),
+    );
+
+    expect(
+      await screen.findByText("codexHub.requirement.exampleTitle"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("codexHub.requirement.exampleTitleText"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("codexHub.requirement.exampleAcceptance"),
+    ).toBeVisible();
+    const drawer = screen
+      .getByText("codexHub.requirement.exampleTitle")
+      .closest(".ant-drawer-content")!;
+    fireEvent.click(
+      drawer.querySelector<HTMLButtonElement>(".ant-drawer-close")!,
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("codexHub.requirement.exampleTitle"),
+      ).toBeNull(),
+    );
+    expect(description).toHaveValue("我的需求内容");
+    expect(calls).toHaveLength(0);
+  });
+
   it("offers files added to the requirement pool and reads them from the machine", async () => {
     currentDraft = aiDraft;
     window.localStorage.setItem(

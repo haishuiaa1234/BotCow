@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   Descriptions,
+  Drawer,
   Dropdown,
   Form,
   Input,
@@ -218,6 +219,7 @@ export default function RequirementSubmitModal({
   const imageInput = useRef<HTMLInputElement>(null);
   const imageTarget = useRef<ImageField>("description");
   const [review, setReview] = useState<Review | null>(null);
+  const [exampleOpen, setExampleOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const sourceUrl = conversationUrl(nodeId, threadId);
 
@@ -294,6 +296,7 @@ export default function RequirementSubmitModal({
     if (!open) return;
     let alive = true;
     setReview(null);
+    setExampleOpen(false);
     setPicked({});
     setPaths(emptySlots(() => []));
     setUploads(emptySlots(() => []));
@@ -1044,6 +1047,21 @@ export default function RequirementSubmitModal({
           className={styles.requirementForm}
           style={review ? { display: "none" } : undefined}
         >
+          {!requirement && (
+            <Alert
+              type="info"
+              showIcon
+              className={styles.requirementExampleHint}
+              message={
+                <Space size={8} wrap>
+                  <Text>{t("codexHub.requirement.exampleHint")}</Text>
+                  <Button type="link" onClick={() => setExampleOpen(true)}>
+                    {t("codexHub.requirement.viewQualifiedExample")}
+                  </Button>
+                </Space>
+              }
+            />
+          )}
           <div className={styles.requirementHospitalFields}>
             {!requirement && hospitals !== null ? (
               <Form.Item
@@ -1253,6 +1271,87 @@ export default function RequirementSubmitModal({
             </Descriptions>
           </Space>
         )}
+        <Drawer
+          open={exampleOpen && open && !requirement}
+          width={560}
+          title={t("codexHub.requirement.exampleTitle")}
+          onClose={() => setExampleOpen(false)}
+          destroyOnHidden
+        >
+          <Space direction="vertical" size={16} style={{ width: "100%" }}>
+            <Text type="secondary">
+              {t("codexHub.requirement.exampleSource")}
+            </Text>
+            <Alert
+              type="success"
+              showIcon
+              message={t("codexHub.requirement.exampleQualified")}
+              description={t("codexHub.requirement.exampleQualifiedHint")}
+            />
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item
+                label={t("codexHub.requirement.fields.hospital_project_id")}
+              >
+                <Text strong>J210</Text>
+                <br />
+                <Text type="secondary">
+                  {t("codexHub.requirement.exampleHospital")}
+                </Text>
+              </Descriptions.Item>
+              <Descriptions.Item label={t("codexHub.requirement.fields.title")}>
+                <Paragraph className={styles.requirementExampleText}>
+                  {t("codexHub.requirement.exampleTitleText")}
+                </Paragraph>
+              </Descriptions.Item>
+              <Descriptions.Item
+                label={t("codexHub.requirement.fields.description")}
+              >
+                <Paragraph className={styles.requirementExampleText}>
+                  {t("codexHub.requirement.exampleDescription")}
+                </Paragraph>
+              </Descriptions.Item>
+              <Descriptions.Item
+                label={t("codexHub.requirement.fields.acceptance_criteria")}
+              >
+                <Paragraph className={styles.requirementExampleText}>
+                  {t("codexHub.requirement.exampleAcceptance")}
+                </Paragraph>
+              </Descriptions.Item>
+            </Descriptions>
+            <div>
+              <Text strong>{t("codexHub.requirement.exampleScoreTitle")}</Text>
+              <div className={styles.requirementExampleScore}>
+                {[
+                  ["context", 10],
+                  ["scope", 15],
+                  ["rules", 20],
+                  ["acceptance", 15],
+                  ["impact", 10],
+                  ["reportTemplate", 10],
+                ].map(([key, score]) => (
+                  <Tag key={key} color="green">
+                    {t(`codexHub.requirement.exampleScores.${key}`)} {score}/
+                    {score}
+                  </Tag>
+                ))}
+              </div>
+              <Text type="secondary">
+                {t("codexHub.requirement.exampleScoreHint")}
+              </Text>
+            </div>
+            <div>
+              <Text strong>
+                {t("codexHub.requirement.exampleAttachmentsTitle")}
+              </Text>
+              <Paragraph className={styles.requirementExampleText}>
+                {t("codexHub.requirement.exampleAttachments")}
+              </Paragraph>
+            </div>
+            <Text type="secondary">
+              {t("codexHub.requirement.exampleCopyHint")}
+            </Text>
+          </Space>
+        </Drawer>
       </div>
     </Modal>
   );
