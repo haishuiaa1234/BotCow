@@ -1,31 +1,35 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert, Button, Empty, Flex, Popconfirm, Switch, Tooltip } from "antd";
+import cx from "classnames";
 import {
-  Alert,
-  Button,
-  Empty,
-  Flex,
-  List,
-  Popconfirm,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
-import { Pencil, Plus, RadioTower, RefreshCw, Trash2 } from "lucide-react";
+  CheckCircle,
+  Loader2,
+  Plug,
+  Plus,
+  RadioTower,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import {
   codexChannelsApi,
   type CodexChannel,
 } from "../../../api/modules/codexChannels";
 import { codexHubApi, type CodexNode } from "../../../api/modules/codexHub";
+import { CardSkeleton } from "../../../components/Skeleton";
+import { CHANNEL_ICONS } from "./components/constants";
 import CodexChannelDrawer from "./components/CodexChannelDrawer";
+import styles from "./index.module.less";
 
-export default function CodexChannelsPanel() {
+export default function CodexChannelsPanel({ nodeId }: { nodeId?: string }) {
   const { t } = useTranslation();
   const label = (key: string) => t(`channels.codex.${key}`);
   const [rows, setRows] = useState<CodexChannel[]>([]);
   const [nodes, setNodes] = useState<CodexNode[]>([]);
   const [editing, setEditing] = useState<CodexChannel | null>();
   const [loading, setLoading] = useState(true);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string>();
   const [probing, setProbing] = useState<string>();
   const [feedback, setFeedback] = useState<{ key: string; ok: boolean }>();
 
@@ -33,7 +37,7 @@ export default function CodexChannelsPanel() {
     setLoading(true);
     try {
       const [channels, machines] = await Promise.all([
-        codexChannelsApi.list(),
+        codexChannelsApi.list(nodeId),
         codexHubApi.listBots(),
       ]);
       setRows(channels);
@@ -47,7 +51,7 @@ export default function CodexChannelsPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [nodeId]);
 
   useEffect(() => {
     void reload();
@@ -55,6 +59,30 @@ export default function CodexChannelsPanel() {
 
   const open = (row: CodexChannel | null) => {
     setEditing(row);
+  };
+
+  const toggleEnabled = async (row: CodexChannel, checked: boolean) => {
+    setTogglingId(row.channel_id);
+    try {
+      await codexChannelsApi.save(
+        {
+          name: row.name,
+          node_id: row.node_id,
+          bot_id: row.bot_id,
+          session_scope: row.session_scope,
+          fixed_thread_id: row.fixed_thread_id,
+          allowed_users: row.allowed_users,
+          allowed_groups: row.allowed_groups,
+          enabled: checked,
+        },
+        row.channel_id,
+      );
+      await reload();
+    } catch {
+      setFeedback({ key: "saveError", ok: false });
+    } finally {
+      setTogglingId(undefined);
+    }
   };
 
   const probe = async (row: CodexChannel) => {
@@ -87,126 +115,210 @@ export default function CodexChannelsPanel() {
     }
   };
 
+  const nodeNames = new Map(nodes.map((node) => [node.node_id, node.name]));
+
+  const renderStatusBadge = (row: CodexChannel) => {
+    if (probing === row.channel_id) {
+      return (
+        <span className={cx(styles.statusBadge, styles.statusChecking)}>
+          <Loader2 size={14} />
+          {t("channels.checking")}
+        </span>
+      );
+    }
+    if (!row.enabled) {
+      return (
+        <span className={cx(styles.statusBadge, styles.statusInactive)}>
+          {label("disabled")}
+        </span>
+      );
+    }
+    if (!row.node_online) {
+      return (
+        <span className={cx(styles.statusBadge, styles.statusDisconnected)}>
+          <Plug size={14} />
+          {label("offline")}
+        </span>
+      );
+    }
+    if (row.connected) {
+      return (
+        <span className={cx(styles.statusBadge, styles.statusConnected)}>
+          <CheckCircle size={14} />
+          {label("connected")}
+        </span>
+      );
+    }
+    return (
+      <span className={cx(styles.statusBadge, styles.statusDisconnected)}>
+        <Plug size={14} />
+        {label("disconnected")}
+      </span>
+    );
+  };
+
   return (
-    <Flex vertical gap="middle" style={{ overflow: "auto", padding: 16 }}>
-      <Flex align="center" justify="space-between" wrap gap="small">
-        <Typography.Title level={5} style={{ margin: 0 }}>
-          {label("wecom")}
-        </Typography.Title>
-        <Flex gap="small">
-          <Tooltip title={label("refresh")}>
-            <Button
-              aria-label={label("refresh")}
-              icon={<RefreshCw size={15} />}
-              disabled={loading}
-              onClick={() => void reload()}
-            />
-          </Tooltip>
+    <div className={styles.channelsPanel}>
+      <div className={styles.channelsToolbar}>
+        <span className={styles.channelsStats}>
+          {`${label("wecom")} · ${rows.length}`}
+        </span>
+        <Flex gap={8}>
+          <Button
+            icon={<RefreshCw size={14} />}
+            loading={loading}
+            onClick={() => void reload()}
+          >
+            {label("refresh")}
+          </Button>
           <Button
             type="primary"
-            disabled={loading || nodes.length === 0}
-            icon={<Plus size={16} />}
+            icon={<Plus size={14} />}
+            disabled={!nodes.length}
             onClick={() => open(null)}
           >
             {label("add")}
           </Button>
         </Flex>
-      </Flex>
+      </div>
+
       {feedback && (
         <Alert
+          type={feedback.ok ? "success" : "error"}
           showIcon
-          type={feedback.ok ? "success" : "warning"}
-          message={label(feedback.key)}
           closable
+          message={label(feedback.key)}
           onClose={() => setFeedback(undefined)}
+          style={{ marginBottom: 12 }}
         />
       )}
-      <List
-        loading={loading}
-        dataSource={rows}
-        rowKey="channel_id"
-        locale={{
-          emptyText: (
-            <Empty description={label(nodes.length ? "empty" : "noNodes")} />
-          ),
-        }}
-        renderItem={(row) => (
-          <List.Item>
-            <Flex
-              align="center"
-              justify="space-between"
-              wrap
-              gap="middle"
-              style={{ width: "100%", minWidth: 0 }}
-            >
-              <Flex
-                vertical
-                gap={4}
-                style={{ minWidth: 0, overflowWrap: "anywhere" }}
+      {!loading && !nodes.length && (
+        <Alert
+          type="info"
+          showIcon
+          message={label("noNodes")}
+          style={{ marginBottom: 12 }}
+        />
+      )}
+
+      {loading && rows.length === 0 ? (
+        <div className={styles.channelsBody}>
+          <CardSkeleton count={3} />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className={styles.channelsBody}>
+          <Empty description={label("empty")} style={{ marginTop: 32 }}>
+            {nodes.length > 0 && (
+              <Button
+                type="primary"
+                icon={<Plus size={14} />}
+                onClick={() => open(null)}
               >
-                <Typography.Text strong>{row.name}</Typography.Text>
-                <Typography.Text type="secondary">
-                  {nodes.find((node) => node.node_id === row.node_id)?.name ??
-                    row.node_id}{" "}
-                  · {label(row.session_scope)}
-                </Typography.Text>
-              </Flex>
-              <Flex align="center" wrap gap={4}>
-                <Tag
-                  color={
-                    row.enabled && row.connected && row.node_online
-                      ? "success"
-                      : "default"
-                  }
-                >
-                  {label(
-                    !row.enabled
-                      ? "disabled"
-                      : !row.connected
-                      ? "disconnected"
-                      : !row.node_online
-                      ? "offline"
-                      : "connected",
+                {label("add")}
+              </Button>
+            )}
+          </Empty>
+        </div>
+      ) : (
+        <div className={styles.channelsBody}>
+          <div className={styles.channelsGrid}>
+            {rows.map((row) => {
+              const machineLabel = !nodeId
+                ? nodeNames.get(row.node_id) ?? row.node_id
+                : null;
+              const desc = [machineLabel, row.bot_id, label(row.session_scope)]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <div
+                  key={row.channel_id}
+                  role="button"
+                  tabIndex={0}
+                  className={cx(
+                    styles.channelCard,
+                    row.enabled ? styles.enabled : styles.normal,
+                    hoverId === row.channel_id && styles.hover,
                   )}
-                </Tag>
-                <Tooltip title={label("test")}>
-                  <Button
-                    type="text"
-                    aria-label={label("test")}
-                    loading={probing === row.channel_id}
-                    icon={<RadioTower size={16} />}
-                    onClick={() => void probe(row)}
-                  />
-                </Tooltip>
-                <Tooltip title={label("edit")}>
-                  <Button
-                    type="text"
-                    aria-label={label("edit")}
-                    icon={<Pencil size={16} />}
-                    onClick={() => open(row)}
-                  />
-                </Tooltip>
-                <Popconfirm
-                  title={label("confirmDelete")}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => remove(row)}
+                  onClick={() => open(row)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      open(row);
+                    }
+                  }}
+                  onMouseEnter={() => setHoverId(row.channel_id)}
+                  onMouseLeave={() => setHoverId(null)}
                 >
-                  <Button
-                    type="text"
-                    danger
-                    title={label("delete")}
-                    aria-label={label("delete")}
-                    icon={<Trash2 size={16} />}
-                  />
-                </Popconfirm>
-              </Flex>
-            </Flex>
-          </List.Item>
-        )}
-      />
+                  <div className={styles.cardTop}>
+                    <img
+                      src={CHANNEL_ICONS.wecom}
+                      alt={label("wecom")}
+                      className={styles.channelIcon}
+                    />
+                    <span className={styles.cardTitle}>{row.name}</span>
+                    <span onClick={(e) => e.stopPropagation()}>
+                      <Switch
+                        size="small"
+                        checked={row.enabled}
+                        loading={togglingId === row.channel_id}
+                        onChange={(checked) => void toggleEnabled(row, checked)}
+                      />
+                    </span>
+                  </div>
+                  <p className={styles.cardDescription} title={desc}>
+                    {desc}
+                  </p>
+                  <div
+                    className={styles.cardBottom}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    {renderStatusBadge(row)}
+                    <Flex
+                      gap={2}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ flexShrink: 0 }}
+                    >
+                      <Tooltip title={label("test")}>
+                        <Button
+                          size="small"
+                          type="text"
+                          aria-label={label("test")}
+                          loading={probing === row.channel_id}
+                          icon={<RadioTower size={14} />}
+                          onClick={() => void probe(row)}
+                        />
+                      </Tooltip>
+                      <Popconfirm
+                        title={label("confirmDelete")}
+                        onConfirm={() => void remove(row)}
+                      >
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          title={label("delete")}
+                          aria-label={label("delete")}
+                          icon={<Trash2 size={14} />}
+                        />
+                      </Popconfirm>
+                    </Flex>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <CodexChannelDrawer
         open={editing !== undefined}
         editing={editing ?? null}
+        defaultNodeId={nodeId}
         nodes={nodes}
         onClose={() => setEditing(undefined)}
         onSaved={async () => {
@@ -214,6 +326,6 @@ export default function CodexChannelsPanel() {
           await reload();
         }}
       />
-    </Flex>
+    </div>
   );
 }

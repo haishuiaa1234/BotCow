@@ -24,7 +24,10 @@ const base = "/codex/channels";
 const path = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export const codexChannelsApi = {
-  list: () => request<CodexChannel[]>(base),
+  list: (nodeId?: string) =>
+    request<CodexChannel[]>(
+      nodeId ? `${base}?node_id=${encodeURIComponent(nodeId)}` : base,
+    ),
   save: (body: CodexChannelSettings, id?: string) =>
     request<CodexChannel>(id ? path(id) : base, {
       method: id ? "PATCH" : "POST",

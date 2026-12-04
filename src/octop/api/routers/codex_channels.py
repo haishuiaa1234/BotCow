@@ -67,9 +67,13 @@ def _out(server: Any, row: CodexChannelRow) -> ChannelOut:
 
 @router.get("", summary="List my Codex WeCom channels")
 async def list_channels(
-    user: User = Depends(_codex_user), server: Any = Depends(get_server)
+    node_id: str | None = None,
+    user: User = Depends(_codex_user),
+    server: Any = Depends(get_server),
 ) -> list[ChannelOut]:
     rows = await asyncio.to_thread(CodexChannelService(server.services).list, user)
+    if node_id:
+        rows = [row for row in rows if row.node_id == node_id]
     return [_out(server, row) for row in rows]
 
 
