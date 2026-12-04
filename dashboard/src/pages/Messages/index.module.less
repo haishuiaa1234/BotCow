@@ -544,7 +544,7 @@
 .requirementCard {
   container-type: inline-size;
   margin: 0;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--fn-border-secondary);
   border-inline-start: 3px solid var(--fn-border-secondary);
   border-radius: var(--fn-radius-lg, 8px);
@@ -593,26 +593,22 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 10px;
-}
-
-.requirementHeadMain {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
+  gap: 8px;
 }
 
 .requirementTitleBlock {
   display: block;
+  flex: 1;
   min-width: 0;
   color: inherit;
   text-decoration: none;
-  max-width: 100%;
 }
 
 .requirementTitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 13.5px;
   font-weight: 600;
@@ -625,138 +621,179 @@
   color: var(--fn-color-brand);
 }
 
-.requirementSubhead {
+.requirementDetailToggle {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.requirementInlineMeta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--fn-text-secondary);
 }
 
-.requirementModeTag {
-  margin-inline-end: 0;
-  font-size: 11px;
-  line-height: 18px;
-}
+.requirementMetaItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
 
-.requirementDetailToggle {
-  flex-shrink: 0;
-}
-
-.requirementMeta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: 6px 12px;
-  margin: 10px 0 0;
-  padding: 7px 10px;
-  border-radius: var(--fn-radius-md, 6px);
-  background: var(--fn-bg-secondary);
-  font-size: 12px;
-  color: var(--fn-text-primary);
-
-  div {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
+  &:not(:first-child)::before {
+    content: "·";
+    margin-inline-end: 3px;
+    color: var(--fn-text-tertiary);
   }
 
   dt {
-    font-size: 11px;
-    line-height: 1.3;
-    color: var(--fn-text-secondary);
+    color: var(--fn-text-tertiary);
+    flex-shrink: 0;
+  }
+
+  dt:not(.srOnly)::after {
+    content: ":";
   }
 
   dd {
     margin: 0;
+    color: var(--fn-text-secondary);
     font-weight: 500;
-    line-height: 1.35;
     overflow-wrap: anywhere;
   }
 }
 
-.requirementActions,
-.requirementCommands {
-  gap: 6px;
+.requirementModeTag {
+  margin-inline-end: 0;
+  padding-inline: 6px;
+  font-size: 11px;
+  line-height: 17px;
+  border-radius: 999px;
+}
 
-  :global(.octop-btn) {
-    min-width: 0;
-    height: auto;
-    min-height: 26px;
-    padding-block: 3px;
-    padding-inline: 8px;
-    gap: 4px;
-    border-radius: var(--fn-radius-md, 6px);
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: start;
-    > :global(span:not(.octop-btn-icon)) {
-      min-width: 0;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
+.requirementFooterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--fn-border-secondary);
+}
 
-    :global(.octop-btn-icon) {
-      flex-shrink: 0;
+.requirementStatusGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.requirementCommandGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+:global(.octop-btn).requirementStatusPill {
+  min-width: 0;
+  height: 24px;
+  padding-block: 0;
+  padding-inline: 8px;
+  gap: 4px;
+  border-radius: 999px;
+  border-color: var(--fn-border-secondary);
+  background: var(--fn-bg-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+
+  > :global(span:not(.octop-btn-icon)) {
+    white-space: nowrap;
+  }
+
+  :global(.octop-btn-icon) {
+    flex-shrink: 0;
+  }
+
+  &[data-tone="warning"] {
+    --requirement-accent: var(--fn-color-warning);
+  }
+
+  &[data-tone="success"] {
+    --requirement-accent: var(--fn-color-success);
+  }
+
+  &[data-tone="danger"] {
+    --requirement-accent: var(--fn-color-danger);
+  }
+
+  &[data-tone] {
+    color: color-mix(
+      in srgb,
+      var(--requirement-accent) 65%,
+      var(--fn-text-primary)
+    );
+    border-color: color-mix(
+      in srgb,
+      var(--requirement-accent) 32%,
+      transparent
+    );
+    background: color-mix(
+      in srgb,
+      var(--requirement-accent) 10%,
+      var(--fn-bg-primary)
+    );
+    font-weight: 600;
+
+    &:hover,
+    &[aria-expanded="true"] {
+      border-color: var(--requirement-accent);
+      background: color-mix(
+        in srgb,
+        var(--requirement-accent) 18%,
+        var(--fn-bg-primary)
+      );
     }
   }
 }
 
-.requirementActions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 10px;
+:global(.octop-btn).requirementEditBtn,
+:global(.octop-btn).requirementMoreBtn {
+  height: 24px;
+  padding-inline: 6px;
+  color: var(--fn-text-secondary);
+  border-radius: var(--fn-radius-md, 6px);
+  font-size: 12px;
+}
+
+.requirementMoreMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
 
   :global(.octop-btn) {
     justify-content: flex-start;
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
-
-    > :global(span:not(.octop-btn-icon)) {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    &[data-tone="warning"] {
-      --requirement-accent: var(--fn-color-warning);
-    }
-
-    &[data-tone="success"] {
-      --requirement-accent: var(--fn-color-success);
-    }
-
-    &[data-tone="danger"] {
-      --requirement-accent: var(--fn-color-danger);
-    }
-
-    &[data-tone] {
-      color: color-mix(
-        in srgb,
-        var(--requirement-accent) 60%,
-        var(--fn-text-primary)
-      );
-      border-color: color-mix(
-        in srgb,
-        var(--requirement-accent) 40%,
-        transparent
-      );
-      background: color-mix(
-        in srgb,
-        var(--requirement-accent) 9%,
-        var(--fn-bg-primary)
-      );
-      font-weight: 600;
-
-      &:hover,
-      &[aria-expanded="true"] {
-        border-color: var(--requirement-accent);
-        background: color-mix(
-          in srgb,
-          var(--requirement-accent) 17%,
-          var(--fn-bg-primary)
-        );
-      }
-    }
   }
 }
 
@@ -767,23 +804,10 @@
 }
 
 @container (max-width: 250px) {
-  .requirementActions :global(.octop-btn-icon),
+  .requirementStatusGroup :global(.octop-btn-icon),
   .requirementActionLabel {
     display: none;
   }
-}
-
-.requirementCommands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--fn-border-primary);
-}
-
-.requirementSecondaryBtn {
-  color: var(--fn-text-secondary);
 }
 
 .requirementDetail {
@@ -791,7 +815,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 8px;
   padding: 10px;
   border-radius: var(--fn-radius-md, 6px);
   border: 1px solid var(--fn-border-secondary);

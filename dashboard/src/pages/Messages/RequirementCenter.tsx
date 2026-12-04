@@ -15,6 +15,7 @@ import {
   Modal,
   Pagination,
   Popconfirm,
+  Popover,
   Progress,
   Segmented,
   Select,
@@ -27,6 +28,7 @@ import { useDebounce, useRequest } from "ahooks";
 import {
   ClipboardCheck,
   Gauge,
+  MoreHorizontal,
   Pencil,
   Star,
   TriangleAlert,
@@ -383,37 +385,23 @@ function RequirementCard({
       onClick={handleCardClick}
     >
       <div className={styles.requirementHead}>
-        <div className={styles.requirementHeadMain}>
-          <Link
-            to={codexChatPath(item.node_id, item.thread_id)}
-            className={styles.requirementTitleBlock}
-            aria-current={selected ? "true" : undefined}
-            onClick={(event) => {
-              if (!onOpen) return;
-              event.preventDefault();
-              onOpen(item.node_id, item.thread_id);
-            }}
-          >
-            <span className={styles.requirementTitle}>{title}</span>
-          </Link>
-          <div className={styles.requirementSubhead}>
-            <span className={styles.taskMeta}>{item.number}</span>
-            <Tag
-              color={itemHandlingMode === "manual" ? "orange" : "blue"}
-              className={styles.requirementModeTag}
-            >
-              {t(
-                itemHandlingMode === "manual"
-                  ? "codexHub.requirement.manualHandling"
-                  : "codexHub.requirement.agentHandling",
-              )}
-            </Tag>
-          </div>
-        </div>
+        <Link
+          to={codexChatPath(item.node_id, item.thread_id)}
+          className={styles.requirementTitleBlock}
+          title={title}
+          aria-current={selected ? "true" : undefined}
+          onClick={(event) => {
+            if (!onOpen) return;
+            event.preventDefault();
+            onOpen(item.node_id, item.thread_id);
+          }}
+        >
+          <span className={styles.requirementTitle}>{title}</span>
+        </Link>
         <Button
           size="small"
+          type={panel === "details" ? "primary" : "text"}
           className={styles.requirementDetailToggle}
-          type={panel === "details" ? "primary" : "default"}
           aria-expanded={panel === "details"}
           aria-controls={panel === "details" ? detailId : undefined}
           onClick={() =>
@@ -423,16 +411,30 @@ function RequirementCard({
           {t("codexHub.requirement.viewDetails")}
         </Button>
       </div>
-      <dl className={styles.requirementMeta}>
-        <div>
+      <dl className={styles.requirementInlineMeta}>
+        <div className={styles.requirementMetaItem}>
+          <dt className={styles.srOnly}>#</dt>
+          <dd className={styles.taskMeta}>{item.number}</dd>
+        </div>
+        <Tag
+          color={itemHandlingMode === "manual" ? "orange" : "blue"}
+          className={styles.requirementModeTag}
+        >
+          {t(
+            itemHandlingMode === "manual"
+              ? "codexHub.requirement.manualHandling"
+              : "codexHub.requirement.agentHandling",
+          )}
+        </Tag>
+        <div className={styles.requirementMetaItem}>
           <dt>{t("codexHub.requirement.hospital")}</dt>
           <dd>{hospital ?? missingValue}</dd>
         </div>
-        <div>
+        <div className={styles.requirementMetaItem}>
           <dt>{t("codexHub.requirement.createdBy")}</dt>
           <dd>{req?.created_by ?? missingValue}</dd>
         </div>
-        <div>
+        <div className={styles.requirementMetaItem}>
           <dt>{t("codexHub.requirement.owner")}</dt>
           <dd>
             {req?.owner ??
@@ -441,120 +443,158 @@ function RequirementCard({
           </dd>
         </div>
       </dl>
-      <div className={styles.requirementActions}>
-        {actions.map(({ key, icon: Icon, label, summary, danger, tone }) => (
+      <div className={styles.requirementFooterBar}>
+        <div className={styles.requirementStatusGroup}>
+          {actions.map(({ key, icon: Icon, label, summary, danger, tone }) => (
+            <Button
+              key={key}
+              size="small"
+              type={panel === key && !tone ? "primary" : "default"}
+              danger={danger}
+              data-tone={tone}
+              className={styles.requirementStatusPill}
+              icon={<Icon size={12} />}
+              aria-label={summary ? `${label} · ${summary}` : label}
+              title={summary ? `${label} · ${summary}` : undefined}
+              aria-expanded={panel === key}
+              aria-controls={panel === key ? detailId : undefined}
+              onClick={() =>
+                setPanel((current) => (current === key ? null : key))
+              }
+            >
+              {summary ? (
+                <span>
+                  <span className={styles.requirementActionLabel}>
+                    {label} ·{" "}
+                  </span>
+                  {summary}
+                </span>
+              ) : (
+                label
+              )}
+            </Button>
+          ))}
           <Button
-            key={key}
             size="small"
-            type={panel === key && !tone ? "primary" : "default"}
-            danger={danger}
-            data-tone={tone}
-            icon={<Icon size={12} />}
-            aria-label={summary ? `${label} · ${summary}` : label}
-            title={summary ? `${label} · ${summary}` : undefined}
-            aria-expanded={panel === key}
-            aria-controls={panel === key ? detailId : undefined}
+            type={panel === "acceptance" ? "primary" : "default"}
+            className={styles.requirementStatusPill}
+            icon={<ClipboardCheck size={12} />}
+            aria-expanded={panel === "acceptance"}
+            aria-controls={panel === "acceptance" ? detailId : undefined}
             onClick={() =>
-              setPanel((current) => (current === key ? null : key))
+              setPanel((current) =>
+                current === "acceptance" ? null : "acceptance",
+              )
             }
           >
-            {summary ? (
-              <span>
-                <span className={styles.requirementActionLabel}>
-                  {label} ·{" "}
-                </span>
-                {summary}
-              </span>
-            ) : (
-              label
-            )}
+            {t("codexHub.requirement.acceptanceButton")}
           </Button>
-        ))}
-      </div>
-      <div className={styles.requirementCommands}>
-        <Button
-          size="small"
-          type={panel === "acceptance" ? "primary" : "default"}
-          icon={<ClipboardCheck size={14} />}
-          aria-expanded={panel === "acceptance"}
-          aria-controls={panel === "acceptance" ? detailId : undefined}
-          onClick={() =>
-            setPanel((current) =>
-              current === "acceptance" ? null : "acceptance",
-            )
-          }
-        >
-          {t("codexHub.requirement.acceptanceButton")}
-        </Button>
-        {canOperate && (
-          <>
-            {req?.can_accept && status !== "withdrawn" && (
-              <>
-                {!req.handoff?.target_thread_id &&
-                  !["accepted", "pending", "preparing", "failed"].includes(
-                    req.handoff_request?.status ?? "",
-                  ) && (
-                    <Button
-                      className={styles.requirementSecondaryBtn}
-                      size="small"
-                      type="text"
-                      onClick={() => {
-                        setHandoffNode(undefined);
-                        setHandoffError("");
-                        setHandoffOpen(true);
-                      }}
-                    >
-                      {t("codexHub.requirement.manualHandling")}
-                    </Button>
-                  )}
-                {itemHandlingMode === "manual" && (
-                  <Popconfirm
-                    title={t("codexHub.requirement.confirmAgentHandling")}
-                    okText={t("common.confirm")}
-                    cancelText={t("common.cancel")}
-                    okButtonProps={{ loading: changingHandling }}
-                    onConfirm={changeHandling}
-                  >
-                    <Button
-                      className={styles.requirementSecondaryBtn}
-                      size="small"
-                      type="text"
-                      loading={changingHandling}
-                    >
-                      {t("codexHub.requirement.returnToAgent")}
-                    </Button>
-                  </Popconfirm>
-                )}
-              </>
+          {canOperate &&
+            req?.can_accept &&
+            score?.kind === "scoreFailed" &&
+            req.platform_status === "Scoring" && (
+              <Button
+                size="small"
+                danger
+                className={styles.requirementStatusPill}
+                loading={retryingScore}
+                onClick={() => void retryScore()}
+              >
+                {t("codexHub.requirement.retryScore")}
+              </Button>
             )}
+        </div>
+        {canOperate && (
+          <div className={styles.requirementCommandGroup}>
             <Button
               size="small"
-              icon={<Pencil size={14} />}
+              type="text"
+              className={styles.requirementEditBtn}
+              icon={<Pencil size={13} />}
               disabled={!req || withdrawing}
               onClick={() => setEditing(req ?? null)}
             >
               {t("codexHub.requirement.update")}
             </Button>
-            <Popconfirm
-              title={t("codexHub.requirement.withdrawConfirm", {
-                number: item.number,
-              })}
-              description={t("codexHub.requirement.withdrawHint")}
-              okText={t("codexHub.requirement.withdraw")}
-              okButtonProps={{ danger: true, loading: withdrawing }}
-              onConfirm={withdraw}
+            <Popover
+              trigger="click"
+              placement="bottomRight"
+              content={
+                <div className={styles.requirementMoreMenu}>
+                  {req?.can_accept && status !== "withdrawn" && (
+                    <>
+                      {!req.handoff?.target_thread_id &&
+                        ![
+                          "accepted",
+                          "pending",
+                          "preparing",
+                          "failed",
+                        ].includes(req.handoff_request?.status ?? "") && (
+                          <Button
+                            size="small"
+                            type="text"
+                            block
+                            onClick={() => {
+                              setHandoffNode(undefined);
+                              setHandoffError("");
+                              setHandoffOpen(true);
+                            }}
+                          >
+                            {t("codexHub.requirement.manualHandling")}
+                          </Button>
+                        )}
+                      {itemHandlingMode === "manual" && (
+                        <Popconfirm
+                          title={t("codexHub.requirement.confirmAgentHandling")}
+                          okText={t("common.confirm")}
+                          cancelText={t("common.cancel")}
+                          okButtonProps={{ loading: changingHandling }}
+                          onConfirm={changeHandling}
+                        >
+                          <Button
+                            size="small"
+                            type="text"
+                            block
+                            loading={changingHandling}
+                          >
+                            {t("codexHub.requirement.returnToAgent")}
+                          </Button>
+                        </Popconfirm>
+                      )}
+                    </>
+                  )}
+                  <Popconfirm
+                    title={t("codexHub.requirement.withdrawConfirm", {
+                      number: item.number,
+                    })}
+                    description={t("codexHub.requirement.withdrawHint")}
+                    okText={t("codexHub.requirement.withdraw")}
+                    okButtonProps={{ danger: true, loading: withdrawing }}
+                    onConfirm={withdraw}
+                  >
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      block
+                      icon={<Undo2 size={13} />}
+                      loading={withdrawing}
+                    >
+                      {t("codexHub.requirement.withdraw")}
+                    </Button>
+                  </Popconfirm>
+                </div>
+              }
             >
               <Button
-                className={styles.requirementSecondaryBtn}
                 size="small"
-                danger
-                icon={<Undo2 size={14} />}
-                loading={withdrawing}
-              >
-                {t("codexHub.requirement.withdraw")}
-              </Button>
-            </Popconfirm>
-          </>
+                type="text"
+                className={styles.requirementMoreBtn}
+                icon={<MoreHorizontal size={14} />}
+                aria-label={t("common.more")}
+              />
+            </Popover>
+          </div>
         )}
       </div>
       {req?.handoff?.target_thread_id && (

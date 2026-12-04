@@ -249,6 +249,7 @@ it.each(["legacy", "approved"])(
           : null,
     });
     renderCenter();
+    fireEvent.click(await screen.findByRole("button", { name: "more" }));
     await screen.findByRole("button", { name: "returnToAgent" });
     expect(screen.queryByRole("button", { name: "handoff" })).toBeNull();
   },
@@ -593,24 +594,22 @@ it("emphasizes rejection alongside progress and keeps failure in the score summa
   ).toHaveClass("octop-btn-dangerous");
 });
 
-it("groups card actions into two rows and opens the editor without expanding a panel", async () => {
+it("groups card actions into status pills and command controls and opens the editor without expanding a panel", async () => {
   renderCenter();
 
   const update = await screen.findByRole("button", { name: "update" });
   const progress = screen.getByRole("button", { name: /^progress/ });
   const score = screen.getByRole("button", { name: /^scoreButton/ });
   const acceptance = screen.getByRole("button", { name: "acceptanceButton" });
-  const withdraw = screen.getByRole("button", { name: "withdraw" });
-  expect(withdraw).toHaveClass(
-    "octop-btn-variant-outlined",
-    "octop-btn-dangerous",
-  );
+  const more = screen.getByRole("button", { name: "more" });
   expect(progress.parentElement).toBe(score.parentElement);
-  expect(progress.parentElement?.nextElementSibling).toBe(
-    acceptance.parentElement,
-  );
-  expect(acceptance.parentElement).toBe(update.parentElement);
-  expect(acceptance.parentElement).toBe(withdraw.parentElement);
+  expect(progress.parentElement).toBe(acceptance.parentElement);
+  expect(progress.parentElement?.nextElementSibling).toBe(update.parentElement);
+  expect(update.parentElement).toBe(more.parentElement);
+
+  fireEvent.click(more);
+  const withdraw = await screen.findByRole("button", { name: "withdraw" });
+  expect(withdraw).toHaveClass("octop-btn-dangerous");
 
   fireEvent.click(update);
   expect(screen.getByRole("dialog")).toHaveTextContent("edit requirement");
@@ -619,6 +618,7 @@ it("groups card actions into two rows and opens the editor without expanding a p
 it("withdraws only after confirmation and removes the ticket from the list", async () => {
   renderCenter();
 
+  fireEvent.click(await screen.findByRole("button", { name: "more" }));
   fireEvent.click(await screen.findByRole("button", { name: "withdraw" }));
   await waitFor(() => expect(screen.getByText("withdrawHint")).toBeVisible(), {
     timeout: 3000,
@@ -673,6 +673,7 @@ it("confirms manual handling with a machine and retries a failed handoff without
     .mockRejectedValueOnce(new Error("transfer unavailable"))
     .mockResolvedValueOnce(handoffRequest);
   renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "more" }));
   const manualButton = await screen.findByRole(
     "button",
     { name: "manualHandling" },
@@ -735,6 +736,7 @@ it("keeps the current handling mode when the platform rejects the change", async
     new Error("Platform unavailable"),
   );
   renderCenter();
+  fireEvent.click(await screen.findByRole("button", { name: "more" }));
   fireEvent.click(await screen.findByRole("button", { name: "returnToAgent" }));
   await waitFor(
     () => expect(screen.getByText("confirmAgentHandling")).toBeVisible(),
