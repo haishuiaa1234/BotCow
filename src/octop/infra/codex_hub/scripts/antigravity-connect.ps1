@@ -53,10 +53,21 @@ if ($ShowSetupSite) {
 $dir = Join-Path $env:USERPROFILE '.octop-antigravity'
 $taskName = 'OctopAntigravityConnector'
 
+function Remove-LegacyScheduledTask([string]$Name) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & cmd.exe /c "schtasks /Delete /TN `"$Name`" /F >nul 2>&1"
+    } catch {
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 if ($Uninstall) {
     $stopCmd = Join-Path $dir 'stop.cmd'
     if (Test-Path $stopCmd) { & cmd.exe /c $stopCmd | Out-Null }
-    schtasks /Delete /TN $taskName /F 2>$null | Out-Null
+    Remove-LegacyScheduledTask $taskName
     exit 0
 }
 
@@ -179,8 +190,7 @@ call "$startCmd"
 "@ | Set-Content -Encoding ASCII $restartCmd
 
 # Retire the old standalone connector. The desktop now manages its lifecycle.
-& schtasks /Query /TN $taskName 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) { & schtasks /Delete /TN $taskName /F | Out-Null }
+Remove-LegacyScheduledTask $taskName
 $oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'OctopAntigravityConnector.cmd'
 if (Test-Path -LiteralPath $oldStartup) { Remove-Item -LiteralPath $oldStartup }
 
