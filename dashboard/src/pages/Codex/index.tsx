@@ -263,6 +263,10 @@ export default function CodexHubPage({
             {nodes.map((n) => {
               const isClaude = n.kind === "claude";
               const isAntigravity = n.kind === "antigravity";
+              const isMine =
+                typeof n.mine === "boolean"
+                  ? n.mine
+                  : me?.id != null && n.owner_user_id === me.id;
               const accent = isClaude
                 ? "#d97757"
                 : isAntigravity
@@ -345,6 +349,17 @@ export default function CodexHubPage({
                         </div>
                         <Tag bordered={false} className={styles.botTeamTag}>
                           {runnerLabel}
+                        </Tag>
+                        <Tag
+                          bordered={false}
+                          color={isMine ? "blue" : "default"}
+                          className={styles.botTeamTag}
+                        >
+                          {t(
+                            isMine
+                              ? "codexHub.machineStatus.mineBadge"
+                              : "codexHub.machineStatus.othersBadge",
+                          )}
                         </Tag>
                         {teamName && (
                           <Tag bordered={false} className={styles.botTeamTag}>
