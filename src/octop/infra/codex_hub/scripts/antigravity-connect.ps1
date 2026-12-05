@@ -11,21 +11,25 @@ param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite, [string]$S
 $ErrorActionPreference = 'Stop'
 
 function Read-InstallerConnection {
-    $footer = New-Object byte[] 1024
-    $file = [IO.File]::OpenRead($SetupFile)
-    try {
-        [void]$file.Seek(-$footer.Length, [IO.SeekOrigin]::End)
-        if ($file.Read($footer, 0, $footer.Length) -ne $footer.Length) {
-            throw 'Could not read the Antigravity installer connection details.'
+    if ($SetupFile -and $SetupFile.ToLower().EndsWith('.json')) {
+        $setup = Get-Content -Path $SetupFile -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+    } else {
+        $footer = New-Object byte[] 1024
+        $file = [IO.File]::OpenRead($SetupFile)
+        try {
+            [void]$file.Seek(-$footer.Length, [IO.SeekOrigin]::End)
+            if ($file.Read($footer, 0, $footer.Length) -ne $footer.Length) {
+                throw 'Could not read the Antigravity installer connection details.'
+            }
+        } finally {
+            $file.Dispose()
         }
-    } finally {
-        $file.Dispose()
+        $parts = [Text.Encoding]::UTF8.GetString($footer).TrimEnd() -split "`n", 2
+        if ($parts.Count -ne 2 -or $parts[0] -cne 'OCTOP-ANTIGRAVITY-SETUP-1') {
+            throw 'Download a new installer from Connect this computer in Workspace.'
+        }
+        $setup = $parts[1] | ConvertFrom-Json -ErrorAction Stop
     }
-    $parts = [Text.Encoding]::UTF8.GetString($footer).TrimEnd() -split "`n", 2
-    if ($parts.Count -ne 2 -or $parts[0] -cne 'OCTOP-ANTIGRAVITY-SETUP-1') {
-        throw 'Download a new installer from Connect this computer in Workspace.'
-    }
-    $setup = $parts[1] | ConvertFrom-Json -ErrorAction Stop
     if ($setup.credential -cnotmatch '^cx[en]_[A-Za-z0-9_-]{43}$' -or
         ($setup.credential.StartsWith('cxe_') -and $setup.enrollment_id -cnotmatch '^[A-Za-z0-9_-]+$')) {
         throw 'Invalid Workspace installer connection details.'

@@ -717,22 +717,18 @@ export function antigravityEnrollmentCommand(code: string): string {
 export async function antigravityWindowsInstaller(
   prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
 ): Promise<Blob> {
-  const template = await requestBlob("/codex/antigravity-windows-setup.exe");
   const api = new URL(getWsUrl("/"), window.location.href);
   const protocol = api.protocol === "wss:" ? "https:" : "http:";
   const server = `${protocol}//${api.host}${api.pathname.replace(
     /\/api\/$/,
     "",
   )}`;
-  const payload = new TextEncoder().encode(
-    `OCTOP-ANTIGRAVITY-SETUP-1\n${JSON.stringify({
-      server,
-      ...(await prepare()),
-    })}`,
-  );
-  const footer = new Uint8Array(1024).fill(32);
-  footer.set(payload);
-  return new Blob([template, footer], { type: template.type });
+  const creds = await prepare();
+  return requestBlob("/codex/antigravity-windows-setup.zip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ server, ...creds }),
+  });
 }
 
 export async function codexWindowsInstaller(

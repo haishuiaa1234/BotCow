@@ -44,7 +44,7 @@ export function InstallerDownload({
         await (isAgy
           ? antigravityWindowsInstaller(prepare)
           : codexWindowsInstaller(prepare)),
-        isAgy ? "workspace-antigravity-setup.exe" : "workspace-codex-setup.exe",
+        isAgy ? "workspace-antigravity-setup.zip" : "workspace-codex-setup.exe",
       );
     } catch {
       setFailed(true);

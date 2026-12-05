@@ -245,3 +245,57 @@ def test_antigravity_installer_assets_exist_and_footer_parses(tmp_path: Path) ->
             text=True,
         ).strip()
         assert out == "https://workspace.example.com"
+
+        # Also verify standalone setup.json mode (used by .zip installer bundle)
+        setup_json = tmp_path / "setup.json"
+        setup_json.write_text(
+            json.dumps(
+                {
+                    "server": "https://zip.example.com",
+                    "credential": "cxn_" + "b" * 43,
+                }
+            ),
+            encoding="utf-8",
+        )
+        out_json = subprocess.check_output(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps1),
+                "-ShowSetupSite",
+                "-SetupFile",
+                str(setup_json),
+            ],
+            text=True,
+        ).strip()
+        assert out_json == "https://zip.example.com"
+
+
+def test_antigravity_windows_setup_zip_endpoint() -> None:
+    import io
+    import json
+    import zipfile
+
+    from octop.api.routers.codex_hub import AntigravityZipIn, antigravity_windows_setup_zip
+
+    resp = antigravity_windows_setup_zip(
+        AntigravityZipIn(
+            server="https://workspace.example.com/",
+            credential="cxe_" + "z" * 43,
+            enrollment_id="enr-1",
+        ),
+        _user=None,  # type: ignore[arg-type]
+    )
+    assert resp.media_type == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+        names = set(zf.namelist())
+        assert names == {"workspace-antigravity-setup.exe", "setup.json"}
+        setup = json.loads(zf.read("setup.json").decode("utf-8"))
+        assert setup == {
+            "server": "https://workspace.example.com",
+            "credential": "cxe_" + "z" * 43,
+            "enrollment_id": "enr-1",
+        }

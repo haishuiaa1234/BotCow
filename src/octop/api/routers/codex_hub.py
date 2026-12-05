@@ -1721,6 +1721,53 @@ def windows_setup(_user: User = Depends(_codex_user)) -> FileResponse:
     )
 
 
+class AntigravityZipIn(BaseModel):
+    server: str = Field(min_length=7, max_length=512)
+    credential: str = Field(pattern=r"^cx[en]_[A-Za-z0-9_-]{43}$")
+    enrollment_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post(
+    "/codex/antigravity-windows-setup.zip",
+    summary="Download the Windows Antigravity Bot installer bundle (.zip)",
+    description="Packages the unmodified workspace-antigravity-setup.exe alongside setup.json.",
+    response_class=Response,
+    responses={200: {"content": {"application/zip": {}}}},
+)
+def antigravity_windows_setup_zip(
+    body: AntigravityZipIn,
+    _user: User = Depends(_codex_user),
+) -> Response:
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+
+    setup_payload: dict[str, str] = {
+        "server": body.server.strip().rstrip("/"),
+        "credential": body.credential,
+    }
+    if body.enrollment_id:
+        setup_payload["enrollment_id"] = body.enrollment_id
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "workspace-antigravity-setup.exe",
+            (_SCRIPTS_DIR / "workspace-antigravity-setup.exe").read_bytes(),
+        )
+        zf.writestr(
+            "setup.json",
+            json.dumps(setup_payload, ensure_ascii=False, indent=2) + "\n",
+        )
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="workspace-antigravity-setup.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get(
     "/codex/antigravity-windows-setup.exe",
     summary="Download the Windows Antigravity Bot connector installer",

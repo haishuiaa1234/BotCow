@@ -23,15 +23,19 @@ internal static class AntigravitySetup
     {
         Application.EnableVisualStyles();
         string exePath = Process.GetCurrentProcess().MainModule.FileName;
+        string siblingSetupJson = Path.Combine(Path.GetDirectoryName(exePath), "setup.json");
+        string setupFile = File.Exists(siblingSetupJson) ? siblingSetupJson : exePath;
         string server;
         try
         {
-            server = ReadServerFromFooter(exePath);
+            server = File.Exists(siblingSetupJson)
+                ? ReadServerFromJson(File.ReadAllText(siblingSetupJson, Encoding.UTF8))
+                : ReadServerFromFooter(exePath);
         }
         catch (Exception ex)
         {
             MessageBox.Show(
-                "安装包信息不完整，请在工作台重新下载。\n\n" + ex.Message,
+                "安装包信息不完整，请解压完整压缩包后运行，或在工作台重新下载。\n\n" + ex.Message,
                 "Workspace Antigravity Connector",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error
@@ -66,7 +70,7 @@ internal static class AntigravitySetup
                 Arguments = string.Format(
                     "-NoProfile -ExecutionPolicy Bypass -File \"{0}\" -Installer -SetupFile \"{1}\"",
                     scriptPath,
-                    exePath
+                    setupFile
                 ),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -115,6 +119,18 @@ internal static class AntigravitySetup
         }
     }
 
+    private static string ReadServerFromJson(string json)
+    {
+        Match m = Regex.Match(json, "\"server\"\\s*:\\s*\"([^\"]+)\"");
+        if (!m.Success)
+            throw new InvalidOperationException("Missing server URL in setup.json.");
+        string url = m.Groups[1].Value;
+        Uri uri;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
+            throw new InvalidOperationException("Invalid server URL.");
+        return url;
+    }
+
     private static string ReadServerFromFooter(string path)
     {
         byte[] footer = new byte[FooterSize];
@@ -130,14 +146,6 @@ internal static class AntigravitySetup
         int nl = text.IndexOf('\n');
         if (nl < 0 || text.Substring(0, nl) != MagicHeader)
             throw new InvalidOperationException("Missing setup footer header.");
-        string json = text.Substring(nl + 1);
-        Match m = Regex.Match(json, "\"server\"\\s*:\\s*\"([^\"]+)\"");
-        if (!m.Success)
-            throw new InvalidOperationException("Missing server URL in setup footer.");
-        string url = m.Groups[1].Value;
-        Uri uri;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
-            throw new InvalidOperationException("Invalid server URL.");
-        return url;
+        return ReadServerFromJson(text.Substring(nl + 1));
     }
 }
