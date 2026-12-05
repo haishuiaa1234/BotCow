@@ -286,9 +286,6 @@ export default function CodexHubPage({
           {t("codexHub.node.add")}
         </Button>
       )}
-      <Button onClick={() => setTeamModal("create")}>
-        {t("codexHub.team.create")}
-      </Button>
     </Space>
   );
 
