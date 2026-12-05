@@ -335,11 +335,46 @@ export default function ChatComposer({
   const mention = slash ? null : mentionAt(draft, caret);
   const mentionQuery =
     mention && searchFiles && !markdownRef && !addressed ? mention.query : null;
-  const pickRecipients = !!onCollaborate && canSelectRecipients && !!mention;
+  const canPickRecipients = !!onCollaborate && canSelectRecipients;
+  const pickRecipients = canPickRecipients && !!mention;
   const { contacts, bots: botCandidates } = useParticipantOptions(
-    pickRecipients,
+    canPickRecipients,
     true,
   );
+  const [recentMentions, setRecentMentions] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("octop:codex_recent_mentions");
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const rememberRecipient = (imId: string) => {
+    setRecentMentions((prev) => {
+      const next = [imId, ...prev.filter((x) => x !== imId)].slice(0, 20);
+      try {
+        localStorage.setItem(
+          "octop:codex_recent_mentions",
+          JSON.stringify(next),
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+  const toggleQuickRecipient = (r: CollaborationRecipient) => {
+    rememberRecipient(r.imId);
+    setRecipients((prev) =>
+      prev.some((x) => x.imId === r.imId)
+        ? prev.filter((x) => x.imId !== r.imId)
+        : [...prev, r],
+    );
+    areaRef.current?.focus();
+  };
   const filteredRecipients: CollaborationRecipient[] =
     pickRecipients && mention
       ? [
@@ -747,6 +782,151 @@ export default function ChatComposer({
               @{r.name}
             </Tag>
           ))}
+        </div>
+      )}
+      {canPickRecipients && (
+        <div className={styles.quickMentionBar}>
+          {(() => {
+            const rank = new Map(recentMentions.map((id, i) => [id, i]));
+            const people = [...contacts]
+              .sort((a, b) => {
+                const ra = rank.get(a.im_user_id);
+                const rb = rank.get(b.im_user_id);
+                if (ra !== undefined || rb !== undefined) {
+                  return (ra ?? 9999) - (rb ?? 9999);
+                }
+                const wa = a.wecom_bound ? 0 : 1;
+                const wb = b.wecom_bound ? 0 : 1;
+                if (wa !== wb) return wa - wb;
+                return (a.display_name || a.username).localeCompare(
+                  b.display_name || b.username,
+                );
+              })
+              .slice(0, 4);
+            const agents = [...botCandidates.agents]
+              .sort((a, b) => {
+                const ra = rank.get(a.im_user_id);
+                const rb = rank.get(b.im_user_id);
+                if (ra !== undefined || rb !== undefined) {
+                  return (ra ?? 9999) - (rb ?? 9999);
+                }
+                return a.name.localeCompare(b.name);
+              })
+              .slice(0, 4);
+            const codex = [...botCandidates.codex]
+              .sort((a, b) => {
+                const ra = rank.get(a.im_user_id);
+                const rb = rank.get(b.im_user_id);
+                if (ra !== undefined || rb !== undefined) {
+                  return (ra ?? 9999) - (rb ?? 9999);
+                }
+                return a.name.localeCompare(b.name);
+              })
+              .slice(0, 4);
+            return (
+              <>
+                <div className={styles.quickMentionGroup}>
+                  <span className={styles.quickMentionLabel}>同事</span>
+                  {people.length === 0 ? (
+                    <span className={styles.quickMentionEmpty}>暂无</span>
+                  ) : (
+                    people.map((c) => {
+                      const name = c.display_name || c.username;
+                      const active = recipients.some(
+                        (r) => r.imId === c.im_user_id,
+                      );
+                      return (
+                        <button
+                          key={c.im_user_id}
+                          type="button"
+                          className={`${styles.quickMentionChip} ${
+                            active ? styles.quickMentionChipActive : ""
+                          }`}
+                          onClick={() =>
+                            toggleQuickRecipient({
+                              kind: "person",
+                              id: c.user_id,
+                              imId: c.im_user_id,
+                              name,
+                            })
+                          }
+                        >
+                          <span>@{name}</span>
+                          {c.wecom_bound && (
+                            <span className={styles.quickMentionWecom}>
+                              企微
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className={styles.quickMentionGroup}>
+                  <span className={styles.quickMentionLabel}>Agent</span>
+                  {agents.length === 0 ? (
+                    <span className={styles.quickMentionEmpty}>暂无</span>
+                  ) : (
+                    agents.map((a) => {
+                      const active = recipients.some(
+                        (r) => r.imId === a.im_user_id,
+                      );
+                      return (
+                        <button
+                          key={a.im_user_id}
+                          type="button"
+                          className={`${styles.quickMentionChip} ${
+                            active ? styles.quickMentionChipActive : ""
+                          }`}
+                          onClick={() =>
+                            toggleQuickRecipient({
+                              kind: a.kind === "team" ? "team" : "agent",
+                              id: a.agent_id,
+                              imId: a.im_user_id,
+                              name: a.name,
+                            })
+                          }
+                        >
+                          <span>@{a.name}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className={styles.quickMentionGroup}>
+                  <span className={styles.quickMentionLabel}>Codex</span>
+                  {codex.length === 0 ? (
+                    <span className={styles.quickMentionEmpty}>暂无</span>
+                  ) : (
+                    codex.map((n) => {
+                      const active = recipients.some(
+                        (r) => r.imId === n.im_user_id,
+                      );
+                      return (
+                        <button
+                          key={n.im_user_id}
+                          type="button"
+                          className={`${styles.quickMentionChip} ${
+                            active ? styles.quickMentionChipActive : ""
+                          }`}
+                          onClick={() =>
+                            toggleQuickRecipient({
+                              kind: "machine",
+                              id: n.node_id,
+                              imId: n.im_user_id,
+                              name: n.name,
+                            })
+                          }
+                        >
+                          <span>@{n.name}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
       )}
       {!addressed && (
