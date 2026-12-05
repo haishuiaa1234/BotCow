@@ -146,7 +146,7 @@ PERMISSIONS: dict[str, PermissionDef] = {
     # --- control (nav.control) — page/tab labels ---
     "terminal": _p("terminal", "control", "工作台/终端", "Workbench / Terminal"),
     "browser": _p("browser", "control", "工作台/浏览器", "Workbench / Browser"),
-    "codex_hub": _p("codex_hub", "control", "工作台/Bot", "Workbench / Bot"),
+    "codex_hub": _p("codex_hub", "control", "Bot", "Bot"),
     "codex_requirement": _p(
         "codex_requirement", "control", "Bot/提交需求", "Bot / Submit requirements"
     ),

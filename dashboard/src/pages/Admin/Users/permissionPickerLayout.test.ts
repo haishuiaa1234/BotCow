@@ -162,24 +162,33 @@ describe("buildPermissionPickerGroups", () => {
         blocks: [
           {
             kind: "page",
-            id: "workbench",
-            title: "nav.workbench",
+            id: "codex-hub",
+            title: "nav.codexHub",
             keys: [
-              "terminal",
-              "browser",
               "codex_hub",
               "codex_requirement",
               "codex_discussion",
               "codex_file_pool",
-              "tool_publish",
               "codex_publish_agent",
               "codex_submit_result",
               "codex_check_result",
             ],
           },
           {
+            kind: "page",
+            id: "workbench",
+            title: "nav.workbench",
+            keys: ["terminal", "browser"],
+          },
+          {
+            kind: "page",
+            id: "tool-center",
+            title: "nav.toolCenter",
+            keys: ["tool_center", "tool_publish"],
+          },
+          {
             kind: "chips",
-            keys: ["tool_center", "tool_executors"],
+            keys: ["tool_executors"],
           },
           {
             kind: "page",
@@ -314,7 +323,7 @@ describe("buildPermissionPickerGroups", () => {
     });
     expect(
       groups[4]?.blocks.map((block) => ("id" in block ? block.id : "")),
-    ).toEqual(["workbench", "", "remote-desktop"]);
+    ).toEqual(["codex-hub", "workbench", "tool-center", "", "remote-desktop"]);
   });
 
   it("keeps personalization tabs with channels in the user's nav group", () => {
