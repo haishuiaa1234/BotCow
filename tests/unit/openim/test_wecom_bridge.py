@@ -87,7 +87,13 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
     )
 
     assert res["notified"] == [
-        {"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob", "channel_id": "ch-1"}
+        {
+            "im_user_id": "octop_2",
+            "user_id": 2,
+            "wecom_userid": "wx_bob",
+            "channel_id": "ch-1",
+            "slot": 1,
+        }
     ]
     assert res["skipped"] == [{"im_user_id": "octop_3", "reason": "no_wecom_identity"}]
     gw.push_text.assert_awaited_once()
@@ -124,7 +130,7 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
         group_id="grp_100",
         text="收到，我马上看",
     )
-    assert "已转发至 Workspace 群聊「需求讨论」" in extract_text(events[0].content)
+    assert "#1 群聊「需求讨论」" in extract_text(events[0].content)
 
     # /status reports active bridge target
     status_events = [e async for e in wrapped(_make_inbound("wx_bob", "/status"))]
@@ -250,7 +256,13 @@ async def test_multi_channel_fallback_and_push_failed_detail() -> None:
         message_text="ping",
     )
     assert res["notified"] == [
-        {"im_user_id": "octop_2", "user_id": 2, "wecom_userid": "wx_bob", "channel_id": "ch-2"}
+        {
+            "im_user_id": "octop_2",
+            "user_id": 2,
+            "wecom_userid": "wx_bob",
+            "channel_id": "ch-2",
+            "slot": 1,
+        }
     ]
 
     # When all channels fail, detail is returned in skipped
@@ -328,6 +340,7 @@ async def test_prefers_sender_owned_wecom_channel() -> None:
             "user_id": 2,
             "wecom_userid": "wx_bob",
             "channel_id": "ch-owned",
+            "slot": 1,
         }
     ]
     assert gw.push_text.await_args.args[1] == "ch-owned"
@@ -380,3 +393,84 @@ async def test_prefers_conversation_bot_bound_channel() -> None:
         bot_im_user_ids=[bot_user_id("agent", "agent-conv")],
     )
     assert res["notified"][0]["channel_id"] == "ch-conv-agent"
+
+
+@pytest.mark.asyncio
+async def test_multi_sender_concurrent_conversations_and_switching() -> None:
+    openim = MagicMock()
+    openim.ensure_users = AsyncMock()
+    openim.client = MagicMock()
+    openim.client.send_group_text = AsyncMock()
+    openim.client.send_direct_text = AsyncMock()
+
+    bridge = WeComMentionBridge(lambda: openim)
+    gw = _make_gateway()
+    user_repo = _make_user_repo(with_batch=True)
+    alice = User(id=1, username="alice", role="member", display_name="Alice")
+    charlie = User(id=3, username="charlie", role="member", display_name="Charlie")
+
+    r1 = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=alice,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_1",
+        target_label="群A",
+        message_text="请看群A",
+    )
+    assert r1["notified"][0]["slot"] == 1
+
+    r2 = await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=charlie,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="direct",
+        target_id="octop_2",
+        message_text="私聊找你",
+    )
+    assert r2["notified"][0]["slot"] == 2
+    assert len(bridge.list_routes("ch-1", "wx_bob")) == 2
+
+    async def inner(msg: InboundMessage) -> AsyncIterator[MessageEvent]:
+        yield MessageEvent.text("ai")
+
+    wrapped = bridge.wrap_processor("ch-1", inner)
+
+    # 列表 shows both sessions with #2 active
+    list_ev = [e async for e in wrapped(_make_inbound("wx_bob", "列表"))]
+    list_text = extract_text(list_ev[0].content)
+    assert "#1" in list_text and "群聊「群A」" in list_text
+    assert "#2" in list_text and "👉 **#2**" in list_text
+
+    # One-shot reply to #1 ("1 收到群A")
+    ev1 = [e async for e in wrapped(_make_inbound("wx_bob", "1 收到群A"))]
+    assert "群聊「群A」" in extract_text(ev1[0].content)
+    openim.client.send_group_text.assert_awaited_once_with(
+        sender_user_id="octop_2",
+        sender_nickname="Bob",
+        group_id="grp_1",
+        text="收到群A",
+    )
+
+    # Switch to #2 and reply directly
+    sw_ev = [e async for e in wrapped(_make_inbound("wx_bob", "切换 2"))]
+    assert "#2" in extract_text(sw_ev[0].content)
+    _ = [e async for e in wrapped(_make_inbound("wx_bob", "马上回你"))]
+    openim.client.send_direct_text.assert_awaited_once_with(
+        sender_user_id="octop_2",
+        sender_nickname="Bob",
+        recipient="octop_3",
+        text="马上回你",
+    )
+
+    # Exit only #1; #2 remains active
+    ex1 = [e async for e in wrapped(_make_inbound("wx_bob", "退出 1"))]
+    assert "已退出 **#1" in extract_text(ex1[0].content)
+    assert [r.slot for r in bridge.list_routes("ch-1", "wx_bob")] == [2]
+
+    # Exit all
+    ex_all = [e async for e in wrapped(_make_inbound("wx_bob", "0"))]
+    assert "已退出 Workspace 对话桥接" in extract_text(ex_all[0].content)
+    assert bridge.list_routes("ch-1", "wx_bob") == []

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -27,7 +28,10 @@ _USER_PREFIX = "octop_"
 _MESSAGE_PREVIEW_LIMIT = 1000
 _ROUTE_TTL_SECONDS = 24 * 3600
 _EXIT_COMMANDS = frozenset({"/exit", "/quit", "exit", "quit", "退出", "退出桥接", "结束对话", "0"})
-_STATUS_COMMANDS = frozenset({"/status", "status", "状态"})
+_STATUS_COMMANDS = frozenset({"/status", "status", "状态", "列表", "/list"})
+_SWITCH_RE = re.compile(r"^(?:切换\s*|[/#])(\d+)$")
+_EXIT_ONE_RE = re.compile(r"^(?:/exit|/quit|退出)\s+(\d+)$", re.IGNORECASE)
+_SLOT_REPLY_RE = re.compile(r"^[#@]?(\d+)(?:[：:\s]+)(.+)$", re.DOTALL)
 
 
 def parse_im_user_id(value: str) -> int | None:
@@ -44,6 +48,7 @@ def parse_im_user_id(value: str) -> int | None:
 class WorkspaceTarget:
     """Where a WeCom colleague's reply should be posted back in Workspace."""
 
+    slot: int
     target_kind: Literal["group", "direct"]
     target_id: str
     target_label: str
@@ -54,6 +59,50 @@ class WorkspaceTarget:
     wecom_userid: str
     created_at: float = field(default_factory=time.time)
     expires_at: float = field(default_factory=lambda: time.time() + _ROUTE_TTL_SECONDS)
+
+
+@dataclass(slots=True)
+class _BridgeSessionBox:
+    """Holds one or more active Workspace reply targets for a WeCom user."""
+
+    slots: dict[int, WorkspaceTarget] = field(default_factory=dict)
+    active_slot: int | None = None
+
+    def upsert(self, target: WorkspaceTarget) -> int:
+        for slot, existing in self.slots.items():
+            if (
+                existing.target_kind == target.target_kind
+                and existing.target_id == target.target_id
+            ):
+                target.slot = slot
+                self.slots[slot] = target
+                self.active_slot = slot
+                return slot
+        slot = 1
+        while slot in self.slots:
+            slot += 1
+        target.slot = slot
+        self.slots[slot] = target
+        self.active_slot = slot
+        return slot
+
+    def active(self) -> WorkspaceTarget | None:
+        if self.active_slot is not None and self.active_slot in self.slots:
+            return self.slots[self.active_slot]
+        if not self.slots:
+            self.active_slot = None
+            return None
+        newest_slot = max(self.slots, key=lambda s: self.slots[s].created_at)
+        self.active_slot = newest_slot
+        return self.slots[newest_slot]
+
+
+def _target_desc(target: WorkspaceTarget) -> str:
+    return (
+        f"群聊「{target.target_label}」"
+        if target.target_kind == "group"
+        else f"私聊「{target.target_label}」"
+    )
 
 
 class WeComMentionBridge:
@@ -69,7 +118,7 @@ class WeComMentionBridge:
         self._openim_provider = openim_provider
         self._route_ttl_seconds = route_ttl_seconds
         self._audit_repo_provider = audit_repo_provider
-        self._routes: dict[tuple[str, str], WorkspaceTarget] = {}
+        self._boxes: dict[tuple[str, str], _BridgeSessionBox] = {}
 
     def set_openim_provider(self, provider: Callable[[], OpenIMService]) -> None:
         self._openim_provider = provider
@@ -79,16 +128,33 @@ class WeComMentionBridge:
 
     def _prune_expired(self, now: float | None = None) -> None:
         ts = time.time() if now is None else now
-        expired = [k for k, v in self._routes.items() if v.expires_at <= ts]
-        for key in expired:
-            self._routes.pop(key, None)
+        empty_keys: list[tuple[str, str]] = []
+        for key, box in self._boxes.items():
+            expired_slots = [s for s, t in box.slots.items() if t.expires_at <= ts]
+            for s in expired_slots:
+                box.slots.pop(s, None)
+            if box.active_slot not in box.slots:
+                box.active_slot = None
+                box.active()
+            if not box.slots:
+                empty_keys.append(key)
+        for key in empty_keys:
+            self._boxes.pop(key, None)
 
     def get_route(self, channel_id: str, wecom_userid: str) -> WorkspaceTarget | None:
         self._prune_expired()
-        return self._routes.get((channel_id, wecom_userid))
+        box = self._boxes.get((channel_id, wecom_userid))
+        return box.active() if box is not None else None
+
+    def list_routes(self, channel_id: str, wecom_userid: str) -> list[WorkspaceTarget]:
+        self._prune_expired()
+        box = self._boxes.get((channel_id, wecom_userid))
+        if box is None:
+            return []
+        return [box.slots[s] for s in sorted(box.slots)]
 
     def clear_route(self, channel_id: str, wecom_userid: str) -> bool:
-        return self._routes.pop((channel_id, wecom_userid), None) is not None
+        return self._boxes.pop((channel_id, wecom_userid), None) is not None
 
     def _write_audit(
         self, *, actor: str, action: str, target: str, payload: dict[str, Any]
@@ -299,20 +365,10 @@ class WeComMentionBridge:
             reply_target_id = im_user_id(sender.id)
             effective_label = sender_name
 
-        body_parts = [f"📩 **Workspace {scene} @提醒**", f"**发起人**：{sender_name}"]
+        body_base: list[str] = []
         if preview:
             quoted = "\n".join(f"> {line}" if line else ">" for line in preview.splitlines())
-            body_parts.append("")
-            body_parts.append(quoted)
-        body_parts.extend(
-            [
-                "",
-                "---",
-                "💬 直接回复本消息即可同步发回 Workspace",
-                "🚪 回复 **退出**、**0** 或 `/exit` 即可退出当前对话桥接",
-            ]
-        )
-        push_text = "\n".join(body_parts)
+            body_base.extend(["", quoted])
 
         parsed: list[tuple[str, int]] = []
         for im_id in unique_ids:
@@ -340,6 +396,18 @@ class WeComMentionBridge:
                 continue
             to_push.append((im_id, uid, row, wecom_id))
 
+        def _preview_slot_for(ch_id: str, wecom_id: str) -> int:
+            box = self._boxes.get((ch_id, wecom_id))
+            if box is None:
+                return 1
+            for s, existing in box.slots.items():
+                if existing.target_kind == target_kind and existing.target_id == reply_target_id:
+                    return s
+            s = 1
+            while s in box.slots:
+                s += 1
+            return s
+
         async def _push_one(
             im_id: str, uid: int, row: Any, wecom_id: str
         ) -> tuple[
@@ -347,6 +415,18 @@ class WeComMentionBridge:
         ]:
             last_exc: Exception | None = None
             for ch_type, ch_id in channels:
+                slot = _preview_slot_for(ch_id, wecom_id)
+                push_text = "\n".join(
+                    [
+                        f"📩 **Workspace {scene} @提醒（会话 #{slot}）**",
+                        f"**发起人**：{sender_name}",
+                        *body_base,
+                        "",
+                        "---",
+                        f"💬 直接回复即发回 **#{slot} {scene}**；多会话时可发 `{slot} 内容`、`切换 {slot}` 或 `列表`",
+                        "🚪 回复 **退出**、**0** 或 `/exit` 即可退出当前对话桥接",
+                    ]
+                )
                 try:
                     await gateway.push_text(
                         ch_type,
@@ -377,17 +457,21 @@ class WeComMentionBridge:
                 skipped.append({"im_user_id": im_id, "reason": "push_failed", "detail": detail})
                 continue
             nickname = (row.display_name or "").strip() or row.username
-            self._routes[(ch_id, wecom_id)] = WorkspaceTarget(
-                target_kind=target_kind,
-                target_id=reply_target_id,
-                target_label=effective_label,
-                octop_user_id=uid,
-                octop_nickname=nickname,
-                channel_id=ch_id,
-                channel_type=ch_type,
-                wecom_userid=wecom_id,
-                created_at=now,
-                expires_at=now + self._route_ttl_seconds,
+            box = self._boxes.setdefault((ch_id, wecom_id), _BridgeSessionBox())
+            slot = box.upsert(
+                WorkspaceTarget(
+                    slot=0,
+                    target_kind=target_kind,
+                    target_id=reply_target_id,
+                    target_label=effective_label,
+                    octop_user_id=uid,
+                    octop_nickname=nickname,
+                    channel_id=ch_id,
+                    channel_type=ch_type,
+                    wecom_userid=wecom_id,
+                    created_at=now,
+                    expires_at=now + self._route_ttl_seconds,
+                )
             )
             notified.append(
                 {
@@ -395,6 +479,7 @@ class WeComMentionBridge:
                     "user_id": uid,
                     "wecom_userid": wecom_id,
                     "channel_id": ch_id,
+                    "slot": slot,
                 }
             )
 
@@ -437,29 +522,77 @@ class WeComMentionBridge:
     async def _forward_to_workspace(
         self, channel_id: str, message: InboundMessage
     ) -> AsyncIterator[MessageEvent]:
+        self._prune_expired()
         sender = message.channel_subject.subject_id if message.channel_subject else ""
-        route = self.get_route(channel_id, sender)
+        box = self._boxes.get((channel_id, sender))
+        if box is None:
+            return
+        route = box.active()
         if route is None:
             return
         text = (message.text or "").strip()
         cmd = text.lower()
         if cmd in _EXIT_COMMANDS:
-            self._routes.pop((channel_id, sender), None)
+            self._boxes.pop((channel_id, sender), None)
             yield MessageEvent.text("🚪 已退出 Workspace 对话桥接，后续消息将恢复由 AI 助手处理。")
             return
-        target_desc = (
-            f"群聊「{route.target_label}」"
-            if route.target_kind == "group"
-            else f"私聊「{route.target_label}」"
-        )
+        if exit_match := _EXIT_ONE_RE.match(text):
+            slot_num = int(exit_match.group(1))
+            removed = box.slots.pop(slot_num, None)
+            if removed is None:
+                yield MessageEvent.text(
+                    f"未找到会话 **#{slot_num}**（发送 **列表** 查看当前会话）。"
+                )
+                return
+            next_active = box.active()
+            if next_active is None:
+                self._boxes.pop((channel_id, sender), None)
+                yield MessageEvent.text(
+                    f"🚪 已退出 **#{slot_num} {_target_desc(removed)}**，当前已全部退出桥接，后续消息恢复由 AI 助手处理。"
+                )
+            else:
+                yield MessageEvent.text(
+                    f"🚪 已退出 **#{slot_num} {_target_desc(removed)}**，当前默认回复目标已切换为 **#{next_active.slot} {_target_desc(next_active)}**。"
+                )
+            return
         if cmd in _STATUS_COMMANDS:
+            lines = ["📋 **当前桥接中的 Workspace 会话**："]
+            for s in sorted(box.slots):
+                item = box.slots[s]
+                marker = "👉 " if s == box.active_slot else "　 "
+                lines.append(f"{marker}**#{s}** {_target_desc(item)}")
+            lines.append(
+                "（发送 `切换 编号` 或 `编号 内容` 指定回复；回复 **退出** 或 **0** 退出桥接）"
+            )
+            yield MessageEvent.text("\n".join(lines))
+            return
+        if switch_match := _SWITCH_RE.match(text):
+            slot_num = int(switch_match.group(1))
+            target = box.slots.get(slot_num)
+            if target is None:
+                yield MessageEvent.text(
+                    f"未找到会话 **#{slot_num}**（发送 **列表** 查看可用编号）。"
+                )
+                return
+            box.active_slot = slot_num
             yield MessageEvent.text(
-                f"当前正在桥接至 Workspace {target_desc}（回复 **退出**、**0** 或 `/exit` 可退出）。"
+                f"✅ 已切换当前回复目标为 **#{slot_num} {_target_desc(target)}**，接下来直接发消息即可回复该会话。"
             )
             return
-        if not text:
+
+        forward_text = text
+        if slot_match := _SLOT_REPLY_RE.match(text):
+            slot_num = int(slot_match.group(1))
+            candidate = box.slots.get(slot_num)
+            if candidate is not None and slot_match.group(2).strip():
+                route = candidate
+                box.active_slot = slot_num
+                forward_text = slot_match.group(2).strip()
+
+        target_desc = _target_desc(route)
+        if not forward_text:
             yield MessageEvent.text(
-                f"当前处于 Workspace {target_desc}对话桥接中，请发送文本消息以回复，或回复 **退出** / **0** 退出。"
+                f"当前处于 Workspace **#{route.slot} {target_desc}** 对话桥接中，请发送文本消息以回复，或回复 **退出** / **0** 退出。"
             )
             return
         if self._openim_provider is None:
@@ -474,14 +607,14 @@ class WeComMentionBridge:
                     sender_user_id=sender_im,
                     sender_nickname=route.octop_nickname,
                     group_id=route.target_id,
-                    text=text,
+                    text=forward_text,
                 )
             else:
                 await openim.client.send_direct_text(
                     sender_user_id=sender_im,
                     sender_nickname=route.octop_nickname,
                     recipient=route.target_id,
-                    text=text,
+                    text=forward_text,
                 )
         except Exception as exc:
             logger.warning(
@@ -501,8 +634,9 @@ class WeComMentionBridge:
             actor=route.octop_nickname,
             action="im.wecom_mention_reply",
             target=f"{route.target_kind}:{route.target_id}",
-            payload={"channel_id": channel_id, "wecom_userid": sender},
+            payload={"channel_id": channel_id, "wecom_userid": sender, "slot": route.slot},
         )
+        hint = "；发送 **列表** 可切换多人会话" if len(box.slots) > 1 else ""
         yield MessageEvent.text(
-            f"✅ 已转发至 Workspace {target_desc}（回复 **退出** 或 **0** 可退出桥接）。"
+            f"✅ 已转发至 Workspace **#{route.slot} {target_desc}**（回复 **退出** 或 **0** 可退出桥接{hint}）。"
         )
