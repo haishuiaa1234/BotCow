@@ -8793,6 +8793,8 @@
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
       "antigravityTitle": "Connect as Antigravity Bot",
       "downloadAntigravity": "Download Windows Antigravity Installer",
+      "downloadClaude": "Download Windows Claude Installer",
+      "claudeHint": "Requires Python + websockets and the `claude` CLI installed and signed in. Add --workspace-root <dir> to scope filesystem access.",
       "antigravityHint": "Requires Python + websockets and either `pip install google-antigravity` or the `agy` CLI signed in. Add --workspace-root <dir> to scope filesystem access.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",

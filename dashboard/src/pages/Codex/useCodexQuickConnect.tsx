@@ -141,6 +141,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
               onChange={setWindowsBotKind}
               options={[
                 { value: "codex", label: "Codex Bot" },
+                { value: "claude", label: "Claude Bot" },
                 { value: "antigravity", label: "Antigravity Bot" },
               ]}
             />

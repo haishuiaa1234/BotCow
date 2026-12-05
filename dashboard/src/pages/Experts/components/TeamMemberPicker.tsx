@@ -1,8 +1,13 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Input, Spin } from "antd";
-import { Bot, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import cx from "classnames";
+import {
+  BotKindIcon,
+  botKindMeta,
+  resolveBotKind,
+} from "../../../components/BotKindIcon";
 import { isBridgeAgentId } from "../../../utils/remoteExpert";
 import { ExpertIcon } from "./iconForName";
 import styles from "../index.module.less";
@@ -10,6 +15,7 @@ import styles from "../index.module.less";
 export interface TeamBotOption {
   node_id: string;
   name: string;
+  kind?: string | null;
   online: boolean;
   hostname?: string | null;
   platform?: string | null;
@@ -295,11 +301,13 @@ export function TeamBotPicker({
         <div className={styles.memberPickerGrid}>
           {filtered.map((bot) => {
             const active = selectedSet.has(bot.node_id);
-            const accent = bot.online ? "#16a34a" : "#64748b";
+            const botKind = resolveBotKind(bot);
+            const meta = botKindMeta(botKind);
+            const runnerLabel = t(meta.labelKey);
             const statusText = bot.online
               ? t("experts.teams.botOnline")
               : t("experts.teams.botOffline");
-            const desc = [statusText, bot.hostname, bot.platform]
+            const desc = [runnerLabel, statusText, bot.hostname]
               .filter(Boolean)
               .join(" · ");
             return (
@@ -320,9 +328,9 @@ export function TeamBotPicker({
                 )}
                 <div
                   className={styles.memberPickIcon}
-                  style={{ color: accent, background: `${accent}1a` }}
+                  style={{ color: meta.accent, background: `${meta.accent}1a` }}
                 >
-                  <Bot size={18} />
+                  <BotKindIcon kind={botKind} size={18} alt={runnerLabel} />
                 </div>
                 <div className={styles.memberPickBody}>
                   <div className={styles.memberPickName}>{bot.name}</div>

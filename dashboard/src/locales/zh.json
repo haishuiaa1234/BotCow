@@ -8793,6 +8793,8 @@
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
       "antigravityTitle": "作为 Antigravity Bot 接入",
       "downloadAntigravity": "下载 Windows 一键安装包（Antigravity）",
+      "downloadClaude": "下载 Windows 一键安装包（Claude）",
+      "claudeHint": "需要本机已安装 Python + websockets，并安装登录 `claude` CLI。可加 --workspace-root <目录> 限制可访问目录。",
       "antigravityHint": "需要本机已安装 Python + websockets，并安装 `google-antigravity` SDK 或登录 `agy` CLI。可加 --workspace-root <目录> 限制可访问目录。",
       "quickShort": "接入本机",
       "quickHint": "把正在使用的这台电脑上的 Codex 接进来",

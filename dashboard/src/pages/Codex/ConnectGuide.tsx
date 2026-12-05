@@ -7,6 +7,10 @@ import {
   antigravityEnrollmentCommand,
   antigravityOneLiner,
   antigravityWindowsInstaller,
+  claudeConnectCommand,
+  claudeEnrollmentCommand,
+  claudeOneLiner,
+  claudeWindowsInstaller,
   codexConnectCommand,
   codexEnrollmentCommand,
   codexHubApi,
@@ -22,7 +26,7 @@ import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
 
-export type ConnectBotKind = "codex" | "antigravity";
+export type ConnectBotKind = "codex" | "claude" | "antigravity";
 
 export function InstallerDownload({
   prepare,
@@ -39,13 +43,22 @@ export function InstallerDownload({
     setLoading(true);
     setFailed(false);
     try {
-      const isAgy = botKind === "antigravity";
-      saveLocalBlobAsFile(
-        await (isAgy
-          ? antigravityWindowsInstaller(prepare)
-          : codexWindowsInstaller(prepare)),
-        isAgy ? "workspace-antigravity-setup.zip" : "workspace-codex-setup.exe",
-      );
+      if (botKind === "antigravity") {
+        saveLocalBlobAsFile(
+          await antigravityWindowsInstaller(prepare),
+          "workspace-antigravity-setup.zip",
+        );
+      } else if (botKind === "claude") {
+        saveLocalBlobAsFile(
+          await claudeWindowsInstaller(prepare),
+          "workspace-claude-setup.zip",
+        );
+      } else {
+        saveLocalBlobAsFile(
+          await codexWindowsInstaller(prepare),
+          "workspace-codex-setup.exe",
+        );
+      }
     } catch {
       setFailed(true);
     } finally {
@@ -66,6 +79,8 @@ export function InstallerDownload({
         {t(
           botKind === "antigravity"
             ? "codexHub.connect.downloadAntigravity"
+            : botKind === "claude"
+            ? "codexHub.connect.downloadClaude"
             : "codexHub.connect.downloadWorkspace",
         )}
       </Button>
@@ -155,6 +170,7 @@ export function EnrollmentGuide({
             onChange={setBotKind}
             options={[
               { value: "codex", label: "Codex Bot" },
+              { value: "claude", label: "Claude Bot" },
               { value: "antigravity", label: "Antigravity Bot" },
             ]}
           />
@@ -188,6 +204,8 @@ export function EnrollmentGuide({
               text={
                 botKind === "antigravity"
                   ? antigravityEnrollmentCommand(enrollment.code)
+                  : botKind === "claude"
+                  ? claudeEnrollmentCommand(enrollment.code)
                   : codexEnrollmentCommand(enrollment.code)
               }
             />
@@ -230,6 +248,7 @@ export default function ConnectGuide({ token }: { token: string }) {
         onChange={setBotKind}
         options={[
           { value: "codex", label: "Codex Bot" },
+          { value: "claude", label: "Claude Bot" },
           { value: "antigravity", label: "Antigravity Bot" },
         ]}
       />
@@ -256,6 +275,8 @@ export default function ConnectGuide({ token }: { token: string }) {
             text={
               botKind === "antigravity"
                 ? antigravityOneLiner(os, token)
+                : botKind === "claude"
+                ? claudeOneLiner(os, token)
                 : codexOneLiner(os, token)
             }
           />
@@ -263,6 +284,8 @@ export default function ConnectGuide({ token }: { token: string }) {
             {t(
               botKind === "antigravity"
                 ? "codexHub.connect.antigravityHint"
+                : botKind === "claude"
+                ? "codexHub.connect.claudeHint"
                 : "codexHub.connect.whatUnix",
             )}
           </Text>
@@ -271,6 +294,8 @@ export default function ConnectGuide({ token }: { token: string }) {
               path:
                 botKind === "antigravity"
                   ? "~/.octop-antigravity/stop.sh"
+                  : botKind === "claude"
+                  ? "~/.octop-claude/stop.sh"
                   : "~/.octop-codex/stop.sh",
             })}
           </Text>
@@ -287,6 +312,8 @@ export default function ConnectGuide({ token }: { token: string }) {
                       text={
                         botKind === "antigravity"
                           ? antigravityConnectCommand(token)
+                          : botKind === "claude"
+                          ? claudeConnectCommand(token)
                           : codexConnectCommand(token)
                       }
                     />
@@ -294,6 +321,8 @@ export default function ConnectGuide({ token }: { token: string }) {
                       {t(
                         botKind === "antigravity"
                           ? "codexHub.connect.antigravityHint"
+                          : botKind === "claude"
+                          ? "codexHub.connect.claudeHint"
                           : "codexHub.connect.manualHint",
                       )}
                     </Text>

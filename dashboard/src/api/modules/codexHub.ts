@@ -679,6 +679,11 @@ export function antigravityConnectCommand(token: string): string {
   return `curl -fsSL ${server}/api/codex/antigravity-connector.py -o antigravity_connector.py && python3 antigravity_connector.py --server ${server} --token ${token}`;
 }
 
+export function claudeConnectCommand(token: string): string {
+  const server = codexServerUrl();
+  return `curl -fsSL ${server}/api/codex/claude-connector.py -o claude_connector.py && python3 claude_connector.py --server ${server} --token ${token}`;
+}
+
 export type CodexOs = "windows" | "mac" | "linux";
 
 export function detectCodexOs(): CodexOs {
@@ -713,6 +718,36 @@ export function antigravityOneLiner(os: CodexOs, token: string): string {
 export function antigravityEnrollmentCommand(code: string): string {
   const server = codexServerUrl();
   return `curl -fsSL ${server}/api/codex/antigravity-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' sh`;
+}
+
+export function claudeOneLiner(os: CodexOs, token: string): string {
+  const server = codexServerUrl();
+  if (os === "windows") {
+    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; irm ${server}/api/codex/claude-connect.ps1 | iex`;
+  }
+  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN='${token}' sh`;
+}
+
+export function claudeEnrollmentCommand(code: string): string {
+  const server = codexServerUrl();
+  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' sh`;
+}
+
+export async function claudeWindowsInstaller(
+  prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
+): Promise<Blob> {
+  const api = new URL(getWsUrl("/"), window.location.href);
+  const protocol = api.protocol === "wss:" ? "https:" : "http:";
+  const server = `${protocol}//${api.host}${api.pathname.replace(
+    /\/api\/$/,
+    "",
+  )}`;
+  const creds = await prepare();
+  return requestBlob("/codex/claude-windows-setup.zip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ server, ...creds }),
+  });
 }
 
 export async function antigravityWindowsInstaller(

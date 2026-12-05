@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
 from octop.infra.codex_hub import antigravity_connector as antigravity_connector_module
+from octop.infra.codex_hub import claude_connector as claude_connector_module
 from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub import ops, share
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
@@ -1776,6 +1777,53 @@ def antigravity_windows_setup_zip(
     )
 
 
+@router.post(
+    "/codex/claude-windows-setup.zip",
+    summary="Download the Windows Claude Bot installer bundle (.zip)",
+    description=(
+        "Packages a self-contained workspace-claude-setup.exe (with embedded setup footer) "
+        "inside a .zip so users can double-click the .exe directly without extracting all files."
+    ),
+    response_class=Response,
+    responses={200: {"content": {"application/zip": {}}}},
+)
+def claude_windows_setup_zip(
+    body: AntigravityZipIn,
+    _user: User = Depends(_codex_user),
+) -> Response:
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+
+    setup_payload: dict[str, str] = {
+        "server": body.server.strip().rstrip("/"),
+        "credential": body.credential,
+    }
+    if body.enrollment_id:
+        setup_payload["enrollment_id"] = body.enrollment_id
+
+    footer_payload = (
+        f"OCTOP-CLAUDE-SETUP-1\n{json.dumps(setup_payload, ensure_ascii=False)}"
+    ).encode()
+    if len(footer_payload) > 1024:
+        raise OctopError(
+            ErrorCode.CONNECTOR_INVALID_CREDENTIALS, "setup payload exceeds 1024 bytes"
+        )
+    footer = footer_payload.ljust(1024, b" ")
+    exe_bytes = (_SCRIPTS_DIR / "workspace-claude-setup.exe").read_bytes() + footer
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("workspace-claude-setup.exe", exe_bytes)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="workspace-claude-setup.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get(
     "/codex/antigravity-windows-setup.exe",
     summary="Download the Windows Antigravity Bot connector installer",
@@ -1849,6 +1897,33 @@ def antigravity_connect_ps1() -> PlainTextResponse:
 )
 def connector_py() -> PlainTextResponse:
     return _script(Path(connector_module.__file__))
+
+
+@router.get(
+    "/codex/claude-connect.sh",
+    summary="One-click Claude Bot connect script (macOS / Linux)",
+    response_class=PlainTextResponse,
+)
+def claude_connect_sh() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "claude-connect.sh")
+
+
+@router.get(
+    "/codex/claude-connect.ps1",
+    summary="One-click Claude Bot connect script (Windows PowerShell)",
+    response_class=PlainTextResponse,
+)
+def claude_connect_ps1() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "claude-connect.ps1")
+
+
+@router.get(
+    "/codex/claude-connector.py",
+    summary="Standalone Claude Bot connector (Python + websockets + claude CLI)",
+    response_class=PlainTextResponse,
+)
+def claude_connector_py() -> PlainTextResponse:
+    return _script(Path(claude_connector_module.__file__))
 
 
 @router.get(

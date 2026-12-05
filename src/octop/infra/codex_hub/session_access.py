@@ -20,7 +20,7 @@ def machine_kind(node: CodexNodeRow) -> BotMachineKind:
 
 def is_rpc_bot(node: CodexNodeRow) -> bool:
     """True for Bot machines speaking the Codex Hub JSON-RPC protocol."""
-    return machine_kind(node) in {"codex", "antigravity"}
+    return machine_kind(node) in {"codex", "claude", "antigravity"}
 
 
 def machine_scope(node: CodexNodeRow) -> SessionRef:

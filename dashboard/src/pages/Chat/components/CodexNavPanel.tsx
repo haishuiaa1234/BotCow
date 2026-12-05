@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Tooltip, Typography } from "antd";
-import { Sparkles, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { CodexNode } from "../../../api/modules/codexHub";
-import anthropicIcon from "../../../assets/providers/anthropic.png";
-import openaiIcon from "../../../assets/providers/openai.png";
+import {
+  BotKindIcon,
+  botKindMeta,
+  resolveBotKind,
+} from "../../../components/BotKindIcon";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
   CODEX_NEW_PARAM,
@@ -145,32 +148,11 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 />
               }
               machineIcon={(node) => {
-                if (node.kind === "antigravity") {
-                  const label = t("acp.runner_antigravity");
-                  return (
-                    <Tooltip title={label}>
-                      <span
-                        role="img"
-                        aria-label={label}
-                        style={{ display: "inline-flex", alignItems: "center" }}
-                      >
-                        <Sparkles size={16} />
-                      </span>
-                    </Tooltip>
-                  );
-                }
-                const claude = node.kind === "claude";
-                const label = t(
-                  claude ? "acp.runner_claude_code" : "acp.runner_codex",
-                );
+                const kind = resolveBotKind(node);
+                const label = t(botKindMeta(kind).labelKey);
                 return (
                   <Tooltip title={label}>
-                    <img
-                      src={claude ? anthropicIcon : openaiIcon}
-                      alt={label}
-                      width={16}
-                      height={16}
-                    />
+                    <BotKindIcon kind={kind} size={16} alt={label} />
                   </Tooltip>
                 );
               }}

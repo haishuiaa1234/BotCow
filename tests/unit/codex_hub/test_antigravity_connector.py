@@ -188,7 +188,7 @@ def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> No
     assert machine_kind(agy_row) == "antigravity"
     assert is_rpc_bot(agy_row) is True
     assert machine_kind(cl_row) == "claude"
-    assert is_rpc_bot(cl_row) is False
+    assert is_rpc_bot(cl_row) is True
 
     class _Relay:
         def is_online(self, nid: str) -> bool:
@@ -199,9 +199,10 @@ def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> No
 
     dispatcher = BotDispatcher(services, _Relay())  # type: ignore[arg-type]
     bots = dispatcher.list_allowed_bots(alice)
-    assert len(bots) == 1
-    assert bots[0]["node_id"] == "agy-1"
-    assert bots[0]["kind"] == "antigravity"
+    assert {b["node_id"]: b["kind"] for b in bots} == {
+        "agy-1": "antigravity",
+        "cl-1": "claude",
+    }
 
 
 def test_antigravity_installer_assets_exist_and_footer_parses(tmp_path: Path) -> None:
@@ -329,3 +330,38 @@ def test_antigravity_windows_setup_zip_endpoint(tmp_path: Path) -> None:
             text=True,
         ).strip()
         assert out == "https://workspace.example.com"
+
+
+def test_claude_connector_and_windows_setup_zip(tmp_path: Path) -> None:
+    import io
+    import json
+    import zipfile
+
+    from octop.api.routers.codex_hub import AntigravityZipIn, claude_windows_setup_zip
+    from octop.infra.codex_hub.claude_connector import ClaudeConnector
+
+    conn = ClaudeConnector(
+        server_url="https://workspace.example.com",
+        token="cxn_" + "c" * 43,
+        workspace_roots=[str(tmp_path)],
+        state_path=tmp_path / "claude-threads.json",
+    )
+    assert conn.hello_info()["platform"] == "claude"
+    assert conn.ws_url.startswith("wss://workspace.example.com/api/codex/connector/ws?token=")
+
+    resp = claude_windows_setup_zip(
+        AntigravityZipIn(
+            server="https://workspace.example.com/",
+            credential="cxe_" + "c" * 43,
+            enrollment_id="enr-cl",
+        ),
+        _user=None,  # type: ignore[arg-type]
+    )
+    assert resp.media_type == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+        assert set(zf.namelist()) == {"workspace-claude-setup.exe"}
+        exe_data = zf.read("workspace-claude-setup.exe")
+    footer = exe_data[-1024:].decode("utf-8").rstrip()
+    header, raw_json = footer.split("\n", 1)
+    assert header == "OCTOP-CLAUDE-SETUP-1"
+    assert json.loads(raw_json)["server"] == "https://workspace.example.com"
