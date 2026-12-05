@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 class SubjectBody(BaseModel):
-    type: Literal["user", "agent", "codex_node", "claude_node"]
+    type: Literal["user", "agent", "codex_node", "claude_node", "antigravity_node"]
     id: str = Field(min_length=1, max_length=200)
 
 
@@ -31,10 +31,10 @@ class GrantBody(BaseModel):
 
 
 class RequestBody(BaseModel):
-    session_kind: Literal["agent", "codex", "claude"]
+    session_kind: Literal["agent", "codex", "claude", "antigravity"]
     session_id: str = Field(min_length=1, max_length=200)
     resource_id: str = Field(default="", max_length=200)
-    subject_type: Literal["user", "agent", "codex_node", "claude_node"] = "user"
+    subject_type: Literal["user", "agent", "codex_node", "claude_node", "antigravity_node"] = "user"
     subject_id: str | None = Field(default=None, min_length=1, max_length=200)
     permission: Literal["read", "chat"] = "chat"
     reason: str | None = Field(default=None, max_length=1000)
@@ -58,7 +58,7 @@ def _service(server: Any) -> SessionSharingService:
 
 
 def _ref(
-    kind: Literal["agent", "codex", "claude"],
+    kind: Literal["agent", "codex", "claude", "antigravity"],
     session_id: str,
     resource_id: str = "",
 ) -> SessionRef:
@@ -81,7 +81,7 @@ def _subject_payload(server: Any, subject_type: str, subject_id: str) -> dict[st
             responsibility = ("agent", row.user_id)
             checker = getattr(server.app_runtime.agent_registry, "is_agent_active", None)
             online = bool(checker(subject_id)) if callable(checker) else None
-    elif subject_type in {"codex_node", "claude_node"}:
+    elif subject_type in {"codex_node", "claude_node", "antigravity_node"}:
         row = server.services.codex_hub_repo.get_node(subject_id)
         if row is not None:
             label = row.name
@@ -302,7 +302,7 @@ def incoming_bot_shares(
 
 @router.get("/session-share/{session_kind}/{session_id}", summary="Get session sharing state")
 def get_state(
-    session_kind: Literal["agent", "codex", "claude"],
+    session_kind: Literal["agent", "codex", "claude", "antigravity"],
     session_id: str,
     resource_id: str = "",
     user: Any = Depends(current_user),
@@ -314,7 +314,7 @@ def get_state(
 
 @router.post("/session-share/{session_kind}/{session_id}/grants", summary="Grant session access")
 def grant(
-    session_kind: Literal["agent", "codex", "claude"],
+    session_kind: Literal["agent", "codex", "claude", "antigravity"],
     session_id: str,
     body: GrantBody,
     resource_id: str = "",
@@ -338,7 +338,7 @@ def grant(
 
 @router.post("/session-share/{session_kind}/{session_id}/close", summary="Close session sharing")
 def close(
-    session_kind: Literal["agent", "codex", "claude"],
+    session_kind: Literal["agent", "codex", "claude", "antigravity"],
     session_id: str,
     resource_id: str = "",
     user: Any = Depends(current_user),

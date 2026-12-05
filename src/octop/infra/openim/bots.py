@@ -43,7 +43,11 @@ from octop.infra.codex_hub.policy import NodeAccess
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.requirement_draft import FILE_EXTENSIONS, thread_files
 from octop.infra.codex_hub.service import CodexHubService
-from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind, share_mentioned
+from octop.infra.codex_hub.session_access import (
+    BotSessionAccess,
+    is_rpc_bot,
+    share_mentioned,
+)
 from octop.infra.codex_hub.workspace import is_sensitive, normalize_path, readable, usable_root
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -323,7 +327,7 @@ class GroupBotService:
             candidates = [
                 (node.node_id, node.name, node.owner_user_id)
                 for node in self._services.codex_hub_repo.list_all_nodes()
-                if machine_kind(node) == "codex" and self._relay.is_online(node.node_id)
+                if is_rpc_bot(node) and self._relay.is_online(node.node_id)
             ]
         else:
             hub = CodexHubService(self._services)
@@ -428,7 +432,7 @@ class GroupBotService:
         for node_id in dict.fromkeys(node_ids):
             if collaboration:
                 node = self._services.codex_hub_repo.get_node(node_id)
-                if node is None or machine_kind(node) != "codex":
+                if node is None or not is_rpc_bot(node):
                     raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "Codex not found")
                 if (
                     not self._relay.is_online(node_id)
@@ -534,7 +538,7 @@ class GroupBotService:
         if not user_has_permission(user, "codex_hub"):
             raise OctopError(ErrorCode.FORBIDDEN, "Codex access required")
         node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
-        if node is None or machine_kind(node) != "codex":
+        if node is None or not is_rpc_bot(node):
             raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "Codex not found")
         if not self._relay.is_online(node_id):
             raise OctopError(ErrorCode.NOT_FOUND, "Machine offline")
@@ -1431,7 +1435,7 @@ class GroupBotService:
         answer_only = False
         if collaboration:
             node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
-            if node is None or machine_kind(node) != "codex":
+            if node is None or not is_rpc_bot(node):
                 return BotAnswer(tr("im.bot_no_access", locale), status="failed")
             access = await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
             answer_only = not access.all_sessions

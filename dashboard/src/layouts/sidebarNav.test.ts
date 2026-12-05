@@ -37,12 +37,12 @@ describe("sidebarNav", () => {
     const items = buildNavSections(adminUser)[0].items;
     expect(items.map((item) => item.key)).toEqual([
       "chat",
-      "codex-hub",
       "experts",
       "tasks",
       "token-usage",
     ]);
     expect(items.some((item) => item.key === "open-chatgpt")).toBe(false);
+    expect(items.some((item) => item.key === "codex-hub")).toBe(false);
   });
 
   it("preserves upstream permission gates", () => {

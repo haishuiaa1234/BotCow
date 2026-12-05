@@ -1071,7 +1071,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                   groups={[
                     {
                       key: "codex",
-                      title: "Codex",
+                      title: t("chat.navScopeCodex", "本机 Bot"),
                       items: codex.map((n) => ({
                         key: n.node_id,
                         label: n.name,
@@ -1084,7 +1084,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                     },
                     {
                       key: "people",
-                      title: "同事",
+                      title: t("messages.people", "同事"),
                       items: people.map((c) => {
                         const name = c.display_name || c.username;
                         return {
@@ -1102,7 +1102,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                     },
                     {
                       key: "agent",
-                      title: "Agent",
+                      title: t("chat.navScopeExperts", "云端专家"),
                       items: agents.map((a) => ({
                         key: a.agent_id,
                         label: a.name,

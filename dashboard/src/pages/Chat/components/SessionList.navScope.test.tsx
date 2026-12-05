@@ -38,7 +38,7 @@ const agents = [
   {
     ...agent({
       agent_id: "bridge:c1:expert",
-      name: "云端专家",
+      name: "对端专家",
       bridge: true,
     }),
     bridge_connection_name: "对端实验室",
@@ -102,7 +102,7 @@ describe("MinimalAgentSessionNav nav scopes", () => {
     );
 
     expect(screen.getByText("本地专家")).toBeInTheDocument();
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("对端专家")).toBeInTheDocument();
     expect(screen.queryByText("对端实验室")).not.toBeInTheDocument();
     expect(
       screen.getByLabelText("chat.remoteExpert.banner"),
@@ -110,7 +110,7 @@ describe("MinimalAgentSessionNav nav scopes", () => {
     expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "云端" }));
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("对端专家")).toBeInTheDocument();
     expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
     expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
@@ -249,12 +249,12 @@ describe("SessionList nav scopes", () => {
     const user = userEvent.setup();
     renderList();
 
-    expect(screen.getByRole("tab", { name: "专家" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "云端专家" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     expect(screen.getByText("本地专家")).toBeInTheDocument();
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("对端专家")).toBeInTheDocument();
     expect(screen.queryByText("对端实验室")).not.toBeInTheDocument();
     expect(
       screen.getByLabelText("chat.remoteExpert.banner"),
@@ -262,14 +262,14 @@ describe("SessionList nav scopes", () => {
     expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
     expect(screen.queryByText("云端团队")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "团队" }));
+    await user.click(screen.getByRole("tab", { name: "协作团队" }));
     expect(screen.getByText("本地团队")).toBeInTheDocument();
     expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
-    expect(screen.queryByText("云端专家")).not.toBeInTheDocument();
+    expect(screen.queryByText("对端专家")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "云端" }));
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("对端专家")).toBeInTheDocument();
     expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
     expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
@@ -308,7 +308,7 @@ describe("SessionList nav scopes", () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole("tab", { name: "团队" }));
+    await user.click(screen.getByRole("tab", { name: "协作团队" }));
     await user.click(screen.getByRole("button", { name: "创建第一个团队" }));
     expect(screen.getByText("/experts?tab=teams")).toBeInTheDocument();
   });

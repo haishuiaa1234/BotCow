@@ -21,6 +21,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   Plus,
+  Sparkles,
   Users,
   Zap,
 } from "lucide-react";
@@ -261,7 +262,12 @@ export default function CodexHubPage({
           <div className={styles.botCardGrid}>
             {nodes.map((n) => {
               const isClaude = n.kind === "claude";
-              const accent = isClaude ? "#d97757" : "#6366f1";
+              const isAntigravity = n.kind === "antigravity";
+              const accent = isClaude
+                ? "#d97757"
+                : isAntigravity
+                ? "#0ea5e9"
+                : "#6366f1";
               const stateStyle = n.online
                 ? { color: "#52c41a", bg: "rgba(82,196,26,0.12)" }
                 : { color: "#8c8c8c", bg: "rgba(140,140,140,0.10)" };
@@ -277,7 +283,11 @@ export default function CodexHubPage({
                 name: n.responsible_name || t("chat.botOwnerUnset"),
               });
               const runnerLabel = t(
-                isClaude ? "acp.runner_claude_code" : "acp.runner_codex",
+                isClaude
+                  ? "acp.runner_claude_code"
+                  : isAntigravity
+                  ? "acp.runner_antigravity"
+                  : "acp.runner_codex",
               );
 
               return (
@@ -295,12 +305,16 @@ export default function CodexHubPage({
                         className={styles.botCardIcon}
                         style={{ color: accent, background: `${accent}1a` }}
                       >
-                        <img
-                          src={isClaude ? anthropicIcon : openaiIcon}
-                          alt={runnerLabel}
-                          width={22}
-                          height={22}
-                        />
+                        {isAntigravity ? (
+                          <Sparkles size={20} aria-label={runnerLabel} />
+                        ) : (
+                          <img
+                            src={isClaude ? anthropicIcon : openaiIcon}
+                            alt={runnerLabel}
+                            width={22}
+                            height={22}
+                          />
+                        )}
                       </div>
                     </Tooltip>
 
@@ -329,6 +343,9 @@ export default function CodexHubPage({
                               : "codexHub.machineStatus.offline",
                           )}
                         </div>
+                        <Tag bordered={false} className={styles.botTeamTag}>
+                          {runnerLabel}
+                        </Tag>
                         {teamName && (
                           <Tag bordered={false} className={styles.botTeamTag}>
                             {teamName}

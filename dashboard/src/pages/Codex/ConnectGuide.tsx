@@ -3,6 +3,7 @@ import { Alert, Button, Collapse, Segmented, Typography } from "antd";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  antigravityConnectCommand,
   codexConnectCommand,
   codexEnrollmentCommand,
   codexHubApi,
@@ -232,6 +233,24 @@ export default function ConnectGuide({ token }: { token: string }) {
           />
         </>
       )}
+      <Collapse
+        ghost
+        size="small"
+        items={[
+          {
+            key: "antigravity",
+            label: t("codexHub.connect.antigravityTitle"),
+            children: (
+              <>
+                <Command text={antigravityConnectCommand(token)} />
+                <Text type="secondary">
+                  {t("codexHub.connect.antigravityHint")}
+                </Text>
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

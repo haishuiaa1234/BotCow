@@ -36,7 +36,6 @@ describe("sidebarNavLayout", () => {
     const editor = editorFromCatalog(sections, null);
     expect(editor.ungrouped).toEqual([
       "chat",
-      "codex-hub",
       "experts",
       "tasks",
       "token-usage",

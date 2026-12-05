@@ -22,7 +22,7 @@ from octop_gateway.models import (
 
 from octop.i18n import tr
 from octop.infra.codex_hub.relay import CodexRelay
-from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind
+from octop.infra.codex_hub.session_access import BotSessionAccess, is_rpc_bot
 from octop.infra.crypto.fernet import decrypt_str
 from octop.infra.db.repos.codex_channels import CodexChannelRow
 from octop.infra.db.services import RepoBundle
@@ -71,7 +71,7 @@ def owner_can_operate(repos: RepoBundle, owner_id: int, node_id: str) -> bool:
         owner.id, owner.username, owner.role, owner.display_name, permissions=owner.permissions
     )
     return (
-        machine_kind(node) == "codex"
+        is_rpc_bot(node)
         and user_has_permission(user, "codex_hub")
         and user_has_permission(user, "channels")
         and BotSessionAccess(repos, node, owner.id).all_sessions

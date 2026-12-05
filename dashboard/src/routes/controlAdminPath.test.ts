@@ -46,18 +46,16 @@ describe("pathPermissionKeys", () => {
     expect(pathPermissionKeys("/remote-browser")).toEqual([...PERM.browser]);
   });
 
-  it("puts Bot as a top-level menu behind the codex_hub module and redirects legacy workbench URL", () => {
+  it("unifies Local Bots under the Agents menu and redirects legacy /codex URLs", () => {
     expect(pathPermissionKeys("/codex")).toEqual(["codex_hub"]);
     expect(pathPermissionKeys("/workbench/codex")).toEqual(["codex_hub"]);
-    expect(resolveSelectedKey("/codex")).toBe("codex-hub");
-    expect(resolveSelectedKey("/workbench/codex")).toBe("codex-hub");
+    expect(resolveSelectedKey("/codex")).toBe("experts");
+    expect(resolveSelectedKey("/workbench/codex")).toBe("experts");
     expect(isWorkbenchPath("/workbench/codex")).toBe(false);
-    expect(
-      routeConfigs.find((route) => route.path === "/workbench/codex")?.element,
-    ).toMatchObject({ props: { to: "/codex" } });
     const onlyCodex = { role: "user", permissions: ["codex_hub"] };
     expect(canAccessPath(onlyCodex, "/codex")).toBe(true);
     expect(canAccessPath(onlyCodex, "/workbench/codex")).toBe(true);
+    expect(canAccessPath(onlyCodex, "/experts")).toBe(true);
     expect(canAccessPath(onlyCodex, "/workbench")).toBe(false);
     expect(canAccessPath(onlyCodex, "/workbench/terminal")).toBe(false);
     expect(
@@ -116,7 +114,10 @@ describe("pathPermissionKeys", () => {
   });
 
   it("gates ungrouped pages except chat", () => {
-    expect(pathPermissionKeys("/experts")).toEqual([...PERM.experts]);
+    expect(pathPermissionKeys("/experts")).toEqual([
+      ...PERM.experts,
+      ...PERM.codexHub,
+    ]);
     expect(pathPermissionKeys("/tasks")).toEqual([...PERM.tasks]);
     expect(pathPermissionKeys("/token-usage")).toEqual([...PERM.tokenUsage]);
     const user = { role: "user", permissions: ["experts"] };

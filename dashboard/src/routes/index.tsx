@@ -2,7 +2,6 @@ import { lazy } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 // Lazy-loaded pages — Common
-const CodexHubPage = lazy(() => import("../pages/Codex"));
 const ExpertsPage = lazy(() => import("../pages/Experts"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
@@ -52,6 +51,14 @@ function RedirectPreserveSearch({ to }: { to: string }) {
   return <Navigate to={`${to}${location.search}${location.hash}`} replace />;
 }
 
+/** Legacy `/codex` and `/workbench/codex` URLs open the Local Bots tab under Agents. */
+function CodexRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set("tab", "bots");
+  return <Navigate to={`/experts?${params.toString()}${location.hash}`} replace />;
+}
+
 /** Old `/messages?group=` / `?user=` links open the 同事 tab of the chat page. */
 function MessagesRedirect() {
   const { search } = useLocation();
@@ -73,7 +80,7 @@ export const pathToKey: Record<string, string> = {
   "/chat": "chat",
   "/messages": "chat",
   // Common
-  "/codex": "codex-hub",
+  "/codex": "experts",
   "/experts": "experts",
   "/tasks": "tasks",
   "/task-center": "task-center",
@@ -100,7 +107,7 @@ export const pathToKey: Record<string, string> = {
   "/workbench/terminal": "workbench",
   "/workbench/browser": "workbench",
   "/workbench/cloud": "workbench",
-  "/workbench/codex": "codex-hub",
+  "/workbench/codex": "experts",
   "/tool-center": "tool-center",
   "/mcp-toolbox": "mcp-toolbox",
   "/tool-executors": "tool-executors",
@@ -197,7 +204,7 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/messages", element: <MessagesRedirect /> },
 
   // Common
-  { path: "/codex", element: <CodexHubPage /> },
+  { path: "/codex", element: <CodexRedirect /> },
   { path: "/experts", element: <ExpertsPage /> },
   { path: "/tasks", element: <CronJobsPage /> },
   { path: "/connectors", element: <ConnectorsPage /> },
@@ -226,10 +233,10 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/terminal", element: null },
   { path: "/workbench/browser", element: null },
   { path: "/workbench/cloud", element: null },
-  // Legacy workbench Bot tab URL redirects to the top-level Bot menu.
+  // Legacy workbench Bot tab URL redirects to the unified Agents page (Local Bots tab).
   {
     path: "/workbench/codex",
-    element: <RedirectPreserveSearch to="/codex" />,
+    element: <CodexRedirect />,
   },
   { path: "/task-center", element: <TaskCenterPage /> },
   { path: "/tool-center", element: <PublishedToolsPage /> },

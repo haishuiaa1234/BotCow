@@ -28,6 +28,7 @@ const subjectIcons = {
   agent: Bot,
   codex_node: TerminalSquare,
   claude_node: TerminalSquare,
+  antigravity_node: TerminalSquare,
 };
 
 export function useBotShareState(node: CodexNode, thread: string | null) {

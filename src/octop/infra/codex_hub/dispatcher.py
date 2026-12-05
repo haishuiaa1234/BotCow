@@ -21,6 +21,7 @@ from urllib.parse import quote
 from octop.infra.codex_hub.policy import NodeAccess, node_access
 from octop.infra.codex_hub.relay import CodexRelay
 from octop.infra.codex_hub.service import CodexHubService
+from octop.infra.codex_hub.session_access import is_rpc_bot, machine_kind
 from octop.infra.errors import ErrorCode, OctopError
 
 if TYPE_CHECKING:
@@ -143,6 +144,8 @@ class BotDispatcher:
                     continue
                 if allow_set is not None and node.node_id not in allow_set:
                     continue
+                if not is_rpc_bot(node):
+                    continue
                 is_owner = node.owner_user_id == user.id
                 access = node_access(
                     member_role=member.role,
@@ -160,6 +163,7 @@ class BotDispatcher:
                     {
                         "node_id": node.node_id,
                         "name": node.name,
+                        "kind": machine_kind(node),
                         "team_id": node.team_id,
                         "online": online,
                         "active_turns": self.active_turns(node.node_id),

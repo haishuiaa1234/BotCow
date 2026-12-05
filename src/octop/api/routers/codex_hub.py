@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field, StringConstraints
 
 from octop.api.deps import current_user, get_server, require_permission, resolve_user_from_token
+from octop.infra.codex_hub import antigravity_connector as antigravity_connector_module
 from octop.infra.codex_hub import connector as connector_module
 from octop.infra.codex_hub import ops, share
 from octop.infra.codex_hub.git import WRITE_ACTIONS as GIT_WRITE_ACTIONS
@@ -158,7 +159,7 @@ class NodeOut(BaseModel):
     online: bool = False
     can_resume_enrollment: bool = False
     viewers: list[str] = Field(default_factory=list)
-    kind: Literal["codex", "claude"] = "codex"
+    kind: Literal["codex", "claude", "antigravity"] = "codex"
     responsible_name: str | None = None
     mine: bool = False
     session_owner: bool = False
@@ -1757,6 +1758,16 @@ def connect_ps1() -> PlainTextResponse:
 )
 def connector_py() -> PlainTextResponse:
     return _script(Path(connector_module.__file__))
+
+
+@router.get(
+    "/codex/antigravity-connector.py",
+    summary="Standalone Antigravity Bot connector (Python + websockets + google-antigravity/agy)",
+    description="Connects a local Google Antigravity SDK or `agy` CLI machine as a Bot.",
+    response_class=PlainTextResponse,
+)
+def antigravity_connector_py() -> PlainTextResponse:
+    return _script(Path(antigravity_connector_module.__file__))
 
 
 # ── sockets ──────────────────────────────────────────────────────────────

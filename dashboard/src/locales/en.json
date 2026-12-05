@@ -592,9 +592,9 @@
     "everyone": "everyone",
     "pickColleagues": "Colleagues",
     "pickAgents": "Experts and teams",
-    "pickExperts": "Experts",
+    "pickExperts": "Cloud Experts",
     "pickTeams": "Teams",
-    "pickCodex": "Bot",
+    "pickCodex": "Local Bots",
     "pickAgentsHint": "Your experts and teams join as members. They can respond to @-mentions and post results in the group.",
     "pickCodexHint": "A Bot can join as a member. If you can operate its machine, mention the Bot to run your request there and post the result to the group.",
     "noAgents": "You have no experts or teams of your own",
@@ -657,7 +657,7 @@
     "chat": "Conversation",
     "common": "Common",
     "control": "Workspace & Runtime",
-    "experts": "Experts",
+    "experts": "Agents",
     "tasks": "Automation",
     "connectors": "Connectors",
     "bridge": "Cloud collab",
@@ -1427,8 +1427,9 @@
       "memory": "Memory",
       "proactive": "Proactive Push"
     },
-    "myExperts": "My Experts",
-    "expertMarket": "Discover Experts",
+    "localBots": "Local Bots",
+    "myExperts": "Cloud Experts",
+    "expertMarket": "Market",
     "viewCard": "Cards",
     "viewTable": "Table",
     "mbtiUnset": "Not set",
@@ -1467,7 +1468,7 @@
     "emptyGuideStepHowDetail": "Click New expert for a blank expert, then configure model, skills, and persona as needed.",
     "emptyGuideStepTemplate": "Faster with a template",
     "emptyGuideStepTemplateDetail": "Or create from the Expert Market for a ready-made starting point.",
-    "myTeams": "My Teams",
+    "myTeams": "Teams",
     "teams": {
       "betaBadge": "Beta",
       "shareFromOwner": "Shared team · from {{name}}",
@@ -2145,7 +2146,7 @@
     "createSessionFailed": "Failed to create a session — please try again",
     "searchSessions": "Search experts or conversations",
     "noSearchResults": "No matching conversations",
-    "navScopeExperts": "Experts",
+    "navScopeExperts": "Cloud Experts",
     "navScopeTeams": "Teams",
     "navScopeCloud": "Cloud",
     "navScopeColleagues": "Colleagues",
@@ -2473,7 +2474,7 @@
     "creatingSession": "Creating session…",
     "resizePopup": "Resize window",
     "unreadMessages": "Unread messages",
-    "navScopeCodex": "Bot",
+    "navScopeCodex": "Local Bots",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
     "botOwner": "Responsible: {{name}}",
@@ -7864,8 +7865,8 @@
   },
   "pageShell": {
     "experts": {
-      "title": "Experts",
-      "subtitle": "Create and manage your AI experts, or spin one up from a template"
+      "title": "Agents",
+      "subtitle": "Manage local bots, cloud experts, and collaborative teams, or create from the market"
     },
     "tasks": {
       "title": "Automation",

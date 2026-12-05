@@ -12,19 +12,19 @@ const NAV_SCOPE_LABELS: Record<
 > = {
   codex: {
     key: "chat.navScopeCodex",
-    fallback: "Bot",
+    fallback: "本机 Bot",
     emptyKey: "chat.codexEmpty",
     emptyFallback: "还没有可查看的机器",
   },
   experts: {
     key: "chat.navScopeExperts",
-    fallback: "专家",
+    fallback: "云端专家",
     emptyKey: "chat.navScopeEmptyExperts",
     emptyFallback: "还没有专家",
   },
   teams: {
     key: "chat.navScopeTeams",
-    fallback: "团队",
+    fallback: "协作团队",
     emptyKey: "chat.navScopeEmptyTeams",
     emptyFallback: "还没有团队",
   },

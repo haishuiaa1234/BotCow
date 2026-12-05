@@ -592,9 +592,9 @@
     "everyone": "所有人",
     "pickColleagues": "同事",
     "pickAgents": "专家和团队",
-    "pickExperts": "专家",
-    "pickTeams": "团队",
-    "pickCodex": "Bot",
+    "pickExperts": "云端专家",
+    "pickTeams": "协作团队",
+    "pickCodex": "本机 Bot",
     "pickAgentsHint": "你的专家和团队会加入群聊，并在被 @ 时将处理结果发到群里。",
     "pickCodexHint": "Bot 可以作为成员加入群聊。如果你有对应机器的操作权限，在群里 @ Bot 即可让它在该机器上执行，并把结果发到群里。",
     "noAgents": "你还没有自己的专家或团队",
@@ -657,7 +657,7 @@
     "chat": "对话",
     "common": "常用",
     "control": "开发与环境",
-    "experts": "专家",
+    "experts": "智能体",
     "tasks": "自动化",
     "connectors": "连接器",
     "bridge": "云端协同",
@@ -1427,8 +1427,9 @@
       "memory": "记忆存储",
       "proactive": "主动推送"
     },
-    "myExperts": "我的专家",
-    "expertMarket": "发现专家",
+    "localBots": "本机 Bot",
+    "myExperts": "云端专家",
+    "expertMarket": "模板市场",
     "viewCard": "卡片",
     "viewTable": "表格",
     "mbtiUnset": "未设置",
@@ -1467,7 +1468,7 @@
     "emptyGuideStepHowDetail": "点击「新建专家」快速开一个空白专家，再按需配置模型、技能与人格。",
     "emptyGuideStepTemplate": "用模板更快上手",
     "emptyGuideStepTemplateDetail": "也可从「专家市场」选模板创建，开箱即用。",
-    "myTeams": "我的团队",
+    "myTeams": "协作团队",
     "teams": {
       "betaBadge": "Beta",
       "shareFromOwner": "共享团队 · 来自 {{name}}",
@@ -2145,8 +2146,8 @@
     "createSessionFailed": "创建会话失败，请重试",
     "searchSessions": "搜索专家或会话",
     "noSearchResults": "没有匹配的会话",
-    "navScopeExperts": "专家",
-    "navScopeTeams": "团队",
+    "navScopeExperts": "云端专家",
+    "navScopeTeams": "协作团队",
     "navScopeCloud": "云端",
     "navScopeColleagues": "同事",
     "navScopeEmptyExperts": "还没有专家",
@@ -2473,7 +2474,7 @@
     "creatingSession": "正在创建会话，请稍候",
     "resizePopup": "调整窗口大小",
     "unreadMessages": "未读消息",
-    "navScopeCodex": "Bot",
+    "navScopeCodex": "本机 Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
     "botOwner": "负责人：{{name}}",
@@ -7864,8 +7865,8 @@
   },
   "pageShell": {
     "experts": {
-      "title": "专家",
-      "subtitle": "创建与管理你的 AI 专家，也可从模板一键新建"
+      "title": "智能体",
+      "subtitle": "统一管理本机 Bot、云端专家与协作团队，也可从模板市场一键新建"
     },
     "tasks": {
       "title": "自动化",

@@ -829,7 +829,7 @@ export default function ChatComposer({
               groups={[
                 {
                   key: "codex",
-                  title: "Codex",
+                  title: t("chat.navScopeCodex", "本机 Bot"),
                   items: codex.map((n) => ({
                     key: n.im_user_id,
                     label: n.name,
@@ -845,7 +845,7 @@ export default function ChatComposer({
                 },
                 {
                   key: "people",
-                  title: "同事",
+                  title: t("messages.people", "同事"),
                   items: people.map((c) => {
                     const name = c.display_name || c.username;
                     return {
@@ -865,7 +865,7 @@ export default function ChatComposer({
                 },
                 {
                   key: "agent",
-                  title: "Agent",
+                  title: t("chat.navScopeExperts", "云端专家"),
                   items: agents.map((a) => ({
                     key: a.im_user_id,
                     label: a.name,

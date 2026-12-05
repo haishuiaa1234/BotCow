@@ -101,7 +101,7 @@ export const PLUGIN_TAB_PERMISSIONS = {
 
 export const NAV_PERMISSIONS = {
   "codex-hub": PERM.codexHub,
-  experts: PERM.experts,
+  experts: [...PERM.experts, ...PERM.codexHub],
   tasks: PERM.tasks,
   "task-center": ["task_center"],
   "token-usage": PERM.tokenUsage,
@@ -335,7 +335,7 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
     return "admin";
   }
   if (pathname === "/experts" || pathname.startsWith("/experts/")) {
-    return PERM.experts;
+    return [...PERM.experts, ...PERM.codexHub];
   }
   if (pathname === "/task-center") return NAV_PERMISSIONS["task-center"];
   if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {

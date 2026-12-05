@@ -7,9 +7,20 @@ from octop.infra.db.repos.session_shares import SessionShareRow
 from octop.infra.db.services import RepoBundle, SharedServices
 from octop.infra.session_sharing import AccessLevel, SessionRef, SessionSharingService, ShareSubject
 
+BotMachineKind = Literal["claude", "codex", "antigravity"]
 
-def machine_kind(node: CodexNodeRow) -> Literal["claude", "codex"]:
-    return "claude" if node.platform == "claude" else "codex"
+
+def machine_kind(node: CodexNodeRow) -> BotMachineKind:
+    if node.platform == "claude":
+        return "claude"
+    if node.platform == "antigravity":
+        return "antigravity"
+    return "codex"
+
+
+def is_rpc_bot(node: CodexNodeRow) -> bool:
+    """True for Bot machines speaking the Codex Hub JSON-RPC protocol."""
+    return machine_kind(node) in {"codex", "antigravity"}
 
 
 def machine_scope(node: CodexNodeRow) -> SessionRef:
@@ -20,7 +31,9 @@ def machine_scope(node: CodexNodeRow) -> SessionRef:
 def granted_permission(row: SessionShareRow) -> Literal["read", "chat"]:
     # Older Bot mentions stored read access alongside the notification question.
     if row.permission == "chat" or (
-        row.session_kind in {"codex", "claude"} and row.session_id and row.question is not None
+        row.session_kind in {"codex", "claude", "antigravity"}
+        and row.session_id
+        and row.question is not None
     ):
         return "chat"
     return "read"

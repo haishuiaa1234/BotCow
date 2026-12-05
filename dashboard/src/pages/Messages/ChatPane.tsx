@@ -800,9 +800,9 @@ export default function ChatPane({
       false,
     ).slice(0, 5);
     return [
-      { key: "codex", title: "Codex", items: codex },
-      { key: "people", title: "同事", items: people },
-      { key: "agent", title: "Agent", items: agents },
+      { key: "codex", title: t("chat.navScopeCodex", "本机 Bot"), items: codex },
+      { key: "people", title: t("messages.people", "同事"), items: people },
+      { key: "agent", title: t("chat.navScopeExperts", "云端专家"), items: agents },
     ];
   }, [isGroup, members, recentMentions, selfID, wecomBoundIds]);
   const insertQuickMention = useCallback(

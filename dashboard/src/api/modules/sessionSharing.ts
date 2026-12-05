@@ -1,7 +1,12 @@
 import { request } from "../request";
 
-export type ShareSubjectType = "user" | "agent" | "codex_node" | "claude_node";
-export type SessionKind = "agent" | "codex" | "claude";
+export type ShareSubjectType =
+  | "user"
+  | "agent"
+  | "codex_node"
+  | "claude_node"
+  | "antigravity_node";
+export type SessionKind = "agent" | "codex" | "claude" | "antigravity";
 export type SharePermission = "read" | "chat";
 export type ShareStatus = "active" | "revoked" | "pending";
 

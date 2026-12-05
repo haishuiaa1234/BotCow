@@ -20,14 +20,14 @@ AccessLevel = Literal["owner", "chat", "read", "pending", "revoked", "none"]
 
 @dataclass(frozen=True)
 class SessionRef:
-    kind: Literal["agent", "codex", "claude"]
+    kind: Literal["agent", "codex", "claude", "antigravity"]
     session_id: str
     resource_id: str = ""
 
 
 @dataclass(frozen=True)
 class ShareSubject:
-    type: Literal["user", "agent", "codex_node", "claude_node"]
+    type: Literal["user", "agent", "codex_node", "claude_node", "antigravity_node"]
     id: str
 
 

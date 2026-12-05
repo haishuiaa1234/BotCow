@@ -17,13 +17,21 @@
  *   DELETE /agents/{id}                   → delete (via AgentCard)
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Input, Tabs, Segmented, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
+  Bot,
   Cloudy,
   GraduationCap,
   LayoutGrid,
@@ -68,12 +76,15 @@ import {
 } from "../../utils/resourceAudience";
 import { ResourceAudienceFilter } from "../../components/ResourceAudienceFilter";
 import { apiErrorMessage } from "../../utils/apiError";
-import { navAllowed } from "../../utils/permissions";
+import { navAllowed, userCan } from "../../utils/permissions";
 import styles from "./index.module.less";
 
-type TabKey = "my" | "teams" | "market";
+const CodexHubPage = lazy(() => import("../Codex"));
+
+type TabKey = "bots" | "my" | "teams" | "market";
 
 function tabFromQuery(raw: string | null): TabKey | null {
+  if (raw === "bots" || raw === "bot" || raw === "codex") return "bots";
   if (raw === "library" || raw === "market") return "market";
   if (raw === "my" || raw === "teams") return raw;
   return null;
@@ -124,6 +135,8 @@ export default function ExpertsPage() {
   const isMobile = useIsMobile();
   const { agents, refresh: refreshAgents } = useAgent();
   const currentUser = useCurrentUser();
+  const canUseBots = userCan(currentUser, "codex_hub");
+  const canUseExperts = userCan(currentUser, "experts") || !canUseBots;
   const canAddCloudExpert = navAllowed(currentUser, "bridge");
   const openCloudCollab = useCallback(() => {
     navigate("/bridge?create=1");
@@ -134,7 +147,9 @@ export default function ExpertsPage() {
   // address bar stays /experts while the user switches tabs.
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<TabKey>(
-    () => tabFromQuery(searchParams.get("tab")) ?? "my",
+    () =>
+      tabFromQuery(searchParams.get("tab")) ??
+      (!canUseExperts && canUseBots ? "bots" : "my"),
   );
   useEffect(() => {
     if (!searchParams.has("tab")) return;
@@ -144,6 +159,13 @@ export default function ExpertsPage() {
     next.delete("tab");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    if (!canUseExperts && canUseBots && activeTab !== "bots") {
+      setActiveTab("bots");
+    } else if (!canUseBots && activeTab === "bots" && canUseExperts) {
+      setActiveTab("my");
+    }
+  }, [activeTab, canUseBots, canUseExperts]);
   const { viewMode, setViewMode, showCardView } = useCardTableView(
     loadViewMode(),
   );
@@ -761,6 +783,53 @@ export default function ExpertsPage() {
     ],
   );
 
+  const tabItems = useMemo(() => {
+    const items = [];
+    if (canUseBots) {
+      items.push({
+        key: "bots",
+        label: <TabLabel icon={Bot}>{t("experts.localBots")}</TabLabel>,
+        children: (
+          <Suspense fallback={null}>
+            <CodexHubPage embedded isVisible={activeTab === "bots"} />
+          </Suspense>
+        ),
+      });
+    }
+    if (canUseExperts) {
+      items.push(
+        {
+          key: "my",
+          label: (
+            <TabLabel icon={GraduationCap}>{t("experts.myExperts")}</TabLabel>
+          ),
+          children: myExpertsContent,
+        },
+        {
+          key: "teams",
+          label: <TabLabel icon={Users}>{t("experts.myTeams")}</TabLabel>,
+          children: teamsContent,
+        },
+        {
+          key: "market",
+          label: (
+            <TabLabel icon={Store}>{t("experts.expertMarket")}</TabLabel>
+          ),
+          children: marketContent,
+        },
+      );
+    }
+    return items;
+  }, [
+    activeTab,
+    canUseBots,
+    canUseExperts,
+    marketContent,
+    myExpertsContent,
+    t,
+    teamsContent,
+  ]);
+
   return (
     <PageShell.FillTabs
       title={t("pageShell.experts.title")}
@@ -771,27 +840,7 @@ export default function ExpertsPage() {
         className={styles.shellTabs}
         activeKey={activeTab}
         onChange={(k) => setActiveTab(k as TabKey)}
-        items={[
-          {
-            key: "my",
-            label: (
-              <TabLabel icon={GraduationCap}>{t("experts.myExperts")}</TabLabel>
-            ),
-            children: myExpertsContent,
-          },
-          {
-            key: "teams",
-            label: <TabLabel icon={Users}>{t("experts.myTeams")}</TabLabel>,
-            children: teamsContent,
-          },
-          {
-            key: "market",
-            label: (
-              <TabLabel icon={Store}>{t("experts.expertMarket")}</TabLabel>
-            ),
-            children: marketContent,
-          },
-        ]}
+        items={tabItems}
       />
 
       <EditAgentDrawer

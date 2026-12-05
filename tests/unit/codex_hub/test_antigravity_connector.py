@@ -1,0 +1,204 @@
+"""Unit tests for Antigravity Bot connector, machine_kind parity, and BotDispatcher."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from octop.config import OctopConfig
+from octop.infra.codex_hub.antigravity_connector import (
+    AntigravityAppBridge,
+    AntigravityConnector,
+)
+from octop.infra.codex_hub.dispatcher import BotDispatcher
+from octop.infra.codex_hub.session_access import is_rpc_bot, machine_kind
+from octop.infra.db.migrate import run_migrations
+from octop.infra.db.pool import SqlitePool
+from octop.infra.db.services import RepoBundle, SharedServices
+from octop.infra.utils.paths import PathLayout
+
+
+async def _fake_stream(
+    prompt: str, cwd: str | None, history: list[dict[str, Any]]
+) -> AsyncIterator[str]:
+    yield f"echo({len(history)}): "
+    yield prompt
+
+
+@pytest.mark.asyncio
+async def test_antigravity_bridge_thread_turn_and_persistence(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "repo"
+    ws_dir.mkdir()
+    state_file = tmp_path / "threads.json"
+
+    bridge = AntigravityAppBridge(
+        workspace_roots=[str(ws_dir)],
+        state_path=state_file,
+        turn_stream=_fake_stream,
+    )
+    events: list[dict[str, Any]] = []
+
+    def emit(ev: dict[str, Any]) -> None:
+        events.append(ev)
+
+    init = await bridge.handle_rpc({"id": 1, "method": "initialize", "params": {}}, emit)
+    assert init is not None and init["result"]["serverInfo"]["name"] == "antigravity-connector"
+
+    started = await bridge.handle_rpc({"id": 2, "method": "thread/start", "params": {}}, emit)
+    assert started is not None
+    tid = started["result"]["thread"]["id"]
+    assert tid.startswith("agy-")
+
+    turn_resp = await bridge.handle_rpc(
+        {
+            "id": 3,
+            "method": "turn/start",
+            "params": {"threadId": tid, "input": [{"type": "text", "text": "hello agy"}]},
+        },
+        emit,
+    )
+    assert turn_resp is not None and turn_resp["result"]["turn"]["status"] == "inProgress"
+
+    # Wait for background turn task to emit turn/completed
+    for _ in range(50):
+        if any(e.get("method") == "turn/completed" for e in events):
+            break
+        await asyncio.sleep(0.01)
+
+    methods = [e.get("method") for e in events]
+    assert "turn/started" in methods
+    assert "item/agentMessage/delta" in methods
+    assert "item/completed" in methods
+    assert "turn/completed" in methods
+
+    completed_items = [e["params"]["item"] for e in events if e.get("method") == "item/completed"]
+    assert completed_items[0]["text"] == "echo(0): hello agy"
+
+    # Verify thread survives bridge restart
+    reloaded = AntigravityAppBridge(
+        workspace_roots=[str(ws_dir)],
+        state_path=state_file,
+        turn_stream=_fake_stream,
+    )
+    listed = await reloaded.handle_rpc({"id": 4, "method": "thread/list", "params": {}}, emit)
+    assert listed is not None
+    assert len(listed["result"]["data"]) == 1
+    assert listed["result"]["data"][0]["id"] == tid
+
+
+@pytest.mark.asyncio
+async def test_antigravity_bridge_filesystem_scoping(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "allowed"
+    outside = tmp_path / "secret.txt"
+    ws_dir.mkdir()
+    outside.write_text("top-secret", encoding="utf-8")
+
+    bridge = AntigravityAppBridge(
+        workspace_roots=[str(ws_dir)],
+        state_path=tmp_path / "threads.json",
+        turn_stream=_fake_stream,
+    )
+    events: list[dict[str, Any]] = []
+
+    target = ws_dir / "note.txt"
+    w_resp = await bridge.handle_rpc(
+        {
+            "id": 1,
+            "method": "fs/writeFile",
+            "params": {
+                "path": str(target),
+                "dataBase64": base64.b64encode(b"hi antigravity").decode("ascii"),
+            },
+        },
+        events.append,
+    )
+    assert w_resp is not None and w_resp["result"]["ok"] is True
+
+    r_resp = await bridge.handle_rpc(
+        {"id": 2, "method": "fs/readFile", "params": {"path": str(target)}},
+        events.append,
+    )
+    assert r_resp is not None
+    assert base64.b64decode(r_resp["result"]["dataBase64"]) == b"hi antigravity"
+
+    # Outside workspace_roots must fail
+    denied = await bridge.handle_rpc(
+        {"id": 3, "method": "fs/readFile", "params": {"path": str(outside)}},
+        events.append,
+    )
+    assert denied is not None and "error" in denied
+
+
+def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> None:
+    conn = AntigravityConnector(
+        server_url="https://example.com",
+        token="cxn_tok123",
+        workspace_roots=[str(tmp_path)],
+        state_path=tmp_path / "threads.json",
+    )
+    assert conn.ws_url == "wss://example.com/api/codex/connector/ws?token=cxn_tok123"
+    info = conn.hello_info()
+    assert info["platform"] == "antigravity"
+
+    # Verify machine_kind, is_rpc_bot, and BotDispatcher parity
+    pool = SqlitePool(tmp_path / "octop.db")
+    run_migrations(pool)
+    repos = RepoBundle.from_pool(pool)
+    services = SharedServices(
+        config=OctopConfig(bind_host="127.0.0.1", port=8080),
+        paths=PathLayout(tmp_path),
+        repos=repos,
+    )
+    uid = repos.user_repo.create(username="alice", password_hash="h", role="member")
+    alice = repos.user_repo.get(uid)
+    assert alice is not None
+
+    team = repos.codex_hub_repo.create_team(
+        team_id="t-agy", name="Bots", description=None, owner_user_id=alice.id
+    )
+    agy_node = repos.codex_hub_repo.create_node(
+        node_id="agy-1",
+        team_id=team.team_id,
+        owner_user_id=alice.id,
+        name="Alice Antigravity",
+        token_hash="h-agy",
+        shared=True,
+    )
+    repos.codex_hub_repo.touch_node(
+        "agy-1", hostname="host", platform="antigravity", codex_version="antigravity-sdk"
+    )
+    claude_node = repos.codex_hub_repo.create_node(
+        node_id="cl-1",
+        team_id=team.team_id,
+        owner_user_id=alice.id,
+        name="Alice Claude",
+        token_hash="h-cl",
+        shared=True,
+    )
+    repos.codex_hub_repo.touch_node("cl-1", hostname="host", platform="claude", codex_version="1.0")
+
+    agy_row = repos.codex_hub_repo.get_node(agy_node.node_id)
+    cl_row = repos.codex_hub_repo.get_node(claude_node.node_id)
+    assert agy_row is not None and cl_row is not None
+    assert machine_kind(agy_row) == "antigravity"
+    assert is_rpc_bot(agy_row) is True
+    assert machine_kind(cl_row) == "claude"
+    assert is_rpc_bot(cl_row) is False
+
+    class _Relay:
+        def is_online(self, nid: str) -> bool:
+            return nid in {"agy-1", "cl-1"}
+
+        def link_info(self, nid: str) -> dict[str, Any]:
+            return {"platform": "antigravity" if nid == "agy-1" else "claude"}
+
+    dispatcher = BotDispatcher(services, _Relay())  # type: ignore[arg-type]
+    bots = dispatcher.list_allowed_bots(alice)
+    assert len(bots) == 1
+    assert bots[0]["node_id"] == "agy-1"
+    assert bots[0]["kind"] == "antigravity"

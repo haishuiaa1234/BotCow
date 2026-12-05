@@ -33,7 +33,7 @@ export interface CodexMemberCandidate {
 
 export interface CodexNode {
   can_resume_enrollment?: boolean;
-  kind?: "codex" | "claude";
+  kind?: "codex" | "claude" | "antigravity";
   mine?: boolean;
   responsible_name?: string | null;
   session_owner?: boolean;
@@ -671,6 +671,11 @@ export function supportsCodexEnrollment(): boolean {
 /** Packaged CLI command, for machines that already have Octop installed. */
 export function codexConnectCommand(token: string): string {
   return `octop codex connect --server ${codexServerUrl()} --token ${token}`;
+}
+
+export function antigravityConnectCommand(token: string): string {
+  const server = codexServerUrl();
+  return `curl -fsSL ${server}/api/codex/antigravity-connector.py -o antigravity_connector.py && python3 antigravity_connector.py --server ${server} --token ${token}`;
 }
 
 export type CodexOs = "windows" | "mac" | "linux";

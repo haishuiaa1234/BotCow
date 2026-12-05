@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Tooltip, Typography } from "antd";
-import { Zap } from "lucide-react";
+import { Sparkles, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import type { CodexNode } from "../../../api/modules/codexHub";
@@ -139,6 +139,20 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 />
               }
               machineIcon={(node) => {
+                if (node.kind === "antigravity") {
+                  const label = t("acp.runner_antigravity");
+                  return (
+                    <Tooltip title={label}>
+                      <span
+                        role="img"
+                        aria-label={label}
+                        style={{ display: "inline-flex", alignItems: "center" }}
+                      >
+                        <Sparkles size={16} />
+                      </span>
+                    </Tooltip>
+                  );
+                }
                 const claude = node.kind === "claude";
                 const label = t(
                   claude ? "acp.runner_claude_code" : "acp.runner_codex",
