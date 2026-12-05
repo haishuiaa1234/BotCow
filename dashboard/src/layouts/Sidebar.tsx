@@ -509,13 +509,6 @@ export default function Sidebar({
       if (isMobile) onToggle();
       return;
     }
-    // When navigating to /chat, preserve the current chatId in the URL so the
-    // Chat component is not remounted (key stays the same) and the user stays
-    // on their most recent conversation instead of seeing a blank welcome screen.
-    if (path === "/chat" && window.location.pathname.startsWith("/chat/")) {
-      if (isMobile) onToggle();
-      return;
-    }
     navigate(path);
     if (isMobile) onToggle();
   };

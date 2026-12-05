@@ -23,10 +23,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Input, Tabs, Segmented, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
@@ -143,24 +144,38 @@ export default function ExpertsPage() {
   }, [navigate]);
 
   // ── Tab state ──────────────────────────────────────────────────
-  // Deep links may arrive as ?tab=. Apply once, then drop the param so the
-  // address bar stays /experts while the user switches tabs.
+  // Default to Bot when permitted; deep links may arrive as ?tab=.
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const userPickedTabRef = useRef(searchParams.has("tab"));
+  const prevLocationKeyRef = useRef(location.key);
   const [activeTab, setActiveTab] = useState<TabKey>(
-    () =>
-      tabFromQuery(searchParams.get("tab")) ??
-      (!canUseExperts && canUseBots ? "bots" : "my"),
+    () => tabFromQuery(searchParams.get("tab")) ?? (canUseBots ? "bots" : "my"),
   );
   useEffect(() => {
     if (!searchParams.has("tab")) return;
     const nextTab = tabFromQuery(searchParams.get("tab"));
-    if (nextTab) setActiveTab(nextTab);
+    if (nextTab) {
+      userPickedTabRef.current = true;
+      setActiveTab(nextTab);
+    }
     const next = new URLSearchParams(searchParams);
     next.delete("tab");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
   useEffect(() => {
-    if (!canUseExperts && canUseBots && activeTab !== "bots") {
+    if (prevLocationKeyRef.current !== location.key) {
+      prevLocationKeyRef.current = location.key;
+      if (!searchParams.has("tab") && canUseBots) {
+        userPickedTabRef.current = false;
+        setActiveTab("bots");
+      }
+    }
+  }, [location.key, searchParams, canUseBots]);
+  useEffect(() => {
+    if (!userPickedTabRef.current && canUseBots && activeTab !== "bots") {
+      setActiveTab("bots");
+    } else if (!canUseExperts && canUseBots && activeTab !== "bots") {
       setActiveTab("bots");
     } else if (!canUseBots && activeTab === "bots" && canUseExperts) {
       setActiveTab("my");
@@ -812,9 +827,7 @@ export default function ExpertsPage() {
         },
         {
           key: "market",
-          label: (
-            <TabLabel icon={Store}>{t("experts.expertMarket")}</TabLabel>
-          ),
+          label: <TabLabel icon={Store}>{t("experts.expertMarket")}</TabLabel>,
           children: marketContent,
         },
       );
@@ -839,7 +852,10 @@ export default function ExpertsPage() {
       <Tabs
         className={styles.shellTabs}
         activeKey={activeTab}
-        onChange={(k) => setActiveTab(k as TabKey)}
+        onChange={(k) => {
+          userPickedTabRef.current = true;
+          setActiveTab(k as TabKey);
+        }}
         items={tabItems}
       />
 
