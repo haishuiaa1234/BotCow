@@ -52,8 +52,12 @@ import {
 import AgentBackendFields from "./AgentBackendFields";
 import { metaForFile } from "./iconForName";
 import TeamMemberPicker, {
+  mergeTeamPickerBots,
   mergeTeamPickerExperts,
+  selectedBotIds,
   selectedRosterIds,
+  TeamBotPicker,
+  type TeamBotOption,
   type TeamMemberOption,
 } from "./TeamMemberPicker";
 import styles from "../index.module.less";
@@ -112,6 +116,7 @@ export default function TeamDrawer({
   const [availableBots, setAvailableBots] = useState<AvailableBotNode[]>([]);
   const [botsLoading, setBotsLoading] = useState(false);
   const [rosterExtras, setRosterExtras] = useState<TeamMemberOption[]>([]);
+  const [botExtras, setBotExtras] = useState<TeamBotOption[]>([]);
   const [iconUrl, setIconUrl] = useState<string | null>(TEAM_AVATAR_URL);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -119,6 +124,10 @@ export default function TeamDrawer({
   const pickerExperts = useMemo(
     () => mergeTeamPickerExperts(experts, rosterExtras),
     [experts, rosterExtras],
+  );
+  const pickerBots = useMemo(
+    () => mergeTeamPickerBots(availableBots, botExtras),
+    [availableBots, botExtras],
   );
   const backendChoice =
     Form.useWatch("backend_choice", form) ?? DEFAULT_BACKEND;
@@ -130,6 +139,7 @@ export default function TeamDrawer({
     if (!open) {
       iconTouchedRef.current = false;
       setRosterExtras([]);
+      setBotExtras([]);
       setPathMappings([]);
       return;
     }
@@ -215,9 +225,20 @@ export default function TeamDrawer({
               is_shared: member.is_shared,
             })),
           );
+          setBotExtras(
+            (record.bot_members ?? []).map((bot) => ({
+              node_id: bot.node_id,
+              name: bot.name,
+              online: bot.online,
+              platform: bot.platform,
+            })),
+          );
         })
         .catch(() => {
-          if (!cancelled) setRosterExtras([]);
+          if (!cancelled) {
+            setRosterExtras([]);
+            setBotExtras([]);
+          }
         });
       return () => {
         cancelled = true;
@@ -248,6 +269,7 @@ export default function TeamDrawer({
     setIconUrl(TEAM_AVATAR_URL);
     setAvatarFile(null);
     setRosterExtras([]);
+    setBotExtras([]);
   }, [form, mode, open, t, team]);
 
   useEffect(() => {
@@ -304,7 +326,12 @@ export default function TeamDrawer({
     );
 
   const handleSubmit = async () => {
-    const values = await form.validateFields();
+    let values: TeamFormValues;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     if (mode === "create" && values.backend_choice === "composite") {
       const pathError = validatePathMappings(pathMappings, t);
       if (pathError) {
@@ -371,8 +398,9 @@ export default function TeamDrawer({
       shared_user_ids: values.shared_user_ids,
       shared_role_ids: values.shared_role_ids,
       member_ids: selectedRosterIds(values.member_ids, pickerExperts),
-      ...(values.bot_member_ids?.length || mode === "edit"
-        ? { bot_member_ids: values.bot_member_ids ?? [] }
+      ...(selectedBotIds(values.bot_member_ids, pickerBots).length ||
+      mode === "edit"
+        ? { bot_member_ids: selectedBotIds(values.bot_member_ids, pickerBots) }
         : {}),
       ...(values.host_mode && values.host_mode !== "dedicated"
         ? {
@@ -758,13 +786,13 @@ export default function TeamDrawer({
           name="member_ids"
           label={t("experts.teams.members")}
           extra={t("experts.teams.membersHint")}
+          dependencies={["bot_member_ids"]}
           rules={[
             {
               validator: async (_, value: string[]) => {
-                const botCount = (
-                  (form.getFieldValue("bot_member_ids") as
-                    | string[]
-                    | undefined) ?? []
+                const botCount = selectedBotIds(
+                  form.getFieldValue("bot_member_ids") as string[] | undefined,
+                  pickerBots,
                 ).length;
                 if (
                   selectedRosterIds(value, pickerExperts).length + botCount <
@@ -783,25 +811,7 @@ export default function TeamDrawer({
           label={t("experts.teams.botMembers")}
           extra={t("experts.teams.botMembersHint")}
         >
-          <Select
-            mode="multiple"
-            loading={botsLoading}
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder={t("experts.teams.botMembersPlaceholder")}
-            options={availableBots.map((bot) => ({
-              value: bot.node_id,
-              label: `${bot.name} (${
-                bot.online
-                  ? t("experts.teams.botOnline")
-                  : t("experts.teams.botOffline")
-              })`,
-            }))}
-            onChange={() => {
-              void form.validateFields(["member_ids"]).catch(() => undefined);
-            }}
-          />
+          <TeamBotPicker bots={pickerBots} loading={botsLoading} />
         </Form.Item>
       </Form>
 

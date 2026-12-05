@@ -44,6 +44,10 @@ class ApproveBody(BaseModel):
     permission: Literal["read", "chat"] | None = None
 
 
+class MachineShareRequestBody(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
+
+
 class IncomingBotShare(BaseModel):
     node_id: str
     node_name: str
@@ -214,6 +218,15 @@ def list_subjects(
     return out
 
 
+def _machine_responsible_id(server: Any, node: Any) -> int:
+    responsible_id = server.services.repos.responsible_repo.get("codex", node.node_id)
+    return int(responsible_id) if responsible_id is not None else int(node.owner_user_id)
+
+
+def _can_manage_machine_shares(server: Any, node: Any, user_id: int) -> bool:
+    return node.owner_user_id == user_id or _machine_responsible_id(server, node) == user_id
+
+
 @router.get(
     "/session-share/machine/{node_id}/grants", summary="List all-session permissions for a Bot"
 )
@@ -221,7 +234,7 @@ def machine_grants(
     node_id: str, user: Any = Depends(current_user), server: Any = Depends(get_server)
 ) -> list[dict[str, Any]]:
     node = server.services.codex_hub_repo.get_node(node_id)
-    if node is None or node.owner_user_id != user.id:
+    if node is None or not _can_manage_machine_shares(server, node, user.id):
         raise OctopError(ErrorCode.FORBIDDEN, "machine not owned by user")
     return [
         _share_payload(server, row)
@@ -240,7 +253,7 @@ def grant_machine(
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
     node = server.services.codex_hub_repo.get_node(node_id)
-    if node is None or node.owner_user_id != user.id:
+    if node is None or not _can_manage_machine_shares(server, node, user.id):
         raise OctopError(ErrorCode.FORBIDDEN, "machine not owned by user")
     if any(subject.type != "user" or subject.id == str(user.id) for subject in body.subjects):
         raise OctopError(ErrorCode.FORBIDDEN, "select another user")
@@ -252,6 +265,36 @@ def grant_machine(
             machine_scope(node), owner_user_id=user.id, subject=subject, permission="chat"
         )
     return machine_grants(node_id, user, server)
+
+
+@router.post(
+    "/session-share/machine/{node_id}/requests",
+    summary="Request shared access to an unshared Bot machine",
+)
+def request_machine_share(
+    node_id: str,
+    body: MachineShareRequestBody,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    node = server.services.codex_hub_repo.get_node(node_id)
+    if node is None:
+        raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "node not found")
+    member = server.services.codex_hub_repo.get_member(node.team_id, user.id)
+    if member is None:
+        raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "node not found")
+    owner_id = _machine_responsible_id(server, node)
+    if owner_id == user.id or node.owner_user_id == user.id:
+        raise OctopError(ErrorCode.FORBIDDEN, "cannot request access to your own Bot")
+    row = _service(server).request(
+        machine_scope(node),
+        owner_user_id=owner_id,
+        requester_user_id=user.id,
+        subject=ShareSubject("user", str(user.id)),
+        permission="chat",
+        reason=body.reason,
+    )
+    return _request_payload(server, row)
 
 
 @router.get("/session-share/requests", summary="List session sharing requests")

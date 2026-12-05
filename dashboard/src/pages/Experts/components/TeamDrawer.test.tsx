@@ -9,19 +9,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OctopAgent } from "../../../context/AgentContext";
 import type { TeamRecord } from "../../../api/modules/teams";
 
-const { get, create, update, templateFiles, t } = vi.hoisted(() => ({
-  get: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  templateFiles: vi.fn(),
-  t: (key: string) => key,
-}));
+const { get, create, update, templateFiles, availableBots, t } = vi.hoisted(
+  () => ({
+    get: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    templateFiles: vi.fn(),
+    availableBots: vi.fn(),
+    t: (key: string) => key,
+  }),
+);
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t, i18n: { language: "en" } }),
 }));
 vi.mock("../../../api/modules/teams", () => ({
-  teamsApi: { get, create, update, templateFiles },
+  teamsApi: { get, create, update, templateFiles, availableBots },
 }));
 vi.mock("../../../api/modules/userGroups", () => ({
   userGroupsApi: {
@@ -88,6 +91,7 @@ describe("TeamDrawer sharing", () => {
       getComputedStyle(element),
     );
     templateFiles.mockResolvedValue([]);
+    availableBots.mockResolvedValue([]);
     get.mockResolvedValue(record);
     create.mockResolvedValue(record);
     update.mockResolvedValue(record);
@@ -201,5 +205,66 @@ describe("TeamDrawer sharing", () => {
     expect(
       screen.getByRole("radio", { name: "resourceVisibility.all" }),
     ).not.toBeChecked();
+  });
+
+  it("picks Bots as cards like experts and allows 1 expert + 1 Bot", async () => {
+    availableBots.mockResolvedValue([
+      {
+        node_id: "bot-1",
+        name: "Lab Mac",
+        team_id: "t1",
+        online: true,
+        active_turns: 0,
+        hostname: "lab-mac",
+        platform: "macOS",
+        shared: true,
+        is_owner: true,
+      },
+    ]);
+    render(drawer("create"));
+    const botCard = await screen.findByRole("button", { name: /Lab Mac/ });
+    expect(botCard).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.change(screen.getByLabelText("experts.agentName"), {
+      target: { value: "Hybrid Team" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Alpha/ }));
+    fireEvent.click(botCard);
+    expect(botCard).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          member_ids: ["a"],
+          bot_member_ids: ["bot-1"],
+        }),
+      ),
+    );
+  });
+
+  it("blocks creation when combined experts + Bots is fewer than two", async () => {
+    availableBots.mockResolvedValue([
+      {
+        node_id: "bot-1",
+        name: "Lab Mac",
+        team_id: "t1",
+        online: true,
+        active_turns: 0,
+        shared: true,
+        is_owner: true,
+      },
+    ]);
+    render(drawer("create"));
+    const botCard = await screen.findByRole("button", { name: /Lab Mac/ });
+    fireEvent.change(screen.getByLabelText("experts.agentName"), {
+      target: { value: "Too Small" },
+    });
+    fireEvent.click(botCard);
+    fireEvent.click(screen.getByRole("button", { name: "common.create" }));
+    expect(
+      await screen.findByText("experts.teams.membersMin"),
+    ).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 });

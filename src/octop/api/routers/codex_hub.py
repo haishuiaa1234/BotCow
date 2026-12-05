@@ -160,6 +160,7 @@ class NodeOut(BaseModel):
     can_resume_enrollment: bool = False
     viewers: list[str] = Field(default_factory=list)
     kind: Literal["codex", "claude", "antigravity"] = "codex"
+    responsible_user_id: int | None = None
     responsible_name: str | None = None
     mine: bool = False
     session_owner: bool = False
@@ -565,6 +566,7 @@ def list_bot_machines(
                 else "none",
                 kind=machine_kind(node),
                 online=_relay(server).is_online(node.node_id),
+                responsible_user_id=responsible_id,
                 responsible_name=(responsible.display_name or responsible.username)
                 if responsible
                 else None,

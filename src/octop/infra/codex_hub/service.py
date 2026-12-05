@@ -18,7 +18,7 @@ from octop.infra.codex_hub.policy import (
     is_manager,
     node_access,
 )
-from octop.infra.codex_hub.session_access import BotSessionAccess
+from octop.infra.codex_hub.session_access import BotSessionAccess, machine_kind
 from octop.infra.db.repos.codex_hub import (
     CodexEnrollmentRow,
     CodexHubRepo,
@@ -232,21 +232,28 @@ class CodexHubService:
 
     # ── nodes ────────────────────────────────────────────────────────────
 
+    def _responsible_user_id(self, node: CodexNodeRow) -> int:
+        responsible_id = self._services.repos.responsible_repo.get("codex", node.node_id)
+        return int(responsible_id) if responsible_id is not None else int(node.owner_user_id)
+
     def list_nodes(self, user: User, team_id: str) -> list[dict[str, Any]]:
         _team, role = self._require_team(user, team_id)
         out = []
         for node in self._repo.list_nodes(team_id):
-            access = node_access(
-                member_role=role,
-                is_node_owner=node.owner_user_id == user.id,
-                node_shared=node.shared,
-            )
-            if access is NodeAccess.NONE and not is_manager(role):
-                continue
-            data = self.node_dict(node, access)
+            is_responsible = self._responsible_user_id(node) == user.id
+            has_machine_grant = BotSessionAccess(self._services, node, user.id).all_sessions
+            if is_responsible or has_machine_grant:
+                access = NodeAccess.OPERATE
+            else:
+                access = node_access(
+                    member_role=role,
+                    is_node_owner=node.owner_user_id == user.id,
+                    node_shared=node.shared,
+                )
+            data = self.node_dict(node, access, viewer_user_id=user.id)
             data["can_resume_enrollment"] = (
                 role != ROLE_VIEWER
-                and node.owner_user_id == user.id
+                and (node.owner_user_id == user.id or is_responsible)
                 and node.last_seen_at is None
                 and self._repo.has_enrollment(node.node_id)
             )
@@ -362,19 +369,24 @@ class CodexHubService:
     def node_context(self, user: User, node_id: str, *, manage: bool = False) -> NodeContext:
         """Resolve the caller's access to a node.
 
-        ``manage`` (rename / rotate / delete) is allowed for the node owner and
-        team owners/admins; otherwise at least view access is required.
+        ``manage`` (rename / rotate / delete) is allowed for the node's responsible user,
+        the node owner, and team owners/admins; otherwise at least view access is required.
         """
         node = self._repo.get_node(node_id)
         member = self._repo.get_member(node.team_id, user.id) if node else None
         if node is None or member is None:
             raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "node not found")
         is_owner = node.owner_user_id == user.id
-        access = node_access(
-            member_role=member.role, is_node_owner=is_owner, node_shared=node.shared
-        )
+        is_responsible = self._responsible_user_id(node) == user.id
+        has_machine_grant = BotSessionAccess(self._services, node, user.id).all_sessions
+        if is_responsible or has_machine_grant:
+            access = NodeAccess.OPERATE
+        else:
+            access = node_access(
+                member_role=member.role, is_node_owner=is_owner, node_shared=node.shared
+            )
         if manage:
-            _require(is_owner or is_manager(member.role))
+            _require(is_responsible or is_owner or is_manager(member.role))
         elif access is NodeAccess.NONE:
             raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "node not found")
         return NodeContext(
@@ -397,19 +409,24 @@ class CodexHubService:
     def audit_rpc(self, user: User, node_id: str, method: str, thread_id: str | None) -> None:
         self._audit(user, f"rpc.{method}", node_id, thread_id=thread_id)
 
-    def node_dict(self, node: CodexNodeRow, access: NodeAccess) -> dict[str, Any]:
+    def node_dict(
+        self,
+        node: CodexNodeRow,
+        access: NodeAccess,
+        *,
+        viewer_user_id: int | None = None,
+    ) -> dict[str, Any]:
         owner = self._services.user_repo.get(node.owner_user_id)
-        responsible_id = self._services.repos.responsible_repo.get("codex", node.node_id)
-        responsible = (
-            self._services.user_repo.get(responsible_id) if responsible_id is not None else owner
-        )
-        return {
+        responsible_id = self._responsible_user_id(node)
+        responsible = self._services.user_repo.get(responsible_id)
+        data: dict[str, Any] = {
             "node_id": node.node_id,
             "team_id": node.team_id,
             "name": node.name,
             "shared": node.shared,
             "owner_user_id": node.owner_user_id,
             "owner_username": owner.username if owner else None,
+            "responsible_user_id": responsible_id,
             "responsible_name": (responsible.display_name or responsible.username)
             if responsible
             else None,
@@ -418,8 +435,12 @@ class CodexHubService:
             "codex_version": node.codex_version,
             "last_seen_at": node.last_seen_at,
             "access": access.name.lower(),
+            "kind": machine_kind(node),
             "created_at": node.created_at,
         }
+        if viewer_user_id is not None:
+            data["mine"] = responsible_id == viewer_user_id
+        return data
 
     async def publish_agent(
         self,

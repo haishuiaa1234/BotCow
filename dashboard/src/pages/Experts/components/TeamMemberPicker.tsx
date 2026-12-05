@@ -1,11 +1,19 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Input } from "antd";
-import { Check } from "lucide-react";
+import { Input, Spin } from "antd";
+import { Bot, Check } from "lucide-react";
 import cx from "classnames";
 import { isBridgeAgentId } from "../../../utils/remoteExpert";
 import { ExpertIcon } from "./iconForName";
 import styles from "../index.module.less";
+
+export interface TeamBotOption {
+  node_id: string;
+  name: string;
+  online: boolean;
+  hostname?: string | null;
+  platform?: string | null;
+}
 
 export interface TeamMemberOption {
   agent_id: string;
@@ -173,4 +181,160 @@ export function mergeTeamPickerExperts(
   for (const item of extras) byId.set(item.agent_id, item);
   for (const item of experts) byId.set(item.agent_id, item);
   return [...byId.values()];
+}
+
+export function mergeTeamPickerBots(
+  bots: TeamBotOption[],
+  extras: TeamBotOption[] = [],
+): TeamBotOption[] {
+  const byId = new Map<string, TeamBotOption>();
+  for (const item of extras) byId.set(item.node_id, item);
+  for (const item of bots) byId.set(item.node_id, item);
+  return [...byId.values()];
+}
+
+export function selectedBotIds(
+  selected: string[] | undefined,
+  bots: TeamBotOption[],
+): string[] {
+  const allowed = new Set(bots.map((item) => item.node_id));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of selected ?? []) {
+    if (!allowed.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+interface TeamBotPickerProps {
+  value?: string[];
+  onChange?: (ids: string[]) => void;
+  bots: TeamBotOption[];
+  loading?: boolean;
+}
+
+export function TeamBotPicker({
+  value,
+  onChange,
+  bots,
+  loading = false,
+}: TeamBotPickerProps) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const selected = useMemo(() => selectedBotIds(value, bots), [value, bots]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const [frozenFrontIds, setFrozenFrontIds] = useState<Set<string> | null>(
+    null,
+  );
+  const frontIds = frozenFrontIds ?? selectedSet;
+
+  const candidates = useMemo(() => {
+    const byId = new Map<string, TeamBotOption>();
+    for (const item of bots) {
+      byId.set(item.node_id, item);
+    }
+    return [...byId.values()];
+  }, [bots]);
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const rows = needle
+      ? candidates.filter((item) => {
+          const name = item.name.toLowerCase();
+          const host = (item.hostname ?? "").toLowerCase();
+          const platform = (item.platform ?? "").toLowerCase();
+          return (
+            name.includes(needle) ||
+            host.includes(needle) ||
+            platform.includes(needle)
+          );
+        })
+      : candidates;
+    return [...rows].sort((left, right) => {
+      const leftOn = frontIds.has(left.node_id) ? 0 : 1;
+      const rightOn = frontIds.has(right.node_id) ? 0 : 1;
+      if (leftOn !== rightOn) return leftOn - rightOn;
+      if (left.online !== right.online) return left.online ? -1 : 1;
+      return left.name.localeCompare(right.name);
+    });
+  }, [candidates, frontIds, query]);
+
+  const toggle = (id: string) => {
+    if (frozenFrontIds == null) {
+      setFrozenFrontIds(new Set(selected));
+    }
+    onChange?.(
+      selectedSet.has(id)
+        ? selected.filter((item) => item !== id)
+        : [...selected, id],
+    );
+  };
+
+  return (
+    <div className={styles.memberPicker}>
+      <Input
+        allowClear
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={t("experts.teams.botMembersSearch")}
+      />
+      <div className={styles.memberPickerMeta}>
+        {t("experts.teams.botMembersSelected", { count: selected.length })}
+      </div>
+      {loading && candidates.length === 0 ? (
+        <div className={styles.memberPickerEmpty}>
+          <Spin size="small" />
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className={styles.memberPickerEmpty}>
+          {t("experts.teams.botMembersEmpty")}
+        </div>
+      ) : (
+        <div className={styles.memberPickerGrid}>
+          {filtered.map((bot) => {
+            const active = selectedSet.has(bot.node_id);
+            const accent = bot.online ? "#16a34a" : "#64748b";
+            const statusText = bot.online
+              ? t("experts.teams.botOnline")
+              : t("experts.teams.botOffline");
+            const desc = [statusText, bot.hostname, bot.platform]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <button
+                key={bot.node_id}
+                type="button"
+                className={cx(
+                  styles.memberPickCard,
+                  active && styles.memberPickCardSelected,
+                )}
+                onClick={() => toggle(bot.node_id)}
+                aria-pressed={active}
+              >
+                {active && (
+                  <span className={styles.memberPickCheck} aria-hidden>
+                    <Check size={11} strokeWidth={3} />
+                  </span>
+                )}
+                <div
+                  className={styles.memberPickIcon}
+                  style={{ color: accent, background: `${accent}1a` }}
+                >
+                  <Bot size={18} />
+                </div>
+                <div className={styles.memberPickBody}>
+                  <div className={styles.memberPickName}>{bot.name}</div>
+                  <div className={styles.memberPickDesc}>
+                    {desc || "\u00a0"}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
