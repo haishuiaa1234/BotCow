@@ -840,6 +840,7 @@ function NodeModal({
       const next = await codexHubApi.createEnrollment(teamId, {
         name: values.name.trim(),
         shared: Boolean(values.shared),
+        ...(botKind !== "codex" ? { kind: botKind } : {}),
       });
       setEnrollment(next);
       onChanged();
@@ -870,6 +871,7 @@ function NodeModal({
       const res = await codexHubApi.createNode(teamId, {
         name: values.name.trim(),
         shared: Boolean(values.shared),
+        ...(botKind !== "codex" ? { kind: botKind } : {}),
       });
       setIssuedToken(res.token);
       onChanged();
@@ -946,17 +948,20 @@ function NodeModal({
             <Switch />
           </Form.Item>
 
+          <div style={{ marginBottom: 14 }}>
+            <Segmented<ConnectBotKind>
+              block
+              value={botKind}
+              onChange={setBotKind}
+              options={botKindSegmentOptions()}
+            />
+          </div>
+
           {mode === "quick" && canEnroll ? (
             isWindows ? (
               <div
                 style={{ display: "flex", flexDirection: "column", gap: 12 }}
               >
-                <Segmented<ConnectBotKind>
-                  block
-                  value={botKind}
-                  onChange={setBotKind}
-                  options={botKindSegmentOptions()}
-                />
                 <InstallerDownload
                   botKind={botKind}
                   prepare={async () => {
@@ -965,6 +970,7 @@ function NodeModal({
                     const issued = await codexHubApi.createEnrollment(teamId, {
                       name: values.name.trim(),
                       shared: Boolean(values.shared),
+                      kind: botKind,
                     });
                     onChanged();
                     return {

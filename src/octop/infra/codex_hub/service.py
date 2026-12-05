@@ -261,7 +261,13 @@ class CodexHubService:
         return out
 
     def create_node(
-        self, user: User, team_id: str, *, name: str, shared: bool
+        self,
+        user: User,
+        team_id: str,
+        *,
+        name: str,
+        shared: bool,
+        kind: Literal["codex", "claude", "antigravity"] | None = None,
     ) -> tuple[dict[str, Any], str]:
         _team, role = self._require_team(user, team_id)
         _require(role != ROLE_VIEWER)
@@ -273,9 +279,10 @@ class CodexHubService:
             name=_clean_name(name),
             token_hash=hash_node_token(token),
             shared=shared,
+            platform=kind if kind in {"claude", "antigravity"} else None,
         )
         self._audit(user, "node.create", node.node_id, team_id=team_id, name=node.name)
-        return self.node_dict(node, NodeAccess.OPERATE), token
+        return self.node_dict(node, NodeAccess.OPERATE, viewer_user_id=user.id), token
 
     def update_node(self, user: User, node_id: str, *, name: str, shared: bool) -> dict[str, Any]:
         ctx = self.node_context(user, node_id, manage=True)
@@ -307,7 +314,13 @@ class CodexHubService:
         ), code
 
     def create_enrollment(
-        self, user: User, team_id: str, *, name: str, shared: bool
+        self,
+        user: User,
+        team_id: str,
+        *,
+        name: str,
+        shared: bool,
+        kind: Literal["codex", "claude", "antigravity"] | None = None,
     ) -> tuple[CodexEnrollmentRow, str]:
         _team, role = self._require_team(user, team_id)
         _require(role != ROLE_VIEWER)
@@ -319,6 +332,7 @@ class CodexHubService:
             name=_clean_name(name),
             token_hash=hash_node_token(new_node_token()),
             shared=shared,
+            platform=kind if kind in {"claude", "antigravity"} else None,
             enrollment=intent,
         )
         self._audit(user, "node.create", node.node_id, team_id=team_id, name=node.name)

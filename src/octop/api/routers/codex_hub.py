@@ -142,6 +142,10 @@ class NodeBody(BaseModel):
         default=True,
         description="Visible to the team (members operate, viewers watch); false = owner only",
     )
+    kind: Literal["codex", "claude", "antigravity"] | None = Field(
+        default=None,
+        description="Optional Bot runner kind selected at creation time",
+    )
 
 
 class NodeOut(BaseModel):
@@ -729,7 +733,9 @@ async def create_node(
     user: User = Depends(_codex_user),
     server: Any = Depends(get_server),
 ) -> NodeTokenOut:
-    node, token = _service(server).create_node(user, team_id, name=body.name, shared=body.shared)
+    node, token = _service(server).create_node(
+        user, team_id, name=body.name, shared=body.shared, kind=body.kind
+    )
     return NodeTokenOut(node=_node_out(server, node), token=token)
 
 
@@ -748,7 +754,7 @@ def create_enrollment(
     server: Any = Depends(get_server),
 ) -> EnrollmentOut:
     intent, code = _service(server).create_enrollment(
-        user, team_id, name=body.name, shared=body.shared
+        user, team_id, name=body.name, shared=body.shared, kind=body.kind
     )
     response.headers["Cache-Control"] = "no-store"
     return EnrollmentOut(

@@ -160,6 +160,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
                     : await codexHubApi.createEnrollment(windowsSetup.teamId, {
                         name: windowsSetup.name,
                         shared: windowsSetup.shared,
+                        kind: windowsBotKind,
                       });
                 return {
                   credential: issued.code,

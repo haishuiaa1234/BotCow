@@ -412,9 +412,22 @@ export const codexHubApi = {
 
   listNodes: (teamId: string) =>
     request<CodexNode[]>(`/codex/teams/${teamId}/nodes`),
-  createNode: (teamId: string, body: { name: string; shared: boolean }) =>
-    request<CodexNodeToken>(`/codex/teams/${teamId}/nodes`, json(body)),
-  createEnrollment: (teamId: string, body: { name: string; shared: boolean }) =>
+  createNode: (
+    teamId: string,
+    body: {
+      name: string;
+      shared: boolean;
+      kind?: "codex" | "claude" | "antigravity";
+    },
+  ) => request<CodexNodeToken>(`/codex/teams/${teamId}/nodes`, json(body)),
+  createEnrollment: (
+    teamId: string,
+    body: {
+      name: string;
+      shared: boolean;
+      kind?: "codex" | "claude" | "antigravity";
+    },
+  ) =>
     request<CodexEnrollment>(`/codex/teams/${teamId}/enrollments`, json(body)),
   refreshEnrollment: (nodeId: string) =>
     request<CodexEnrollment>(`/codex/nodes/${nodeId}/enrollment`, {

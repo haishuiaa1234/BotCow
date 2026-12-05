@@ -390,14 +390,25 @@ class CodexHubRepo:
         name: str,
         token_hash: str,
         shared: bool,
+        platform: str | None = None,
         enrollment: CodexEnrollmentRow | None = None,
     ) -> CodexNodeRow:
         ts = now_ts()
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO codex_nodes(node_id, team_id, owner_user_id, name, token_hash, "
-                "shared, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (node_id, team_id, owner_user_id, name, token_hash, 1 if shared else 0, ts, ts),
+                "shared, platform, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    node_id,
+                    team_id,
+                    owner_user_id,
+                    name,
+                    token_hash,
+                    1 if shared else 0,
+                    platform,
+                    ts,
+                    ts,
+                ),
             )
             if enrollment is not None:
                 conn.execute(
