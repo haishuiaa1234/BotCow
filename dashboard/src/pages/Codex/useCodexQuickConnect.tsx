@@ -16,6 +16,7 @@ import ConnectGuide, {
   InstallerDownload,
   type ConnectBotKind,
 } from "./ConnectGuide";
+import { botKindSegmentOptions } from "../../components/BotKindIcon";
 
 export const CODEX_TEAM_KEY = "octop.codexHub.team";
 
@@ -148,11 +149,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
               block
               value={windowsBotKind}
               onChange={setWindowsBotKind}
-              options={[
-                { value: "codex", label: "Codex Bot" },
-                { value: "claude", label: "Claude Bot" },
-                { value: "antigravity", label: "Antigravity Bot" },
-              ]}
+              options={botKindSegmentOptions()}
             />
             <InstallerDownload
               botKind={windowsBotKind}

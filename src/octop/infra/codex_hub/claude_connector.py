@@ -556,7 +556,9 @@ class ClaudeConnector:
             try:
                 async with websockets.connect(self.ws_url, max_size=128 * 1024 * 1024) as ws:
                     delay = 1.0
-                    await ws.send(json.dumps({"t": "hello", "info": self.hello_info()}))
+                    await ws.send(
+                        json.dumps({"t": "hello", **self.hello_info(), "info": self.hello_info()})
+                    )
 
                     async def _emit(rpc_msg: dict[str, Any]) -> None:
                         with contextlib.suppress(Exception):

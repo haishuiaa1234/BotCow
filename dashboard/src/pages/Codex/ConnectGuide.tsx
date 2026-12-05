@@ -22,6 +22,7 @@ import {
   type CodexOs,
 } from "../../api/modules/codexHub";
 import { saveLocalBlobAsFile } from "../../utils/saveBlobAsFile";
+import { botKindSegmentOptions } from "../../components/BotKindIcon";
 import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
@@ -168,11 +169,7 @@ export function EnrollmentGuide({
             block
             value={botKind}
             onChange={setBotKind}
-            options={[
-              { value: "codex", label: "Codex Bot" },
-              { value: "claude", label: "Claude Bot" },
-              { value: "antigravity", label: "Antigravity Bot" },
-            ]}
+            options={botKindSegmentOptions()}
           />
           <Segmented<CodexOs>
             block
@@ -246,11 +243,7 @@ export default function ConnectGuide({ token }: { token: string }) {
         block
         value={botKind}
         onChange={setBotKind}
-        options={[
-          { value: "codex", label: "Codex Bot" },
-          { value: "claude", label: "Claude Bot" },
-          { value: "antigravity", label: "Antigravity Bot" },
-        ]}
+        options={botKindSegmentOptions()}
       />
       <Segmented<CodexOs>
         block

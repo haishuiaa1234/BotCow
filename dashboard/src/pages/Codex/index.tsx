@@ -41,6 +41,7 @@ import {
   BotKindBadge,
   BotKindIcon,
   botKindMeta,
+  botKindSegmentOptions,
   resolveBotKind,
 } from "../../components/BotKindIcon";
 import { EmptyState } from "../../components/EmptyState";
@@ -954,11 +955,7 @@ function NodeModal({
                   block
                   value={botKind}
                   onChange={setBotKind}
-                  options={[
-                    { value: "codex", label: "Codex Bot" },
-                    { value: "claude", label: "Claude Bot" },
-                    { value: "antigravity", label: "Antigravity Bot" },
-                  ]}
+                  options={botKindSegmentOptions()}
                 />
                 <InstallerDownload
                   botKind={botKind}

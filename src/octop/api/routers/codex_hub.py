@@ -1976,9 +1976,13 @@ async def connector_ws(websocket: WebSocket, token: str | None = Query(default=N
         with contextlib.suppress(Exception):
             await websocket.close(code=4400, reason="expected hello")
         return
-    info = hello if isinstance(hello, dict) and hello.get("t") == "hello" else {}
-    roots = info.get("workspace_roots")
-    info = {k: info.get(k) for k in ("hostname", "platform", "codex_version", "connector")}
+    raw_hello = hello if isinstance(hello, dict) and hello.get("t") == "hello" else {}
+    nested_info = raw_hello.get("info") if isinstance(raw_hello.get("info"), dict) else {}
+    merged_info = {**nested_info, **raw_hello}
+    roots = merged_info.get("workspace_roots")
+    info = {
+        k: merged_info.get(k) for k in ("hostname", "platform", "codex_version", "connector")
+    }
     await asyncio.to_thread(svc.touch_node, node.node_id, info)
     link_info = {
         **info,

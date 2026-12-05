@@ -4,11 +4,11 @@ import {
   Bot,
   ChevronDown,
   Share2,
-  TerminalSquare,
   UserRound,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CodexNode } from "../../api/modules/codexHub";
+import { BotKindIcon } from "../../components/BotKindIcon";
 import {
   sessionSharingApi,
   type SessionShare,
@@ -26,9 +26,15 @@ const keyOf = ({ type, id }: ShareSubject) => JSON.stringify([type, id]);
 const subjectIcons = {
   user: UserRound,
   agent: Bot,
-  codex_node: TerminalSquare,
-  claude_node: TerminalSquare,
-  antigravity_node: TerminalSquare,
+  codex_node: ({ size = 14 }: { size?: number }) => (
+    <BotKindIcon kind="codex" size={size} alt="Codex" />
+  ),
+  claude_node: ({ size = 14 }: { size?: number }) => (
+    <BotKindIcon kind="claude" size={size} alt="Claude" />
+  ),
+  antigravity_node: ({ size = 14 }: { size?: number }) => (
+    <BotKindIcon kind="antigravity" size={size} alt="Antigravity" />
+  ),
 };
 
 export function useBotShareState(node: CodexNode, thread: string | null) {
