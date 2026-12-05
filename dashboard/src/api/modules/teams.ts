@@ -1,6 +1,8 @@
 import { request } from "../request";
 import type { ResourceVisibilityMode } from "./userGroups";
 
+export type TeamHostMode = "dedicated" | "agent" | "codex";
+
 export interface TeamMemberSummary {
   agent_id: string;
   name: string;
@@ -10,6 +12,28 @@ export interface TeamMemberSummary {
   state?: string;
   is_shared?: boolean;
   user_id?: number | null;
+}
+
+export interface TeamBotMemberSummary {
+  node_id: string;
+  name: string;
+  team_id: string;
+  owner_user_id: number;
+  shared: boolean;
+  online: boolean;
+  platform?: string | null;
+}
+
+export interface AvailableBotNode {
+  node_id: string;
+  name: string;
+  team_id: string;
+  online: boolean;
+  active_turns: number;
+  platform?: string | null;
+  hostname?: string | null;
+  shared: boolean;
+  is_owner: boolean;
 }
 
 export interface TeamRecord {
@@ -31,8 +55,13 @@ export interface TeamRecord {
   shared_role_ids: string[];
   is_owner: boolean;
   owner_username: string | null;
+  host_mode?: TeamHostMode;
+  host_ref_id?: string | null;
+  host_instructions?: string;
   member_ids: string[];
   members: TeamMemberSummary[];
+  bot_member_ids?: string[];
+  bot_members?: TeamBotMemberSummary[];
 }
 
 export interface TeamWriteBody {
@@ -49,6 +78,10 @@ export interface TeamWriteBody {
   shared_user_ids?: number[];
   shared_role_ids?: string[];
   member_ids?: string[];
+  bot_member_ids?: string[];
+  host_mode?: TeamHostMode;
+  host_ref_id?: string | null;
+  host_instructions?: string;
   /** Create only. Matches the id segment of the default workspace path. */
   agent_id?: string;
   /** Create only: backend and, for a filesystem root, optional workspace_dir. */
@@ -62,6 +95,7 @@ export interface TeamTemplateFile {
 
 export const teamsApi = {
   list: () => request<TeamRecord[]>("/teams"),
+  availableBots: () => request<AvailableBotNode[]>("/teams/available-bots"),
   templateFiles: () => request<TeamTemplateFile[]>("/teams/template"),
   get: (teamId: string) => request<TeamRecord>(`/teams/${teamId}`),
   create: (body: TeamWriteBody & { name: string; member_ids: string[] }) =>

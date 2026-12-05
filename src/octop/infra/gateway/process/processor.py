@@ -1406,14 +1406,63 @@ class GlobalProcessor:
         emitted_tool_error_ids: set[str] = set()
 
         try:
-            async for chunk in iter_with_session_auto_approve(
-                self._agent_manager.stream(agent_id, request),
-                thread_id=thread_id,
-                policies=self._hitl.session_policies,
-                resume=lambda next_decisions: self._agent_manager.resume_hitl(
-                    agent_id, thread_id, next_decisions
-                ),
+            custom_host_cfg = self._agent_manager.teams.host_config(agent_id) if team_host else None
+            if (
+                custom_host_cfg is not None
+                and custom_host_cfg.mode == "codex"
+                and custom_host_cfg.ref_id
             ):
+                stream_source: AsyncIterator[dict[str, Any]] = self._stream_codex_team_host(
+                    team_id=agent_id,
+                    host_node_id=custom_host_cfg.ref_id,
+                    user_id=user_id,
+                    user_text=msg.text or "",
+                    instructions=custom_host_cfg.instructions,
+                    member_ids=self._agent_manager.teams.member_ids(agent_id),
+                    bot_member_ids=self._agent_manager.teams.bot_member_ids(agent_id),
+                )
+            elif (
+                custom_host_cfg is not None
+                and custom_host_cfg.mode == "agent"
+                and custom_host_cfg.ref_id
+            ):
+                host_agent_id = custom_host_cfg.ref_id
+                host_thread_id = f"{thread_id}~host~{host_agent_id}"
+                team_members = self._agent_manager.teams.member_ids(agent_id)
+                team_bots = self._agent_manager.teams.bot_member_ids(agent_id)
+                briefing = self._team_host_briefing(
+                    agent_id,
+                    instructions=custom_host_cfg.instructions,
+                    member_ids=team_members,
+                    bot_member_ids=team_bots,
+                )
+                prev_sys = request.get("system")
+                merged_sys = f"{prev_sys}\n\n{briefing}".strip() if prev_sys else briefing
+                host_request: dict[str, Any] = {
+                    **request,
+                    "thread_id": host_thread_id,
+                    "system": merged_sys,
+                    "team_peers": tuple(team_members),
+                }
+                stream_source = iter_with_session_auto_approve(
+                    self._agent_manager.stream(host_agent_id, host_request),
+                    thread_id=host_thread_id,
+                    policies=self._hitl.session_policies,
+                    resume=lambda next_decisions: self._agent_manager.resume_hitl(
+                        host_agent_id, host_thread_id, next_decisions
+                    ),
+                )
+            else:
+                stream_source = iter_with_session_auto_approve(
+                    self._agent_manager.stream(agent_id, request),
+                    thread_id=thread_id,
+                    policies=self._hitl.session_policies,
+                    resume=lambda next_decisions: self._agent_manager.resume_hitl(
+                        agent_id, thread_id, next_decisions
+                    ),
+                )
+
+            async for chunk in stream_source:
                 usage_tracker.observe(chunk)
                 history_tracker.observe(chunk)
                 self._observe_trajectory(
@@ -1521,6 +1570,72 @@ class GlobalProcessor:
             agent_id,
             team_host,
         )
+
+    def _team_host_briefing(
+        self,
+        team_id: str,
+        *,
+        instructions: str,
+        member_ids: list[str],
+        bot_member_ids: list[str],
+    ) -> str:
+        parts: list[str] = [
+            f"You are acting as the host orchestrator for team {team_id!r}.",
+        ]
+        if member_ids:
+            parts.append(f"Team agent members: {', '.join(member_ids)}.")
+        if bot_member_ids:
+            parts.append(
+                f"Team Codex bot members (call via bot_list / dispatch_bot): {', '.join(bot_member_ids)}."
+            )
+        if instructions.strip():
+            parts.append(f"Team scheduling rules:\n{instructions.strip()}")
+        return "\n".join(parts)
+
+    async def _stream_codex_team_host(
+        self,
+        *,
+        team_id: str,
+        host_node_id: str,
+        user_id: int,
+        user_text: str,
+        instructions: str,
+        member_ids: list[str],
+        bot_member_ids: list[str],
+    ) -> AsyncIterator[dict[str, Any]]:
+        dispatcher = getattr(self._agent_manager, "bot_dispatcher", None)
+        if dispatcher is None:
+            yield {"type": "error", "error": "bot dispatcher unavailable"}
+            return
+        user = await asyncio.to_thread(self._user_repo.get, user_id)
+        if user is None:
+            yield {"type": "error", "error": "acting user not found"}
+            return
+        briefing = self._team_host_briefing(
+            team_id,
+            instructions=instructions,
+            member_ids=member_ids,
+            bot_member_ids=bot_member_ids,
+        )
+        res = await dispatcher.dispatch(
+            user,
+            user_text,
+            node_id=host_node_id,
+            allowed_node_ids=bot_member_ids if bot_member_ids else None,
+            team_id=team_id,
+            team_agent_ids=member_ids,
+            extra_instructions=briefing,
+        )
+        if res.status != "completed":
+            yield {"type": "error", "error": res.error or f"host bot {res.status}"}
+            return
+        if res.text:
+            yield {
+                "type": "token",
+                "content": res.text,
+                "agent_id": f"codex:{host_node_id}",
+                "agent": res.node_name,
+            }
 
     async def iter_hitl_resume_chunks(
         self,

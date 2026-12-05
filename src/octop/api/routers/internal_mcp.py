@@ -47,6 +47,77 @@ def _negotiate_initialize_result(body: dict[str, Any], resp: dict[str, Any]) -> 
     return resp
 
 
+@router.post("/internal/mcp/bot-dispatch")
+async def internal_mcp_bot_dispatch_post(
+    request: Request,
+    token: str = Query(...),
+    server: Any = Depends(get_server),
+) -> Response:
+    dispatcher = getattr(server, "bot_dispatcher", None)
+    if dispatcher is None:
+        raise OctopError(ErrorCode.INTERNAL_ERROR, "bot dispatcher unavailable")
+
+    try:
+        body = await request.json()
+    except json.JSONDecodeError as exc:
+        raise OctopError(ErrorCode.CONNECTOR_INVALID_CREDENTIALS, "invalid JSON body") from exc
+    if not isinstance(body, dict):
+        raise OctopError(ErrorCode.CONNECTOR_INVALID_CREDENTIALS, "expected JSON object")
+
+    method = str(body.get("method") or "")
+    session_id = request.headers.get(MCP_SESSION_HEADER)
+    if method == "initialize":
+        session_id = secrets.token_urlsafe(16)
+
+    resp = await dispatcher.handle_mcp_request(token, body)
+    if not resp:
+        return Response(status_code=202)
+
+    resp = _negotiate_initialize_result(body, resp)
+    headers = {"content-type": "application/json"}
+    if session_id:
+        headers[MCP_SESSION_HEADER] = session_id
+    protocol = request.headers.get(MCP_PROTOCOL_HEADER)
+    if protocol:
+        headers[MCP_PROTOCOL_HEADER] = protocol
+    return JSONResponse(content=resp, headers=headers)
+
+
+@router.get("/internal/mcp/bot-dispatch")
+async def internal_mcp_bot_dispatch_get(
+    request: Request,
+    token: str = Query(...),
+    server: Any = Depends(get_server),
+) -> Response:
+    dispatcher = getattr(server, "bot_dispatcher", None)
+    if dispatcher is None or dispatcher.verify_token(token) is None:
+        raise OctopError(ErrorCode.AUTH_FAILED, "invalid or expired bot dispatch token")
+    if not request.headers.get(MCP_SESSION_HEADER):
+        return JSONResponse(status_code=405, content={"error": "missing mcp-session-id"})
+
+    async def _sse_keepalive() -> Any:
+        yield "event: message\ndata: \n\n"
+        while True:
+            await asyncio.sleep(3600)
+
+    return StreamingResponse(
+        _sse_keepalive(),
+        media_type="text/event-stream",
+        headers={"cache-control": "no-cache", "connection": "keep-alive"},
+    )
+
+
+@router.delete("/internal/mcp/bot-dispatch")
+async def internal_mcp_bot_dispatch_delete(
+    token: str = Query(...),
+    server: Any = Depends(get_server),
+) -> Response:
+    dispatcher = getattr(server, "bot_dispatcher", None)
+    if dispatcher is None or dispatcher.verify_token(token) is None:
+        raise OctopError(ErrorCode.AUTH_FAILED, "invalid or expired bot dispatch token")
+    return Response(status_code=204)
+
+
 @router.post("/internal/mcp/{kind}/{instance_id}")
 async def internal_mcp_post(
     kind: str,

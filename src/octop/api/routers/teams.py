@@ -21,6 +21,7 @@ from octop.infra.agents.teams import (
     TEAM_KIND,
     TEAM_TEMPLATE_NAME,
     TEMPLATE_DIR,
+    HostMode,
     is_team_agent,
     team_icon_url,
 )
@@ -39,6 +40,10 @@ class TeamCreateBody(BaseModel):
     icon_url: str | None = None
     welcome_message: str | None = None
     member_ids: list[str] = Field(default_factory=list)
+    bot_member_ids: list[str] = Field(default_factory=list)
+    host_mode: HostMode = "dedicated"
+    host_ref_id: str | None = None
+    host_instructions: str = ""
     is_shared: bool = Field(
         default=False, description="Allow all other users to chat with this team."
     )
@@ -69,6 +74,10 @@ class TeamPatchBody(BaseModel):
     icon_url: str | None = None
     welcome_message: str | None = None
     member_ids: list[str] | None = None
+    bot_member_ids: list[str] | None = None
+    host_mode: HostMode | None = None
+    host_ref_id: str | None = None
+    host_instructions: str | None = None
     is_shared: bool | None = Field(default=None, description="Owner-only sharing toggle.")
     shared_user_ids: list[int] | None = None
     shared_role_ids: list[str] | None = None
@@ -87,6 +96,16 @@ class TeamMemberSummary(BaseModel):
     user_id: int | None
 
 
+class TeamBotMemberSummary(BaseModel):
+    node_id: str
+    name: str
+    team_id: str
+    owner_user_id: int
+    shared: bool
+    online: bool
+    platform: str | None = None
+
+
 class TeamResponse(BaseModel):
     team_id: str
     agent_id: str
@@ -102,8 +121,13 @@ class TeamResponse(BaseModel):
     is_shared: bool
     is_owner: bool
     owner_username: str | None
+    host_mode: HostMode = "dedicated"
+    host_ref_id: str | None = None
+    host_instructions: str = ""
     member_ids: list[str]
     members: list[TeamMemberSummary]
+    bot_member_ids: list[str] = Field(default_factory=list)
+    bot_members: list[TeamBotMemberSummary] = Field(default_factory=list)
     shared_user_ids: list[int]
     shared_role_ids: list[str]
     visibility: Literal["owner", "all", "groups"]
@@ -145,7 +169,14 @@ async def create_team(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     teams = _teams(server)
-    member_ids = teams.validate_member_ids(user, body.member_ids)
+    member_ids, bot_member_ids, host_cfg = teams.validate_roster(
+        user,
+        body.member_ids,
+        bot_member_ids=body.bot_member_ids,
+        host_mode=body.host_mode,
+        host_ref_id=body.host_ref_id,
+        host_instructions=body.host_instructions,
+    )
     assert server.app_runtime is not None
     from octop.infra.agents.workspace.dir import apply_explicit_workspace_dir  # noqa: PLC0415
 
@@ -161,6 +192,9 @@ async def create_team(
         user_id=user.id,
         description=body.description,
         default_model=body.default_model,
+        system_prompt=(
+            host_cfg.instructions.strip() or None if host_cfg.mode == "dedicated" else None
+        ),
         color=body.color,
         icon_name=body.icon_name or "users",
         icon_url=team_icon_url(body.icon_url),
@@ -169,6 +203,10 @@ async def create_team(
         kind=TEAM_KIND,
         config=config,
         member_ids=member_ids,
+        bot_member_ids=bot_member_ids,
+        host_mode=host_cfg.mode,
+        host_ref_id=host_cfg.ref_id,
+        host_instructions=host_cfg.instructions,
         mcp_servers=[],
         is_shared=body.is_shared,
     )
@@ -196,6 +234,17 @@ async def create_team(
             server.app_runtime.agent_registry.get_row(row.agent_id) or row, viewer_user_id=user.id
         ),
     )
+
+
+@router.get("/teams/available-bots", summary="List Codex bots the current user can add to teams")
+async def team_available_bots(
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[dict[str, Any]]:
+    dispatcher = getattr(server, "bot_dispatcher", None)
+    if dispatcher is None:
+        return []
+    return cast(list[dict[str, Any]], dispatcher.list_allowed_bots(user, online_only=False))
 
 
 @router.get("/teams/template", summary="Preview default team workspace files")
@@ -246,12 +295,49 @@ async def patch_team(
     teams = _teams(server)
     assert server.app_runtime is not None
     roster_changed = False
-    if body.member_ids is not None:
-        next_ids = teams.validate_member_ids(user, body.member_ids)
-        teams.assert_roster_writable(team_id, next_ids)
-        teams.replace_members(team_id, next_ids)
-        roster_changed = True
     updates: dict[str, Any] = {}
+    roster_fields_touched = any(
+        field in body.model_fields_set
+        for field in (
+            "member_ids",
+            "bot_member_ids",
+            "host_mode",
+            "host_ref_id",
+            "host_instructions",
+        )
+    )
+    if roster_fields_touched:
+        current_host = teams.host_config(team_id)
+        next_member_input = (
+            body.member_ids if body.member_ids is not None else teams.member_ids(team_id)
+        )
+        next_bot_input = (
+            body.bot_member_ids
+            if body.bot_member_ids is not None
+            else teams.bot_member_ids(team_id)
+        )
+        next_host_mode = body.host_mode if body.host_mode is not None else current_host.mode
+        next_host_ref = (
+            body.host_ref_id if "host_ref_id" in body.model_fields_set else current_host.ref_id
+        )
+        next_host_instructions = (
+            body.host_instructions
+            if body.host_instructions is not None
+            else current_host.instructions
+        )
+        next_ids, next_bots, next_host = teams.validate_roster(
+            user,
+            next_member_input,
+            bot_member_ids=next_bot_input,
+            host_mode=next_host_mode,
+            host_ref_id=next_host_ref,
+            host_instructions=next_host_instructions,
+        )
+        teams.assert_roster_writable(team_id, next_ids)
+        teams.replace_roster(team_id, next_ids, bot_member_ids=next_bots, host=next_host)
+        if next_host.mode == "dedicated":
+            updates["system_prompt"] = next_host.instructions.strip() or None
+        roster_changed = True
     if body.name is not None:
         updates["name"] = body.name.strip()
     if body.description is not None:

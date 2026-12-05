@@ -333,6 +333,7 @@ class OctopServer:
         self.plugin_manager: PluginManager | None = None
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
         self.codex_relay = CodexRelay()
+        self.bot_dispatcher: Any | None = None
         self._openim: OpenIMService | None = None
         self.wecom_bridge = WeComMentionBridge(
             self.openim,
@@ -623,7 +624,32 @@ class OctopServer:
 
             install_auto_backup_job(cron_mgr, server=self)
 
+        from octop.infra.codex_hub.dispatcher import BotDispatcher  # noqa: PLC0415
+
+        self.bot_dispatcher = BotDispatcher(
+            self.services,
+            self.codex_relay,
+            config=config,
+        )
+
+        async def _dispatch_team_agent(
+            user_id: int, team_id: str, member_agent_id: str, task: str
+        ) -> str:
+            from octop_harness.types import ChatRequest  # noqa: PLC0415
+
+            req = ChatRequest(
+                message=task,
+                thread_id=f"team-bot-host~{team_id}~{member_agent_id}",
+                user=str(user_id),
+            )
+            res = await registry.call(member_agent_id, req)
+            if isinstance(res, dict):
+                return str(res.get("response") or res.get("content") or res.get("text") or "")
+            return str(res or "")
+
+        self.bot_dispatcher.set_team_agent_dispatcher(_dispatch_team_agent)
         registry.set_cron_manager(cron_mgr)
+        registry.set_bot_dispatcher(self.bot_dispatcher)
         registry.set_team_processor(gateway.processor.teams)
         hitl_session_store = gateway.processor.hitl_coordinator.session_policies
         hitl_session_store.replace_repo(self.services.repos.thread_repo)

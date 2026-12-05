@@ -6,6 +6,8 @@ import { message } from "@/utils/antdMessage";
 import { request } from "../../../api/request";
 import {
   teamsApi,
+  type AvailableBotNode,
+  type TeamHostMode,
   type TeamRecord,
   type TeamTemplateFile,
 } from "../../../api/modules/teams";
@@ -77,6 +79,10 @@ interface TeamFormValues {
   shared_user_ids: number[];
   shared_role_ids: string[];
   member_ids: string[];
+  bot_member_ids: string[];
+  host_mode: TeamHostMode;
+  host_ref_id?: string | null;
+  host_instructions?: string;
   backend_choice: string;
   composite_default?: string;
   root_dir?: string;
@@ -103,6 +109,8 @@ export default function TeamDrawer({
   const [pathMappings, setPathMappings] = useState<PathMapping[]>([]);
   const [templateFiles, setTemplateFiles] = useState<TeamTemplateFile[]>([]);
   const [templateLoading, setTemplateLoading] = useState(false);
+  const [availableBots, setAvailableBots] = useState<AvailableBotNode[]>([]);
+  const [botsLoading, setBotsLoading] = useState(false);
   const [rosterExtras, setRosterExtras] = useState<TeamMemberOption[]>([]);
   const [iconUrl, setIconUrl] = useState<string | null>(TEAM_AVATAR_URL);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -114,6 +122,9 @@ export default function TeamDrawer({
   );
   const backendChoice =
     Form.useWatch("backend_choice", form) ?? DEFAULT_BACKEND;
+  const hostMode =
+    (Form.useWatch("host_mode", form) as TeamHostMode | undefined) ??
+    "dedicated";
 
   useEffect(() => {
     if (!open) {
@@ -135,6 +146,10 @@ export default function TeamDrawer({
         shared_user_ids: team.shared_user_ids ?? [],
         shared_role_ids: team.shared_role_ids ?? [],
         member_ids: team.member_ids ?? [],
+        bot_member_ids: [],
+        host_mode: "dedicated",
+        host_ref_id: null,
+        host_instructions: "",
         backend_choice: DEFAULT_BACKEND,
         composite_default: DEFAULT_BACKEND,
         root_dir: undefined,
@@ -181,6 +196,10 @@ export default function TeamDrawer({
             shared_user_ids: record.shared_user_ids ?? [],
             shared_role_ids: record.shared_role_ids ?? [],
             member_ids: record.members.map((member) => member.agent_id),
+            bot_member_ids: record.bot_member_ids ?? [],
+            host_mode: record.host_mode ?? "dedicated",
+            host_ref_id: record.host_ref_id ?? null,
+            host_instructions: record.host_instructions ?? "",
           });
           if (!iconTouchedRef.current) {
             setIconUrl(record.icon_url?.trim() || TEAM_AVATAR_URL);
@@ -215,6 +234,10 @@ export default function TeamDrawer({
       shared_user_ids: [],
       shared_role_ids: [],
       member_ids: [],
+      bot_member_ids: [],
+      host_mode: "dedicated",
+      host_ref_id: null,
+      host_instructions: "",
       backend_choice: DEFAULT_BACKEND,
       composite_default: DEFAULT_BACKEND,
       root_dir: undefined,
@@ -242,6 +265,20 @@ export default function TeamDrawer({
       .finally(() => {
         if (!cancelled) setTemplateLoading(false);
       });
+    if (typeof teamsApi.availableBots === "function") {
+      setBotsLoading(true);
+      teamsApi
+        .availableBots()
+        .then((bots) => {
+          if (!cancelled) setAvailableBots(Array.isArray(bots) ? bots : []);
+        })
+        .catch(() => {
+          if (!cancelled) setAvailableBots([]);
+        })
+        .finally(() => {
+          if (!cancelled) setBotsLoading(false);
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -334,6 +371,20 @@ export default function TeamDrawer({
       shared_user_ids: values.shared_user_ids,
       shared_role_ids: values.shared_role_ids,
       member_ids: selectedRosterIds(values.member_ids, pickerExperts),
+      ...(values.bot_member_ids?.length || mode === "edit"
+        ? { bot_member_ids: values.bot_member_ids ?? [] }
+        : {}),
+      ...(values.host_mode && values.host_mode !== "dedicated"
+        ? {
+            host_mode: values.host_mode,
+            host_ref_id: values.host_ref_id ?? null,
+          }
+        : mode === "edit"
+        ? { host_mode: "dedicated" as TeamHostMode, host_ref_id: null }
+        : {}),
+      ...(values.host_instructions?.trim() || mode === "edit"
+        ? { host_instructions: values.host_instructions ?? "" }
+        : {}),
     };
     const backendSpec = buildBackendSpec(
       values.backend_choice,
@@ -639,6 +690,70 @@ export default function TeamDrawer({
           onRemovePathMapping={removePathMapping}
           onUpdatePathMapping={updatePathMapping}
         />
+        <Form.Item name="host_mode" label={t("experts.teams.hostMode")}>
+          <Select
+            options={[
+              {
+                value: "dedicated",
+                label: t("experts.teams.hostModeDedicated"),
+              },
+              { value: "agent", label: t("experts.teams.hostModeAgent") },
+              { value: "codex", label: t("experts.teams.hostModeCodex") },
+            ]}
+            onChange={() => form.setFieldValue("host_ref_id", null)}
+          />
+        </Form.Item>
+        {hostMode === "agent" && (
+          <Form.Item
+            name="host_ref_id"
+            label={t("experts.teams.hostAgentLabel")}
+            rules={[
+              { required: true, message: t("experts.teams.hostRefRequired") },
+            ]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              placeholder={t("experts.teams.hostAgentPlaceholder")}
+              options={pickerExperts
+                .filter((e) => e.kind !== "team")
+                .map((e) => ({ value: e.agent_id, label: e.name }))}
+            />
+          </Form.Item>
+        )}
+        {hostMode === "codex" && (
+          <Form.Item
+            name="host_ref_id"
+            label={t("experts.teams.hostBotLabel")}
+            rules={[
+              { required: true, message: t("experts.teams.hostRefRequired") },
+            ]}
+          >
+            <Select
+              loading={botsLoading}
+              showSearch
+              optionFilterProp="label"
+              placeholder={t("experts.teams.hostBotPlaceholder")}
+              options={availableBots.map((bot) => ({
+                value: bot.node_id,
+                label: `${bot.name} (${
+                  bot.online
+                    ? t("experts.teams.botOnline")
+                    : t("experts.teams.botOffline")
+                })`,
+              }))}
+            />
+          </Form.Item>
+        )}
+        <Form.Item
+          name="host_instructions"
+          label={t("experts.teams.hostInstructions")}
+        >
+          <Input.TextArea
+            autoSize={{ minRows: 2, maxRows: 5 }}
+            placeholder={t("experts.teams.hostInstructionsPlaceholder")}
+          />
+        </Form.Item>
         <Form.Item
           name="member_ids"
           label={t("experts.teams.members")}
@@ -646,7 +761,15 @@ export default function TeamDrawer({
           rules={[
             {
               validator: async (_, value: string[]) => {
-                if (selectedRosterIds(value, pickerExperts).length < 2) {
+                const botCount = (
+                  (form.getFieldValue("bot_member_ids") as
+                    | string[]
+                    | undefined) ?? []
+                ).length;
+                if (
+                  selectedRosterIds(value, pickerExperts).length + botCount <
+                  2
+                ) {
                   throw new Error(t("experts.teams.membersMin"));
                 }
               },
@@ -654,6 +777,31 @@ export default function TeamDrawer({
           ]}
         >
           <TeamMemberPicker experts={pickerExperts} />
+        </Form.Item>
+        <Form.Item
+          name="bot_member_ids"
+          label={t("experts.teams.botMembers")}
+          extra={t("experts.teams.botMembersHint")}
+        >
+          <Select
+            mode="multiple"
+            loading={botsLoading}
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder={t("experts.teams.botMembersPlaceholder")}
+            options={availableBots.map((bot) => ({
+              value: bot.node_id,
+              label: `${bot.name} (${
+                bot.online
+                  ? t("experts.teams.botOnline")
+                  : t("experts.teams.botOffline")
+              })`,
+            }))}
+            onChange={() => {
+              void form.validateFields(["member_ids"]).catch(() => undefined);
+            }}
+          />
         </Form.Item>
       </Form>
 

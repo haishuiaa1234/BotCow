@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from octop.infra.agents.experts.avatar import (
     agent_avatar_api_path,
@@ -31,11 +32,44 @@ HOST_TOOLS_ALLOWED: frozenset[str] = frozenset(
     {
         "agent_list",
         "ask_agent",
+        "bot_list",
+        "dispatch_bot",
         "memory_search",
         "memory_get",
         "current_time",
     }
 )
+
+HostMode = Literal["dedicated", "agent", "codex"]
+VALID_HOST_MODES: frozenset[str] = frozenset({"dedicated", "agent", "codex"})
+
+
+@dataclass(frozen=True)
+class TeamHostConfig:
+    mode: HostMode = "dedicated"
+    ref_id: str | None = None
+    instructions: str = ""
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "ref_id": self.ref_id if self.mode != "dedicated" else None,
+            "instructions": self.instructions,
+        }
+
+    @classmethod
+    def from_manifest(cls, raw: Any) -> TeamHostConfig:
+        if not isinstance(raw, dict):
+            return cls()
+        raw_mode = str(raw.get("mode") or "dedicated").strip()
+        mode: HostMode = raw_mode if raw_mode in VALID_HOST_MODES else "dedicated"  # type: ignore[assignment]
+        ref_raw = raw.get("ref_id")
+        ref_id = str(ref_raw).strip() if isinstance(ref_raw, str) and ref_raw.strip() else None
+        if mode == "dedicated":
+            ref_id = None
+        instructions = str(raw.get("instructions") or "")
+        return cls(mode=mode, ref_id=ref_id, instructions=instructions)
+
 
 HOST_TOOLS_DISABLED: frozenset[str] = frozenset(
     entry.name for entry in BUILTIN_TOOL_CATALOG if entry.name not in HOST_TOOLS_ALLOWED
@@ -117,6 +151,36 @@ def _member_ids_from_manifest(data: dict[str, Any]) -> list[str]:
     return _normalize_member_ids(data.get("members") or data.get("member"))
 
 
+def _bot_member_ids_from_manifest(data: dict[str, Any]) -> list[str]:
+    return _normalize_member_ids(data.get("bot_members"))
+
+
+def _host_config_from_manifest(data: dict[str, Any]) -> TeamHostConfig:
+    return TeamHostConfig.from_manifest(data.get("host"))
+
+
+def _user_may_operate_bot(repos: RepoBundle, user: Any, node_id: str) -> Any | None:
+    """Return CodexNodeRow if *user* has OPERATE access under current Codex Hub rules."""
+    if user is None:
+        return None
+    from octop.infra.codex_hub.policy import NodeAccess, node_access  # noqa: PLC0415
+
+    node = repos.codex_hub_repo.get_node(node_id)
+    if node is None:
+        return None
+    member = repos.codex_hub_repo.get_member(node.team_id, int(user.id))
+    if member is None:
+        return None
+    access = node_access(
+        member_role=member.role,
+        is_node_owner=(node.owner_user_id == int(user.id)),
+        node_shared=node.shared,
+    )
+    if access < NodeAccess.OPERATE:
+        return None
+    return node
+
+
 async def _read_workspace_manifest(workspace: Any) -> dict[str, Any]:
     reader = getattr(workspace, "aread_text", None)
     if reader is None:
@@ -140,10 +204,15 @@ class TeamService:
         repos: RepoBundle,
         jobs: TeamJobTracker | None = None,
         workspace_for: Callable[[str], Any] | None = None,
+        is_bot_online: Callable[[str], bool] | None = None,
     ) -> None:
         self._repos = repos
         self.jobs = jobs or TeamJobTracker()
         self._workspace_for = workspace_for
+        self._is_bot_online = is_bot_online
+
+    def set_bot_online_checker(self, checker: Callable[[str], bool] | None) -> None:
+        self._is_bot_online = checker
 
     def _workspace(self, team_agent_id: str) -> Any | None:
         if self._workspace_for is None:
@@ -172,7 +241,14 @@ class TeamService:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def _write_manifest(self, team_agent_id: str, member_ids: list[str]) -> None:
+    def _write_manifest(
+        self,
+        team_agent_id: str,
+        member_ids: list[str],
+        *,
+        bot_member_ids: list[str] | None = None,
+        host: TeamHostConfig | None = None,
+    ) -> None:
         workspace = self._workspace(team_agent_id)
         writer = getattr(workspace, "write_text", None) if workspace is not None else None
         if workspace is None or writer is None:
@@ -184,6 +260,10 @@ class TeamService:
         data = dict(self._read_manifest(team_agent_id))
         data["kind"] = TEAM_KIND
         data["members"] = list(member_ids)
+        if bot_member_ids is not None:
+            data["bot_members"] = list(bot_member_ids)
+        if host is not None:
+            data["host"] = host.to_manifest()
         content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         try:
             writer(TEAM_MANIFEST_WORKSPACE, content, force=True)
@@ -192,6 +272,21 @@ class TeamService:
 
     def member_ids(self, team_agent_id: str) -> list[str]:
         return _member_ids_from_manifest(self._read_manifest(team_agent_id))
+
+    def bot_member_ids(self, team_agent_id: str) -> list[str]:
+        return _bot_member_ids_from_manifest(self._read_manifest(team_agent_id))
+
+    def host_config(self, team_agent_id: str) -> TeamHostConfig:
+        return _host_config_from_manifest(self._read_manifest(team_agent_id))
+
+    def visible_bot_member_ids(self, team_agent_id: str) -> list[str]:
+        """Persisted bot roster minus deleted Codex nodes. Does not rewrite disk."""
+        out: list[str] = []
+        for node_id in self.bot_member_ids(team_agent_id):
+            if self._repos.codex_hub_repo.get_node(node_id) is None:
+                continue
+            out.append(node_id)
+        return out
 
     def visible_member_ids(self, team_agent_id: str) -> list[str]:
         """Persisted roster minus deleted / team-host ids. Does not rewrite disk."""
@@ -209,9 +304,23 @@ class TeamService:
         Missing, unusable, or team-host ids raise ``TEAM_MEMBER_INVALID``.
         Fewer than ``TEAM_MIN_MEMBERS`` usable experts is ``TEAM_MEMBERS_TOO_FEW``.
         """
+        agents, _, _ = self.validate_roster(user, member_ids)
+        return agents
+
+    def validate_roster(
+        self,
+        user: Any,
+        member_ids: list[str],
+        *,
+        bot_member_ids: list[str] | None = None,
+        host_mode: str = "dedicated",
+        host_ref_id: str | None = None,
+        host_instructions: str = "",
+    ) -> tuple[list[str], list[str], TeamHostConfig]:
+        """Validate combined Agent + Bot roster and dual-mode host settings."""
         seen: set[str] = set()
-        out: list[str] = []
-        invalid: list[str] = []
+        out_agents: list[str] = []
+        invalid_agents: list[str] = []
         for raw in member_ids:
             member_id = str(raw or "").strip()
             if not member_id or member_id in seen:
@@ -223,22 +332,78 @@ class TeamService:
                 or is_team_agent(row)
                 or not _user_may_use_member(row, user, repos=self._repos)
             ):
-                invalid.append(member_id)
+                invalid_agents.append(member_id)
                 continue
-            out.append(member_id)
-        if invalid:
+            out_agents.append(member_id)
+
+        seen_bots: set[str] = set()
+        out_bots: list[str] = []
+        invalid_bots: list[str] = []
+        for raw_bot in bot_member_ids or []:
+            node_id = str(raw_bot or "").strip()
+            if not node_id or node_id in seen_bots:
+                continue
+            seen_bots.add(node_id)
+            if _user_may_operate_bot(self._repos, user, node_id) is None:
+                invalid_bots.append(node_id)
+                continue
+            out_bots.append(node_id)
+
+        raw_mode = str(host_mode or "dedicated").strip()
+        if raw_mode not in VALID_HOST_MODES:
+            raise OctopError(
+                ErrorCode.TEAM_MEMBER_INVALID,
+                f"invalid team host_mode {raw_mode!r}",
+                details={"host_mode": raw_mode},
+            )
+        mode: HostMode = raw_mode  # type: ignore[assignment]
+        ref_id = str(host_ref_id or "").strip() or None
+        if mode == "dedicated":
+            ref_id = None
+        elif mode == "agent":
+            host_row = self._repos.agent_repo.get(ref_id) if ref_id else None
+            if (
+                host_row is None
+                or is_team_agent(host_row)
+                or not _user_may_use_member(host_row, user, repos=self._repos)
+            ):
+                raise OctopError(
+                    ErrorCode.TEAM_MEMBER_INVALID,
+                    "selected host agent cannot be used",
+                    details={"host_ref_id": ref_id},
+                )
+        elif mode == "codex" and (
+            not ref_id or _user_may_operate_bot(self._repos, user, ref_id) is None
+        ):
+            raise OctopError(
+                ErrorCode.TEAM_MEMBER_INVALID,
+                "selected host bot cannot be operated",
+                details={"host_ref_id": ref_id},
+            )
+
+        if invalid_agents or invalid_bots:
+            details: dict[str, Any] = {}
+            if invalid_agents:
+                details["member_agent_ids"] = invalid_agents
+            if invalid_bots:
+                details["bot_member_ids"] = invalid_bots
             raise OctopError(
                 ErrorCode.TEAM_MEMBER_INVALID,
                 "one or more team members cannot be used",
-                details={"member_agent_ids": invalid},
+                details=details,
             )
-        if len(out) < TEAM_MIN_MEMBERS:
+        if len(out_agents) + len(out_bots) < TEAM_MIN_MEMBERS:
             raise OctopError(
                 ErrorCode.TEAM_MEMBERS_TOO_FEW,
                 f"a team needs at least {TEAM_MIN_MEMBERS} members",
                 details={"min_members": TEAM_MIN_MEMBERS},
             )
-        return out
+        host_cfg = TeamHostConfig(
+            mode=mode,
+            ref_id=ref_id,
+            instructions=str(host_instructions or ""),
+        )
+        return out_agents, out_bots, host_cfg
 
     def assert_roster_writable(
         self,
@@ -279,6 +444,21 @@ class TeamService:
     def replace_members(self, team_agent_id: str, member_ids: list[str]) -> None:
         self._write_manifest(team_agent_id, list(member_ids))
 
+    def replace_roster(
+        self,
+        team_agent_id: str,
+        member_ids: list[str],
+        *,
+        bot_member_ids: list[str] | None = None,
+        host: TeamHostConfig | None = None,
+    ) -> None:
+        self._write_manifest(
+            team_agent_id,
+            list(member_ids),
+            bot_member_ids=list(bot_member_ids) if bot_member_ids is not None else None,
+            host=host,
+        )
+
     def drop_member(self, member_id: str) -> list[str]:
         """Remove an expert from every team roster. Returns changed team ids."""
         target = str(member_id or "").strip()
@@ -300,6 +480,9 @@ class TeamService:
 
         ids = self.visible_member_ids(row.agent_id)
         member_rows = [self._repos.agent_repo.get(member_id) for member_id in ids]
+        bot_ids = self.visible_bot_member_ids(row.agent_id)
+        bot_rows = [self._repos.codex_hub_repo.get_node(node_id) for node_id in bot_ids]
+        host_cfg = self.host_config(row.agent_id)
         owner = self._repos.user_repo.get(row.user_id) if row.user_id is not None else None
         share_targets = self._repos.agent_share_target_repo.list_for_agent(row.agent_id)
         return {
@@ -320,6 +503,9 @@ class TeamService:
             "is_shared": bool(int(row.is_shared or 0)),
             "is_owner": row.user_id is not None and row.user_id == viewer_user_id,
             "owner_username": owner.username if owner is not None else None,
+            "host_mode": host_cfg.mode,
+            "host_ref_id": host_cfg.ref_id,
+            "host_instructions": host_cfg.instructions,
             "member_ids": ids,
             "members": [
                 {
@@ -334,6 +520,22 @@ class TeamService:
                 }
                 for member in member_rows
                 if member is not None
+            ],
+            "bot_member_ids": bot_ids,
+            "bot_members": [
+                {
+                    "node_id": bot.node_id,
+                    "name": bot.name,
+                    "team_id": bot.team_id,
+                    "owner_user_id": bot.owner_user_id,
+                    "shared": bool(bot.shared),
+                    "online": bool(self._is_bot_online(bot.node_id))
+                    if self._is_bot_online is not None
+                    else False,
+                    "platform": bot.platform,
+                }
+                for bot in bot_rows
+                if bot is not None
             ],
             "shared_user_ids": [
                 int(target.target_id) for target in share_targets if target.target_type == "user"
@@ -391,15 +593,24 @@ async def seed_team_template(
     workspace: Any,
     *,
     member_ids: list[str] | None = None,
+    bot_member_ids: list[str] | None = None,
+    host: TeamHostConfig | None = None,
 ) -> None:
     pairs: list[tuple[str, bytes]] = []
     if not TEMPLATE_DIR.is_dir():
         return
     roster = _normalize_member_ids(member_ids) if member_ids is not None else None
-    if roster is None:
+    bots = _normalize_member_ids(bot_member_ids) if bot_member_ids is not None else None
+    host_cfg = host
+    if roster is None or bots is None or host_cfg is None:
         existing = await _read_workspace_manifest(workspace)
         if existing:
-            roster = _member_ids_from_manifest(existing)
+            if roster is None:
+                roster = _member_ids_from_manifest(existing)
+            if bots is None:
+                bots = _bot_member_ids_from_manifest(existing)
+            if host_cfg is None:
+                host_cfg = _host_config_from_manifest(existing)
     for path in sorted(TEMPLATE_DIR.iterdir()):
         if not path.is_file() or path.name.startswith("."):
             continue
@@ -415,6 +626,14 @@ async def seed_team_template(
                 data["members"] = roster
             else:
                 data.setdefault("members", [])
+            if bots is not None:
+                data["bot_members"] = bots
+            else:
+                data.setdefault("bot_members", [])
+            if host_cfg is not None:
+                data["host"] = host_cfg.to_manifest()
+            else:
+                data.setdefault("host", TeamHostConfig().to_manifest())
             pairs.append(
                 (
                     TEAM_MANIFEST_WORKSPACE,

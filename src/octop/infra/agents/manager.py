@@ -437,6 +437,10 @@ class AgentCreateSpec:
     config: dict[str, Any] = field(default_factory=dict)
     kind: str = "expert"
     member_ids: list[str] = field(default_factory=list)
+    bot_member_ids: list[str] = field(default_factory=list)
+    host_mode: str = "dedicated"
+    host_ref_id: str | None = None
+    host_instructions: str = ""
 
 
 def _sanitize_bound_mcp_tools(agent: Any) -> None:
@@ -537,6 +541,7 @@ class AgentManager:
         self._expert_catalog = expert_catalog
         self._plugin_manager = plugin_manager
         self._cron_manager: CronManager | None = None
+        self._bot_dispatcher: Any | None = None
         self._proactive_scheduler: ProactiveCareScheduler | None = None
         self._team_processor: Any | None = None
         self._hitl_session_store: HitlSessionPolicyStore | None = None
@@ -647,6 +652,16 @@ class AgentManager:
     def set_cron_manager(self, cron_manager: CronManager) -> None:
         """Attach the process-wide CronManager (must be set before boot())."""
         self._cron_manager = cron_manager
+
+    @property
+    def bot_dispatcher(self) -> Any | None:
+        return self._bot_dispatcher
+
+    def set_bot_dispatcher(self, dispatcher: Any | None) -> None:
+        """Attach the process-wide distributed Codex BotDispatcher."""
+        self._bot_dispatcher = dispatcher
+        relay = getattr(dispatcher, "_relay", None) if dispatcher is not None else None
+        self._teams.set_bot_online_checker(relay.is_online if relay is not None else None)
 
     def set_proactive_scheduler(self, scheduler: ProactiveCareScheduler) -> None:
         """Attach the process-wide proactive-care scheduler (optional; used after create/delete)."""
@@ -951,13 +966,21 @@ class AgentManager:
                 row = self._repos.agent_repo.get(agent_id)
                 assert row is not None
             if spec.kind == "team":
-                from octop.infra.agents.teams.service import seed_team_template
+                from octop.infra.agents.teams.service import TeamHostConfig, seed_team_template
 
                 try:
                     workspace = self._backend_workspace_for_row(row)
                     await seed_team_template(
                         workspace,
                         member_ids=list(spec.member_ids or []),
+                        bot_member_ids=list(spec.bot_member_ids or []),
+                        host=TeamHostConfig.from_manifest(
+                            {
+                                "mode": spec.host_mode,
+                                "ref_id": spec.host_ref_id,
+                                "instructions": spec.host_instructions,
+                            }
+                        ),
                     )
                 except Exception:
                     await self._abort_incomplete_create(agent_id)
@@ -990,12 +1013,23 @@ class AgentManager:
                     raise
                 if agent is not None and spec.kind == "team":
                     if self._spec_is_opensandbox(self._backend_spec_for_row(row)):
-                        from octop.infra.agents.teams.service import seed_team_template
+                        from octop.infra.agents.teams.service import (
+                            TeamHostConfig,
+                            seed_team_template,
+                        )
 
                         workspace = self._backend_workspace_for_row(row)
                         await seed_team_template(
                             workspace,
                             member_ids=list(spec.member_ids or []),
+                            bot_member_ids=list(spec.bot_member_ids or []),
+                            host=TeamHostConfig.from_manifest(
+                                {
+                                    "mode": spec.host_mode,
+                                    "ref_id": spec.host_ref_id,
+                                    "instructions": spec.host_instructions,
+                                }
+                            ),
                         )
                 elif agent is not None and spec.template_name:
                     if self._spec_is_opensandbox(self._backend_spec_for_row(row)):
@@ -4250,6 +4284,22 @@ class AgentManager:
 
         team_host = is_team_agent(row)
 
+        bot_tools: list[Any] = []
+        if self._bot_dispatcher is not None:
+            from octop.infra.codex_hub.tools import build_bot_dispatch_tools  # noqa: PLC0415
+
+            def _bot_scope(aid: str) -> list[str] | None:
+                target_row = self._repos.agent_repo.get(aid)
+                if is_team_agent(target_row):
+                    return self._teams.bot_member_ids(aid)
+                return None
+
+            bot_tools = build_bot_dispatch_tools(
+                self._bot_dispatcher,
+                self._repos.user_repo,
+                scope_for_agent=_bot_scope,
+            )
+
         cron_tools: list[Any] | None = None
         if not team_host and self._cron_manager is not None:
             from octop.infra.cron.tools import build_cronjob_tools  # noqa: PLC0415
@@ -4328,7 +4378,7 @@ class AgentManager:
             plugin_tools,
             reserved={
                 str(getattr(t, "name", ""))
-                for t in [*(cron_tools or []), *knowledge_tools, *mobile_tools]
+                for t in [*(cron_tools or []), *knowledge_tools, *mobile_tools, *bot_tools]
             },
         )
         self._plugin_tool_labels[row.agent_id] = {
@@ -4390,6 +4440,7 @@ class AgentManager:
             merged_tools.extend(cron_tools)
         merged_tools.extend(knowledge_tools)
         merged_tools.extend(mobile_tools)
+        merged_tools.extend(bot_tools)
         merged_tools.extend(plugin_tools)
         # agent_list / ask_agent: PeerAgentMiddleware (team_enabled=True), not config.tools.
 
