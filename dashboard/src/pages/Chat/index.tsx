@@ -102,6 +102,7 @@ import DiscussionDock from "../Messages/DiscussionDock";
 import CollaborationProgress from "../Messages/CollaborationProgress";
 import type { GroupAnswerTarget } from "../Messages/taskNavigation";
 import ChatPane from "../Messages/ChatPane";
+import { imApi, type ImContact } from "../../api/modules/im";
 import {
   discussionDock,
   imView,
@@ -1454,6 +1455,69 @@ function ChatPageInner() {
     return name;
   }, [activeSession, t]);
 
+  const handleMentionColleagues = useCallback(
+    (contacts: ImContact[], messageText: string) => {
+      if (!contacts.length || !resolvedAgentId || !activeSession?.threadId) {
+        return;
+      }
+      const threadId = activeSession.threadId;
+      const title = activeSessionTitle || "协同讨论";
+      void (async () => {
+        try {
+          let discussion = await imApi
+            .findDiscussion("chat", threadId)
+            .catch(() => null);
+          if (!discussion) {
+            discussion = await imApi.startDiscussion({
+              kind: "chat",
+              thread_id: threadId,
+              agent_id: resolvedAgentId,
+              title,
+              member_user_ids: contacts.map((c) => c.user_id),
+            });
+          }
+          discussionDock.open({
+            discussion,
+            target: {
+              kind: "chat",
+              threadId,
+              agentId: resolvedAgentId,
+              title,
+            },
+          });
+          const res = await imApi.notifyWecomMentions({
+            mentioned_im_user_ids: contacts.map((c) => c.im_user_id),
+            target_kind: "group",
+            target_id: discussion.group_id,
+            target_label: discussion.title,
+            message_text: messageText,
+            agent_id: resolvedAgentId,
+          });
+          if (res.notified.length > 0) {
+            antMessage.success(
+              `已拉起协同并通过企业微信提醒 ${res.notified.length} 位同事`,
+            );
+          } else if (res.skipped.length > 0) {
+            const reasons = new Set(res.skipped.map((s) => s.reason));
+            if (reasons.has("no_wecom_channel")) {
+              antMessage.warning("已拉起协同，但未检测到已连接的企业微信通道");
+            } else if (reasons.has("no_wecom_identity")) {
+              antMessage.warning("已拉起协同，但被 @ 同事尚未绑定企业微信账号");
+            } else if (reasons.has("push_failed")) {
+              const detail = res.skipped.find((s) => s.detail)?.detail;
+              antMessage.warning(
+                detail ? `企业微信推送失败：${detail}` : "企业微信推送失败",
+              );
+            }
+          }
+        } catch {
+          antMessage.warning("拉起协同或推送企业微信提醒失败");
+        }
+      })();
+    },
+    [resolvedAgentId, activeSession?.threadId, activeSessionTitle],
+  );
+
   const showChatProgress =
     imEnabled &&
     resolvedAgentId &&
@@ -2097,6 +2161,7 @@ function ChatPageInner() {
                 ) : null
               }
               onSend={wrappedHandleSend}
+              onMentionColleagues={handleMentionColleagues}
               onQueue={enqueueUnlessSharedBusy}
               queuedItems={displayQueuedItems}
               onRemoveQueued={removeQueued}

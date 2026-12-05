@@ -65,6 +65,9 @@ import type {
 } from "../hooks/useChatMessageQueue";
 import type { HitlSessionPolicy } from "../utils/hitlSessionPolicy";
 import type { ChatSendOverrides } from "../hooks/useChatSend";
+import { imApi, type ImBotNode, type ImContact } from "../../../api/modules/im";
+import { useImEnabled } from "../../../context/imStore";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
@@ -127,6 +130,8 @@ interface ChatInputProps {
   onHitlPolicyChange?: (policy: HitlSessionPolicy) => void;
   /** Shared conversation: model, reasoning, mode, and approval stay with the owner. */
   lockThreadSettings?: boolean;
+  /** Called when the user @mentions human colleagues on send. */
+  onMentionColleagues?: (contacts: ImContact[], messageText: string) => void;
   availableConnectors?: {
     mcp_server_name: string;
     label: string;
@@ -192,6 +197,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       hitlPolicy,
       onHitlPolicyChange,
       lockThreadSettings = false,
+      onMentionColleagues,
       availableConnectors,
       selectedConnectors = [],
       onConnectorsChange,
@@ -218,6 +224,66 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const { t, i18n } = useTranslation();
     const { modal, message: antMessage } = App.useApp();
     const { commands: slashCommands, labelFor } = useSlashCommands("ui");
+    const imEnabled = useImEnabled();
+    const currentUser = useCurrentUser();
+    const [imContacts, setImContacts] = useState<ImContact[]>([]);
+    const [imCodexNodes, setImCodexNodes] = useState<ImBotNode[]>([]);
+    const pickedColleaguesRef = useRef<Map<string, ImContact>>(new Map());
+    const recentStorageKey = `octop:chat_recent_mentions:${
+      agentId || "default"
+    }`;
+    const [recentMentions, setRecentMentions] = useState<string[]>(() => {
+      try {
+        const raw = localStorage.getItem(
+          `octop:chat_recent_mentions:${agentId || "default"}`,
+        );
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        return Array.isArray(parsed)
+          ? parsed.filter((x): x is string => typeof x === "string")
+          : [];
+      } catch {
+        return [];
+      }
+    });
+    const rememberQuickMention = useCallback(
+      (id: string) => {
+        setRecentMentions((prev) => {
+          const next = [id, ...prev.filter((x) => x !== id)].slice(0, 20);
+          try {
+            localStorage.setItem(recentStorageKey, JSON.stringify(next));
+          } catch {
+            // ignore storage errors
+          }
+          return next;
+        });
+      },
+      [recentStorageKey],
+    );
+    useEffect(() => {
+      if (!imEnabled) return;
+      let alive = true;
+      if (typeof imApi?.contacts === "function") {
+        void imApi
+          .contacts()
+          .then((list) => {
+            if (alive && Array.isArray(list)) setImContacts(list);
+          })
+          .catch(() => {});
+      }
+      if (typeof imApi?.bots === "function") {
+        void imApi
+          .bots()
+          .then((res) => {
+            if (alive && Array.isArray(res?.codex)) {
+              setImCodexNodes(res.codex);
+            }
+          })
+          .catch(() => {});
+      }
+      return () => {
+        alive = false;
+      };
+    }, [imEnabled]);
     const skillDisplayName = useSkillDisplayName();
     const isMobile = useIsMobile();
     const shellRef = useRef<HTMLDivElement>(null);
@@ -594,6 +660,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const resetComposerAfterSubmit = useCallback(
       (prevHeight: number, submittedText: string) => {
         setText("");
+        pickedColleaguesRef.current.clear();
         writeInputDraft(agentId, threadId, "");
         clearAttachments();
         userHasEditedRef.current = false;
@@ -683,6 +750,17 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             (agent) => agent.agent_id !== agentId,
           ),
         );
+        const matchedColleagues: ImContact[] = [];
+        const seenColleagueIds = new Set<number>();
+        for (const [name, contact] of pickedColleaguesRef.current.entries()) {
+          if (
+            !seenColleagueIds.has(contact.user_id) &&
+            wireText.includes(`@${name}`)
+          ) {
+            seenColleagueIds.add(contact.user_id);
+            matchedColleagues.push(contact);
+          }
+        }
         const sentAttachments =
           submittedAttachments.length > 0 ? submittedAttachments : undefined;
         if (targetAgents.length > 0) {
@@ -691,6 +769,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           });
         } else {
           onSend(wireText, sentAttachments);
+        }
+        if (matchedColleagues.length > 0) {
+          onMentionColleagues?.(matchedColleagues, wireText);
         }
         if (!actionSend) resetComposerAfterSubmit(prevHeight, trimmed);
       },
@@ -716,6 +797,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         defaultModel,
         availableExperts,
         agentId,
+        onMentionColleagues,
         t,
       ],
     );
@@ -937,6 +1019,145 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           />
         </div>
         <div className={styles.inputWrapper}>
+          {imEnabled && (
+            <div className={styles.quickMentionBar}>
+              {(() => {
+                const rank = new Map(recentMentions.map((id, i) => [id, i]));
+                const people = [...imContacts]
+                  .filter((c) => c.user_id !== currentUser?.id)
+                  .sort((a, b) => {
+                    const ra = rank.get(a.im_user_id);
+                    const rb = rank.get(b.im_user_id);
+                    if (ra !== undefined || rb !== undefined) {
+                      return (ra ?? 9999) - (rb ?? 9999);
+                    }
+                    const wa = a.wecom_bound ? 0 : 1;
+                    const wb = b.wecom_bound ? 0 : 1;
+                    if (wa !== wb) return wa - wb;
+                    return (a.display_name || a.username).localeCompare(
+                      b.display_name || b.username,
+                    );
+                  })
+                  .slice(0, 4);
+                const agents = [...(availableExperts ?? [])]
+                  .filter((a) => a.agent_id !== agentId)
+                  .sort((a, b) => {
+                    const ra = rank.get(`agent:${a.agent_id}`);
+                    const rb = rank.get(`agent:${b.agent_id}`);
+                    if (ra !== undefined || rb !== undefined) {
+                      return (ra ?? 9999) - (rb ?? 9999);
+                    }
+                    return a.name.localeCompare(b.name);
+                  })
+                  .slice(0, 4);
+                const codex = [...imCodexNodes]
+                  .sort((a, b) => {
+                    const ra = rank.get(`codex:${a.node_id}`);
+                    const rb = rank.get(`codex:${b.node_id}`);
+                    if (ra !== undefined || rb !== undefined) {
+                      return (ra ?? 9999) - (rb ?? 9999);
+                    }
+                    return a.name.localeCompare(b.name);
+                  })
+                  .slice(0, 4);
+                const insertTag = (tag: string) => {
+                  userHasEditedRef.current = true;
+                  const sep = !text || /\s$/.test(text) ? "" : " ";
+                  setComposerText(`${text}${sep}@${tag} `);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                };
+                return (
+                  <>
+                    <div className={styles.quickMentionGroup}>
+                      <span className={styles.quickMentionLabel}>同事</span>
+                      {people.length === 0 ? (
+                        <span className={styles.quickMentionEmpty}>暂无</span>
+                      ) : (
+                        people.map((c) => {
+                          const name = c.display_name || c.username;
+                          const active = text.includes(`@${name}`);
+                          return (
+                            <button
+                              key={c.im_user_id}
+                              type="button"
+                              className={cx(
+                                styles.quickMentionChip,
+                                active && styles.quickMentionChipActive,
+                              )}
+                              onClick={() => {
+                                pickedColleaguesRef.current.set(name, c);
+                                rememberQuickMention(c.im_user_id);
+                                insertTag(name);
+                              }}
+                            >
+                              <span>@{name}</span>
+                              {c.wecom_bound && (
+                                <span className={styles.quickMentionWecom}>
+                                  企微
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className={styles.quickMentionGroup}>
+                      <span className={styles.quickMentionLabel}>Agent</span>
+                      {agents.length === 0 ? (
+                        <span className={styles.quickMentionEmpty}>暂无</span>
+                      ) : (
+                        agents.map((a) => {
+                          const active = text.includes(`@${a.name}`);
+                          return (
+                            <button
+                              key={a.agent_id}
+                              type="button"
+                              className={cx(
+                                styles.quickMentionChip,
+                                active && styles.quickMentionChipActive,
+                              )}
+                              onClick={() => {
+                                rememberQuickMention(`agent:${a.agent_id}`);
+                                insertTag(a.name);
+                              }}
+                            >
+                              <span>@{a.name}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className={styles.quickMentionGroup}>
+                      <span className={styles.quickMentionLabel}>Codex</span>
+                      {codex.length === 0 ? (
+                        <span className={styles.quickMentionEmpty}>暂无</span>
+                      ) : (
+                        codex.map((n) => {
+                          const active = text.includes(`@${n.name}`);
+                          return (
+                            <button
+                              key={n.node_id}
+                              type="button"
+                              className={cx(
+                                styles.quickMentionChip,
+                                active && styles.quickMentionChipActive,
+                              )}
+                              onClick={() => {
+                                rememberQuickMention(`codex:${n.node_id}`);
+                                insertTag(n.name);
+                              }}
+                            >
+                              <span>@{n.name}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          )}
           {showDrop && (
             <div className={styles.dropOverlay} data-testid="chat-drop-overlay">
               {t("upload.dropHint", "Drop files or a folder to upload")}
