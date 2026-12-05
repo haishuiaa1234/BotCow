@@ -43,8 +43,16 @@ internal static class AntigravitySetup
             return 1;
         }
 
+        string existingConfig = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".octop-antigravity",
+            "connector.json"
+        );
+        bool isUpdate = File.Exists(existingConfig);
         DialogResult confirm = MessageBox.Show(
-            "将当前 Windows 账户作为 Antigravity Bot 接入工作台：\n" + server + "\n\n点击「确定」自动安装并启用开机自启。",
+            isUpdate
+                ? "检测到本机已安装 Antigravity Bot 连接器，将更新并重新接入工作台：\n" + server + "\n\n点击「确定」自动更新连接器并重启后台服务。"
+                : "将当前 Windows 账户作为 Antigravity Bot 接入工作台：\n" + server + "\n\n点击「确定」自动安装并启用开机自启。",
             "Workspace Antigravity Connector",
             MessageBoxButtons.OKCancel,
             MessageBoxIcon.Information
@@ -96,7 +104,9 @@ internal static class AntigravitySetup
             }
 
             MessageBox.Show(
-                "安装成功！Antigravity Bot 连接器已在后台运行并启用开机自启。",
+                isUpdate
+                    ? "更新成功！Antigravity Bot 连接器已更新到最新版本并在后台重启。"
+                    : "安装成功！Antigravity Bot 连接器已在后台运行并启用开机自启。",
                 "Workspace Antigravity Connector",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information

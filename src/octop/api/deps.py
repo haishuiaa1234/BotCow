@@ -80,6 +80,12 @@ _JWT_EXEMPT_EXACT = (
     "/api/codex/connect.sh",
     "/api/codex/connect.ps1",
     "/api/codex/connector.py",
+    "/api/codex/claude-connect.sh",
+    "/api/codex/claude-connect.ps1",
+    "/api/codex/claude-connector.py",
+    "/api/codex/antigravity-connect.sh",
+    "/api/codex/antigravity-connect.ps1",
+    "/api/codex/antigravity-connector.py",
     "/api/codex/enrollments/redeem",
 )
 

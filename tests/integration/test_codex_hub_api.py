@@ -608,6 +608,12 @@ async def test_connect_scripts_are_public(env: Env) -> None:
         ("/api/codex/connect.sh", "OCTOP_CODEX_TOKEN"),
         ("/api/codex/connect.ps1", "OCTOP_CODEX_TOKEN"),
         ("/api/codex/connector.py", "def main("),
+        ("/api/codex/claude-connect.sh", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/claude-connect.ps1", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/claude-connector.py", "def main("),
+        ("/api/codex/antigravity-connect.sh", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/antigravity-connect.ps1", "OCTOP_CODEX_TOKEN"),
+        ("/api/codex/antigravity-connector.py", "def main("),
     ):
         r = await client.get(path)
         assert r.status_code == 200, (path, r.text)

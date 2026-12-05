@@ -29,11 +29,17 @@ if [ -z "$TOKEN" ] && [ -n "$CODE" ]; then
 import json, pathlib, sys, urllib.request
 server, code, cfg_path = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
 body = {"code": code}
+existing_token = None
+existing_server = None
 if cfg_path.is_file():
     try:
         old = json.loads(cfg_path.read_text(encoding="utf-8"))
         if isinstance(old.get("token"), str) and old["token"].startswith("cxn_"):
-            body["existing_token"] = old["token"]
+            existing_token = old["token"]
+        if isinstance(old.get("server"), str):
+            existing_server = old["server"].rstrip("/")
+        if existing_token and (existing_server == server or not existing_server):
+            body["existing_token"] = existing_token
     except Exception:
         pass
 req = urllib.request.Request(
@@ -42,11 +48,21 @@ req = urllib.request.Request(
     headers={"Content-Type": "application/json"},
     method="POST",
 )
-with urllib.request.urlopen(req, timeout=30) as resp:
-    data = json.loads(resp.read().decode("utf-8"))
-print(data["token"])
+try:
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    print(data["token"])
+except Exception:
+    if existing_token and existing_server == server:
+        print(existing_token)
+    else:
+        raise
 PY
 )"
+fi
+
+if [ -x "$DIR/stop.sh" ]; then
+  "$DIR/stop.sh" || true
 fi
 
 VENV="$DIR/venv"
@@ -56,7 +72,7 @@ fi
 "$VENV/bin/pip" install --quiet --upgrade pip websockets
 
 if ! command -v agy >/dev/null 2>&1; then
-  "$VENV/bin/pip" install --quiet google-antigravity || true
+  "$VENV/bin/pip" install --quiet --upgrade google-antigravity || true
 fi
 
 curl -fsSL "$SERVER/api/codex/antigravity-connector.py" -o "$DIR/antigravity_connector.py"
@@ -65,7 +81,15 @@ curl -fsSL "$SERVER/api/codex/antigravity-connector.py" -o "$DIR/antigravity_con
 import json, pathlib, sys
 server, token, root, cfg_path = sys.argv[1:]
 p = pathlib.Path(cfg_path)
-p.write_text(json.dumps({"server": server, "token": token, "workspace_roots": [root]}, indent=2), encoding="utf-8")
+roots = [root]
+if p.is_file():
+    try:
+        old = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(old.get("workspace_roots"), list) and old["workspace_roots"]:
+            roots = old["workspace_roots"]
+    except Exception:
+        pass
+p.write_text(json.dumps({"server": server, "token": token, "workspace_roots": roots}, indent=2), encoding="utf-8")
 p.chmod(0o600)
 PY
 

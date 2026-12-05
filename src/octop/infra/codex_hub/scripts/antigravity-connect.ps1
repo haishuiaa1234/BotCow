@@ -78,22 +78,59 @@ $server = $server.TrimEnd('/')
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $configPath = Join-Path $dir 'connector.json'
 
-# Redeem short-lived enrollment code if needed
+# Ensure TLS 1.2 on Windows PowerShell 5.1
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+
+# Read existing installation config so re-running the installer performs a clean update
+$isUpdate = $false
+$existingToken = $null
+$existingServer = $null
+$existingRoots = $null
+if (Test-Path $configPath) {
+    $isUpdate = $true
+    try {
+        $old = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($old.token -and $old.token -cmatch '^cxn_[A-Za-z0-9_-]{43}$') {
+            $existingToken = $old.token
+        }
+        if ($old.server) {
+            $existingServer = ([string]$old.server).TrimEnd('/')
+        }
+        if ($old.workspace_roots -and @($old.workspace_roots).Count -gt 0) {
+            $existingRoots = @($old.workspace_roots)
+        }
+    } catch {}
+}
+
+# Redeem short-lived enrollment code if needed (fall back to existing token on same-server re-run)
 if (-not $token -and $code) {
-    $existingToken = $null
-    if (Test-Path $configPath) {
-        try {
-            $old = Get-Content $configPath -Raw | ConvertFrom-Json
-            if ($old.token -and $old.token -cmatch '^cxn_[A-Za-z0-9_-]{43}$') {
-                $existingToken = $old.token
-            }
-        } catch {}
-    }
     $bodyObj = @{ code = $code }
-    if ($existingToken) { $bodyObj.existing_token = $existingToken }
-    $redeem = Invoke-RestMethod -Method Post -Uri "$server/api/codex/enrollments/redeem" -ContentType 'application/json' -Body ($bodyObj | ConvertTo-Json)
-    $token = $redeem.token
+    if ($existingToken -and ($existingServer -eq $server -or -not $existingServer)) {
+        $bodyObj.existing_token = $existingToken
+    }
+    try {
+        $redeem = Invoke-RestMethod -Method Post -Uri "$server/api/codex/enrollments/redeem" -ContentType 'application/json' -Body ($bodyObj | ConvertTo-Json)
+        $token = $redeem.token
+    } catch {
+        if ($existingToken -and $existingServer -eq $server) {
+            $token = $existingToken
+        } else {
+            throw
+        }
+    }
     if (-not $token) { throw 'Enrollment redeem returned no connector token.' }
+}
+
+# Stop any running connector before updating files/venv to avoid file locks
+$stopCmd = Join-Path $dir 'stop.cmd'
+if (Test-Path $stopCmd) {
+    try { & cmd.exe /c $stopCmd | Out-Null } catch {}
+} else {
+    try {
+        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*antigravity_connector.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
 }
 
 # Find Python 3
@@ -117,26 +154,26 @@ if (-not (Test-Path $venvPy)) {
 $hasAgy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
 if (-not $hasAgy) {
     try {
-        & $venvPy -m pip install --quiet google-antigravity
+        & $venvPy -m pip install --quiet --upgrade google-antigravity
     } catch {
         Write-Warning 'Could not auto-install google-antigravity SDK; ensure `agy` CLI or `google-antigravity` is installed.'
     }
 }
 
-# Download standalone Antigravity connector
+# Download latest standalone Antigravity connector
 $connectorPy = Join-Path $dir 'antigravity_connector.py'
 Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/antigravity-connector.py" -OutFile $connectorPy
 
-# Persist config (keeps token out of process command line)
+# Persist config (keeps token out of process command line and preserves custom workspace_roots on update)
+$roots = if ($existingRoots) { $existingRoots } else { @($env:USERPROFILE) }
 $cfgJson = @{
     server = $server
     token = $token
-    workspace_roots = @($env:USERPROFILE)
+    workspace_roots = $roots
 } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($configPath, $cfgJson, (New-Object Text.UTF8Encoding($false)))
 
 $launcher = if (Test-Path $venvPyw) { $venvPyw } else { $venvPy }
-$stopCmd = Join-Path $dir 'stop.cmd'
 $restartCmd = Join-Path $dir 'restart.cmd'
 $startCmd = Join-Path $dir 'start.cmd'
 
@@ -166,4 +203,8 @@ try {
 
 # Start connector now
 & cmd.exe /c $restartCmd
-Write-Output 'Antigravity Bot connector installed and started.'
+if ($isUpdate) {
+    Write-Output 'Antigravity Bot connector updated and restarted.'
+} else {
+    Write-Output 'Antigravity Bot connector installed and started.'
+}
