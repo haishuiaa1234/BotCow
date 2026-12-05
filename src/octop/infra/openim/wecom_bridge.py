@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 _USER_PREFIX = "octop_"
 _MESSAGE_PREVIEW_LIMIT = 1000
 _ROUTE_TTL_SECONDS = 24 * 3600
-_EXIT_COMMANDS = frozenset({"/exit", "/quit"})
-_STATUS_COMMANDS = frozenset({"/status"})
+_EXIT_COMMANDS = frozenset({"/exit", "/quit", "exit", "quit", "退出", "退出桥接", "结束对话", "0"})
+_STATUS_COMMANDS = frozenset({"/status", "status", "状态"})
 
 
 def parse_im_user_id(value: str) -> int | None:
@@ -291,19 +291,26 @@ class WeComMentionBridge:
         sender_name = (sender.display_name or "").strip() or sender.username
         preview = clip(message_text, _MESSAGE_PREVIEW_LIMIT) if message_text.strip() else ""
         if target_kind == "group":
-            header = f"[Workspace 群聊「{target_label}」]" if target_label else "[Workspace 群聊]"
+            scene = f"群聊「{target_label}」" if target_label else "群聊"
             reply_target_id = target_id
             effective_label = target_label or target_id
         else:
-            header = "[Workspace 私聊]"
+            scene = "私聊"
             reply_target_id = im_user_id(sender.id)
             effective_label = sender_name
 
-        body_parts = [f"{header} {sender_name} @了你："]
+        body_parts = [f"📩 **Workspace {scene} @提醒**", f"**发起人**：{sender_name}"]
         if preview:
-            body_parts.append(preview)
-        body_parts.append(
-            "（直接回复本消息即可同步发回 Workspace；发送 /status 查看当前桥接会话，发送 /exit 退出）"
+            quoted = "\n".join(f"> {line}" if line else ">" for line in preview.splitlines())
+            body_parts.append("")
+            body_parts.append(quoted)
+        body_parts.extend(
+            [
+                "",
+                "---",
+                "💬 直接回复本消息即可同步发回 Workspace",
+                "🚪 回复 **退出**、**0** 或 `/exit` 即可退出当前对话桥接",
+            ]
         )
         push_text = "\n".join(body_parts)
 
@@ -438,7 +445,7 @@ class WeComMentionBridge:
         cmd = text.lower()
         if cmd in _EXIT_COMMANDS:
             self._routes.pop((channel_id, sender), None)
-            yield MessageEvent.text("已退出 Workspace 对话桥接，后续消息将恢复由 AI 助手处理。")
+            yield MessageEvent.text("🚪 已退出 Workspace 对话桥接，后续消息将恢复由 AI 助手处理。")
             return
         target_desc = (
             f"群聊「{route.target_label}」"
@@ -447,12 +454,12 @@ class WeComMentionBridge:
         )
         if cmd in _STATUS_COMMANDS:
             yield MessageEvent.text(
-                f"当前正在桥接至 Workspace {target_desc}（发送 /exit 可退出对话桥接）。"
+                f"当前正在桥接至 Workspace {target_desc}（回复 **退出**、**0** 或 `/exit` 可退出）。"
             )
             return
         if not text:
             yield MessageEvent.text(
-                f"当前处于 Workspace {target_desc}对话桥接中，请发送文本消息以回复，或发送 /exit 退出。"
+                f"当前处于 Workspace {target_desc}对话桥接中，请发送文本消息以回复，或回复 **退出** / **0** 退出。"
             )
             return
         if self._openim_provider is None:
@@ -496,4 +503,6 @@ class WeComMentionBridge:
             target=f"{route.target_kind}:{route.target_id}",
             payload={"channel_id": channel_id, "wecom_userid": sender},
         )
-        yield MessageEvent.text(f"已转发至 Workspace {target_desc}（发送 /exit 可退出对话桥接）。")
+        yield MessageEvent.text(
+            f"✅ 已转发至 Workspace {target_desc}（回复 **退出** 或 **0** 可退出桥接）。"
+        )

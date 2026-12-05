@@ -96,7 +96,7 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
     assert push_args.args[1] == "ch-1"
     assert push_args.args[2].subject_id == "wx_bob"
     assert "需求讨论" in push_args.args[3]
-    assert "@Bob 请看下这个接口" in push_args.args[3]
+    assert "> @Bob 请看下这个接口" in push_args.args[3]
 
     # Inbound private reply from wx_bob routes back to OpenIM group
     inner_called = False
@@ -130,8 +130,8 @@ async def test_notify_mentions_and_two_way_group_reply() -> None:
     status_events = [e async for e in wrapped(_make_inbound("wx_bob", "/status"))]
     assert "群聊「需求讨论」" in extract_text(status_events[0].content)
 
-    # /exit clears route and restores AI handling
-    exit_events = [e async for e in wrapped(_make_inbound("wx_bob", "/exit"))]
+    # 退出 clears route and restores AI handling
+    exit_events = [e async for e in wrapped(_make_inbound("wx_bob", "退出"))]
     assert "已退出 Workspace 对话桥接" in extract_text(exit_events[0].content)
     assert bridge.get_route("ch-1", "wx_bob") is None
 
