@@ -405,15 +405,20 @@
 
 .quickMentionBar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--fn-border-secondary);
   background: var(--fn-bg-subtle, rgba(0, 0, 0, 0.015));
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   &::-webkit-scrollbar {
-    display: none;
+    height: 4px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--fn-border-secondary);
+    border-radius: 999px;
   }
 }
 

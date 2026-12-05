@@ -798,9 +798,9 @@ export default function ChatPane({
       false,
     ).slice(0, 3);
     return [
-      { key: "agent", title: "Agent", items: agents },
       { key: "codex", title: "Codex", items: codex },
       { key: "people", title: "同事", items: people },
+      { key: "agent", title: "Agent", items: agents },
     ];
   }, [isGroup, members, recentMentions, selfID, wecomBoundIds]);
   const insertQuickMention = useCallback(

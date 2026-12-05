@@ -826,37 +826,6 @@ export default function ChatComposer({
             return (
               <>
                 <div className={styles.quickMentionGroup}>
-                  <span className={styles.quickMentionLabel}>Agent</span>
-                  {agents.length === 0 ? (
-                    <span className={styles.quickMentionEmpty}>暂无</span>
-                  ) : (
-                    agents.map((a) => {
-                      const active = recipients.some(
-                        (r) => r.imId === a.im_user_id,
-                      );
-                      return (
-                        <button
-                          key={a.im_user_id}
-                          type="button"
-                          className={`${styles.quickMentionChip} ${
-                            active ? styles.quickMentionChipActive : ""
-                          }`}
-                          onClick={() =>
-                            toggleQuickRecipient({
-                              kind: a.kind === "team" ? "team" : "agent",
-                              id: a.agent_id,
-                              imId: a.im_user_id,
-                              name: a.name,
-                            })
-                          }
-                        >
-                          <span>@{a.name}</span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-                <div className={styles.quickMentionGroup}>
                   <span className={styles.quickMentionLabel}>Codex</span>
                   {codex.length === 0 ? (
                     <span className={styles.quickMentionEmpty}>暂无</span>
@@ -919,6 +888,37 @@ export default function ChatComposer({
                               企微
                             </span>
                           )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className={styles.quickMentionGroup}>
+                  <span className={styles.quickMentionLabel}>Agent</span>
+                  {agents.length === 0 ? (
+                    <span className={styles.quickMentionEmpty}>暂无</span>
+                  ) : (
+                    agents.map((a) => {
+                      const active = recipients.some(
+                        (r) => r.imId === a.im_user_id,
+                      );
+                      return (
+                        <button
+                          key={a.im_user_id}
+                          type="button"
+                          className={`${styles.quickMentionChip} ${
+                            active ? styles.quickMentionChipActive : ""
+                          }`}
+                          onClick={() =>
+                            toggleQuickRecipient({
+                              kind: a.kind === "team" ? "team" : "agent",
+                              id: a.agent_id,
+                              imId: a.im_user_id,
+                              name: a.name,
+                            })
+                          }
+                        >
+                          <span>@{a.name}</span>
                         </button>
                       );
                     })

@@ -1069,32 +1069,6 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                 return (
                   <>
                     <div className={styles.quickMentionGroup}>
-                      <span className={styles.quickMentionLabel}>Agent</span>
-                      {agents.length === 0 ? (
-                        <span className={styles.quickMentionEmpty}>暂无</span>
-                      ) : (
-                        agents.map((a) => {
-                          const active = text.includes(`@${a.name}`);
-                          return (
-                            <button
-                              key={a.agent_id}
-                              type="button"
-                              className={cx(
-                                styles.quickMentionChip,
-                                active && styles.quickMentionChipActive,
-                              )}
-                              onClick={() => {
-                                rememberQuickMention(`agent:${a.agent_id}`);
-                                insertTag(a.name);
-                              }}
-                            >
-                              <span>@{a.name}</span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                    <div className={styles.quickMentionGroup}>
                       <span className={styles.quickMentionLabel}>Codex</span>
                       {codex.length === 0 ? (
                         <span className={styles.quickMentionEmpty}>暂无</span>
@@ -1148,6 +1122,32 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                                   企微
                                 </span>
                               )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className={styles.quickMentionGroup}>
+                      <span className={styles.quickMentionLabel}>Agent</span>
+                      {agents.length === 0 ? (
+                        <span className={styles.quickMentionEmpty}>暂无</span>
+                      ) : (
+                        agents.map((a) => {
+                          const active = text.includes(`@${a.name}`);
+                          return (
+                            <button
+                              key={a.agent_id}
+                              type="button"
+                              className={cx(
+                                styles.quickMentionChip,
+                                active && styles.quickMentionChipActive,
+                              )}
+                              onClick={() => {
+                                rememberQuickMention(`agent:${a.agent_id}`);
+                                insertTag(a.name);
+                              }}
+                            >
+                              <span>@{a.name}</span>
                             </button>
                           );
                         })
