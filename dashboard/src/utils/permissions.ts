@@ -33,7 +33,7 @@ export const PERM = {
   knowledgeSettings: ["knowledge_settings"],
   knowledgeBasesPage: ["knowledge_bases", "knowledge_settings"],
   bridge: ["bridge"],
-  workbench: ["browser", "terminal", "codex_hub"],
+  workbench: ["browser", "terminal"],
   browser: ["browser"],
   terminal: ["terminal"],
   codexHub: ["codex_hub"],
@@ -100,6 +100,7 @@ export const PLUGIN_TAB_PERMISSIONS = {
 } as const;
 
 export const NAV_PERMISSIONS = {
+  "codex-hub": PERM.codexHub,
   experts: PERM.experts,
   tasks: PERM.tasks,
   "task-center": ["task_center"],

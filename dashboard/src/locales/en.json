@@ -7679,6 +7679,7 @@
     "runner_codebuddy": "CodeBuddy",
     "runner_claude_code": "Claude Code",
     "runner_codex": "Codex",
+    "runner_antigravity": "Antigravity",
     "runner_kimi_code": "Kimi Code",
     "runner_cursor_cli": "Cursor CLI",
     "runner_pi": "Pi",
@@ -8786,6 +8787,8 @@
       "keepOpen": "Once it says \"Connected\" you can close the window; the computer stays online. To stop it, run {{path}}. The log is connector.log in the same folder.",
       "manual": "Already have the workspace CLI?",
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
+      "antigravityTitle": "Connect as Antigravity Bot",
+      "antigravityHint": "Requires Python + websockets and either `pip install google-antigravity` or the `agy` CLI signed in. Add --workspace-root <dir> to scope filesystem access.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",
       "noEligibleTeam": "No team lets you connect Codex. Create a team in the Workbench or ask your team admin for access.",
@@ -9045,7 +9048,8 @@
       "version": "Codex version",
       "lastSeen": "Last seen",
       "now": "Now",
-      "viewers": "Viewing now"
+      "viewers": "Viewing now",
+      "newChat": "New chat"
     }
   },
   "responsible": {

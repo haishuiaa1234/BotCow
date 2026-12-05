@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import { Spin } from "antd";
 import { useTranslation } from "react-i18next";
-import { Globe, Server, SquareTerminal, TerminalSquare } from "lucide-react";
+import { Globe, Server, TerminalSquare } from "lucide-react";
 import PageShell from "../../../layouts/PageShell";
 import { usePathTabs } from "../../../hooks/usePathTabs";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
@@ -11,22 +11,19 @@ import styles from "./index.module.less";
 const TerminalPage = lazy(() => import("../Terminal"));
 const RemoteBrowserPage = lazy(() => import("../RemoteBrowser"));
 const CloudHostsPage = lazy(() => import("../CloudHosts"));
-const CodexHubPage = lazy(() => import("../../Codex"));
 
-export type WorkbenchTab = "terminal" | "browser" | "cloud" | "codex";
+export type WorkbenchTab = "terminal" | "browser" | "cloud";
 
 const WORKBENCH_TABS = [
   "browser",
   "terminal",
   "cloud",
-  "codex",
 ] as const satisfies readonly WorkbenchTab[];
 
 const TAB_ICONS = {
   browser: Globe,
   terminal: TerminalSquare,
   cloud: Server,
-  codex: SquareTerminal,
 } as const;
 
 interface WorkbenchPageProps {
@@ -43,8 +40,6 @@ export default function WorkbenchPage({
     (tab: WorkbenchTab) =>
       tab === "cloud"
         ? userCanAny(user, ["browser", "terminal"])
-        : tab === "codex"
-        ? userCan(user, "codex_hub")
         : userCan(user, tab),
     [user],
   );
@@ -121,20 +116,6 @@ export default function WorkbenchPage({
           >
             <Suspense fallback={<Spin />}>
               <CloudHostsPage isVisible={isVisible && activeTab === "cloud"} />
-            </Suspense>
-          </div>
-        )}
-        {isMounted("codex") && (
-          <div
-            className={styles.panel}
-            style={{ display: activeTab === "codex" ? "flex" : "none" }}
-            aria-hidden={activeTab !== "codex"}
-          >
-            <Suspense fallback={<Spin />}>
-              <CodexHubPage
-                embedded
-                isVisible={isVisible && activeTab === "codex"}
-              />
             </Suspense>
           </div>
         )}

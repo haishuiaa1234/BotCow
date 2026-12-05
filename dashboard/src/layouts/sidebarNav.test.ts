@@ -37,6 +37,7 @@ describe("sidebarNav", () => {
     const items = buildNavSections(adminUser)[0].items;
     expect(items.map((item) => item.key)).toEqual([
       "chat",
+      "codex-hub",
       "experts",
       "tasks",
       "token-usage",

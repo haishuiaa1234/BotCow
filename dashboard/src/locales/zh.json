@@ -7679,6 +7679,7 @@
     "runner_codebuddy": "CodeBuddy",
     "runner_claude_code": "Claude Code",
     "runner_codex": "Codex",
+    "runner_antigravity": "Antigravity",
     "runner_kimi_code": "Kimi Code",
     "runner_cursor_cli": "Cursor CLI",
     "runner_pi": "Pi",
@@ -8786,6 +8787,8 @@
       "keepOpen": "看到“Connected”后就可以关闭窗口，电脑会一直在线。需要停止时运行 {{path}}；日志在同一目录的 connector.log。",
       "manual": "已安装 workspace CLI？",
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
+      "antigravityTitle": "作为 Antigravity Bot 接入",
+      "antigravityHint": "需要本机已安装 Python + websockets，并安装 `google-antigravity` SDK 或登录 `agy` CLI。可加 --workspace-root <目录> 限制可访问目录。",
       "quickShort": "接入本机",
       "quickHint": "把正在使用的这台电脑上的 Codex 接进来",
       "noEligibleTeam": "没有可接入的 Codex 团队。请在工作台创建团队，或请团队管理员授予接入权限。",
@@ -9045,7 +9048,8 @@
       "version": "Codex 版本",
       "lastSeen": "最后在线",
       "now": "现在",
-      "viewers": "正在查看"
+      "viewers": "正在查看",
+      "newChat": "开启新对话"
     }
   },
   "responsible": {

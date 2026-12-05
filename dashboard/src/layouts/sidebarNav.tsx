@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   Monitor,
   MessageSquareText,
+  Bot,
   Timer,
   SlidersHorizontal,
   Waypoints,
@@ -73,6 +74,7 @@ export interface NavSection {
 /** Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS` in `octop.infra.users.preferences`. */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
+  "codex-hub",
   "experts",
   "tasks",
   "token-usage",
@@ -179,6 +181,14 @@ export function buildNavSections(
       badge: unread > 0 ? (unread > 99 ? "99+" : String(unread)) : undefined,
     },
   ];
+  if (navAllowed(user, "codex-hub")) {
+    topItems.push({
+      key: "codex-hub",
+      path: "/codex",
+      icon: <Bot size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.codexHub",
+    });
+  }
   if (navAllowed(user, "experts")) {
     topItems.push({
       key: "experts",

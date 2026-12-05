@@ -17,7 +17,6 @@ import {
   Rows3,
   Search,
   Server,
-  SquareTerminal,
   Sun,
   TerminalSquare,
 } from "lucide-react";
@@ -49,6 +48,7 @@ interface PaletteEntry {
 
 const NAV_KEYWORDS: Record<string, string> = {
   chat: "chat conversation message im 需求 对话 聊天 消息",
+  "codex-hub": "bot codex claude hub machine 需求 协作 开发",
   experts: "experts agents bot 专家 智能体",
   tasks: "cron schedule automation 自动化 定时 任务",
   "token-usage": "token usage cost quota 统计 用量",
@@ -176,18 +176,6 @@ function CommandPaletteDialog({
 
     // Direct shortcuts for Workbench tabs when permitted.
     const workbenchTitle = t("workbench.title");
-    if (userCan(user, "codex_hub")) {
-      const label = `${workbenchTitle} / ${t("workbench.tabs.codex")}`;
-      out.push({
-        id: "page:workbench:codex",
-        group: "pages",
-        title: label,
-        meta: "/workbench/codex",
-        keywords: `${label} codex hub 需求 协作 开发`.toLowerCase(),
-        icon: <SquareTerminal size={15} strokeWidth={1.8} />,
-        run: () => navigate("/workbench/codex"),
-      });
-    }
     if (userCan(user, "terminal")) {
       const label = `${workbenchTitle} / ${t("workbench.tabs.terminal")}`;
       out.push({

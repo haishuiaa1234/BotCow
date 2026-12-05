@@ -9,13 +9,21 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Tag,
   Tooltip,
   Typography,
 } from "antd";
-import { Monitor, MoreHorizontal, Plus, Users, Zap } from "lucide-react";
+import {
+  ChevronRight,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  Users,
+  Zap,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
@@ -26,6 +34,8 @@ import {
   type CodexTeam,
   type CodexTeamRole,
 } from "../../api/modules/codexHub";
+import anthropicIcon from "../../assets/providers/anthropic.png";
+import openaiIcon from "../../assets/providers/openai.png";
 import { EmptyState } from "../../components/EmptyState";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
@@ -227,102 +237,209 @@ export default function CodexHubPage({
         onAction={() => setTeamModal("create")}
       />
     ) : (
-      <Space direction="vertical" style={{ width: "100%" }}>
-        <Text type="secondary">
-          {t("codexHub.machineStatus.summary", { online, total: nodes.length })}
-        </Text>
-        <Table<CodexNode>
-          rowKey="node_id"
-          size="middle"
-          loading={loading}
-          dataSource={nodes}
-          scroll={{ x: 900 }}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("codexHub.node.empty")}
-              />
-            ),
-          }}
-          columns={[
-            {
-              title: t("codexHub.node.title"),
-              render: (_, n) => (
-                <span className={styles.statusName}>
-                  <Monitor size={14} />
-                  <Text strong>{n.name}</Text>
-                  <ShareBadge shared={n.shared} />
-                </span>
-              ),
-            },
-            {
-              title: t("codexHub.machineStatus.state"),
-              render: (_, n) => (
-                <Tag color={n.online ? "success" : "default"}>
-                  {t(
-                    n.online
-                      ? "codexHub.machineStatus.online"
-                      : "codexHub.machineStatus.offline",
-                  )}
-                </Tag>
-              ),
-            },
-            {
-              title: t("codexHub.machineStatus.team"),
-              render: (_, n) => teamNames.get(n.team_id) ?? "-",
-            },
-            {
-              title: t("codexHub.machineStatus.owner"),
-              render: (_, n) => n.owner_username ?? "-",
-            },
-            {
-              title: t("responsible.label"),
-              render: (_, n) =>
-                t("chat.botOwner", {
-                  name: n.responsible_name || t("chat.botOwnerUnset"),
-                }),
-            },
-            {
-              title: t("codexHub.machineStatus.host"),
-              render: (_, n) =>
-                [n.hostname, n.platform].filter(Boolean).join(" · ") || "-",
-            },
-            {
-              title: t("codexHub.machineStatus.version"),
-              render: (_, n) => n.codex_version ?? "-",
-            },
-            {
-              title: t("codexHub.machineStatus.lastSeen"),
-              render: (_, n) =>
-                n.online
-                  ? t("codexHub.machineStatus.now")
-                  : n.last_seen_at
-                  ? formatServerDateTime(n.last_seen_at, timeZone)
-                  : "-",
-            },
-            {
-              title: t("codexHub.machineStatus.viewers"),
-              render: (_, n) => n.viewers.join(", ") || "-",
-            },
-            {
-              title: t("taskCenter.actions"),
-              render: (_, n) =>
-                canManage(n) ? (
-                  <Dropdown menu={nodeMenu(n)} trigger={["click"]}>
-                    <Button
-                      size="small"
-                      type="text"
-                      aria-label={t("common.more")}
-                      icon={<MoreHorizontal size={14} />}
-                    />
-                  </Dropdown>
-                ) : null,
-            },
-          ]}
-        />
-      </Space>
+      <div>
+        <div className={styles.botSummaryBar}>
+          <Text type="secondary">
+            {t("codexHub.machineStatus.summary", {
+              online,
+              total: nodes.length,
+            })}
+          </Text>
+        </div>
+        {loading && nodes.length === 0 ? (
+          <div className={styles.botEmptyWrap}>
+            <Spin />
+          </div>
+        ) : nodes.length === 0 ? (
+          <div className={styles.botEmptyWrap}>
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={t("codexHub.node.empty")}
+            />
+          </div>
+        ) : (
+          <div className={styles.botCardGrid}>
+            {nodes.map((n) => {
+              const isClaude = n.kind === "claude";
+              const accent = isClaude ? "#d97757" : "#6366f1";
+              const stateStyle = n.online
+                ? { color: "#52c41a", bg: "rgba(82,196,26,0.12)" }
+                : { color: "#8c8c8c", bg: "rgba(140,140,140,0.10)" };
+              const teamName = teamNames.get(n.team_id);
+              const hostText =
+                [n.hostname, n.platform].filter(Boolean).join(" · ") || "-";
+              const lastSeenText = n.online
+                ? t("codexHub.machineStatus.now")
+                : n.last_seen_at
+                ? formatServerDateTime(n.last_seen_at, timeZone)
+                : "-";
+              const responsibleText = t("chat.botOwner", {
+                name: n.responsible_name || t("chat.botOwnerUnset"),
+              });
+              const runnerLabel = t(
+                isClaude ? "acp.runner_claude_code" : "acp.runner_codex",
+              );
+
+              return (
+                <div
+                  key={n.node_id}
+                  data-bot-card={n.node_id}
+                  className={styles.botCard}
+                  style={{ "--bot-accent": accent } as React.CSSProperties}
+                >
+                  <div className={styles.botCardAccent} />
+
+                  <div className={styles.botCardHeader}>
+                    <Tooltip title={runnerLabel}>
+                      <div
+                        className={styles.botCardIcon}
+                        style={{ color: accent, background: `${accent}1a` }}
+                      >
+                        <img
+                          src={isClaude ? anthropicIcon : openaiIcon}
+                          alt={runnerLabel}
+                          width={22}
+                          height={22}
+                        />
+                      </div>
+                    </Tooltip>
+
+                    <div className={styles.botCardTitleBlock}>
+                      <div className={styles.botCardNameRow}>
+                        <div className={styles.botCardName} title={n.name}>
+                          {n.name}
+                        </div>
+                        <ShareBadge shared={n.shared} />
+                      </div>
+                      <div className={styles.botCardMeta}>
+                        <div
+                          className={styles.botCardState}
+                          style={{
+                            color: stateStyle.color,
+                            background: stateStyle.bg,
+                          }}
+                        >
+                          <span
+                            className={styles.botCardStateDot}
+                            style={{ background: stateStyle.color }}
+                          />
+                          {t(
+                            n.online
+                              ? "codexHub.machineStatus.online"
+                              : "codexHub.machineStatus.offline",
+                          )}
+                        </div>
+                        {teamName && (
+                          <Tag bordered={false} className={styles.botTeamTag}>
+                            {teamName}
+                          </Tag>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={styles.botCardDetails}>
+                    <div className={styles.botCardDetailItem}>
+                      <span className={styles.botCardDetailLabel}>
+                        {t("codexHub.machineStatus.owner")}:
+                      </span>
+                      <span
+                        className={styles.botCardDetailValue}
+                        title={n.owner_username ?? "-"}
+                      >
+                        {n.owner_username ?? "-"}
+                      </span>
+                    </div>
+                    <div className={styles.botCardDetailItem}>
+                      <span
+                        className={styles.botCardDetailValue}
+                        title={responsibleText}
+                      >
+                        {responsibleText}
+                      </span>
+                    </div>
+                    <div className={styles.botCardDetailItem}>
+                      <span className={styles.botCardDetailLabel}>
+                        {t("codexHub.machineStatus.host")}:
+                      </span>
+                      <span
+                        className={styles.botCardDetailValue}
+                        title={hostText}
+                      >
+                        {hostText}
+                      </span>
+                    </div>
+                    <div className={styles.botCardDetailItem}>
+                      <span className={styles.botCardDetailLabel}>
+                        {t("codexHub.machineStatus.version")}:
+                      </span>
+                      <span
+                        className={styles.botCardDetailValue}
+                        title={n.codex_version ?? "-"}
+                      >
+                        {n.codex_version ?? "-"}
+                      </span>
+                    </div>
+                    <div className={styles.botCardDetailItem}>
+                      <span className={styles.botCardDetailLabel}>
+                        {t("codexHub.machineStatus.lastSeen")}:
+                      </span>
+                      <span
+                        className={styles.botCardDetailValue}
+                        title={lastSeenText}
+                      >
+                        {lastSeenText}
+                      </span>
+                    </div>
+                    {n.viewers.length > 0 && (
+                      <div
+                        className={`${styles.botCardDetailItem} ${styles.botCardDetailFull}`}
+                      >
+                        <span className={styles.botCardDetailLabel}>
+                          {t("codexHub.machineStatus.viewers")}:
+                        </span>
+                        <span
+                          className={styles.botCardDetailValue}
+                          title={n.viewers.join(", ")}
+                        >
+                          {n.viewers.join(", ")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.botCardFooter}>
+                    {canManage(n) && (
+                      <Dropdown menu={nodeMenu(n)} trigger={["click"]}>
+                        <button
+                          type="button"
+                          className={styles.botCardActionBtn}
+                          aria-label={t("common.more")}
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
+                      </Dropdown>
+                    )}
+
+                    {n.access !== "none" && (
+                      <button
+                        type="button"
+                        className={styles.botCardChatBtn}
+                        style={{ color: accent, borderColor: `${accent}55` }}
+                        onClick={() => navigate(codexChatPath(n.node_id))}
+                      >
+                        <MessageSquare size={13} />
+                        {t("codexHub.machineStatus.newChat")}
+                        <ChevronRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     );
 
   const dialogs = (

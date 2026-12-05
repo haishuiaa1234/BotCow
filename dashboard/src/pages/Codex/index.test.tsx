@@ -56,7 +56,7 @@ function Location() {
 describe("CodexHubPage machine status", () => {
   beforeEach(() => {
     localStorage.clear();
-    window.history.replaceState(null, "", "/workbench/codex");
+    window.history.replaceState(null, "", "/codex");
     api.listTeams.mockResolvedValue([
       { team_id: "team", name: "Team", owner_user_id: 1, my_role: "owner" },
       { team_id: "other", name: "Other", owner_user_id: 2, my_role: "member" },
@@ -77,11 +77,11 @@ describe("CodexHubPage machine status", () => {
     );
   });
 
-  it("lists every machine across teams with its status", async () => {
+  it("lists every machine across teams as cards with its status", async () => {
     localStorage.setItem("octop.codexHub.team", "team");
     render(
       <MemoryRouter>
-        <CodexHubPage embedded />
+        <CodexHubPage />
       </MemoryRouter>,
     );
     expect(await screen.findByText("Second machine")).toBeInTheDocument();
@@ -92,22 +92,38 @@ describe("CodexHubPage machine status", () => {
     expect(
       screen.getByText("codexHub.machineStatus.offline"),
     ).toBeInTheDocument();
-    const headers = screen.getAllByRole("columnheader");
-    expect(headers.map((header) => header.textContent)).toEqual(
-      expect.arrayContaining([
-        "codexHub.machineStatus.owner",
-        "responsible.label",
-      ]),
-    );
-    expect(screen.getByText("First machine").closest("tr")).toHaveTextContent(
-      "chat.botOwner:Bob Assignee",
-    );
-    expect(screen.getByText("Second machine").closest("tr")).toHaveTextContent(
-      "chat.botOwner:chat.botOwnerUnset",
-    );
+    expect(
+      screen.getByText("First machine").closest("[data-bot-card='n1']"),
+    ).toHaveTextContent("chat.botOwner:Bob Assignee");
+    expect(
+      screen.getByText("Second machine").closest("[data-bot-card='n2']"),
+    ).toHaveTextContent("chat.botOwner:chat.botOwnerUnset");
     expect(screen.getByText("codexHub.node.add")).toBeInTheDocument();
     // Conversations moved to the 对话 page.
     expect(screen.queryByText("codexHub.view.shared")).toBeNull();
+  });
+
+  it("navigates to chat to start a new conversation for a bot card", async () => {
+    localStorage.setItem("octop.codexHub.team", "team");
+    render(
+      <MemoryRouter initialEntries={["/codex"]}>
+        <Routes>
+          <Route path="/codex" element={<CodexHubPage />} />
+          <Route path="/chat" element={<Location />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const firstCard = (await screen.findByText("First machine")).closest(
+      "[data-bot-card='n1']",
+    ) as HTMLElement;
+    const chatBtn = firstCard.querySelector("button:last-child") as HTMLElement;
+    expect(chatBtn).toHaveTextContent("codexHub.machineStatus.newChat");
+    fireEvent.click(chatBtn);
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/chat?codex_node=n1",
+      ),
+    );
   });
 
   it("opens the setup wizard for a private local-machine enrollment", async () => {
@@ -120,7 +136,7 @@ describe("CodexHubPage machine status", () => {
     });
     render(
       <MemoryRouter>
-        <CodexHubPage embedded />
+        <CodexHubPage />
       </MemoryRouter>,
     );
     fireEvent.click(await screen.findByText("codexHub.connect.quick"));
@@ -132,15 +148,11 @@ describe("CodexHubPage machine status", () => {
   });
 
   it("sends old conversation links to the 对话 page", async () => {
-    window.history.replaceState(
-      null,
-      "",
-      "/workbench/codex?team=team&node=n1&thread=t1",
-    );
+    window.history.replaceState(null, "", "/codex?team=team&node=n1&thread=t1");
     render(
-      <MemoryRouter initialEntries={["/workbench/codex"]}>
+      <MemoryRouter initialEntries={["/codex"]}>
         <Routes>
-          <Route path="/workbench/codex" element={<CodexHubPage embedded />} />
+          <Route path="/codex" element={<CodexHubPage />} />
           <Route path="/chat" element={<Location />} />
         </Routes>
       </MemoryRouter>,

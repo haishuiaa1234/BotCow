@@ -2,6 +2,7 @@ import { lazy } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 // Lazy-loaded pages — Common
+const CodexHubPage = lazy(() => import("../pages/Codex"));
 const ExpertsPage = lazy(() => import("../pages/Experts"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
@@ -72,6 +73,7 @@ export const pathToKey: Record<string, string> = {
   "/chat": "chat",
   "/messages": "chat",
   // Common
+  "/codex": "codex-hub",
   "/experts": "experts",
   "/tasks": "tasks",
   "/task-center": "task-center",
@@ -98,7 +100,7 @@ export const pathToKey: Record<string, string> = {
   "/workbench/terminal": "workbench",
   "/workbench/browser": "workbench",
   "/workbench/cloud": "workbench",
-  "/workbench/codex": "workbench",
+  "/workbench/codex": "codex-hub",
   "/tool-center": "tool-center",
   "/mcp-toolbox": "mcp-toolbox",
   "/tool-executors": "tool-executors",
@@ -136,7 +138,6 @@ export const FULLSCREEN_PATHS = new Set([
   "/workbench/terminal",
   "/workbench/browser",
   "/workbench/cloud",
-  "/workbench/codex",
   "/chat",
   "/remote-desktop",
   "/remote-desktop/desktop",
@@ -155,6 +156,7 @@ export const SELF_HEADER_PATHS = new Set<string>([]);
 export const MOBILE_FULLSCREEN_PATHS = new Set<string>([]);
 
 export function isWorkbenchPath(pathname: string): boolean {
+  if (pathname === "/workbench/codex") return false;
   return pathname === "/workbench" || pathname.startsWith("/workbench/");
 }
 
@@ -195,6 +197,7 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/messages", element: <MessagesRedirect /> },
 
   // Common
+  { path: "/codex", element: <CodexHubPage /> },
   { path: "/experts", element: <ExpertsPage /> },
   { path: "/tasks", element: <CronJobsPage /> },
   { path: "/connectors", element: <ConnectorsPage /> },
@@ -214,8 +217,6 @@ export const routeConfigs: RouteConfig[] = [
 
   // Control (RequirePermission via pathPermissionKeys in MainLayout)
   { path: "/acp", element: <ACPPage /> },
-  // Codex Hub now lives in the workbench.
-  { path: "/codex", element: <RedirectPreserveSearch to="/workbench/codex" /> },
   {
     path: "/channels",
     element: <RedirectPreserveSearch to="/personalization/channels" />,
@@ -225,7 +226,11 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/workbench/terminal", element: null },
   { path: "/workbench/browser", element: null },
   { path: "/workbench/cloud", element: null },
-  { path: "/workbench/codex", element: null },
+  // Legacy workbench Bot tab URL redirects to the top-level Bot menu.
+  {
+    path: "/workbench/codex",
+    element: <RedirectPreserveSearch to="/codex" />,
+  },
   { path: "/task-center", element: <TaskCenterPage /> },
   { path: "/tool-center", element: <PublishedToolsPage /> },
   {
