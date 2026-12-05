@@ -60,9 +60,18 @@ export default function DiscussionDock({
       className={inline ? styles.inlineDiscussion : styles.dock}
       aria-label={label}
     >
-      <div className={styles.dockHead}>
-        <MessagesSquare size={15} />
+      <div
+        className={`${styles.dockHead} ${
+          inline ? styles.dockHeadInline : styles.dockHeadSide
+        }`}
+      >
+        <span className={styles.dockBrandIcon}>
+          <MessagesSquare size={14} />
+        </span>
         <Text strong>{label}</Text>
+        <span className={styles.dockBadge}>
+          {inline ? "多人协同" : "协同群聊"}
+        </span>
         <span className={styles.dockActions}>
           {!readOnly && (
             <Button
