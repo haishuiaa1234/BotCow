@@ -179,6 +179,22 @@ export function CaptureAssetModal({
       width={560}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div
+          style={{
+            padding: "8px 12px",
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: "18px",
+            color: "var(--fn-text-secondary)",
+            background: "var(--fn-bg-subtle, rgba(0, 0, 0, 0.03))",
+          }}
+        >
+          {mode === "kb"
+            ? "将此条内容生成 Markdown 文档并上传到指定知识库，供团队与专家后续检索引用。"
+            : mode === "skill"
+            ? "将此条方案封装为可复用的 SKILL.md 技能包，方便在后续对话中直接调用。"
+            : "已自动提取标题与描述；确认后将复制内容并跳转到目标 Codex 工作台完成建单。"}
+        </div>
         {mode === "kb" && (
           <div>
             <div style={{ fontSize: 12, marginBottom: 4, opacity: 0.75 }}>
