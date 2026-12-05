@@ -68,6 +68,7 @@ import type { ChatSendOverrides } from "../hooks/useChatSend";
 import { imApi, type ImBotNode, type ImContact } from "../../../api/modules/im";
 import { useImEnabled } from "../../../context/imStore";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import QuickMentionBar from "../../../components/QuickMentionBar";
 import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
@@ -1019,145 +1020,103 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           />
         </div>
         <div className={styles.inputWrapper}>
-          {imEnabled && (
-            <div className={styles.quickMentionBar}>
-              {(() => {
-                const rank = new Map(recentMentions.map((id, i) => [id, i]));
-                const people = [...imContacts]
-                  .filter((c) => c.user_id !== currentUser?.id)
-                  .sort((a, b) => {
-                    const ra = rank.get(a.im_user_id);
-                    const rb = rank.get(b.im_user_id);
-                    if (ra !== undefined || rb !== undefined) {
-                      return (ra ?? 9999) - (rb ?? 9999);
-                    }
-                    const wa = a.wecom_bound ? 0 : 1;
-                    const wb = b.wecom_bound ? 0 : 1;
-                    if (wa !== wb) return wa - wb;
-                    return (a.display_name || a.username).localeCompare(
-                      b.display_name || b.username,
-                    );
-                  })
-                  .slice(0, 3);
-                const agents = [...(availableExperts ?? [])]
-                  .filter((a) => a.agent_id !== agentId)
-                  .sort((a, b) => {
-                    const ra = rank.get(`agent:${a.agent_id}`);
-                    const rb = rank.get(`agent:${b.agent_id}`);
-                    if (ra !== undefined || rb !== undefined) {
-                      return (ra ?? 9999) - (rb ?? 9999);
-                    }
-                    return a.name.localeCompare(b.name);
-                  })
-                  .slice(0, 3);
-                const codex = [...imCodexNodes]
-                  .sort((a, b) => {
-                    const ra = rank.get(`codex:${a.node_id}`);
-                    const rb = rank.get(`codex:${b.node_id}`);
-                    if (ra !== undefined || rb !== undefined) {
-                      return (ra ?? 9999) - (rb ?? 9999);
-                    }
-                    return a.name.localeCompare(b.name);
-                  })
-                  .slice(0, 3);
-                const insertTag = (tag: string) => {
-                  userHasEditedRef.current = true;
-                  const sep = !text || /\s$/.test(text) ? "" : " ";
-                  setComposerText(`${text}${sep}@${tag} `);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                };
-                return (
-                  <>
-                    <div className={styles.quickMentionGroup}>
-                      <span className={styles.quickMentionLabel}>Codex</span>
-                      {codex.length === 0 ? (
-                        <span className={styles.quickMentionEmpty}>暂无</span>
-                      ) : (
-                        codex.map((n) => {
-                          const active = text.includes(`@${n.name}`);
-                          return (
-                            <button
-                              key={n.node_id}
-                              type="button"
-                              className={cx(
-                                styles.quickMentionChip,
-                                active && styles.quickMentionChipActive,
-                              )}
-                              onClick={() => {
-                                rememberQuickMention(`codex:${n.node_id}`);
-                                insertTag(n.name);
-                              }}
-                            >
-                              <span>@{n.name}</span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                    <div className={styles.quickMentionGroup}>
-                      <span className={styles.quickMentionLabel}>同事</span>
-                      {people.length === 0 ? (
-                        <span className={styles.quickMentionEmpty}>暂无</span>
-                      ) : (
-                        people.map((c) => {
-                          const name = c.display_name || c.username;
-                          const active = text.includes(`@${name}`);
-                          return (
-                            <button
-                              key={c.im_user_id}
-                              type="button"
-                              className={cx(
-                                styles.quickMentionChip,
-                                active && styles.quickMentionChipActive,
-                              )}
-                              onClick={() => {
-                                pickedColleaguesRef.current.set(name, c);
-                                rememberQuickMention(c.im_user_id);
-                                insertTag(name);
-                              }}
-                            >
-                              <span>@{name}</span>
-                              {c.wecom_bound && (
-                                <span className={styles.quickMentionWecom}>
-                                  企微
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                    <div className={styles.quickMentionGroup}>
-                      <span className={styles.quickMentionLabel}>Agent</span>
-                      {agents.length === 0 ? (
-                        <span className={styles.quickMentionEmpty}>暂无</span>
-                      ) : (
-                        agents.map((a) => {
-                          const active = text.includes(`@${a.name}`);
-                          return (
-                            <button
-                              key={a.agent_id}
-                              type="button"
-                              className={cx(
-                                styles.quickMentionChip,
-                                active && styles.quickMentionChipActive,
-                              )}
-                              onClick={() => {
-                                rememberQuickMention(`agent:${a.agent_id}`);
-                                insertTag(a.name);
-                              }}
-                            >
-                              <span>@{a.name}</span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-          )}
+          {imEnabled &&
+            (() => {
+              const rank = new Map(recentMentions.map((id, i) => [id, i]));
+              const codex = [...imCodexNodes]
+                .sort((a, b) => {
+                  const ra = rank.get(`codex:${a.node_id}`);
+                  const rb = rank.get(`codex:${b.node_id}`);
+                  if (ra !== undefined || rb !== undefined) {
+                    return (ra ?? 9999) - (rb ?? 9999);
+                  }
+                  return a.name.localeCompare(b.name);
+                })
+                .slice(0, 5);
+              const people = [...imContacts]
+                .filter((c) => c.user_id !== currentUser?.id)
+                .sort((a, b) => {
+                  const ra = rank.get(a.im_user_id);
+                  const rb = rank.get(b.im_user_id);
+                  if (ra !== undefined || rb !== undefined) {
+                    return (ra ?? 9999) - (rb ?? 9999);
+                  }
+                  const wa = a.wecom_bound ? 0 : 1;
+                  const wb = b.wecom_bound ? 0 : 1;
+                  if (wa !== wb) return wa - wb;
+                  return (a.display_name || a.username).localeCompare(
+                    b.display_name || b.username,
+                  );
+                })
+                .slice(0, 5);
+              const agents = [...(availableExperts ?? [])]
+                .filter((a) => a.agent_id !== agentId)
+                .sort((a, b) => {
+                  const ra = rank.get(`agent:${a.agent_id}`);
+                  const rb = rank.get(`agent:${b.agent_id}`);
+                  if (ra !== undefined || rb !== undefined) {
+                    return (ra ?? 9999) - (rb ?? 9999);
+                  }
+                  return a.name.localeCompare(b.name);
+                })
+                .slice(0, 5);
+              const insertTag = (tag: string) => {
+                userHasEditedRef.current = true;
+                const sep = !text || /\s$/.test(text) ? "" : " ";
+                setComposerText(`${text}${sep}@${tag} `);
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              };
+              return (
+                <QuickMentionBar
+                  groups={[
+                    {
+                      key: "codex",
+                      title: "Codex",
+                      items: codex.map((n) => ({
+                        key: n.node_id,
+                        label: n.name,
+                        active: text.includes(`@${n.name}`),
+                        onSelect: () => {
+                          rememberQuickMention(`codex:${n.node_id}`);
+                          insertTag(n.name);
+                        },
+                      })),
+                    },
+                    {
+                      key: "people",
+                      title: "同事",
+                      items: people.map((c) => {
+                        const name = c.display_name || c.username;
+                        return {
+                          key: c.im_user_id,
+                          label: name,
+                          badge: c.wecom_bound ? "企微" : undefined,
+                          active: text.includes(`@${name}`),
+                          onSelect: () => {
+                            pickedColleaguesRef.current.set(name, c);
+                            rememberQuickMention(c.im_user_id);
+                            insertTag(name);
+                          },
+                        };
+                      }),
+                    },
+                    {
+                      key: "agent",
+                      title: "Agent",
+                      items: agents.map((a) => ({
+                        key: a.agent_id,
+                        label: a.name,
+                        active: text.includes(`@${a.name}`),
+                        onSelect: () => {
+                          rememberQuickMention(`agent:${a.agent_id}`);
+                          insertTag(a.name);
+                        },
+                      })),
+                    },
+                  ]}
+                />
+              );
+            })()}
           {showDrop && (
             <div className={styles.dropOverlay} data-testid="chat-drop-overlay">
               {t("upload.dropHint", "Drop files or a folder to upload")}

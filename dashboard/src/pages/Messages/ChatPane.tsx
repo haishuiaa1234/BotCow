@@ -71,6 +71,7 @@ import {
   messageText,
 } from "../../utils/imMessages";
 import { message as toast } from "@/utils/antdMessage";
+import QuickMentionBar from "../../components/QuickMentionBar";
 import { codexChatPath } from "../Codex/codexChat";
 import styles from "./index.module.less";
 
@@ -788,15 +789,15 @@ export default function ChatPane({
     const people = sortBucket(
       others.filter((m) => !botKind(m.userID)),
       true,
-    ).slice(0, 3);
+    ).slice(0, 5);
     const agents = sortBucket(
       others.filter((m) => botKind(m.userID) === "agent"),
       false,
-    ).slice(0, 3);
+    ).slice(0, 5);
     const codex = sortBucket(
       others.filter((m) => botKind(m.userID) === "codex"),
       false,
-    ).slice(0, 3);
+    ).slice(0, 5);
     return [
       { key: "codex", title: "Codex", items: codex },
       { key: "people", title: "同事", items: people },
@@ -882,46 +883,30 @@ export default function ChatPane({
           )}
         </div>
         {isGroup && !readOnly && !attached && quickGroups.length > 0 && (
-          <div className={styles.quickMentions}>
-            {quickGroups.map((group) => (
-              <div key={group.key} className={styles.quickRow}>
-                <span className={styles.quickLabel}>{group.title}</span>
-                {group.items.length === 0 ? (
-                  <span className={styles.quickEmpty}>暂无</span>
-                ) : (
-                  group.items.map((m) => {
-                    const val = mentionValueFor(m);
-                    const active =
-                      !externalComposer && draft.includes(`@${val}`);
-                    const wecom =
-                      !botKind(m.userID) && wecomBoundIds.has(m.userID);
-                    return (
-                      <button
-                        key={m.userID}
-                        type="button"
-                        className={`${styles.quickChip} ${
-                          active ? styles.quickChipActive : ""
-                        }`}
-                        onClick={() => {
-                          if (externalComposer) {
-                            rememberMention(m.userID);
-                            externalComposer(`@${val} `);
-                          } else {
-                            insertQuickMention(m);
-                          }
-                        }}
-                      >
-                        <span>@{m.nickname || m.userID}</span>
-                        {wecom && (
-                          <span className={styles.quickWecom}>企微</span>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            ))}
-          </div>
+          <QuickMentionBar
+            groups={quickGroups.map((group) => ({
+              key: group.key,
+              title: group.title,
+              items: group.items.map((m) => {
+                const val = mentionValueFor(m);
+                const wecom = !botKind(m.userID) && wecomBoundIds.has(m.userID);
+                return {
+                  key: m.userID,
+                  label: m.nickname || m.userID,
+                  badge: wecom ? "企微" : undefined,
+                  active: !externalComposer && draft.includes(`@${val}`),
+                  onSelect: () => {
+                    if (externalComposer) {
+                      rememberMention(m.userID);
+                      externalComposer(`@${val} `);
+                    } else {
+                      insertQuickMention(m);
+                    }
+                  },
+                };
+              }),
+            }))}
+          />
         )}
         <div
           className={styles.messageList}
