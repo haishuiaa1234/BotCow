@@ -30,6 +30,7 @@ import { useNavigate } from "react-router-dom";
 import {
   codexHubApi,
   detectCodexOs,
+  type CodexEnrollment,
   type CodexMember,
   type CodexMemberCandidate,
   type CodexNode,
@@ -56,6 +57,11 @@ import ResponsibleModal from "../../components/ResponsibleModal";
 import CodexChannelsPanel from "../Agent/Channels/CodexChannelsPanel";
 import { ShareBadge } from "./MachineSwitcher";
 import { MachineSessionPermissions } from "./SessionShareControls";
+import ConnectGuide, {
+  EnrollmentGuide,
+  InstallerDownload,
+  type ConnectBotKind,
+} from "./ConnectGuide";
 import { codexChatPath } from "./codexChat";
 import { useAllCodexNodes } from "./useAllCodexNodes";
 import {
@@ -116,7 +122,6 @@ export default function CodexHubPage({
   const me = useCurrentUser();
   const {
     canEnroll,
-    connect,
     connecting,
     dialogs: connectDialogs,
     refreshEnrollment,
@@ -578,17 +583,8 @@ export default function CodexHubPage({
           return uniqueNodeName(who ? `${who} · ${osName}` : osName, taken);
         })()}
         canEnroll={canEnroll}
-        connecting={connecting}
         onClose={() => setNodeModal(false)}
-        onQuickConnect={async (values) => {
-          setNodeModal(false);
-          await connect(teamId ?? undefined, nodes, values);
-        }}
-        onCreated={(token) => {
-          setNodeModal(false);
-          setIssuedToken(token);
-          void reload();
-        }}
+        onChanged={() => void reload()}
         onError={fail}
       />
       <RenameNodeModal
@@ -783,20 +779,16 @@ function NodeModal({
   teamId,
   defaultName,
   canEnroll,
-  connecting,
   onClose,
-  onQuickConnect,
-  onCreated,
+  onChanged,
   onError,
 }: {
   open: boolean;
   teamId: string | null;
   defaultName: string;
   canEnroll: boolean;
-  connecting: boolean;
   onClose: () => void;
-  onQuickConnect: (values: { name: string; shared: boolean }) => Promise<void>;
-  onCreated: (token: string) => void;
+  onChanged: () => void;
   onError: (err: unknown) => void;
 }) {
   const { t } = useTranslation();
@@ -805,83 +797,203 @@ function NodeModal({
     shared: boolean;
     mode: "quick" | "token";
   }>();
+  const isWindows = detectCodexOs() === "windows";
+  const [mode, setMode] = useState<"quick" | "token">(
+    canEnroll ? "quick" : "token",
+  );
+  const [botKind, setBotKind] = useState<ConnectBotKind>("codex");
   const [submitting, setSubmitting] = useState(false);
+  const [enrollment, setEnrollment] = useState<CodexEnrollment | null>(null);
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setEnrollment(null);
+      setIssuedToken(null);
+      setSubmitting(false);
+      return;
+    }
+    const nextMode = canEnroll ? "quick" : "token";
+    setMode(nextMode);
+    setEnrollment(null);
+    setIssuedToken(null);
     form.setFieldsValue({
       name: defaultName,
       shared: false,
-      mode: canEnroll ? "quick" : "token",
+      mode: nextMode,
     });
   }, [open, defaultName, canEnroll, form]);
 
-  const submit = async () => {
+  const handleQuickEnroll = async () => {
     if (!teamId) return;
     const values = await form.validateFields();
-    const payload = {
-      name: values.name.trim(),
-      shared: Boolean(values.shared),
-    };
-    if (values.mode === "quick" && canEnroll) {
-      await onQuickConnect(payload);
-      return;
-    }
     setSubmitting(true);
     try {
-      const res = await codexHubApi.createNode(teamId, payload);
-      form.resetFields();
-      onCreated(res.token);
+      const next = await codexHubApi.createEnrollment(teamId, {
+        name: values.name.trim(),
+        shared: Boolean(values.shared),
+      });
+      setEnrollment(next);
+      onChanged();
     } catch (err) {
       onError(err);
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handleRefreshEnroll = async () => {
+    if (!enrollment) return;
+    setSubmitting(true);
+    try {
+      setEnrollment(await codexHubApi.refreshEnrollment(enrollment.node_id));
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateToken = async () => {
+    if (!teamId) return;
+    const values = await form.validateFields();
+    setSubmitting(true);
+    try {
+      const res = await codexHubApi.createNode(teamId, {
+        name: values.name.trim(),
+        shared: Boolean(values.shared),
+      });
+      setIssuedToken(res.token);
+      onChanged();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const hasResult = enrollment !== null || issuedToken !== null;
+
   return (
     <Modal
       open={open}
       title={t("codexHub.node.add")}
-      confirmLoading={submitting || connecting}
+      width={640}
       onCancel={onClose}
-      onOk={() => void submit()}
+      footer={
+        hasResult ? (
+          <Button onClick={onClose}>{t("codexHub.done")}</Button>
+        ) : null
+      }
     >
-      <Form
-        form={form}
-        layout="vertical"
-        initialValues={{
-          name: defaultName,
-          shared: false,
-          mode: canEnroll ? "quick" : "token",
-        }}
-      >
-        {canEnroll && (
-          <Form.Item name="mode" label={t("codexHub.node.connectMode")}>
-            <Segmented<"quick" | "token">
-              block
-              options={[
-                { value: "quick", label: t("codexHub.node.modeQuick") },
-                { value: "token", label: t("codexHub.node.modeToken") },
-              ]}
-            />
+      {enrollment ? (
+        <EnrollmentGuide
+          key={enrollment.enrollment_id}
+          enrollment={enrollment}
+          onOnline={onChanged}
+          onRefresh={() => void handleRefreshEnroll()}
+          refreshing={submitting}
+        />
+      ) : issuedToken ? (
+        <ConnectGuide token={issuedToken} />
+      ) : (
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{
+            name: defaultName,
+            shared: false,
+            mode: canEnroll ? "quick" : "token",
+          }}
+        >
+          {canEnroll && (
+            <Form.Item name="mode" label={t("codexHub.node.connectMode")}>
+              <Segmented<"quick" | "token">
+                block
+                value={mode}
+                onChange={(val) => {
+                  setMode(val);
+                  form.setFieldValue("mode", val);
+                }}
+                options={[
+                  { value: "quick", label: t("codexHub.node.modeQuick") },
+                  { value: "token", label: t("codexHub.node.modeToken") },
+                ]}
+              />
+            </Form.Item>
+          )}
+          <Form.Item
+            name="name"
+            label={t("codexHub.node.name")}
+            rules={[{ required: true, max: 64 }]}
+          >
+            <Input placeholder={t("codexHub.node.namePlaceholder")} />
           </Form.Item>
-        )}
-        <Form.Item
-          name="name"
-          label={t("codexHub.node.name")}
-          rules={[{ required: true, max: 64 }]}
-        >
-          <Input placeholder={t("codexHub.node.namePlaceholder")} />
-        </Form.Item>
-        <Form.Item
-          name="shared"
-          label={t("codexHub.node.shareLabel")}
-          valuePropName="checked"
-          extra={t("codexHub.node.shareHint")}
-        >
-          <Switch />
-        </Form.Item>
-      </Form>
+          <Form.Item
+            name="shared"
+            label={t("codexHub.node.shareLabel")}
+            valuePropName="checked"
+            extra={t("codexHub.node.shareHint")}
+          >
+            <Switch />
+          </Form.Item>
+
+          {mode === "quick" && canEnroll ? (
+            isWindows ? (
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: 12 }}
+              >
+                <Segmented<ConnectBotKind>
+                  block
+                  value={botKind}
+                  onChange={setBotKind}
+                  options={[
+                    { value: "codex", label: "Codex Bot" },
+                    { value: "claude", label: "Claude Bot" },
+                    { value: "antigravity", label: "Antigravity Bot" },
+                  ]}
+                />
+                <InstallerDownload
+                  botKind={botKind}
+                  prepare={async () => {
+                    if (!teamId) throw new Error("No team selected");
+                    const values = await form.validateFields();
+                    const issued = await codexHubApi.createEnrollment(teamId, {
+                      name: values.name.trim(),
+                      shared: Boolean(values.shared),
+                    });
+                    onChanged();
+                    return {
+                      credential: issued.code,
+                      enrollment_id: issued.enrollment_id,
+                    };
+                  }}
+                />
+              </div>
+            ) : (
+              <Button
+                type="primary"
+                size="large"
+                block
+                loading={submitting}
+                onClick={() => void handleQuickEnroll()}
+              >
+                {t("codexHub.node.startQuickConnect")}
+              </Button>
+            )
+          ) : (
+            <Button
+              type="primary"
+              size="large"
+              block
+              loading={submitting}
+              onClick={() => void handleCreateToken()}
+            >
+              {t("codexHub.node.generateToken")}
+            </Button>
+          )}
+        </Form>
+      )}
     </Modal>
   );
 }

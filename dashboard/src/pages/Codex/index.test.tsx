@@ -151,8 +151,10 @@ describe("CodexHubPage machine status", () => {
     );
     expect(screen.queryByText("codexHub.connect.quick")).toBeNull();
     fireEvent.click(await screen.findByText("codexHub.node.add"));
-    const okBtn = await screen.findByRole("button", { name: "OK" });
-    fireEvent.click(okBtn);
+    const startBtn = await screen.findByRole("button", {
+      name: "codexHub.node.startQuickConnect",
+    });
+    fireEvent.click(startBtn);
     expect(await screen.findByText("setup wizard")).toBeInTheDocument();
     expect(api.createEnrollment).toHaveBeenCalledWith("team", {
       name: "alice · Linux",

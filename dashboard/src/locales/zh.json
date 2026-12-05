@@ -8678,6 +8678,8 @@
       "connectMode": "接入方式",
       "modeQuick": "一键接入本机",
       "modeToken": "命令行 / Token 接入",
+      "startQuickConnect": "生成一键接入命令",
+      "generateToken": "生成 Token 与连接命令",
       "empty": "还没有机器。点击「一键接入本机」，按提示在你的电脑上运行即可接入。",
       "pick": "在左侧选择一台机器，查看并继续它的 Codex 会话。",
       "offlineTitle": "机器离线",
