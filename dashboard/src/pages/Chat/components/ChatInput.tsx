@@ -1038,7 +1038,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                       b.display_name || b.username,
                     );
                   })
-                  .slice(0, 4);
+                  .slice(0, 3);
                 const agents = [...(availableExperts ?? [])]
                   .filter((a) => a.agent_id !== agentId)
                   .sort((a, b) => {
@@ -1049,7 +1049,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                     }
                     return a.name.localeCompare(b.name);
                   })
-                  .slice(0, 4);
+                  .slice(0, 3);
                 const codex = [...imCodexNodes]
                   .sort((a, b) => {
                     const ra = rank.get(`codex:${a.node_id}`);
@@ -1059,7 +1059,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                     }
                     return a.name.localeCompare(b.name);
                   })
-                  .slice(0, 4);
+                  .slice(0, 3);
                 const insertTag = (tag: string) => {
                   userHasEditedRef.current = true;
                   const sep = !text || /\s$/.test(text) ? "" : " ";
@@ -1068,39 +1068,6 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                 };
                 return (
                   <>
-                    <div className={styles.quickMentionGroup}>
-                      <span className={styles.quickMentionLabel}>同事</span>
-                      {people.length === 0 ? (
-                        <span className={styles.quickMentionEmpty}>暂无</span>
-                      ) : (
-                        people.map((c) => {
-                          const name = c.display_name || c.username;
-                          const active = text.includes(`@${name}`);
-                          return (
-                            <button
-                              key={c.im_user_id}
-                              type="button"
-                              className={cx(
-                                styles.quickMentionChip,
-                                active && styles.quickMentionChipActive,
-                              )}
-                              onClick={() => {
-                                pickedColleaguesRef.current.set(name, c);
-                                rememberQuickMention(c.im_user_id);
-                                insertTag(name);
-                              }}
-                            >
-                              <span>@{name}</span>
-                              {c.wecom_bound && (
-                                <span className={styles.quickMentionWecom}>
-                                  企微
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
                     <div className={styles.quickMentionGroup}>
                       <span className={styles.quickMentionLabel}>Agent</span>
                       {agents.length === 0 ? (
@@ -1148,6 +1115,39 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                               }}
                             >
                               <span>@{n.name}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                    <div className={styles.quickMentionGroup}>
+                      <span className={styles.quickMentionLabel}>同事</span>
+                      {people.length === 0 ? (
+                        <span className={styles.quickMentionEmpty}>暂无</span>
+                      ) : (
+                        people.map((c) => {
+                          const name = c.display_name || c.username;
+                          const active = text.includes(`@${name}`);
+                          return (
+                            <button
+                              key={c.im_user_id}
+                              type="button"
+                              className={cx(
+                                styles.quickMentionChip,
+                                active && styles.quickMentionChipActive,
+                              )}
+                              onClick={() => {
+                                pickedColleaguesRef.current.set(name, c);
+                                rememberQuickMention(c.im_user_id);
+                                insertTag(name);
+                              }}
+                            >
+                              <span>@{name}</span>
+                              {c.wecom_bound && (
+                                <span className={styles.quickMentionWecom}>
+                                  企微
+                                </span>
+                              )}
                             </button>
                           );
                         })

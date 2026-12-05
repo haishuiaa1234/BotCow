@@ -788,19 +788,19 @@ export default function ChatPane({
     const people = sortBucket(
       others.filter((m) => !botKind(m.userID)),
       true,
-    ).slice(0, 4);
+    ).slice(0, 3);
     const agents = sortBucket(
       others.filter((m) => botKind(m.userID) === "agent"),
       false,
-    ).slice(0, 4);
+    ).slice(0, 3);
     const codex = sortBucket(
       others.filter((m) => botKind(m.userID) === "codex"),
       false,
-    ).slice(0, 4);
+    ).slice(0, 3);
     return [
-      { key: "people", title: "同事", items: people },
       { key: "agent", title: "Agent", items: agents },
       { key: "codex", title: "Codex", items: codex },
+      { key: "people", title: "同事", items: people },
     ];
   }, [isGroup, members, recentMentions, selfID, wecomBoundIds]);
   const insertQuickMention = useCallback(

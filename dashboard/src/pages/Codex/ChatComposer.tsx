@@ -802,7 +802,7 @@ export default function ChatComposer({
                   b.display_name || b.username,
                 );
               })
-              .slice(0, 4);
+              .slice(0, 3);
             const agents = [...botCandidates.agents]
               .sort((a, b) => {
                 const ra = rank.get(a.im_user_id);
@@ -812,7 +812,7 @@ export default function ChatComposer({
                 }
                 return a.name.localeCompare(b.name);
               })
-              .slice(0, 4);
+              .slice(0, 3);
             const codex = [...botCandidates.codex]
               .sort((a, b) => {
                 const ra = rank.get(a.im_user_id);
@@ -822,46 +822,9 @@ export default function ChatComposer({
                 }
                 return a.name.localeCompare(b.name);
               })
-              .slice(0, 4);
+              .slice(0, 3);
             return (
               <>
-                <div className={styles.quickMentionGroup}>
-                  <span className={styles.quickMentionLabel}>同事</span>
-                  {people.length === 0 ? (
-                    <span className={styles.quickMentionEmpty}>暂无</span>
-                  ) : (
-                    people.map((c) => {
-                      const name = c.display_name || c.username;
-                      const active = recipients.some(
-                        (r) => r.imId === c.im_user_id,
-                      );
-                      return (
-                        <button
-                          key={c.im_user_id}
-                          type="button"
-                          className={`${styles.quickMentionChip} ${
-                            active ? styles.quickMentionChipActive : ""
-                          }`}
-                          onClick={() =>
-                            toggleQuickRecipient({
-                              kind: "person",
-                              id: c.user_id,
-                              imId: c.im_user_id,
-                              name,
-                            })
-                          }
-                        >
-                          <span>@{name}</span>
-                          {c.wecom_bound && (
-                            <span className={styles.quickMentionWecom}>
-                              企微
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
                 <div className={styles.quickMentionGroup}>
                   <span className={styles.quickMentionLabel}>Agent</span>
                   {agents.length === 0 ? (
@@ -919,6 +882,43 @@ export default function ChatComposer({
                           }
                         >
                           <span>@{n.name}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className={styles.quickMentionGroup}>
+                  <span className={styles.quickMentionLabel}>同事</span>
+                  {people.length === 0 ? (
+                    <span className={styles.quickMentionEmpty}>暂无</span>
+                  ) : (
+                    people.map((c) => {
+                      const name = c.display_name || c.username;
+                      const active = recipients.some(
+                        (r) => r.imId === c.im_user_id,
+                      );
+                      return (
+                        <button
+                          key={c.im_user_id}
+                          type="button"
+                          className={`${styles.quickMentionChip} ${
+                            active ? styles.quickMentionChipActive : ""
+                          }`}
+                          onClick={() =>
+                            toggleQuickRecipient({
+                              kind: "person",
+                              id: c.user_id,
+                              imId: c.im_user_id,
+                              name,
+                            })
+                          }
+                        >
+                          <span>@{name}</span>
+                          {c.wecom_bound && (
+                            <span className={styles.quickMentionWecom}>
+                              企微
+                            </span>
+                          )}
                         </button>
                       );
                     })
