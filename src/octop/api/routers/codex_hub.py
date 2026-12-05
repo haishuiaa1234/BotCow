@@ -1732,7 +1732,10 @@ class AntigravityZipIn(BaseModel):
 @router.post(
     "/codex/antigravity-windows-setup.zip",
     summary="Download the Windows Antigravity Bot installer bundle (.zip)",
-    description="Packages the unmodified workspace-antigravity-setup.exe alongside setup.json.",
+    description=(
+        "Packages a self-contained workspace-antigravity-setup.exe (with embedded setup footer) "
+        "inside a .zip so users can double-click the .exe directly without extracting all files."
+    ),
     response_class=Response,
     responses={200: {"content": {"application/zip": {}}}},
 )
@@ -1750,16 +1753,19 @@ def antigravity_windows_setup_zip(
     if body.enrollment_id:
         setup_payload["enrollment_id"] = body.enrollment_id
 
+    footer_payload = (
+        f"OCTOP-ANTIGRAVITY-SETUP-1\n{json.dumps(setup_payload, ensure_ascii=False)}"
+    ).encode()
+    if len(footer_payload) > 1024:
+        raise OctopError(
+            ErrorCode.CONNECTOR_INVALID_CREDENTIALS, "setup payload exceeds 1024 bytes"
+        )
+    footer = footer_payload.ljust(1024, b" ")
+    exe_bytes = (_SCRIPTS_DIR / "workspace-antigravity-setup.exe").read_bytes() + footer
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(
-            "workspace-antigravity-setup.exe",
-            (_SCRIPTS_DIR / "workspace-antigravity-setup.exe").read_bytes(),
-        )
-        zf.writestr(
-            "setup.json",
-            json.dumps(setup_payload, ensure_ascii=False, indent=2) + "\n",
-        )
+        zf.writestr("workspace-antigravity-setup.exe", exe_bytes)
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",

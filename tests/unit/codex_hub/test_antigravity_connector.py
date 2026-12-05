@@ -274,9 +274,11 @@ def test_antigravity_installer_assets_exist_and_footer_parses(tmp_path: Path) ->
         assert out_json == "https://zip.example.com"
 
 
-def test_antigravity_windows_setup_zip_endpoint() -> None:
+def test_antigravity_windows_setup_zip_endpoint(tmp_path: Path) -> None:
     import io
     import json
+    import subprocess
+    import sys
     import zipfile
 
     from octop.api.routers.codex_hub import AntigravityZipIn, antigravity_windows_setup_zip
@@ -292,10 +294,38 @@ def test_antigravity_windows_setup_zip_endpoint() -> None:
     assert resp.media_type == "application/zip"
     with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
         names = set(zf.namelist())
-        assert names == {"workspace-antigravity-setup.exe", "setup.json"}
-        setup = json.loads(zf.read("setup.json").decode("utf-8"))
-        assert setup == {
-            "server": "https://workspace.example.com",
-            "credential": "cxe_" + "z" * 43,
-            "enrollment_id": "enr-1",
-        }
+        assert names == {"workspace-antigravity-setup.exe"}
+        exe_data = zf.read("workspace-antigravity-setup.exe")
+
+    # Verify self-contained footer so double-clicking inside the zip works without extraction
+    footer = exe_data[-1024:].decode("utf-8").rstrip()
+    header, raw_json = footer.split("\n", 1)
+    assert header == "OCTOP-ANTIGRAVITY-SETUP-1"
+    assert json.loads(raw_json) == {
+        "server": "https://workspace.example.com",
+        "credential": "cxe_" + "z" * 43,
+        "enrollment_id": "enr-1",
+    }
+
+    if sys.platform == "win32":
+        alone = tmp_path / "workspace-antigravity-setup.exe"
+        alone.write_bytes(exe_data)
+        ps1 = (
+            Path(__file__).resolve().parents[3]
+            / "src/octop/infra/codex_hub/scripts/antigravity-connect.ps1"
+        )
+        out = subprocess.check_output(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps1),
+                "-ShowSetupSite",
+                "-SetupFile",
+                str(alone),
+            ],
+            text=True,
+        ).strip()
+        assert out == "https://workspace.example.com"
