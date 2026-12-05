@@ -412,6 +412,9 @@ export default function NodeWorkspace({
   isVisible?: boolean;
 }) {
   const { t } = useTranslation();
+  const isAntigravitySidecar =
+    node.platform === "antigravity" &&
+    node.codex_version === "antigravity-sidecar";
   const user = useCurrentUser();
   const [markdownRef, setMarkdownRef] = useState<MarkdownReference | null>(
     null,
@@ -2494,7 +2497,11 @@ export default function NodeWorkspace({
             <Text type="secondary" className={styles.hint}>
               {threadId
                 ? t("codexHub.thread.noItems")
-                : t("codexHub.thread.draftHint")}
+                : t(
+                    isAntigravitySidecar
+                      ? "codexHub.thread.antigravityDraftHint"
+                      : "codexHub.thread.draftHint",
+                  )}
             </Text>
           )}
           {(() => {
@@ -2581,23 +2588,25 @@ export default function NodeWorkspace({
           !itemsLoading && (
             <div className={styles.draftProject}>
               <Space wrap>
-                <WorkingDirectoryPicker
-                  session={session}
-                  roots={directoryRoots}
-                  ownerHost={isOwner ? node : null}
-                  canDeleteDirectories={canDeleteDirectories}
-                  value={cwd}
-                  onChange={async (directory) => {
-                    if (directory) {
-                      await session!.call("octop/ensureProject", {
-                        cwd: directory,
-                      });
-                    }
-                    setCwd(directory);
-                    refreshSidebar();
-                  }}
-                  disabled={!socketOpen || sending}
-                />
+                {!isAntigravitySidecar && (
+                  <WorkingDirectoryPicker
+                    session={session}
+                    roots={directoryRoots}
+                    ownerHost={isOwner ? node : null}
+                    canDeleteDirectories={canDeleteDirectories}
+                    value={cwd}
+                    onChange={async (directory) => {
+                      if (directory) {
+                        await session!.call("octop/ensureProject", {
+                          cwd: directory,
+                        });
+                      }
+                      setCwd(directory);
+                      refreshSidebar();
+                    }}
+                    disabled={!socketOpen || sending}
+                  />
+                )}
                 {canUseMyTools &&
                   node.owner_user_id === user?.id &&
                   node.platform !== "claude" && (
@@ -2687,6 +2696,11 @@ export default function NodeWorkspace({
         />
       )}
       <ChatComposer
+        nativeTargetLabel={
+          node.platform === "antigravity"
+            ? t("codexHub.experts.antigravityTarget")
+            : undefined
+        }
         key={draftDevelopment?.development_id ?? "chat"}
         models={models}
         model={model}

@@ -1872,7 +1872,7 @@ def connect_ps1() -> PlainTextResponse:
 @router.get(
     "/codex/antigravity-connect.sh",
     summary="One-click Antigravity Bot connect script (macOS / Linux)",
-    description="Sets up Python venv, websockets, and Antigravity connector and runs it in background.",
+    description="Installs the connector and registers it with the local Antigravity App as a Sidecar.",
     response_class=PlainTextResponse,
 )
 def antigravity_connect_sh() -> PlainTextResponse:
@@ -1928,7 +1928,7 @@ def claude_connector_py() -> PlainTextResponse:
 
 @router.get(
     "/codex/antigravity-connector.py",
-    summary="Standalone Antigravity Bot connector (Python + websockets + google-antigravity/agy)",
+    summary="Standalone Antigravity Bot Sidecar connector (Python + websockets)",
     description="Connects a local Google Antigravity SDK or `agy` CLI machine as a Bot.",
     response_class=PlainTextResponse,
 )

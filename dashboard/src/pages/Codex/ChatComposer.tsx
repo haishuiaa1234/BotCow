@@ -158,6 +158,7 @@ type Suggestion =
  * steering while a turn runs.
  */
 export default function ChatComposer({
+  nativeTargetLabel,
   models,
   model,
   effort,
@@ -186,6 +187,7 @@ export default function ChatComposer({
   onInterrupt,
   tools,
 }: {
+  nativeTargetLabel?: string;
   models: CodexModel[];
   /** Explicit choice for the next turns; null follows the thread / config. */
   model: string | null;
@@ -885,7 +887,7 @@ export default function ChatComposer({
         })()}
       {!addressed && (
         <span className={styles.nativeContext}>
-          {t("codexHub.experts.nativeTarget")}
+          {nativeTargetLabel ?? t("codexHub.experts.nativeTarget")}
         </span>
       )}
       {consult && <Tag color="purple">{t("codexHub.experts.destination")}</Tag>}

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,8 @@ from octop.config import OctopConfig
 from octop.infra.codex_hub.antigravity_connector import (
     AntigravityAppBridge,
     AntigravityConnector,
+    AntigravityDesktop,
+    _configure_sidecar,
 )
 from octop.infra.codex_hub.dispatcher import BotDispatcher
 from octop.infra.codex_hub.session_access import is_rpc_bot, machine_kind
@@ -134,6 +138,148 @@ async def test_antigravity_bridge_filesystem_scoping(tmp_path: Path) -> None:
     assert denied is not None and "error" in denied
 
 
+@pytest.mark.asyncio
+async def test_sidecar_uses_native_project_and_session_for_each_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "项目 files"
+    workspace.mkdir()
+    gemini = tmp_path / ".gemini"
+    projects = gemini / "config" / "projects"
+    projects.mkdir(parents=True)
+    uri = workspace.as_uri()
+    if workspace.drive:
+        uri = uri.replace(f"/{workspace.drive}/", f"/{workspace.drive[0]}%3A/", 1)
+    (projects / "project-id.json").write_text(
+        json.dumps(
+            {
+                "id": "project-id",
+                "name": "My Project",
+                "projectResources": {"resources": [{"gitFolder": {"folderUri": uri}}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    native_id = str(uuid.uuid4())
+    transcript = (
+        gemini
+        / "antigravity"
+        / "brain"
+        / native_id
+        / ".system_generated"
+        / "logs"
+        / "transcript.jsonl"
+    )
+    transcript.parent.mkdir(parents=True)
+    session = {
+        "id": native_id,
+        "metadata": {"projectId": "project-id", "createTime": "2026-12-05T02:00:00Z"},
+        "annotations": {"title": "Original desktop title"},
+        "state": {"runState": "RUN_STATE_IDLE"},
+    }
+    received: list[str] = []
+    desktop = AntigravityDesktop("127.0.0.1:8080", "test-token", gemini)
+
+    async def call(method: str, body: dict[str, Any], *, desktop: bool = False) -> dict[str, Any]:
+        if method == "CreateConversation":
+            assert body == {"projectId": "project-id"}
+            return {"conversation": session}
+        if method == "ListConversations":
+            return {"conversations": [session]}
+        if method == "GetConversation":
+            assert body == {"conversationId": native_id}
+            return session
+        assert method == "SendUserCascadeMessage" and desktop
+        assert body["cascadeId"] == native_id
+        text = body["items"][0]["text"]
+        index = len(received) * 2
+        received.append(text)
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    {
+                        "step_index": index,
+                        "type": "USER_INPUT",
+                        "content": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>",
+                    }
+                )
+                + "\n"
+            )
+            stream.write(
+                json.dumps(
+                    {
+                        "step_index": index + 1,
+                        "type": "PLANNER_RESPONSE",
+                        "content": f"reply {text}",
+                        "thinking": "not part of the visible reply",
+                    }
+                )
+                + "\n"
+            )
+        return {}
+
+    monkeypatch.setattr(desktop, "call", call)
+    state_path = tmp_path / "legacy.json"
+    bridge = AntigravityAppBridge(desktop=desktop, state_path=state_path)
+    events: list[dict[str, Any]] = []
+    completed = asyncio.Event()
+
+    def emit(event: dict[str, Any]) -> None:
+        events.append(event)
+        if event["method"] == "turn/completed":
+            completed.set()
+
+    async def rpc(method: str, **params: Any) -> dict[str, Any]:
+        reply = await bridge.handle_rpc({"id": 1, "method": method, "params": params}, emit)
+        assert reply and "result" in reply, reply
+        return dict(reply["result"])
+
+    assert (await rpc("project/list"))["data"] == [
+        {"id": "project-id", "name": "My Project", "roots": [{"path": str(workspace)}]}
+    ]
+    assert (await rpc("thread/list", searchTerm="original desktop"))["data"][0]["id"] == native_id
+    assert (await rpc("thread/start", cwd=str(workspace)))["thread"]["id"] == native_id
+    for prompt in ("hello", "继续"):
+        assert (await rpc("thread/resume", threadId=native_id))["thread"]["id"] == native_id
+        completed.clear()
+        await rpc("turn/start", threadId=native_id, input=[{"type": "text", "text": prompt}])
+        await asyncio.wait_for(completed.wait(), 5)
+        assert events[-1]["params"]["turn"]["status"] == "completed"
+
+    first = await rpc("thread/turns/list", threadId=native_id, limit=1, sortDirection="desc")
+    assert first["nextCursor"]
+    assert (first["data"][0]["items"][0]["content"]) == [{"type": "text", "text": "继续"}]
+    assert first["data"][0]["items"][1]["text"] == "reply 继续"
+    second = await rpc("thread/turns/list", threadId=native_id, cursor=first["nextCursor"], limit=1)
+    assert second["data"][0]["items"][1]["text"] == "reply hello"
+    assert received == ["hello", "继续"]
+    assert not state_path.exists()
+
+
+def test_sidecar_registration_preserves_existing_app_config(tmp_path: Path) -> None:
+    gemini = tmp_path / ".gemini"
+    app_config = gemini / "config" / "config.json"
+    app_config.parent.mkdir(parents=True)
+    app_config.write_text('{"sidecars":{"another":{"enabled":true}},"keep":true}', encoding="utf-8")
+    connection = tmp_path / "connector.json"
+    connection.write_text('{"token":"private-to-connector"}', encoding="utf-8")
+
+    _configure_sidecar(gemini, connection, enabled=True)
+    manifest_path = app_config.parent / "sidecars" / "octop-antigravity" / "sidecar.json"
+    manifest = manifest_path.read_text(encoding="utf-8")
+    assert json.loads(manifest)["args"][-3:] == ["--config", str(connection), "--sidecar"]
+    assert "private-to-connector" not in manifest
+    assert json.loads(app_config.read_text(encoding="utf-8"))["sidecars"]["octop-antigravity"] == {
+        "enabled": True
+    }
+
+    _configure_sidecar(gemini, connection, enabled=False)
+    assert json.loads(app_config.read_text(encoding="utf-8")) == {
+        "keep": True,
+        "sidecars": {"another": {"enabled": True}, "octop-antigravity": {"enabled": False}},
+    }
+
+
 def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> None:
     conn = AntigravityConnector(
         server_url="https://example.com",
@@ -141,7 +287,7 @@ def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> No
         workspace_roots=[str(tmp_path)],
         state_path=tmp_path / "threads.json",
     )
-    assert conn.ws_url == "wss://example.com/api/codex/connector/ws?token=cxn_tok123"
+    assert conn.ws_url == "wss://example.com/api/codex/connector/ws"
     info = conn.hello_info()
     assert info["platform"] == "antigravity"
 

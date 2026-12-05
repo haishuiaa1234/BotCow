@@ -56,7 +56,9 @@ function CodexRedirect() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   params.set("tab", "bots");
-  return <Navigate to={`/experts?${params.toString()}${location.hash}`} replace />;
+  return (
+    <Navigate to={`/experts?${params.toString()}${location.hash}`} replace />
+  );
 }
 
 /** Old `/messages?group=` / `?user=` links open the 同事 tab of the chat page. */

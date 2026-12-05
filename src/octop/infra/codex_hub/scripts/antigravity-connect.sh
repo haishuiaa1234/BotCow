@@ -71,40 +71,38 @@ if [ ! -x "$VENV/bin/python" ]; then
 fi
 "$VENV/bin/pip" install --quiet --upgrade pip websockets
 
-if ! command -v agy >/dev/null 2>&1; then
-  "$VENV/bin/pip" install --quiet --upgrade google-antigravity || true
-fi
-
 curl -fsSL "$SERVER/api/codex/antigravity-connector.py" -o "$DIR/antigravity_connector.py"
 
 "$PYTHON" - "$SERVER" "$TOKEN" "$HOME" "$CONFIG" <<'PY'
 import json, pathlib, sys
 server, token, root, cfg_path = sys.argv[1:]
 p = pathlib.Path(cfg_path)
-roots = [root]
+roots = []
 if p.is_file():
     try:
         old = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(old.get("workspace_roots"), list) and old["workspace_roots"]:
-            roots = old["workspace_roots"]
+        configured = old.get("workspace_roots") or []
+        if isinstance(configured, str):
+            configured = [configured]
+        if configured != [root]:
+            roots = configured
     except Exception:
         pass
 p.write_text(json.dumps({"server": server, "token": token, "workspace_roots": roots}, indent=2), encoding="utf-8")
 p.chmod(0o600)
 PY
 
-cat > "$DIR/stop.sh" <<'EOF'
+cat > "$DIR/stop.sh" <<EOF
 #!/usr/bin/env sh
-pkill -f "antigravity_connector.py" 2>/dev/null || true
+exec "$VENV/bin/python" "$DIR/antigravity_connector.py" --config "$CONFIG" --disable-sidecar
 EOF
 chmod +x "$DIR/stop.sh"
 
 cat > "$DIR/restart.sh" <<EOF
 #!/usr/bin/env sh
-"$DIR/stop.sh"
-nohup "$VENV/bin/python" "$DIR/antigravity_connector.py" --config "$CONFIG" > "$DIR/connector.log" 2>&1 &
+exec "$VENV/bin/python" "$DIR/antigravity_connector.py" --config "$CONFIG" --register-sidecar
 EOF
 chmod +x "$DIR/restart.sh"
 
 "$DIR/restart.sh"
-echo "Antigravity Bot connector installed and running in background (log: $DIR/connector.log)."
+echo "Antigravity Bot Sidecar installed. Open Antigravity App and stay signed in."

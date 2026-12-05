@@ -2,9 +2,8 @@
 #
 #   $env:OCTOP_CODEX_SERVER='<server>'; $env:OCTOP_CODEX_TOKEN='<token>'; irm <server>/api/codex/antigravity-connect.ps1 | iex
 #
-# Sets up an isolated Python venv in %USERPROFILE%\.octop-antigravity, installs
-# websockets (and google-antigravity if `agy` CLI is not found), downloads
-# antigravity-connector.py, registers logon autostart, and runs in background.
+# Installs the connector in %USERPROFILE%\.octop-antigravity and registers it
+# as a Sidecar in the signed-in Antigravity desktop app.
 
 param([switch]$Installer, [switch]$Uninstall, [switch]$ShowSetupSite, [string]$SetupFile)
 
@@ -84,12 +83,10 @@ try {
 } catch {}
 
 # Read existing installation config so re-running the installer performs a clean update
-$isUpdate = $false
 $existingToken = $null
 $existingServer = $null
 $existingRoots = $null
 if (Test-Path $configPath) {
-    $isUpdate = $true
     try {
         $old = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($old.token -and $old.token -cmatch '^cxn_[A-Za-z0-9_-]{43}$') {
@@ -144,28 +141,18 @@ if (-not $py) {
 
 $venvDir = Join-Path $dir 'venv'
 $venvPy = Join-Path $venvDir 'Scripts\python.exe'
-$venvPyw = Join-Path $venvDir 'Scripts\pythonw.exe'
 if (-not (Test-Path $venvPy)) {
     & $py -m venv $venvDir
 }
 & $venvPy -m pip install --quiet --upgrade pip websockets
-
-# Install google-antigravity SDK if agy CLI is not on PATH
-$hasAgy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
-if (-not $hasAgy) {
-    try {
-        & $venvPy -m pip install --quiet --upgrade google-antigravity
-    } catch {
-        Write-Warning 'Could not auto-install google-antigravity SDK; ensure `agy` CLI or `google-antigravity` is installed.'
-    }
-}
 
 # Download latest standalone Antigravity connector
 $connectorPy = Join-Path $dir 'antigravity_connector.py'
 Invoke-WebRequest -UseBasicParsing -Uri "$server/api/codex/antigravity-connector.py" -OutFile $connectorPy
 
 # Persist config (keeps token out of process command line and preserves custom workspace_roots on update)
-$roots = if ($existingRoots) { $existingRoots } else { @($env:USERPROFILE) }
+$roots = @($existingRoots | Where-Object { $_ })
+if ($roots.Count -eq 1 -and $roots[0] -eq $env:USERPROFILE) { $roots = @() }
 $cfgJson = @{
     server = $server
     token = $token
@@ -173,38 +160,32 @@ $cfgJson = @{
 } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($configPath, $cfgJson, (New-Object Text.UTF8Encoding($false)))
 
-$launcher = if (Test-Path $venvPyw) { $venvPyw } else { $venvPy }
 $restartCmd = Join-Path $dir 'restart.cmd'
 $startCmd = Join-Path $dir 'start.cmd'
 
 @"
 @echo off
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -like '*antigravity_connector.py*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+"$venvPy" "$connectorPy" --config "$configPath" --disable-sidecar
 "@ | Set-Content -Encoding ASCII $stopCmd
 
 @"
 @echo off
-start "" /B "$launcher" "$connectorPy" --config "$configPath"
+"$venvPy" "$connectorPy" --config "$configPath" --register-sidecar
 "@ | Set-Content -Encoding ASCII $startCmd
 
 @"
 @echo off
-call "$stopCmd"
 call "$startCmd"
 "@ | Set-Content -Encoding ASCII $restartCmd
 
-# Register logon autostart (best-effort)
-try {
-    schtasks /Create /F /SC ONLOGON /TN $taskName /TR "`"$launcher`" `"$connectorPy`" --config `"$configPath`"" | Out-Null
-} catch {
-    $startup = [Environment]::GetFolderPath('Startup')
-    Copy-Item -Force $startCmd (Join-Path $startup 'OctopAntigravityConnector.cmd')
-}
+# Retire the old standalone connector. The desktop now manages its lifecycle.
+& schtasks /Query /TN $taskName 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) { & schtasks /Delete /TN $taskName /F | Out-Null }
+$oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'OctopAntigravityConnector.cmd'
+if (Test-Path -LiteralPath $oldStartup) { Remove-Item -LiteralPath $oldStartup }
 
-# Start connector now
-& cmd.exe /c $restartCmd
-if ($isUpdate) {
-    Write-Output 'Antigravity Bot connector updated and restarted.'
-} else {
-    Write-Output 'Antigravity Bot connector installed and started.'
+& $venvPy $connectorPy --config $configPath --register-sidecar
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not register the Antigravity Sidecar.'
 }
+Write-Output 'Antigravity Bot Sidecar installed. Open Antigravity App and stay signed in.'

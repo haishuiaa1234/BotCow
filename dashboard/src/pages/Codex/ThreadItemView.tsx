@@ -180,15 +180,18 @@ function ThreadItemView({
   botName?: string;
 }) {
   const { t } = useTranslation();
+  const nativeContext = t(
+    botKind === "antigravity"
+      ? "codexHub.experts.antigravityContext"
+      : "codexHub.experts.nativeContext",
+  );
   switch (item.type) {
     case "userMessage": {
       const text = userMessageText(item);
       const images = userMessageImages(item);
       return (
         <div className={styles.userBubble}>
-          <span className={styles.nativeContext}>
-            {t("codexHub.experts.nativeContext")}
-          </span>
+          <span className={styles.nativeContext}>{nativeContext}</span>
           {images.length > 0 && (
             <Image.PreviewGroup>
               <div className={styles.thumbRow}>
@@ -246,21 +249,14 @@ function ThreadItemView({
                 marginBottom: 6,
               }}
             >
-              <BotKindIcon
-                kind={botKind}
-                size={14}
-                framed
-                alt={runnerLabel}
-              />
+              <BotKindIcon kind={botKind} size={14} framed alt={runnerLabel} />
               {botName && (
                 <span style={{ fontSize: 12, fontWeight: 500 }}>{botName}</span>
               )}
               <BotKindBadge kind={botKind} label={runnerLabel} compact />
             </div>
           )}
-          <span className={styles.nativeContext}>
-            {t("codexHub.experts.nativeContext")}
-          </span>
+          <span className={styles.nativeContext}>{nativeContext}</span>
           <AnswerText id={item.id}>
             {splitFileCitations(str(item.text)).map((part, idx) =>
               part.kind === "file" ? (
