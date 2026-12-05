@@ -88,6 +88,12 @@ import ChatComposer, {
   type UploadFile,
 } from "./ChatComposer";
 import { downloadCodexFile } from "./downloadFile";
+import {
+  BotKindBadge,
+  BotKindIcon,
+  botKindMeta,
+  resolveBotKind,
+} from "../../components/BotKindIcon";
 import { ShareBadge } from "./MachineSwitcher";
 import RequestCard, { type RequestAnswer } from "./RequestCard";
 import { SessionShareControls, useBotShareState } from "./SessionShareControls";
@@ -2545,6 +2551,8 @@ export default function NodeWorkspace({
                   threadId={threadId}
                   onOpenFile={openFile}
                   onDownloadFile={handleDownloadFile}
+                  botKind={resolveBotKind(node)}
+                  botName={node.name}
                   onUserAction={
                     canOperate && canOperateMachine
                       ? stableUserAction
@@ -3297,9 +3305,24 @@ export default function NodeWorkspace({
       <main className={styles.appMain}>
         <div className={styles.mainHead}>
           <div className={styles.crumbs}>
-            <Text type="secondary" className={styles.crumbMachine}>
-              {node.name}
-            </Text>
+            {(() => {
+              const botKind = resolveBotKind(node);
+              const runnerLabel = t(botKindMeta(botKind).labelKey);
+              return (
+                <>
+                  <BotKindIcon
+                    kind={botKind}
+                    size={15}
+                    framed
+                    alt={runnerLabel}
+                  />
+                  <Text type="secondary" className={styles.crumbMachine}>
+                    {node.name}
+                  </Text>
+                  <BotKindBadge kind={botKind} label={runnerLabel} compact />
+                </>
+              );
+            })()}
             <ShareBadge shared={node.shared} />
             {activeRoot && (
               <Tag icon={<Folder size={12} />} className={styles.crumbProject}>

@@ -15,6 +15,12 @@ import {
   type CodexNodeSession,
 } from "../../api/modules/codexHub";
 import AnswerText from "../Messages/AnswerText";
+import {
+  BotKindBadge,
+  BotKindIcon,
+  botKindMeta,
+  type BotVisualKind,
+} from "../../components/BotKindIcon";
 import Markdown from "../../components/Markdown/LazyMarkdown";
 import { DiffLines, DiffStat } from "./DiffView";
 import { fileName, mimeType, splitDiff, splitFileCitations } from "./chatUtils";
@@ -158,6 +164,8 @@ function ThreadItemView({
   onDownloadFile,
   onUserAction,
   threadId,
+  botKind,
+  botName,
 }: {
   item: CodexItem;
   session?: CodexNodeSession | null;
@@ -168,6 +176,8 @@ function ThreadItemView({
   onDownloadFile?: (href: string) => void;
   /** Fork from / edit and resend a user message (needs its turn id). */
   onUserAction?: (action: UserMessageAction, item: CodexItem) => void;
+  botKind?: BotVisualKind;
+  botName?: string;
 }) {
   const { t } = useTranslation();
   switch (item.type) {
@@ -223,9 +233,31 @@ function ThreadItemView({
         </div>
       );
     }
-    case "agentMessage":
+    case "agentMessage": {
+      const runnerLabel = botKind ? t(botKindMeta(botKind).labelKey) : null;
       return (
         <div className={styles.agentBlock}>
+          {botKind && runnerLabel && (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                marginBottom: 6,
+              }}
+            >
+              <BotKindIcon
+                kind={botKind}
+                size={14}
+                framed
+                alt={runnerLabel}
+              />
+              {botName && (
+                <span style={{ fontSize: 12, fontWeight: 500 }}>{botName}</span>
+              )}
+              <BotKindBadge kind={botKind} label={runnerLabel} compact />
+            </div>
+          )}
           <span className={styles.nativeContext}>
             {t("codexHub.experts.nativeContext")}
           </span>
@@ -252,6 +284,7 @@ function ThreadItemView({
           </AnswerText>
         </div>
       );
+    }
     case "plan":
       return (
         <div className={`${styles.agentBlock} ${styles.planBlock}`}>

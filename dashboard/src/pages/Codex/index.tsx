@@ -38,6 +38,7 @@ import {
   type CodexTeamRole,
 } from "../../api/modules/codexHub";
 import {
+  BotKindBadge,
   BotKindIcon,
   botKindMeta,
   resolveBotKind,
@@ -351,13 +352,20 @@ export default function CodexHubPage({
                   className={styles.botCard}
                   style={{ "--bot-accent": accent } as React.CSSProperties}
                 >
-                  <div className={styles.botCardAccent} />
+                  <div
+                    className={styles.botCardAccent}
+                    style={{ background: meta.gradient }}
+                  />
 
                   <div className={styles.botCardHeader}>
                     <Tooltip title={runnerLabel}>
                       <div
                         className={styles.botCardIcon}
-                        style={{ color: accent, background: `${accent}1a` }}
+                        style={{
+                          color: accent,
+                          background: meta.softBg,
+                          border: `1px solid ${meta.border}`,
+                        }}
                       >
                         <BotKindIcon
                           kind={botKind}
@@ -392,9 +400,11 @@ export default function CodexHubPage({
                               : "codexHub.machineStatus.offline",
                           )}
                         </div>
-                        <Tag bordered={false} className={styles.botTeamTag}>
-                          {runnerLabel}
-                        </Tag>
+                        <BotKindBadge
+                          kind={botKind}
+                          label={runnerLabel}
+                          compact
+                        />
                         <Tag
                           bordered={false}
                           color={isMine ? "blue" : "default"}

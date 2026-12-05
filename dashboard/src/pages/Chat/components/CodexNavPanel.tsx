@@ -152,7 +152,7 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
                 const label = t(botKindMeta(kind).labelKey);
                 return (
                   <Tooltip title={label}>
-                    <BotKindIcon kind={kind} size={16} alt={label} />
+                    <BotKindIcon kind={kind} size={14} framed alt={label} />
                   </Tooltip>
                 );
               }}
