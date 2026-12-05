@@ -9057,6 +9057,19 @@
       "now": "Now",
       "viewers": "Viewing now",
       "newChat": "New chat"
+    },
+    "shareRequest": {
+      "apply": "Request access",
+      "applied": "Access requested",
+      "modalTitle": "Request shared access · {{name}}",
+      "reasonPlaceholder": "Optional: explain why you need access to this Bot",
+      "submitted": "Share request sent to the responsible user",
+      "pendingBadge": "Pending ({{count}})",
+      "pendingTitle": "Pending share requests",
+      "approve": "Approve",
+      "reject": "Reject",
+      "approved": "Share request approved",
+      "rejected": "Share request rejected"
     }
   },
   "responsible": {

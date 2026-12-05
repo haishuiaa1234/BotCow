@@ -9057,6 +9057,19 @@
       "now": "现在",
       "viewers": "正在查看",
       "newChat": "开启新对话"
+    },
+    "shareRequest": {
+      "apply": "申请共享",
+      "applied": "已申请共享",
+      "modalTitle": "申请共享 · {{name}}",
+      "reasonPlaceholder": "可选：填写申请使用该 Bot 的说明",
+      "submitted": "已提交共享申请，等待负责人审批",
+      "pendingBadge": "待审批 ({{count}})",
+      "pendingTitle": "待审批的共享申请",
+      "approve": "同意",
+      "reject": "拒绝",
+      "approved": "已同意共享申请",
+      "rejected": "已拒绝共享申请"
     }
   },
   "responsible": {

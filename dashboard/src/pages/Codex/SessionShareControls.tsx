@@ -386,39 +386,53 @@ export function SessionShareControls({
 export function MachineSessionPermissions({
   node,
   onClose,
+  onUpdated,
 }: {
   node: CodexNode;
   onClose: () => void;
+  onUpdated?: () => void;
 }) {
   const { t } = useTranslation();
   const [shares, setShares] = useState<SessionShare[]>([]);
+  const [requests, setRequests] = useState<ShareRequest[]>([]);
   const [subjects, setSubjects] = useState<ShareSubject[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [working, setWorking] = useState(false);
   const report = (err: unknown) =>
     message.error(apiErrorMessage(err, t("sessionSharing.failed"), t));
-  useEffect(() => {
-    let live = true;
-    void Promise.all([
+  const loadData = useCallback(async () => {
+    const [rows, candidates, pending] = await Promise.all([
       sessionSharingApi.machineGrants(node.node_id),
       sessionSharingApi.subjects(node.kind ?? "codex", ""),
-    ])
-      .then(([rows, candidates]) => {
-        if (!live) return;
-        setShares(rows);
-        setSubjects(
-          candidates.filter(
-            (s) => s.type === "user" && s.id !== String(node.owner_user_id),
-          ),
-        );
-      })
-      .catch(() => {
-        if (live) message.error(t("sessionSharing.failed"));
-      });
+      sessionSharingApi.requests("owner").catch(() => [] as ShareRequest[]),
+    ]);
+    setShares(rows);
+    setRequests(
+      pending.filter(
+        (r) =>
+          r.status === "pending" &&
+          r.resource_id === node.node_id &&
+          !r.session_id,
+      ),
+    );
+    setSubjects(
+      candidates.filter(
+        (s) =>
+          s.type === "user" &&
+          s.id !== String(node.owner_user_id) &&
+          s.id !== String(node.responsible_user_id ?? ""),
+      ),
+    );
+  }, [node.node_id, node.owner_user_id, node.responsible_user_id, node.kind]);
+  useEffect(() => {
+    let live = true;
+    void loadData().catch(() => {
+      if (live) message.error(t("sessionSharing.failed"));
+    });
     return () => {
       live = false;
     };
-  }, [node.node_id, node.owner_user_id, node.kind, t]);
+  }, [loadData, t]);
   async function grant() {
     setWorking(true);
     try {
@@ -430,6 +444,25 @@ export function MachineSessionPermissions({
       );
       setShares(updated);
       setSelected([]);
+      onUpdated?.();
+    } catch (err) {
+      report(err);
+    } finally {
+      setWorking(false);
+    }
+  }
+  async function reviewRequest(reqId: string, approve: boolean) {
+    setWorking(true);
+    try {
+      if (approve) {
+        await sessionSharingApi.approve(reqId, "chat");
+        message.success(t("codexHub.shareRequest.approved"));
+      } else {
+        await sessionSharingApi.reject(reqId);
+        message.success(t("codexHub.shareRequest.rejected"));
+      }
+      await loadData();
+      onUpdated?.();
     } catch (err) {
       report(err);
     } finally {
@@ -446,6 +479,56 @@ export function MachineSessionPermissions({
       okButtonProps={{ disabled: selected.length === 0 }}
     >
       <Space direction="vertical" style={{ width: "100%" }}>
+        {requests.length > 0 && (
+          <div>
+            <div style={{ fontWeight: 500, marginBottom: 6 }}>
+              {t("codexHub.shareRequest.pendingTitle")}
+            </div>
+            <Space direction="vertical" style={{ width: "100%" }} size={6}>
+              {requests.map((req) => (
+                <div
+                  key={req.request_id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    background: "var(--fn-bg-secondary, rgba(0,0,0,0.03))",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 500 }}>{req.subject.label}</div>
+                    {req.reason && (
+                      <div style={{ fontSize: 12, opacity: 0.72 }}>
+                        {req.reason}
+                      </div>
+                    )}
+                  </div>
+                  <Space size={6}>
+                    <Button
+                      size="small"
+                      type="primary"
+                      loading={working}
+                      onClick={() => void reviewRequest(req.request_id, true)}
+                    >
+                      {t("codexHub.shareRequest.approve")}
+                    </Button>
+                    <Button
+                      size="small"
+                      danger
+                      loading={working}
+                      onClick={() => void reviewRequest(req.request_id, false)}
+                    >
+                      {t("codexHub.shareRequest.reject")}
+                    </Button>
+                  </Space>
+                </div>
+              ))}
+            </Space>
+          </div>
+        )}
         <div>
           {shares.map((s) => (
             <Tag
@@ -455,11 +538,12 @@ export function MachineSessionPermissions({
                 event.preventDefault();
                 void sessionSharingApi
                   .revoke(s.share_id)
-                  .then(() =>
+                  .then(() => {
                     setShares((rows) =>
                       rows.filter((r) => r.share_id !== s.share_id),
-                    ),
-                  )
+                    );
+                    onUpdated?.();
+                  })
                   .catch(report);
               }}
             >

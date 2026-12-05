@@ -21,6 +21,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   Plus,
+  Share2,
   Sparkles,
   Users,
   Zap,
@@ -44,9 +45,14 @@ import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { message } from "@/utils/antdMessage";
+import {
+  sessionSharingApi,
+  type ShareRequest,
+} from "../../api/modules/sessionSharing";
 import ResponsibleModal from "../../components/ResponsibleModal";
 import CodexChannelsPanel from "../Agent/Channels/CodexChannelsPanel";
 import { ShareBadge } from "./MachineSwitcher";
+import { MachineSessionPermissions } from "./SessionShareControls";
 import { codexChatPath } from "./codexChat";
 import { useAllCodexNodes } from "./useAllCodexNodes";
 import {
@@ -91,6 +97,18 @@ export default function CodexHubPage({
   const [renaming, setRenaming] = useState<CodexNode | null>(null);
   const [assigning, setAssigning] = useState<CodexNode | null>(null);
   const [wecomNode, setWecomNode] = useState<CodexNode | null>(null);
+  const [permissionsNode, setPermissionsNode] = useState<CodexNode | null>(
+    null,
+  );
+  const [requestingNode, setRequestingNode] = useState<CodexNode | null>(null);
+  const [requestReason, setRequestReason] = useState("");
+  const [requestSubmitting, setRequestSubmitting] = useState(false);
+  const [myPendingNodeIds, setMyPendingNodeIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [ownerPendingByNode, setOwnerPendingByNode] = useState<
+    Map<string, number>
+  >(() => new Map());
   const me = useCurrentUser();
   const {
     canEnroll,
@@ -133,11 +151,49 @@ export default function CodexHubPage({
       });
   }, [navigate]);
 
+  const reloadShareRequests = useCallback(async () => {
+    try {
+      const [mine, owned] = await Promise.all([
+        sessionSharingApi.requests("mine").catch(() => [] as ShareRequest[]),
+        sessionSharingApi.requests("owner").catch(() => [] as ShareRequest[]),
+      ]);
+      setMyPendingNodeIds(
+        new Set(
+          mine
+            .filter(
+              (r): r is ShareRequest & { resource_id: string } =>
+                r.status === "pending" && !r.session_id && Boolean(r.resource_id),
+            )
+            .map((r) => r.resource_id),
+        ),
+      );
+      const counts = new Map<string, number>();
+      for (const r of owned) {
+        if (r.status === "pending" && !r.session_id && r.resource_id) {
+          counts.set(r.resource_id, (counts.get(r.resource_id) ?? 0) + 1);
+        }
+      }
+      setOwnerPendingByNode(counts);
+    } catch {
+      // keep previous state on transient failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    void reloadShareRequests();
+  }, [isVisible, nodes.length, reloadShareRequests]);
+
   const canConnect = !!team && team.my_role !== "viewer";
 
-  const canManage = (n: CodexNode) =>
-    n.owner_user_id === me?.id ||
-    isManager(teams.find((x) => x.team_id === n.team_id)?.my_role);
+  const isResponsible = (n: CodexNode) =>
+    n.mine === true ||
+    (n.responsible_user_id != null
+      ? n.responsible_user_id === me?.id
+      : n.owner_user_id === me?.id);
+  const canManage = (n: CodexNode) => isResponsible(n);
+  const canUse = (n: CodexNode) =>
+    isResponsible(n) || n.shared || n.access !== "none";
   const nodeMenu = (n: CodexNode) => ({
     items: [
       ...(canEnroll && n.can_resume_enrollment
@@ -150,6 +206,7 @@ export default function CodexHubPage({
           ? t("codexHub.node.makePrivate")
           : t("codexHub.node.makeShared"),
       },
+      { key: "permissions", label: t("sessionSharing.allSessions") },
       { key: "responsible", label: t("responsible.menu") },
       ...(n.kind !== "claude"
         ? [{ key: "wecom", label: t("channels.codex.wecom") }]
@@ -162,6 +219,8 @@ export default function CodexHubPage({
         void refreshEnrollment(n.node_id);
       } else if (key === "rename") {
         setRenaming(n);
+      } else if (key === "permissions") {
+        setPermissionsNode(n);
       } else if (key === "responsible") {
         setAssigning(n);
       } else if (key === "wecom") {
@@ -442,18 +501,31 @@ export default function CodexHubPage({
 
                   <div className={styles.botCardFooter}>
                     {canManage(n) && (
-                      <Dropdown menu={nodeMenu(n)} trigger={["click"]}>
-                        <button
-                          type="button"
-                          className={styles.botCardActionBtn}
-                          aria-label={t("common.more")}
-                        >
-                          <MoreHorizontal size={14} />
-                        </button>
-                      </Dropdown>
+                      <Space size={6}>
+                        <Dropdown menu={nodeMenu(n)} trigger={["click"]}>
+                          <button
+                            type="button"
+                            className={styles.botCardActionBtn}
+                            aria-label={t("common.more")}
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
+                        </Dropdown>
+                        {(ownerPendingByNode.get(n.node_id) ?? 0) > 0 && (
+                          <Button
+                            size="small"
+                            type="link"
+                            onClick={() => setPermissionsNode(n)}
+                          >
+                            {t("codexHub.shareRequest.pendingBadge", {
+                              count: ownerPendingByNode.get(n.node_id),
+                            })}
+                          </Button>
+                        )}
+                      </Space>
                     )}
 
-                    {n.access !== "none" && (
+                    {canUse(n) ? (
                       <button
                         type="button"
                         className={styles.botCardChatBtn}
@@ -469,6 +541,21 @@ export default function CodexHubPage({
                         <MessageSquare size={13} />
                         {t("codexHub.machineStatus.newChat")}
                         <ChevronRight size={13} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.botCardChatBtn}
+                        disabled={myPendingNodeIds.has(n.node_id)}
+                        onClick={() => {
+                          setRequestingNode(n);
+                          setRequestReason("");
+                        }}
+                      >
+                        <Share2 size={13} />
+                        {myPendingNodeIds.has(n.node_id)
+                          ? t("codexHub.shareRequest.applied")
+                          : t("codexHub.shareRequest.apply")}
                       </button>
                     )}
                   </div>
@@ -538,6 +625,57 @@ export default function CodexHubPage({
       >
         {wecomNode && <CodexChannelsPanel nodeId={wecomNode.node_id} />}
       </Drawer>
+      {permissionsNode && (
+        <MachineSessionPermissions
+          node={permissionsNode}
+          onClose={() => setPermissionsNode(null)}
+          onUpdated={() => {
+            void reload();
+            void reloadShareRequests();
+          }}
+        />
+      )}
+      <Modal
+        open={requestingNode !== null}
+        title={
+          requestingNode
+            ? t("codexHub.shareRequest.modalTitle", {
+                name: requestingNode.name,
+              })
+            : ""
+        }
+        confirmLoading={requestSubmitting}
+        onCancel={() => setRequestingNode(null)}
+        onOk={async () => {
+          if (!requestingNode) return;
+          setRequestSubmitting(true);
+          try {
+            await sessionSharingApi.requestMachine(
+              requestingNode.node_id,
+              requestReason.trim() || undefined,
+            );
+            message.success(t("codexHub.shareRequest.submitted"));
+            setMyPendingNodeIds((prev) => {
+              const next = new Set(prev);
+              next.add(requestingNode.node_id);
+              return next;
+            });
+            setRequestingNode(null);
+            setRequestReason("");
+          } catch (err) {
+            fail(err);
+          } finally {
+            setRequestSubmitting(false);
+          }
+        }}
+      >
+        <Input.TextArea
+          rows={3}
+          value={requestReason}
+          onChange={(e) => setRequestReason(e.target.value)}
+          placeholder={t("codexHub.shareRequest.reasonPlaceholder")}
+        />
+      </Modal>
       {connectDialogs}
       {team && (
         <MembersDrawer

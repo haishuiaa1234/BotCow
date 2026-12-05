@@ -83,6 +83,14 @@ export const sessionSharingApi = {
         body: JSON.stringify({ subjects }),
       },
     ),
+  requestMachine: (nodeId: string, reason?: string) =>
+    request<ShareRequest>(
+      `/session-share/machine/${encoded(nodeId)}/requests`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      },
+    ),
   subjects: (sessionKind: SessionKind, sessionId: string) =>
     request<ShareSubject[]>(
       `/session-share/subjects?session_kind=${encoded(

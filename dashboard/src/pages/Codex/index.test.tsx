@@ -9,6 +9,10 @@ const api = vi.hoisted(() => ({
   listNodes: vi.fn(),
   createEnrollment: vi.fn(),
 }));
+const shareApi = vi.hoisted(() => ({
+  requests: vi.fn(),
+  requestMachine: vi.fn(),
+}));
 const t = (key: string, options?: { name?: string }) =>
   options?.name ? `${key}:${options.name}` : key;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
@@ -16,6 +20,9 @@ vi.mock("../../api/modules/codexHub", () => ({
   codexHubApi: api,
   detectCodexOs: () => "linux",
   supportsCodexEnrollment: () => true,
+}));
+vi.mock("../../api/modules/sessionSharing", () => ({
+  sessionSharingApi: shareApi,
 }));
 vi.mock("../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: 1, username: "alice" }),
@@ -57,6 +64,8 @@ describe("CodexHubPage machine status", () => {
   beforeEach(() => {
     localStorage.clear();
     window.history.replaceState(null, "", "/codex");
+    shareApi.requests.mockResolvedValue([]);
+    shareApi.requestMachine.mockResolvedValue({ request_id: "req-1" });
     api.listTeams.mockResolvedValue([
       { team_id: "team", name: "Team", owner_user_id: 1, my_role: "owner" },
       { team_id: "other", name: "Other", owner_user_id: 2, my_role: "member" },
@@ -116,7 +125,8 @@ describe("CodexHubPage machine status", () => {
     const firstCard = (await screen.findByText("First machine")).closest(
       "[data-bot-card='n1']",
     ) as HTMLElement;
-    const chatBtn = firstCard.querySelector("button:last-child") as HTMLElement;
+    const buttons = Array.from(firstCard.querySelectorAll("button"));
+    const chatBtn = buttons[buttons.length - 1] as HTMLElement;
     expect(chatBtn).toHaveTextContent("codexHub.machineStatus.newChat");
     fireEvent.click(chatBtn);
     await waitFor(() =>
@@ -162,5 +172,88 @@ describe("CodexHubPage machine status", () => {
         "/chat?codex_node=n1&codex_thread=t1",
       ),
     );
+  });
+
+  it("enforces responsible CRUD, shared use, and unshared view+request access on Bot cards", async () => {
+    api.listTeams.mockResolvedValue([
+      { team_id: "team", name: "Team", owner_user_id: 2, my_role: "member" },
+    ]);
+    api.listNodes.mockResolvedValue([
+      {
+        ...node,
+        node_id: "mine",
+        name: "My Responsible Bot",
+        owner_user_id: 2,
+        responsible_user_id: 1,
+        mine: true,
+        shared: false,
+        access: "operate",
+      },
+      {
+        ...node,
+        node_id: "shared",
+        name: "Shared Bot",
+        owner_user_id: 2,
+        responsible_user_id: 2,
+        mine: false,
+        shared: true,
+        access: "operate",
+      },
+      {
+        ...node,
+        node_id: "private",
+        name: "Unshared Bot",
+        owner_user_id: 2,
+        responsible_user_id: 2,
+        mine: false,
+        shared: false,
+        access: "none",
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <CodexHubPage />
+      </MemoryRouter>,
+    );
+
+    const mineCard = (await screen.findByText("My Responsible Bot")).closest(
+      "[data-bot-card='mine']",
+    ) as HTMLElement;
+    expect(
+      mineCard.querySelector("button[aria-label='common.more']"),
+    ).not.toBeNull();
+    expect(mineCard).toHaveTextContent("codexHub.machineStatus.newChat");
+
+    const sharedCard = screen
+      .getByText("Shared Bot")
+      .closest("[data-bot-card='shared']") as HTMLElement;
+    expect(
+      sharedCard.querySelector("button[aria-label='common.more']"),
+    ).toBeNull();
+    expect(sharedCard).toHaveTextContent("codexHub.machineStatus.newChat");
+
+    const privateCard = screen
+      .getByText("Unshared Bot")
+      .closest("[data-bot-card='private']") as HTMLElement;
+    expect(
+      privateCard.querySelector("button[aria-label='common.more']"),
+    ).toBeNull();
+    expect(privateCard).not.toHaveTextContent("codexHub.machineStatus.newChat");
+    const applyBtn = privateCard.querySelector("button") as HTMLButtonElement;
+    expect(applyBtn).toHaveTextContent("codexHub.shareRequest.apply");
+
+    fireEvent.click(applyBtn);
+    const okBtn = await screen.findByRole("button", { name: "OK" });
+    fireEvent.click(okBtn);
+    await waitFor(() =>
+      expect(shareApi.requestMachine).toHaveBeenCalledWith(
+        "private",
+        undefined,
+      ),
+    );
+    await waitFor(() =>
+      expect(applyBtn).toHaveTextContent("codexHub.shareRequest.applied"),
+    );
+    expect(applyBtn).toBeDisabled();
   });
 });

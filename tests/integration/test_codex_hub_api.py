@@ -558,11 +558,34 @@ async def test_private_node_and_token_rotation(env: Env) -> None:
     ctx = await _team_with_node(client, admin, shared=False)
     nid = ctx["node_id"]
 
-    # Private machine: hidden from members, still listed for the owner.
+    # Private machine: visible as view-only (access=none) so members can request sharing.
     r = await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["bob"])
-    assert r.json() == []
+    assert r.status_code == 200
+    bob_nodes = r.json()
+    assert len(bob_nodes) == 1
+    assert bob_nodes[0]["node_id"] == nid
+    assert bob_nodes[0]["shared"] is False
+    assert bob_nodes[0]["access"] == "none"
+    assert bob_nodes[0]["mine"] is False
     async with _browser(client, nid, ctx["bob"]) as viewer:
         assert (await viewer.receive_json())["access"] == "none"
+
+    # Bob requests shared access and Alice approves it.
+    req = await client.post(
+        f"/api/session-share/machine/{nid}/requests",
+        json={"reason": "need access"},
+        headers=ctx["bob"],
+    )
+    assert req.status_code == 200, req.text
+    req_id = req.json()["request_id"]
+    approved = await client.post(
+        f"/api/session-share/requests/{req_id}/approve",
+        json={"permission": "chat"},
+        headers=ctx["alice"],
+    )
+    assert approved.status_code == 200, approved.text
+    r_after = await client.get(f"/api/codex/teams/{ctx['team_id']}/nodes", headers=ctx["bob"])
+    assert r_after.json()[0]["access"] == "operate"
     with pytest.raises(WebSocketDisconnect):
         async with _connector(client, "cxn_wrong"):
             pass

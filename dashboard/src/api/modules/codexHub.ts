@@ -35,6 +35,7 @@ export interface CodexNode {
   can_resume_enrollment?: boolean;
   kind?: "codex" | "claude" | "antigravity";
   mine?: boolean;
+  responsible_user_id?: number | null;
   responsible_name?: string | null;
   session_owner?: boolean;
   visible_thread_ids?: string[] | null;
