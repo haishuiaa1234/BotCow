@@ -43,7 +43,9 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
   const [enrollment, setEnrollment] = useState<CodexEnrollment | null>(null);
   const [enrollmentOpen, setEnrollmentOpen] = useState(false);
   const [windowsSetup, setWindowsSetup] = useState<
-    { teamId: string; name: string } | { nodeId: string } | null
+    | { teamId: string; name: string; shared: boolean }
+    | { nodeId: string }
+    | null
   >(null);
   const [windowsBotKind, setWindowsBotKind] = useState<ConnectBotKind>("codex");
   const [connecting, setConnecting] = useState(false);
@@ -75,7 +77,11 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
     );
   };
 
-  const connect = (teamId?: string, nodes: CodexNode[] = []) =>
+  const connect = (
+    teamId?: string,
+    nodes: CodexNode[] = [],
+    options?: { name?: string; shared?: boolean },
+  ) =>
     run(async () => {
       if (!teamId) {
         const teams = (await codexHubApi.listTeams()).filter(
@@ -93,6 +99,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
       }
       const teamNodes = nodes.filter((node) => node.team_id === teamId);
       if (
+        !options?.name &&
         enrollment &&
         teamNodes.some(
           (node) => node.node_id === enrollment.node_id && !node.last_seen_at,
@@ -106,14 +113,16 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
         os === "windows" ? "Windows" : os === "mac" ? "Mac" : "Linux";
       const who = me?.display_name || me?.username;
       const body = {
-        name: uniqueNodeName(
-          who ? `${who} · ${osName}` : osName,
-          teamNodes.map((node) => node.name),
-        ),
-        shared: !canEnroll,
+        name:
+          options?.name?.trim() ||
+          uniqueNodeName(
+            who ? `${who} · ${osName}` : osName,
+            teamNodes.map((node) => node.name),
+          ),
+        shared: options?.shared ?? !canEnroll,
       };
       if (isWindows) {
-        setWindowsSetup({ teamId, name: body.name });
+        setWindowsSetup({ teamId, name: body.name, shared: body.shared });
         return;
       }
       if (canEnroll) {
@@ -153,7 +162,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
                     ? await codexHubApi.refreshEnrollment(windowsSetup.nodeId)
                     : await codexHubApi.createEnrollment(windowsSetup.teamId, {
                         name: windowsSetup.name,
-                        shared: false,
+                        shared: windowsSetup.shared,
                       });
                 return {
                   credential: issued.code,

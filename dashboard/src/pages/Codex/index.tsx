@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   Modal,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -23,12 +24,12 @@ import {
   Plus,
   Share2,
   Users,
-  Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
   codexHubApi,
+  detectCodexOs,
   type CodexMember,
   type CodexMemberCandidate,
   type CodexNode,
@@ -60,6 +61,7 @@ import { useAllCodexNodes } from "./useAllCodexNodes";
 import {
   CODEX_TEAM_KEY,
   readCodexTeamPreference,
+  uniqueNodeName,
   useCodexQuickConnect,
 } from "./useCodexQuickConnect";
 import styles from "./index.module.less";
@@ -270,19 +272,12 @@ export default function CodexHubPage({
         </Button>
       )}
       {canConnect && (
-        <Tooltip title={t("codexHub.connect.quickHint")}>
-          <Button
-            type="primary"
-            icon={<Zap size={14} />}
-            loading={connecting}
-            onClick={() => void connect(team.team_id, nodes)}
-          >
-            {t("codexHub.connect.quick")}
-          </Button>
-        </Tooltip>
-      )}
-      {canConnect && (
-        <Button icon={<Plus size={14} />} onClick={() => setNodeModal(true)}>
+        <Button
+          type="primary"
+          icon={<Plus size={14} />}
+          loading={connecting}
+          onClick={() => setNodeModal(true)}
+        >
           {t("codexHub.node.add")}
         </Button>
       )}
@@ -572,7 +567,23 @@ export default function CodexHubPage({
       <NodeModal
         open={nodeModal}
         teamId={teamId}
+        defaultName={(() => {
+          const os = detectCodexOs();
+          const osName =
+            os === "windows" ? "Windows" : os === "mac" ? "Mac" : "Linux";
+          const who = me?.display_name || me?.username;
+          const taken = nodes
+            .filter((n) => n.team_id === teamId)
+            .map((n) => n.name);
+          return uniqueNodeName(who ? `${who} · ${osName}` : osName, taken);
+        })()}
+        canEnroll={canEnroll}
+        connecting={connecting}
         onClose={() => setNodeModal(false)}
+        onQuickConnect={async (values) => {
+          setNodeModal(false);
+          await connect(teamId ?? undefined, nodes, values);
+        }}
         onCreated={(token) => {
           setNodeModal(false);
           setIssuedToken(token);
@@ -770,37 +781,91 @@ function TeamModal({
 function NodeModal({
   open,
   teamId,
+  defaultName,
+  canEnroll,
+  connecting,
   onClose,
+  onQuickConnect,
   onCreated,
   onError,
 }: {
   open: boolean;
   teamId: string | null;
+  defaultName: string;
+  canEnroll: boolean;
+  connecting: boolean;
   onClose: () => void;
+  onQuickConnect: (values: { name: string; shared: boolean }) => Promise<void>;
   onCreated: (token: string) => void;
   onError: (err: unknown) => void;
 }) {
   const { t } = useTranslation();
-  const [form] = Form.useForm<{ name: string; shared: boolean }>();
+  const [form] = Form.useForm<{
+    name: string;
+    shared: boolean;
+    mode: "quick" | "token";
+  }>();
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({
+      name: defaultName,
+      shared: false,
+      mode: canEnroll ? "quick" : "token",
+    });
+  }, [open, defaultName, canEnroll, form]);
+
   const submit = async () => {
     if (!teamId) return;
     const values = await form.validateFields();
+    const payload = {
+      name: values.name.trim(),
+      shared: Boolean(values.shared),
+    };
+    if (values.mode === "quick" && canEnroll) {
+      await onQuickConnect(payload);
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await codexHubApi.createNode(teamId, values);
+      const res = await codexHubApi.createNode(teamId, payload);
       form.resetFields();
       onCreated(res.token);
     } catch (err) {
       onError(err);
+    } finally {
+      setSubmitting(false);
     }
   };
   return (
     <Modal
       open={open}
       title={t("codexHub.node.add")}
+      confirmLoading={submitting || connecting}
       onCancel={onClose}
       onOk={() => void submit()}
     >
-      <Form form={form} layout="vertical" initialValues={{ shared: true }}>
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{
+          name: defaultName,
+          shared: false,
+          mode: canEnroll ? "quick" : "token",
+        }}
+      >
+        {canEnroll && (
+          <Form.Item name="mode" label={t("codexHub.node.connectMode")}>
+            <Segmented<"quick" | "token">
+              block
+              options={[
+                { value: "quick", label: t("codexHub.node.modeQuick") },
+                { value: "token", label: t("codexHub.node.modeToken") },
+              ]}
+            />
+          </Form.Item>
+        )}
         <Form.Item
           name="name"
           label={t("codexHub.node.name")}

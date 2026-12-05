@@ -149,7 +149,10 @@ describe("CodexHubPage machine status", () => {
         <CodexHubPage />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByText("codexHub.connect.quick"));
+    expect(screen.queryByText("codexHub.connect.quick")).toBeNull();
+    fireEvent.click(await screen.findByText("codexHub.node.add"));
+    const okBtn = await screen.findByRole("button", { name: "OK" });
+    fireEvent.click(okBtn);
     expect(await screen.findByText("setup wizard")).toBeInTheDocument();
     expect(api.createEnrollment).toHaveBeenCalledWith("team", {
       name: "alice · Linux",

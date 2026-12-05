@@ -8674,7 +8674,10 @@
     },
     "node": {
       "title": "Machines",
-      "add": "Add machine",
+      "add": "Connect machine",
+      "connectMode": "Connection method",
+      "modeQuick": "Quick connect",
+      "modeToken": "CLI / Token",
       "empty": "No machines yet. Click \"Connect this computer\" and follow the steps on that computer.",
       "pick": "Pick a machine on the left to view and continue its Codex sessions.",
       "offlineTitle": "Machine offline",
