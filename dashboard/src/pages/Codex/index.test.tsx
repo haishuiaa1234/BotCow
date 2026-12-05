@@ -121,7 +121,7 @@ describe("CodexHubPage machine status", () => {
     fireEvent.click(chatBtn);
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(
-        "/chat?codex_node=n1",
+        "/chat?codex_node=n1&codex_new=1",
       ),
     );
   });

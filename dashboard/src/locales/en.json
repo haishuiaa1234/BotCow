@@ -592,9 +592,9 @@
     "everyone": "everyone",
     "pickColleagues": "Colleagues",
     "pickAgents": "Experts and teams",
-    "pickExperts": "Cloud Experts",
+    "pickExperts": "Experts",
     "pickTeams": "Teams",
-    "pickCodex": "Local Bots",
+    "pickCodex": "Bot",
     "pickAgentsHint": "Your experts and teams join as members. They can respond to @-mentions and post results in the group.",
     "pickCodexHint": "A Bot can join as a member. If you can operate its machine, mention the Bot to run your request there and post the result to the group.",
     "noAgents": "You have no experts or teams of your own",
@@ -1427,8 +1427,8 @@
       "memory": "Memory",
       "proactive": "Proactive Push"
     },
-    "localBots": "Local Bots",
-    "myExperts": "Cloud Experts",
+    "localBots": "Bot",
+    "myExperts": "Experts",
     "expertMarket": "Market",
     "viewCard": "Cards",
     "viewTable": "Table",
@@ -2146,7 +2146,7 @@
     "createSessionFailed": "Failed to create a session — please try again",
     "searchSessions": "Search experts or conversations",
     "noSearchResults": "No matching conversations",
-    "navScopeExperts": "Cloud Experts",
+    "navScopeExperts": "Experts",
     "navScopeTeams": "Teams",
     "navScopeCloud": "Cloud",
     "navScopeColleagues": "Colleagues",
@@ -2474,7 +2474,7 @@
     "creatingSession": "Creating session…",
     "resizePopup": "Resize window",
     "unreadMessages": "Unread messages",
-    "navScopeCodex": "Local Bots",
+    "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
     "botOwner": "Responsible: {{name}}",
@@ -7866,7 +7866,7 @@
   "pageShell": {
     "experts": {
       "title": "Agents",
-      "subtitle": "Manage local bots, cloud experts, and collaborative teams, or create from the market"
+      "subtitle": "Manage bots, experts, and teams, or create from the market"
     },
     "tasks": {
       "title": "Automation",
@@ -8789,6 +8789,7 @@
       "manual": "Already have the workspace CLI?",
       "manualHint": "Requires the codex CLI installed and signed in. Add --workspace-root <dir> to restrict the web to that directory.",
       "antigravityTitle": "Connect as Antigravity Bot",
+      "downloadAntigravity": "Download Windows Antigravity Installer",
       "antigravityHint": "Requires Python + websockets and either `pip install google-antigravity` or the `agy` CLI signed in. Add --workspace-root <dir> to scope filesystem access.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",

@@ -592,9 +592,9 @@
     "everyone": "所有人",
     "pickColleagues": "同事",
     "pickAgents": "专家和团队",
-    "pickExperts": "云端专家",
-    "pickTeams": "协作团队",
-    "pickCodex": "本机 Bot",
+    "pickExperts": "专家",
+    "pickTeams": "团队",
+    "pickCodex": "Bot",
     "pickAgentsHint": "你的专家和团队会加入群聊，并在被 @ 时将处理结果发到群里。",
     "pickCodexHint": "Bot 可以作为成员加入群聊。如果你有对应机器的操作权限，在群里 @ Bot 即可让它在该机器上执行，并把结果发到群里。",
     "noAgents": "你还没有自己的专家或团队",
@@ -1427,8 +1427,8 @@
       "memory": "记忆存储",
       "proactive": "主动推送"
     },
-    "localBots": "本机 Bot",
-    "myExperts": "云端专家",
+    "localBots": "Bot",
+    "myExperts": "专家",
     "expertMarket": "模板市场",
     "viewCard": "卡片",
     "viewTable": "表格",
@@ -1468,7 +1468,7 @@
     "emptyGuideStepHowDetail": "点击「新建专家」快速开一个空白专家，再按需配置模型、技能与人格。",
     "emptyGuideStepTemplate": "用模板更快上手",
     "emptyGuideStepTemplateDetail": "也可从「专家市场」选模板创建，开箱即用。",
-    "myTeams": "协作团队",
+    "myTeams": "团队",
     "teams": {
       "betaBadge": "Beta",
       "shareFromOwner": "共享团队 · 来自 {{name}}",
@@ -2146,8 +2146,8 @@
     "createSessionFailed": "创建会话失败，请重试",
     "searchSessions": "搜索专家或会话",
     "noSearchResults": "没有匹配的会话",
-    "navScopeExperts": "云端专家",
-    "navScopeTeams": "协作团队",
+    "navScopeExperts": "专家",
+    "navScopeTeams": "团队",
     "navScopeCloud": "云端",
     "navScopeColleagues": "同事",
     "navScopeEmptyExperts": "还没有专家",
@@ -2474,7 +2474,7 @@
     "creatingSession": "正在创建会话，请稍候",
     "resizePopup": "调整窗口大小",
     "unreadMessages": "未读消息",
-    "navScopeCodex": "本机 Bot",
+    "navScopeCodex": "Bot",
     "botCodex": "Codex Bot",
     "botClaude": "Claude Bot",
     "botOwner": "负责人：{{name}}",
@@ -7866,7 +7866,7 @@
   "pageShell": {
     "experts": {
       "title": "智能体",
-      "subtitle": "统一管理本机 Bot、云端专家与协作团队，也可从模板市场一键新建"
+      "subtitle": "统一管理 Bot、专家与团队，也可从模板市场一键新建"
     },
     "tasks": {
       "title": "自动化",
@@ -8789,6 +8789,7 @@
       "manual": "已安装 workspace CLI？",
       "manualHint": "需要本机已安装并登录 codex。可加 --workspace-root <目录> 限制网页端只能在该目录下工作。",
       "antigravityTitle": "作为 Antigravity Bot 接入",
+      "downloadAntigravity": "下载 Windows 一键安装包（Antigravity）",
       "antigravityHint": "需要本机已安装 Python + websockets，并安装 `google-antigravity` SDK 或登录 `agy` CLI。可加 --workspace-root <目录> 限制可访问目录。",
       "quickShort": "接入本机",
       "quickHint": "把正在使用的这台电脑上的 Codex 接进来",

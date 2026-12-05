@@ -1071,7 +1071,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                   groups={[
                     {
                       key: "codex",
-                      title: t("chat.navScopeCodex", "本机 Bot"),
+                      title: t("chat.navScopeCodex", "Bot"),
                       items: codex.map((n) => ({
                         key: n.node_id,
                         label: n.name,
@@ -1102,7 +1102,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                     },
                     {
                       key: "agent",
-                      title: t("chat.navScopeExperts", "云端专家"),
+                      title: t("chat.navScopeExperts", "专家"),
                       items: agents.map((a) => ({
                         key: a.agent_id,
                         label: a.name,

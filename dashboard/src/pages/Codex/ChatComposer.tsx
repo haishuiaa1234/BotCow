@@ -829,7 +829,7 @@ export default function ChatComposer({
               groups={[
                 {
                   key: "codex",
-                  title: t("chat.navScopeCodex", "本机 Bot"),
+                  title: t("chat.navScopeCodex", "Bot"),
                   items: codex.map((n) => ({
                     key: n.im_user_id,
                     label: n.name,
@@ -865,7 +865,7 @@ export default function ChatComposer({
                 },
                 {
                   key: "agent",
-                  title: t("chat.navScopeExperts", "云端专家"),
+                  title: t("chat.navScopeExperts", "专家"),
                   items: agents.map((a) => ({
                     key: a.im_user_id,
                     label: a.name,

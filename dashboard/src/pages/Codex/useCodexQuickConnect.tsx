@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Button, Modal } from "antd";
+import { Button, Modal, Segmented } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   codexHubApi,
@@ -14,6 +14,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import ConnectGuide, {
   EnrollmentGuide,
   InstallerDownload,
+  type ConnectBotKind,
 } from "./ConnectGuide";
 
 export const CODEX_TEAM_KEY = "octop.codexHub.team";
@@ -44,6 +45,7 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
   const [windowsSetup, setWindowsSetup] = useState<
     { teamId: string; name: string } | { nodeId: string } | null
   >(null);
+  const [windowsBotKind, setWindowsBotKind] = useState<ConnectBotKind>("codex");
   const [connecting, setConnecting] = useState(false);
   const isWindows = detectCodexOs() === "windows";
   const canEnroll = isWindows || supportsCodexEnrollment();
@@ -132,21 +134,33 @@ export function useCodexQuickConnect(reload: () => Promise<void>) {
         footer={null}
       >
         {windowsSetup && (
-          <InstallerDownload
-            prepare={async () => {
-              const issued =
-                "nodeId" in windowsSetup
-                  ? await codexHubApi.refreshEnrollment(windowsSetup.nodeId)
-                  : await codexHubApi.createEnrollment(windowsSetup.teamId, {
-                      name: windowsSetup.name,
-                      shared: false,
-                    });
-              return {
-                credential: issued.code,
-                enrollment_id: issued.enrollment_id,
-              };
-            }}
-          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Segmented<ConnectBotKind>
+              block
+              value={windowsBotKind}
+              onChange={setWindowsBotKind}
+              options={[
+                { value: "codex", label: "Codex Bot" },
+                { value: "antigravity", label: "Antigravity Bot" },
+              ]}
+            />
+            <InstallerDownload
+              botKind={windowsBotKind}
+              prepare={async () => {
+                const issued =
+                  "nodeId" in windowsSetup
+                    ? await codexHubApi.refreshEnrollment(windowsSetup.nodeId)
+                    : await codexHubApi.createEnrollment(windowsSetup.teamId, {
+                        name: windowsSetup.name,
+                        shared: false,
+                      });
+                return {
+                  credential: issued.code,
+                  enrollment_id: issued.enrollment_id,
+                };
+              }}
+            />
+          </div>
         )}
       </Modal>
       <Modal

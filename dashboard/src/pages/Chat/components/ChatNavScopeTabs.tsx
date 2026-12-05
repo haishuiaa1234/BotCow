@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import cx from "classnames";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import { CODEX_NODE_PARAM } from "../../Codex/codexChat";
 import { CHAT_NAV_SCOPES, type ChatNavScope } from "../utils/chatNavScope";
 import styles from "../index.module.less";
 
@@ -12,19 +13,19 @@ const NAV_SCOPE_LABELS: Record<
 > = {
   codex: {
     key: "chat.navScopeCodex",
-    fallback: "本机 Bot",
+    fallback: "Bot",
     emptyKey: "chat.codexEmpty",
     emptyFallback: "还没有可查看的机器",
   },
   experts: {
     key: "chat.navScopeExperts",
-    fallback: "云端专家",
+    fallback: "专家",
     emptyKey: "chat.navScopeEmptyExperts",
     emptyFallback: "还没有专家",
   },
   teams: {
     key: "chat.navScopeTeams",
-    fallback: "协作团队",
+    fallback: "团队",
     emptyKey: "chat.navScopeEmptyTeams",
     emptyFallback: "还没有团队",
   },
@@ -99,9 +100,21 @@ export function useCodexDefaultScope(
   const location = useLocation();
   const navigationType = useNavigationType();
   useEffect(() => {
-    if (codex && location.pathname === "/chat" && navigationType !== "REPLACE")
+    if (
+      codex &&
+      location.pathname === "/chat" &&
+      (navigationType !== "REPLACE" ||
+        new URLSearchParams(location.search).has(CODEX_NODE_PARAM))
+    )
       setScope("codex");
-  }, [codex, location.key, location.pathname, navigationType, setScope]);
+  }, [
+    codex,
+    location.key,
+    location.pathname,
+    location.search,
+    navigationType,
+    setScope,
+  ]);
 }
 
 /** Bot / expert / team / cloud switch under the chat nav search box. */

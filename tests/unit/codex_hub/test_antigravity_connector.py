@@ -202,3 +202,46 @@ def test_antigravity_connector_hello_and_dispatcher_parity(tmp_path: Path) -> No
     assert len(bots) == 1
     assert bots[0]["node_id"] == "agy-1"
     assert bots[0]["kind"] == "antigravity"
+
+
+def test_antigravity_installer_assets_exist_and_footer_parses(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parents[3] / "src/octop/infra/codex_hub/scripts"
+    exe = scripts_dir / "workspace-antigravity-setup.exe"
+    ps1 = scripts_dir / "antigravity-connect.ps1"
+    sh = scripts_dir / "antigravity-connect.sh"
+    assert exe.is_file() and exe.stat().st_size > 1000
+    assert ps1.is_file()
+    assert sh.is_file()
+
+    if sys.platform == "win32":
+        payload = (
+            "OCTOP-ANTIGRAVITY-SETUP-1\n"
+            + json.dumps(
+                {
+                    "server": "https://workspace.example.com",
+                    "credential": "cxn_" + "a" * 43,
+                }
+            )
+        ).encode("utf-8")
+        footer = payload.ljust(1024, b" ")
+        staged = tmp_path / "workspace-antigravity-setup.exe"
+        staged.write_bytes(exe.read_bytes() + footer)
+        out = subprocess.check_output(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps1),
+                "-ShowSetupSite",
+                "-SetupFile",
+                str(staged),
+            ],
+            text=True,
+        ).strip()
+        assert out == "https://workspace.example.com"

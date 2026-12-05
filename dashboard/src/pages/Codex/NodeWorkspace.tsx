@@ -386,6 +386,7 @@ export default function NodeWorkspace({
   initialThread,
   initialDevelopment,
   shareRequestId,
+  newChatNonce,
   useCatalogAccess = false,
   onViewShare,
   isVisible = true,
@@ -398,6 +399,7 @@ export default function NodeWorkspace({
   initialThread?: InitialThread | null;
   initialDevelopment?: ToolDevelopment;
   shareRequestId?: string | null;
+  newChatNonce?: number;
   useCatalogAccess?: boolean;
   /** Show a shared session in the shared-sessions view. */
   onViewShare?: (shareId: string) => void;
@@ -1530,6 +1532,13 @@ export default function NodeWorkspace({
     },
     [workspace, resetTurnState],
   );
+
+  const newChatNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!newChatNonce || newChatNonceRef.current === newChatNonce) return;
+    newChatNonceRef.current = newChatNonce;
+    newThread();
+  }, [newChatNonce, newThread]);
 
   const openToolDraft = useCallback(
     (tool: ToolDevelopment) => {

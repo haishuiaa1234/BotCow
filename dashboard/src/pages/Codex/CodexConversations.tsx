@@ -28,6 +28,7 @@ export default function CodexConversations({
             initialThread={selection.thread ?? null}
             initialDevelopment={selection.development}
             shareRequestId={selection.shareRequestId}
+            newChatNonce={selection.newChatNonce}
           />
         ) : nodes.length > 0 ? (
           <Empty description={t("codexHub.node.pick")} />

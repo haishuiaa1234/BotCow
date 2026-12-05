@@ -443,7 +443,13 @@ export default function CodexHubPage({
                         type="button"
                         className={styles.botCardChatBtn}
                         style={{ color: accent, borderColor: `${accent}55` }}
-                        onClick={() => navigate(codexChatPath(n.node_id))}
+                        onClick={() =>
+                          navigate(
+                            codexChatPath(n.node_id, undefined, undefined, {
+                              newChat: true,
+                            }),
+                          )
+                        }
                       >
                         <MessageSquare size={13} />
                         {t("codexHub.machineStatus.newChat")}

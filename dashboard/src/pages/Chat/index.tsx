@@ -245,7 +245,10 @@ function ChatPageInner() {
   }, [imEnabled, user]);
   // On phones, keep the drawer open while browsing a machine's projects.
   useEffect(() => {
-    if (isMobile && (imConversation || codexSelection?.thread))
+    if (
+      isMobile &&
+      (imConversation || codexSelection?.thread || codexSelection?.newChatNonce)
+    )
       setSidebarOpen(false);
   }, [imConversation, codexSelection, isMobile, setSidebarOpen]);
   // Opening an expert conversation gives the main area back to it.

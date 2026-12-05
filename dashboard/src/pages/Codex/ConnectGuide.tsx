@@ -4,6 +4,9 @@ import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   antigravityConnectCommand,
+  antigravityEnrollmentCommand,
+  antigravityOneLiner,
+  antigravityWindowsInstaller,
   codexConnectCommand,
   codexEnrollmentCommand,
   codexHubApi,
@@ -19,10 +22,14 @@ import styles from "./index.module.less";
 
 const { Paragraph, Text } = Typography;
 
+export type ConnectBotKind = "codex" | "antigravity";
+
 export function InstallerDownload({
   prepare,
+  botKind = "codex",
 }: {
   prepare: Parameters<typeof codexWindowsInstaller>[0];
+  botKind?: ConnectBotKind;
 }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -32,9 +39,12 @@ export function InstallerDownload({
     setLoading(true);
     setFailed(false);
     try {
+      const isAgy = botKind === "antigravity";
       saveLocalBlobAsFile(
-        await codexWindowsInstaller(prepare),
-        "workspace-codex-setup.exe",
+        await (isAgy
+          ? antigravityWindowsInstaller(prepare)
+          : codexWindowsInstaller(prepare)),
+        isAgy ? "workspace-antigravity-setup.exe" : "workspace-codex-setup.exe",
       );
     } catch {
       setFailed(true);
@@ -53,7 +63,11 @@ export function InstallerDownload({
         loading={loading}
         onClick={() => void download()}
       >
-        {t("codexHub.connect.downloadWorkspace")}
+        {t(
+          botKind === "antigravity"
+            ? "codexHub.connect.downloadAntigravity"
+            : "codexHub.connect.downloadWorkspace",
+        )}
       </Button>
       {failed && (
         <Alert type="error" message={t("codexHub.connect.downloadFailed")} />
@@ -75,6 +89,7 @@ export function EnrollmentGuide({
   refreshing: boolean;
 }) {
   const { t } = useTranslation();
+  const [botKind, setBotKind] = useState<ConnectBotKind>("codex");
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
   const [state, setState] = useState<CodexEnrollmentState>("pending");
   const [unreachable, setUnreachable] = useState(false);
@@ -134,6 +149,15 @@ export function EnrollmentGuide({
       )}
       {(state === "pending" || os === "windows") && (
         <>
+          <Segmented<ConnectBotKind>
+            block
+            value={botKind}
+            onChange={setBotKind}
+            options={[
+              { value: "codex", label: "Codex Bot" },
+              { value: "antigravity", label: "Antigravity Bot" },
+            ]}
+          />
           <Segmented<CodexOs>
             block
             value={os}
@@ -146,6 +170,7 @@ export function EnrollmentGuide({
           />
           {os === "windows" ? (
             <InstallerDownload
+              botKind={botKind}
               prepare={async () => {
                 const current =
                   state === "pending" &&
@@ -159,7 +184,13 @@ export function EnrollmentGuide({
               }}
             />
           ) : (
-            <Command text={codexEnrollmentCommand(enrollment.code)} />
+            <Command
+              text={
+                botKind === "antigravity"
+                  ? antigravityEnrollmentCommand(enrollment.code)
+                  : codexEnrollmentCommand(enrollment.code)
+              }
+            />
           )}
           {os !== "windows" && (
             <Text type="secondary">
@@ -188,10 +219,20 @@ function Command({ text }: { text: string }) {
 /** Per-OS one-click instructions shown right after a machine token is issued. */
 export default function ConnectGuide({ token }: { token: string }) {
   const { t } = useTranslation();
+  const [botKind, setBotKind] = useState<ConnectBotKind>("codex");
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
 
   return (
     <div className={styles.connectGuide}>
+      <Segmented<ConnectBotKind>
+        block
+        value={botKind}
+        onChange={setBotKind}
+        options={[
+          { value: "codex", label: "Codex Bot" },
+          { value: "antigravity", label: "Antigravity Bot" },
+        ]}
+      />
       <Segmented<CodexOs>
         block
         value={os}
@@ -203,15 +244,35 @@ export default function ConnectGuide({ token }: { token: string }) {
         ]}
       />
       {os === "windows" ? (
-        <InstallerDownload prepare={async () => ({ credential: token })} />
+        <InstallerDownload
+          botKind={botKind}
+          prepare={async () => ({ credential: token })}
+        />
       ) : (
         <>
           <Alert type="warning" showIcon message={t("codexHub.connect.once")} />
           <Text>{t("codexHub.connect.pasteTerminal")}</Text>
-          <Command text={codexOneLiner(os, token)} />
-          <Text type="secondary">{t("codexHub.connect.whatUnix")}</Text>
+          <Command
+            text={
+              botKind === "antigravity"
+                ? antigravityOneLiner(os, token)
+                : codexOneLiner(os, token)
+            }
+          />
           <Text type="secondary">
-            {t("codexHub.connect.keepOpen", { path: "~/.octop-codex/stop.sh" })}
+            {t(
+              botKind === "antigravity"
+                ? "codexHub.connect.antigravityHint"
+                : "codexHub.connect.whatUnix",
+            )}
+          </Text>
+          <Text type="secondary">
+            {t("codexHub.connect.keepOpen", {
+              path:
+                botKind === "antigravity"
+                  ? "~/.octop-antigravity/stop.sh"
+                  : "~/.octop-codex/stop.sh",
+            })}
           </Text>
           <Collapse
             ghost
@@ -222,9 +283,19 @@ export default function ConnectGuide({ token }: { token: string }) {
                 label: t("codexHub.connect.manual"),
                 children: (
                   <>
-                    <Command text={codexConnectCommand(token)} />
+                    <Command
+                      text={
+                        botKind === "antigravity"
+                          ? antigravityConnectCommand(token)
+                          : codexConnectCommand(token)
+                      }
+                    />
                     <Text type="secondary">
-                      {t("codexHub.connect.manualHint")}
+                      {t(
+                        botKind === "antigravity"
+                          ? "codexHub.connect.antigravityHint"
+                          : "codexHub.connect.manualHint",
+                      )}
                     </Text>
                   </>
                 ),
@@ -233,24 +304,6 @@ export default function ConnectGuide({ token }: { token: string }) {
           />
         </>
       )}
-      <Collapse
-        ghost
-        size="small"
-        items={[
-          {
-            key: "antigravity",
-            label: t("codexHub.connect.antigravityTitle"),
-            children: (
-              <>
-                <Command text={antigravityConnectCommand(token)} />
-                <Text type="secondary">
-                  {t("codexHub.connect.antigravityHint")}
-                </Text>
-              </>
-            ),
-          },
-        ]}
-      />
     </div>
   );
 }

@@ -249,7 +249,7 @@ describe("SessionList nav scopes", () => {
     const user = userEvent.setup();
     renderList();
 
-    expect(screen.getByRole("tab", { name: "云端专家" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "专家" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -262,7 +262,7 @@ describe("SessionList nav scopes", () => {
     expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
     expect(screen.queryByText("云端团队")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "协作团队" }));
+    await user.click(screen.getByRole("tab", { name: "团队" }));
     expect(screen.getByText("本地团队")).toBeInTheDocument();
     expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
@@ -308,7 +308,7 @@ describe("SessionList nav scopes", () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole("tab", { name: "协作团队" }));
+    await user.click(screen.getByRole("tab", { name: "团队" }));
     await user.click(screen.getByRole("button", { name: "创建第一个团队" }));
     expect(screen.getByText("/experts?tab=teams")).toBeInTheDocument();
   });

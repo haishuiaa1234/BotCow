@@ -1721,6 +1721,22 @@ def windows_setup(_user: User = Depends(_codex_user)) -> FileResponse:
     )
 
 
+@router.get(
+    "/codex/antigravity-windows-setup.exe",
+    summary="Download the Windows Antigravity Bot connector installer",
+    description="Downloads the base Antigravity installer. The Workbench appends connection details at download time.",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/vnd.microsoft.portable-executable": {}}}},
+)
+def antigravity_windows_setup(_user: User = Depends(_codex_user)) -> FileResponse:
+    return FileResponse(
+        _SCRIPTS_DIR / "workspace-antigravity-setup.exe",
+        filename="workspace-antigravity-setup.exe",
+        media_type="application/vnd.microsoft.portable-executable",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def _script(path: Path) -> PlainTextResponse:
     # Checkouts with autocrlf may hand us CRLF; `sh` chokes on it.
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -1748,6 +1764,26 @@ def connect_sh() -> PlainTextResponse:
 )
 def connect_ps1() -> PlainTextResponse:
     return _script(_SCRIPTS_DIR / "connect.ps1")
+
+
+@router.get(
+    "/codex/antigravity-connect.sh",
+    summary="One-click Antigravity Bot connect script (macOS / Linux)",
+    description="Sets up Python venv, websockets, and Antigravity connector and runs it in background.",
+    response_class=PlainTextResponse,
+)
+def antigravity_connect_sh() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "antigravity-connect.sh")
+
+
+@router.get(
+    "/codex/antigravity-connect.ps1",
+    summary="One-click Antigravity Bot connect script (Windows PowerShell)",
+    description="Windows counterpart of `antigravity-connect.sh`.",
+    response_class=PlainTextResponse,
+)
+def antigravity_connect_ps1() -> PlainTextResponse:
+    return _script(_SCRIPTS_DIR / "antigravity-connect.ps1")
 
 
 @router.get(

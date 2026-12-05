@@ -8,6 +8,7 @@ import anthropicIcon from "../../../assets/providers/anthropic.png";
 import openaiIcon from "../../../assets/providers/openai.png";
 import MachineSwitcher from "../../Codex/MachineSwitcher";
 import {
+  CODEX_NEW_PARAM,
   CODEX_NODE_PARAM,
   CODEX_SHARE_REQUEST_PARAM,
   CODEX_THREAD_PARAM,
@@ -17,7 +18,7 @@ import {
 import { useAllCodexNodes } from "../../Codex/useAllCodexNodes";
 import { useCodexQuickConnect } from "../../Codex/useCodexQuickConnect";
 import { MachineSessionPermissions } from "../../Codex/SessionShareControls";
-import { discussionDock } from "../../Messages/dockStore";
+import { discussionDock, imView } from "../../Messages/dockStore";
 import codexStyles from "../../Codex/index.module.less";
 import styles from "../index.module.less";
 
@@ -46,14 +47,17 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
   // Leaving the tab gives the main area back to the expert conversation.
   useEffect(() => () => codexChat.select(null), []);
 
-  // `/chat?codex_node=…&codex_thread=…` opens that conversation.
+  // `/chat?codex_node=…&codex_thread=…` opens that conversation; `&codex_new=1` starts a fresh chat.
   const linkedNode = params.get(CODEX_NODE_PARAM);
   const linkedThread = params.get(CODEX_THREAD_PARAM);
   const linkedRequest = params.get(CODEX_SHARE_REQUEST_PARAM);
+  const linkedNew = params.get(CODEX_NEW_PARAM) === "1";
   useEffect(() => {
     if (!linkedNode) return;
     autoPicked.current = true;
     setExpandedNodeId(linkedNode);
+    imView.show(null);
+    if (linkedNew) discussionDock.close();
     codexChat.select({
       kind: "node",
       nodeId: linkedNode,
@@ -61,13 +65,15 @@ export default function CodexNavPanel({ query = "" }: { query?: string }) {
       thread: linkedThread
         ? { id: linkedThread, name: null, cwd: null, existing: true }
         : null,
+      ...(linkedNew ? { newChatNonce: Date.now() } : {}),
     });
     const next = new URLSearchParams(params);
     next.delete(CODEX_NODE_PARAM);
     next.delete(CODEX_THREAD_PARAM);
     next.delete(CODEX_SHARE_REQUEST_PARAM);
+    next.delete(CODEX_NEW_PARAM);
     setParams(next, { replace: true });
-  }, [linkedNode, linkedThread, linkedRequest, params, setParams]);
+  }, [linkedNode, linkedThread, linkedRequest, linkedNew, params, setParams]);
 
   const usable = useMemo(
     () => nodes.filter((n) => n.access !== "none"),

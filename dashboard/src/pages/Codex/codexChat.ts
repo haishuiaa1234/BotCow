@@ -12,6 +12,8 @@ export type CodexSelection = {
   thread?: InitialThread | null;
   development?: ToolDevelopment;
   shareRequestId?: string | null;
+  /** Bumped when navigating to open a fresh blank chat dialog on this machine. */
+  newChatNonce?: number;
 };
 
 interface State {
@@ -63,16 +65,19 @@ export function useCodexChat(): State {
 export const CODEX_NODE_PARAM = "codex_node";
 export const CODEX_THREAD_PARAM = "codex_thread";
 export const CODEX_SHARE_REQUEST_PARAM = "codex_share_request";
+export const CODEX_NEW_PARAM = "codex_new";
 
-/** 对话 page link that opens a Codex conversation. */
+/** 对话 page link that opens a Codex conversation (or starts a new one). */
 export function codexChatPath(
   nodeId: string,
   threadId?: string,
   shareRequestId?: string,
+  options?: { newChat?: boolean },
 ): string {
   const q = new URLSearchParams({ [CODEX_NODE_PARAM]: nodeId });
   if (threadId) q.set(CODEX_THREAD_PARAM, threadId);
   if (shareRequestId) q.set(CODEX_SHARE_REQUEST_PARAM, shareRequestId);
+  if (options?.newChat) q.set(CODEX_NEW_PARAM, "1");
   return `/chat?${q.toString()}`;
 }
 
