@@ -72,6 +72,7 @@ import {
 } from "../../utils/imMessages";
 import { message as toast } from "@/utils/antdMessage";
 import QuickMentionBar from "../../components/QuickMentionBar";
+import { CaptureAssetButton } from "../../components/CaptureAssetModal";
 import { codexChatPath } from "../Codex/codexChat";
 import styles from "./index.module.less";
 
@@ -1322,6 +1323,7 @@ function MessageRow({
     return <div className={styles.notice}>{t("messages.groupNotice")}</div>;
   }
   const atMe = msg.atTextElem?.isAtSelf;
+  const rawText = kind === "text" ? messageText(msg) : "";
   const { execution, files, document, proposal } = botMetadata(msg);
   return (
     <div className={mine ? styles.rowMine : styles.row}>
@@ -1345,6 +1347,9 @@ function MessageRow({
               onClick={onQuote}
             />
           </Tooltip>
+        )}
+        {kind === "text" && rawText.trim() && (
+          <CaptureAssetButton text={rawText} className={styles.captureBtn} />
         )}
         {execution && (
           <a href={execution} target="_blank" rel="noreferrer">

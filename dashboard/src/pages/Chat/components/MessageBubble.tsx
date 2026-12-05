@@ -36,6 +36,7 @@ import {
 import { isImeComposing } from "../../../utils/ime";
 import { formatMessageTime } from "../../../utils/formatMessageTime";
 import { copyText } from "../../../utils/copyText";
+import { CaptureAssetButton } from "../../../components/CaptureAssetModal";
 import { useServerTimezone } from "../../../hooks/useServerTimezone";
 import { useVoiceOutputContext } from "../../../context/VoiceOutputContext";
 import { prepareSpeechText } from "../../../utils/plainTextForSpeech";
@@ -1171,6 +1172,10 @@ function MessageBubble({
                       >
                         <Volume2 size={13} />
                       </button>
+                      <CaptureAssetButton
+                        text={textContent}
+                        className={styles.msgActionBtn}
+                      />
                     </>
                   )}
                   {!isUser && !isStreaming && onRegenerate && (
