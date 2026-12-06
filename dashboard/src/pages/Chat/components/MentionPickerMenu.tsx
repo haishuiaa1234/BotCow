@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { FileText, Plug } from "lucide-react";
+import { Bot, FileText, Plug, User } from "lucide-react";
 import cx from "classnames";
 import type { ChatConnectorOption } from "./ConnectorPickerPopover";
 import type { ChatAgentOption } from "./ExpertAgentAvatar";
 import type { AgentSubagentSummary } from "../../../api/modules/subagents";
+import type { ImBotNode, ImContact } from "../../../api/modules/im";
 import {
   isPathLikeMentionQuery,
   workspaceMentionHintState,
@@ -18,6 +19,21 @@ export type MentionAgentOption = ChatAgentOption;
 export type MentionPick =
   | { kind: "connector"; name: string; label: string }
   | { kind: "agent"; agent_id: string; label: string }
+  | {
+      kind: "bot";
+      node_id: string;
+      im_user_id: string;
+      label: string;
+      responsible_name?: string | null;
+      online?: boolean;
+    }
+  | {
+      kind: "person";
+      user_id: number;
+      im_user_id: string;
+      label: string;
+      wecom_bound?: boolean;
+    }
   | { kind: "subagent"; slug: string; label: string }
   | { kind: "file"; path: string; label: string };
 
@@ -25,6 +41,8 @@ export function mentionPickKey(item: MentionPick): string {
   if (item.kind === "file") return `file:${item.path}`;
   if (item.kind === "subagent") return `subagent:${item.slug}`;
   if (item.kind === "connector") return `connector:${item.name}`;
+  if (item.kind === "bot") return `bot:${item.node_id}`;
+  if (item.kind === "person") return `person:${item.user_id}`;
   return `agent:${item.agent_id}`;
 }
 
@@ -38,19 +56,31 @@ export function buildMentionItems(
   agents: MentionAgentOption[] = [],
   subagents: AgentSubagentSummary[] = [],
   files: WorkspaceMentionFile[] = [],
-  options: { filesFirst?: boolean } = {},
+  options: {
+    filesFirst?: boolean;
+    bots?: ImBotNode[];
+    people?: ImContact[];
+  } = {},
 ): MentionPick[] {
   const q = query.trim().toLowerCase();
-  const people: MentionPick[] = [];
-  for (const c of connectors) {
+  const picks: MentionPick[] = [];
+  for (const b of options.bots ?? []) {
     if (
       q &&
-      !c.label.toLowerCase().includes(q) &&
-      !c.mcp_server_name.toLowerCase().includes(q)
+      !b.name.toLowerCase().includes(q) &&
+      !b.node_id.toLowerCase().includes(q) &&
+      !(b.responsible_name ?? "").toLowerCase().includes(q)
     ) {
       continue;
     }
-    people.push({ kind: "connector", name: c.mcp_server_name, label: c.label });
+    picks.push({
+      kind: "bot",
+      node_id: b.node_id,
+      im_user_id: b.im_user_id,
+      label: b.name,
+      responsible_name: b.responsible_name,
+      online: b.online,
+    });
   }
   for (const a of agents) {
     if (
@@ -59,7 +89,34 @@ export function buildMentionItems(
       !a.agent_id.toLowerCase().includes(q)
     )
       continue;
-    people.push({ kind: "agent", agent_id: a.agent_id, label: a.name });
+    picks.push({ kind: "agent", agent_id: a.agent_id, label: a.name });
+  }
+  for (const p of options.people ?? []) {
+    const label = p.display_name || p.username;
+    if (
+      q &&
+      !label.toLowerCase().includes(q) &&
+      !p.username.toLowerCase().includes(q)
+    ) {
+      continue;
+    }
+    picks.push({
+      kind: "person",
+      user_id: p.user_id,
+      im_user_id: p.im_user_id,
+      label,
+      wecom_bound: p.wecom_bound,
+    });
+  }
+  for (const c of connectors) {
+    if (
+      q &&
+      !c.label.toLowerCase().includes(q) &&
+      !c.mcp_server_name.toLowerCase().includes(q)
+    ) {
+      continue;
+    }
+    picks.push({ kind: "connector", name: c.mcp_server_name, label: c.label });
   }
   for (const s of subagents) {
     const label = s.name || s.slug;
@@ -70,7 +127,7 @@ export function buildMentionItems(
     ) {
       continue;
     }
-    people.push({ kind: "subagent", slug: s.slug, label });
+    picks.push({ kind: "subagent", slug: s.slug, label });
   }
 
   const filePicks: MentionPick[] = [];
@@ -81,7 +138,7 @@ export function buildMentionItems(
   }
 
   const filesFirst = options.filesFirst ?? isPathLikeMentionQuery(query);
-  return filesFirst ? [...filePicks, ...people] : [...people, ...filePicks];
+  return filesFirst ? [...filePicks, ...picks] : [...picks, ...filePicks];
 }
 
 const HINT_KEYS: Record<WorkspaceMentionHint, string> = {
@@ -132,12 +189,16 @@ export default function MentionPickerMenu({
 }: MentionPickerMenuProps) {
   const { t } = useTranslation();
 
-  const connSection = t("mention.connectors", "Connectors");
+  const botSection = t("chat.navScopeCodex", "Bot");
   const agentSection = t("mention.experts", "Experts");
+  const personSection = t("messages.people", "同事");
+  const connSection = t("mention.connectors", "Connectors");
   const subagentSection = t("mention.subagents", "Subagents");
   const fileSection = t("mention.files", "Workspace files");
 
   const sectionFor = (item: MentionPick) => {
+    if (item.kind === "bot") return botSection;
+    if (item.kind === "person") return personSection;
     if (item.kind === "connector") return connSection;
     if (item.kind === "subagent") return subagentSection;
     if (item.kind === "file") return fileSection;
@@ -188,7 +249,11 @@ export default function MentionPickerMenu({
             const idx = flatIndex;
             const active = idx === activeIndex;
             let icon;
-            if (item.kind === "connector") {
+            if (item.kind === "bot") {
+              icon = <Bot size={14} />;
+            } else if (item.kind === "person") {
+              icon = <User size={14} />;
+            } else if (item.kind === "connector") {
               icon = <Plug size={14} />;
             } else if (item.kind === "file") {
               icon = <FileText size={14} />;
@@ -208,7 +273,13 @@ export default function MentionPickerMenu({
               );
             }
             const pathHint =
-              item.kind === "file" && item.path !== item.label ? item.path : "";
+              item.kind === "file" && item.path !== item.label
+                ? item.path
+                : item.kind === "bot" && item.responsible_name
+                  ? item.responsible_name
+                  : item.kind === "person" && item.wecom_bound
+                    ? "企微"
+                    : "";
             return (
               <button
                 key={mentionPickKey(item)}

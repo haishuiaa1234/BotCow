@@ -577,6 +577,86 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     const MIN_TEXTAREA_HEIGHT = isMobile ? 42 : 78;
 
+    const toggleRecipient = useCallback(
+      (r: CollaborationRecipient) => {
+        rememberQuickMention(r.imId);
+        setRecipients((prev) =>
+          prev.some((x) => x.imId === r.imId)
+            ? prev.filter((x) => x.imId !== r.imId)
+            : [...prev, r],
+        );
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      },
+      [rememberQuickMention],
+    );
+
+    const mentionableExperts = useMemo<ChatAgentOption[]>(() => {
+      const map = new Map<string, ChatAgentOption>();
+      for (const a of availableExperts ?? []) {
+        if (a.agent_id !== agentId) map.set(a.agent_id, a);
+      }
+      for (const a of imBotAgents) {
+        if (a.agent_id !== agentId && !map.has(a.agent_id)) {
+          map.set(a.agent_id, { agent_id: a.agent_id, name: a.name });
+        }
+      }
+      return Array.from(map.values());
+    }, [availableExperts, imBotAgents, agentId]);
+
+    const mentionableBots = useMemo(
+      () =>
+        [...imCodexNodes].sort((a, b) => {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        }),
+      [imCodexNodes],
+    );
+
+    const mentionablePeople = useMemo(
+      () => imContacts.filter((c) => c.user_id !== currentUser?.id),
+      [imContacts, currentUser?.id],
+    );
+
+    const handleSelectMentionRecipient = useCallback(
+      (pick: import("./MentionPickerMenu").MentionPick): boolean => {
+        if (!onConsult && !onCollaborate) return false;
+        if (pick.kind === "bot") {
+          toggleRecipient({
+            kind: "machine",
+            id: pick.node_id,
+            imId: pick.im_user_id,
+            name: pick.label,
+            responsibleName: pick.responsible_name,
+            online: pick.online,
+          });
+          return true;
+        }
+        if (pick.kind === "person") {
+          toggleRecipient({
+            kind: "person",
+            id: pick.user_id,
+            imId: pick.im_user_id,
+            name: pick.label,
+          });
+          return true;
+        }
+        if (pick.kind === "agent") {
+          const imAgent = imBotAgents.find((x) => x.agent_id === pick.agent_id);
+          toggleRecipient({
+            kind: imAgent?.kind === "team" ? "team" : "agent",
+            id: pick.agent_id,
+            imId: imAgent?.im_user_id ?? `octop_agent_${pick.agent_id}`,
+            name: pick.label,
+            responsibleName: imAgent?.responsible_name,
+            mine: imAgent?.mine,
+          });
+          return true;
+        }
+        return false;
+      },
+      [onConsult, onCollaborate, toggleRecipient, imBotAgents],
+    );
+
     const {
       slashMenuOpen,
       slashMenuIndex,
@@ -609,7 +689,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       locale: i18n.language,
       availableSkills,
       availableConnectors,
-      availableExperts,
+      availableExperts: mentionableExperts,
+      availableBots: mentionableBots,
+      availablePeople: mentionablePeople,
+      onSelectRecipient: handleSelectMentionRecipient,
       availableSubagents,
       agentId,
       selectedConnectors,
@@ -718,19 +801,6 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         initialText,
         onComposerCleared,
       ],
-    );
-
-    const toggleRecipient = useCallback(
-      (r: CollaborationRecipient) => {
-        rememberQuickMention(r.imId);
-        setRecipients((prev) =>
-          prev.some((x) => x.imId === r.imId)
-            ? prev.filter((x) => x.imId !== r.imId)
-            : [...prev, r],
-        );
-        requestAnimationFrame(() => textareaRef.current?.focus());
-      },
-      [rememberQuickMention],
     );
 
     const resolveEffectiveRecipients = useCallback(

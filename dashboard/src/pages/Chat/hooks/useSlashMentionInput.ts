@@ -7,6 +7,7 @@ import type { SkillSpec } from "../../Agent/Skills/useSkills";
 import { useSkillDisplayName } from "../../Agent/Skills/skillDisplayNames";
 import type { ChatAgentOption } from "../components/ExpertAgentAvatar";
 import type { AgentSubagentSummary } from "../../../api/modules/subagents";
+import type { ImBotNode, ImContact } from "../../../api/modules/im";
 import {
   buildMentionItems,
   firstFileMentionIndex,
@@ -55,6 +56,9 @@ interface UseSlashMentionInputParams {
    * caller (only running experts). The hook itself doesn't filter further.
    */
   availableExperts: ChatAgentOption[];
+  availableBots?: ImBotNode[];
+  availablePeople?: ImContact[];
+  onSelectRecipient?: (pick: MentionPick) => boolean;
   availableSubagents?: AgentSubagentSummary[];
   agentId?: string | null;
   selectedConnectors: string[];
@@ -78,6 +82,9 @@ export function useSlashMentionInput({
   availableSkills,
   availableConnectors,
   availableExperts,
+  availableBots = [],
+  availablePeople = [],
+  onSelectRecipient,
   availableSubagents = [],
   agentId,
   selectedConnectors,
@@ -126,7 +133,11 @@ export function useSlashMentionInput({
         mentionAgents,
         availableSubagents,
         mentionFiles,
-        { filesFirst: isPathLikeMentionQuery(mentionQuery) },
+        {
+          filesFirst: isPathLikeMentionQuery(mentionQuery),
+          bots: availableBots,
+          people: availablePeople,
+        },
       ),
     [
       mentionQuery,
@@ -134,6 +145,8 @@ export function useSlashMentionInput({
       mentionAgents,
       availableSubagents,
       mentionFiles,
+      availableBots,
+      availablePeople,
     ],
   );
 
@@ -316,7 +329,24 @@ export function useSlashMentionInput({
         focusAt(next.cursor);
         return;
       }
-      if (pick.kind === "agent" || pick.kind === "subagent") {
+      if (
+        (pick.kind === "bot" ||
+          pick.kind === "person" ||
+          pick.kind === "agent") &&
+        onSelectRecipient?.(pick)
+      ) {
+        const before = text.slice(0, mentionAtIndex);
+        const after = text.slice(mentionAtIndex + mentionQuery.length + 1);
+        setText(`${before}${after}`.trimStart());
+        textareaRef.current?.focus();
+        return;
+      }
+      if (
+        pick.kind === "agent" ||
+        pick.kind === "subagent" ||
+        pick.kind === "bot" ||
+        pick.kind === "person"
+      ) {
         const tokenName = pick.kind === "subagent" ? pick.slug : pick.label;
         const next = replaceMentionQuery(
           text,
@@ -346,6 +376,7 @@ export function useSlashMentionInput({
       mentionQuery,
       setText,
       onConnectorsChange,
+      onSelectRecipient,
       selectedConnectors,
       textareaRef,
       focusAt,
