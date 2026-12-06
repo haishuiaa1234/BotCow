@@ -40,6 +40,8 @@ export interface TeamExecutionProgressBarProps {
   botProgress: BotDispatchProgressItem[];
   orcaDagRun?: OrcaDagRunSnapshot | null;
   agents: TeamAgentLookup[];
+  /** "banner" renders as top sticky strip; "dock" renders as compact cards inside the right-side Task Progress panel. */
+  variant?: "banner" | "dock";
 }
 
 type ParticipantStatus =
@@ -448,6 +450,7 @@ export default function TeamExecutionProgressBar(
   return (
     <div
       className={styles.banner}
+      data-variant={props.variant ?? "banner"}
       data-testid="team-execution-progress-bar"
       aria-live="polite"
     >

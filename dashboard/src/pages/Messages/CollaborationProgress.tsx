@@ -102,6 +102,7 @@ function writeDockWidth(width: number | null): void {
 
 type Props = {
   myTools?: ReactNode;
+  teamExecution?: ReactNode;
   mode?: "codex" | "chat";
   nodeId?: string;
   threadId: string | null;
@@ -461,11 +462,14 @@ export default function CollaborationProgress(props: Props) {
                 onSelectCard={setSelectedCard}
               />
             ) : (
-              <SessionTasks
-                {...props}
-                selectedCard={selectedCard}
-                onSelectCard={setSelectedCard}
-              />
+              <>
+                {props.teamExecution}
+                <SessionTasks
+                  {...props}
+                  selectedCard={selectedCard}
+                  onSelectCard={setSelectedCard}
+                />
+              </>
             )}
           </div>
         </>

@@ -1812,7 +1812,7 @@ function ChatPageInner() {
                 }
               />
             )}
-            {isTeamChat ? (
+            {isTeamChat && !showChatProgress ? (
               <TeamExecutionProgressBar
                 hostAgentId={resolvedAgentId}
                 hostName={activeAgent?.name}
@@ -1823,6 +1823,7 @@ function ChatPageInner() {
                 botProgress={botProgress}
                 orcaDagRun={orcaDagRun}
                 agents={[...agents, ...sharedTeamMembers]}
+                variant="banner"
               />
             ) : null}
             <div className={styles.chatContent}>
@@ -2261,6 +2262,22 @@ function ChatPageInner() {
                   threadId={activeThreadId}
                   experts={[]}
                   onGroup={openChatCollaborationTask}
+                  teamExecution={
+                    isTeamChat ? (
+                      <TeamExecutionProgressBar
+                        hostAgentId={resolvedAgentId}
+                        hostName={activeAgent?.name}
+                        isStreaming={isStreaming}
+                        thinkingStartedAt={thinkingStartedAt}
+                        messages={messages}
+                        liveSpeakers={liveSpeakers}
+                        botProgress={botProgress}
+                        orcaDagRun={orcaDagRun}
+                        agents={[...agents, ...sharedTeamMembers]}
+                        variant="dock"
+                      />
+                    ) : undefined
+                  }
                 />
               )}
             </>
