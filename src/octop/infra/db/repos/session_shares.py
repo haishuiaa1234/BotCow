@@ -149,11 +149,11 @@ class SessionShareRepo:
     def list_node_shares_for_user(self, user_id: int, node_id: str) -> list[SessionShareRow]:
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT s.* FROM session_shares s WHERE s.session_kind IN ('codex','claude') "
+                "SELECT s.* FROM session_shares s WHERE s.session_kind IN ('codex','claude','antigravity') "
                 "AND s.resource_id = ? AND ((s.subject_type = 'user' AND s.subject_id = ?) "
                 "OR (s.subject_type = 'agent' AND EXISTS (SELECT 1 FROM agents a "
                 "WHERE a.agent_id = s.subject_id AND a.user_id = ?)) "
-                "OR (s.subject_type IN ('codex_node','claude_node') AND EXISTS "
+                "OR (s.subject_type IN ('codex_node','claude_node','antigravity_node') AND EXISTS "
                 "(SELECT 1 FROM codex_nodes n WHERE n.node_id = s.subject_id AND n.owner_user_id = ?))) "
                 "ORDER BY s.updated_at DESC, s.id DESC",
                 (node_id, str(user_id), user_id, user_id),
