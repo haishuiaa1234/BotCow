@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Modal } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Cpu,
   FileText,
   GitBranch,
   Loader2,
+  Maximize2,
   MessageSquare,
   ShieldAlert,
   Sparkles,
@@ -708,6 +712,8 @@ export default function TeamExecutionProgressBar(
   const [expandedResults, setExpandedResults] = useState<
     Record<string, boolean>
   >({});
+  const [modalItem, setModalItem] = useState<ParticipantProgress | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const items = useMemo(() => deriveTeamExecutionProgress(props), [props]);
   const questionText = useMemo(
@@ -741,6 +747,16 @@ export default function TeamExecutionProgressBar(
 
   const toggleResult = (key: string) => {
     setExpandedResults((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleCopyResult = (key: string, text: string) => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((cur) => (cur === key ? null : cur));
+    }, 1500);
   };
 
   return (
@@ -990,7 +1006,39 @@ export default function TeamExecutionProgressBar(
                       className={styles.resultPanel}
                       data-testid={`team-progress-result-${item.key}`}
                     >
-                      {item.resultText}
+                      <div className={styles.resultToolbar}>
+                        <button
+                          type="button"
+                          className={styles.resultToolbarBtn}
+                          onClick={() =>
+                            handleCopyResult(item.key, item.resultText || "")
+                          }
+                        >
+                          {copiedKey === item.key ? (
+                            <Check size={11} />
+                          ) : (
+                            <Copy size={11} />
+                          )}
+                          <span>
+                            {copiedKey === item.key
+                              ? t("chat.teamProgress.copied", "已复制")
+                              : t("chat.teamProgress.copyResult", "复制")}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.resultToolbarBtn}
+                          onClick={() => setModalItem(item)}
+                        >
+                          <Maximize2 size={11} />
+                          <span>
+                            {t("chat.teamProgress.fullView", "完整视图")}
+                          </span>
+                        </button>
+                      </div>
+                      <div className={styles.resultContent}>
+                        {item.resultText}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -999,6 +1047,56 @@ export default function TeamExecutionProgressBar(
           </div>
         )}
       </div>
+      <Modal
+        open={Boolean(modalItem)}
+        onCancel={() => setModalItem(null)}
+        footer={null}
+        width={780}
+        destroyOnClose
+        title={
+          modalItem ? (
+            <div className={styles.modalHeader}>
+              <span className={styles.modalTitleName}>{modalItem.name}</span>
+              {modalItem.dagTaskId && (
+                <span className={styles.dagTaskId}>{modalItem.dagTaskId}</span>
+              )}
+              {modalItem.taskTitle && (
+                <span className={styles.modalTaskTitle}>
+                  {modalItem.taskTitle}
+                </span>
+              )}
+              <button
+                type="button"
+                className={styles.resultToolbarBtn}
+                onClick={() =>
+                  handleCopyResult(
+                    `modal:${modalItem.key}`,
+                    modalItem.resultText || "",
+                  )
+                }
+              >
+                {copiedKey === `modal:${modalItem.key}` ? (
+                  <Check size={12} />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>
+                  {copiedKey === `modal:${modalItem.key}`
+                    ? t("chat.teamProgress.copied", "已复制")
+                    : t("chat.teamProgress.copyAll", "复制全部")}
+                </span>
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        <div
+          className={styles.modalResultBody}
+          data-testid="team-progress-modal-result"
+        >
+          {modalItem?.resultText}
+        </div>
+      </Modal>
     </div>
   );
 }

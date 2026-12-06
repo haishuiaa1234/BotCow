@@ -160,7 +160,7 @@ class OrcaTaskState:
             "assigned_kind": self.assigned_kind,
             "responsible_name": self.responsible_name,
             "live_summary": self.live_summary,
-            "output": self.output[:_UPSTREAM_EXCERPT_CHARS] if self.output else "",
+            "output": self.output or "",
             "error": self.error,
             "worktree_branch": self.worktree_branch,
             "worktree_path": self.worktree_path,

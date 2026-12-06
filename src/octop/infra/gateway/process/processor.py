@@ -1840,8 +1840,14 @@ class GlobalProcessor:
                 st = run.tasks[tid]
                 owner = f" · 负责人: {st.responsible_name}" if st.responsible_name else ""
                 branch = f" · 分支: `{st.worktree_branch}`" if st.worktree_branch else ""
-                body = (st.output or st.error or "").strip()[:800]
-                lines.append(f"- **[{st.id}] {st.title}** (`{st.status}`{owner}{branch})\n  {body}")
+                body = (st.output or st.error or "").strip()
+                indented = (
+                    "\n".join(f"  {ln}" if ln else "" for ln in body.splitlines()) if body else ""
+                )
+                lines.append(
+                    f"- **[{st.id}] {st.title}** (`{st.status}`{owner}{branch})"
+                    + (f"\n{indented}" if indented else "")
+                )
             return "\n".join(lines)
         if action == "dispatch_bot":
             task_str = str(directive.get("task") or "").strip()
