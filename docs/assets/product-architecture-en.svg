@@ -67,14 +67,14 @@
   <circle cx="700" cy="430" r="340" fill="url(#orb-blue)"/>
   <circle cx="1180" cy="240" r="220" fill="url(#orb-teal)"/>
   <circle cx="1180" cy="640" r="220" fill="url(#orb-amber)"/>
-  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">WorkMeshBot · Product Architecture</text>
+  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">BotCow · Product Architecture</text>
   <text x="48" y="80" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" fill="#475569">End-to-End Product Architecture: Employee Entrypoints → Intelligent Control Plane → Distributed Bot Fleet &amp; AI Asset Library</text>
   <rect x="1086" y="30" width="266" height="34" rx="17" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
   <text x="1219.0" y="51.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#f8fafc">Single-Wheel · Zero External Queue</text>
   <rect x="48" y="108" width="264" height="30" rx="15" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
   <text x="180.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#1d4ed8">1. Employee Channels</text>
   <rect x="372" y="108" width="560" height="30" rx="15" fill="#eef2ff" stroke="#818cf8" stroke-width="1.2"/>
-  <text x="652.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#3730a3">2. WorkMeshBot Control Plane &amp; Orchestration</text>
+  <text x="652.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#3730a3">2. BotCow Control Plane &amp; Orchestration</text>
   <rect x="992" y="108" width="360" height="30" rx="15" fill="#ecfdf5" stroke="#5eead4" stroke-width="1.2"/>
   <text x="1172.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">3. Execution Fleet &amp; AI Assets</text>
   <rect x="48" y="156" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
