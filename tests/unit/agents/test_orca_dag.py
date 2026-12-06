@@ -45,11 +45,24 @@ class _FakeBotDispatcher:
         isolation: str = "shared",
         approval_policy: str = "never",
         room_thread_id: str | None = None,
+        on_progress: Any = None,
     ) -> BotDispatchResult:
         del user, allowed_node_ids, cwd, kind, platform, tags, approval_policy, room_thread_id
         self.active_now += 1
         self.max_concurrency = max(self.max_concurrency, self.active_now)
         self.calls.append({"node_id": node_id, "task": task, "isolation": isolation})
+        if callable(on_progress):
+            res = on_progress(
+                {
+                    "phase": "progress",
+                    "node_id": node_id or "bot-1",
+                    "node_name": "Bot 1",
+                    "kind": "codex",
+                    "summary": "exec: git status",
+                }
+            )
+            if res is not None:
+                await res
         await asyncio.sleep(0.01)
         self.active_now -= 1
 

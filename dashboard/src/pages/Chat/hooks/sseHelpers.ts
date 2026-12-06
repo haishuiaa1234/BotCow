@@ -294,6 +294,7 @@ export interface OrcaDagTaskProgress {
   assignedName?: string | null;
   assignedKind?: string | null;
   responsibleName?: string | null;
+  liveSummary?: string | null;
   error?: string | null;
   worktreeBranch?: string | null;
   changedFiles?: string[];

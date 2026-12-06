@@ -145,16 +145,18 @@ export function deriveTeamExecutionProgress(
             ? `等待上游 ${task.dependsOn.join(", ")}`
             : "排队中…"
           : task.status === "ready"
-          ? "已就绪，即将派发…"
+          ? `${workerLabel} · 已就绪，即将派发…`
           : task.status === "running"
-          ? `${workerLabel} 执行中…`
+          ? task.liveSummary
+            ? `${workerLabel} · ${task.liveSummary}`
+            : `${workerLabel} 执行中…`
           : task.status === "completed"
           ? `${workerLabel} 已完成`
           : task.status === "blocked"
           ? "上游失败已阻塞"
           : task.status === "circuit_broken"
-          ? `重试耗尽已熔断`
-          : "执行失败");
+          ? `${workerLabel} 重试耗尽已熔断`
+          : `${workerLabel} 执行失败`);
       return {
         key: `dag:${orcaDagRun.runId}:${task.id}`,
         category: task.targetType === "bot" ? "bot" : "agent",

@@ -1686,12 +1686,21 @@ class GlobalProcessor:
             briefing_parts.append("Current team Bot status snapshot:\n" + "\n".join(bot_lines))
         if orch_cfg.mode == "orca_dag":
             briefing_parts.append(
-                "Orchestration mode: Orca Task DAG (orca_run_dag / orca_retry_task). "
-                "If MCP tools (bot_list / dispatch_bot / orca_run_dag) are not mounted in your runtime, "
-                "you can answer status questions directly from the snapshot above, or output a fenced "
-                "```octop-dispatch``` JSON block like "
-                '{"action": "orca_run_dag", "goal": "...", "tasks": [{"id": "t1", "title": "...", "task": "...", "target_type": "bot", "target_id": "..."}]} '
-                "and the server will execute it for you."
+                "Orchestration mode: Orca Task DAG (orca_run_dag / orca_retry_task).\n"
+                "CRITICAL COORDINATOR RULE: You are the Orca Team Coordinator. For any multi-step, "
+                "parallel, or multi-machine request, DO NOT execute all subtasks locally by yourself. "
+                "Instead, decompose the request into parallel DAG tasks distributed across the online "
+                "team Bots listed above (assigning different `target_id`s for independent parallel tasks "
+                "and `depends_on` for downstream synthesis).\n"
+                "- If `orca_run_dag` MCP tool is mounted, call it directly.\n"
+                "- If MCP tools are NOT mounted in your runtime, reply with a brief plan followed by a "
+                "single fenced ```octop-dispatch``` JSON block like:\n"
+                '```octop-dispatch\n{"action": "orca_run_dag", "goal": "...", "tasks": ['
+                '{"id": "t1", "title": "...", "task": "...", "target_type": "bot", "target_id": "<node_id_1>"}, '
+                '{"id": "t2", "title": "...", "task": "...", "target_type": "bot", "target_id": "<node_id_2>"}, '
+                '{"id": "t3", "title": "...", "task": "...", "target_type": "bot", "depends_on": ["t1", "t2"]}'
+                "]}\n```\n"
+                "The server will execute all tasks in parallel across those Bots with live progress and return the results."
             )
         briefing = "\n\n".join(p for p in briefing_parts if p)
 
@@ -1725,7 +1734,15 @@ class GlobalProcessor:
             bot_member_ids=bot_member_ids,
             dispatcher=dispatcher,
         )
-        final_text = f"{reply_text}\n\n{exec_summary}".strip() if exec_summary else reply_text
+        if exec_summary:
+            import re as _re  # noqa: PLC0415
+
+            cleaned = _re.sub(
+                r"```octop-dispatch\s*\{.*?\}\s*```", "", reply_text, flags=_re.DOTALL
+            ).strip()
+            final_text = f"{cleaned}\n\n{exec_summary}".strip() if cleaned else exec_summary
+        else:
+            final_text = reply_text
         if final_text:
             yield {
                 "type": "token",

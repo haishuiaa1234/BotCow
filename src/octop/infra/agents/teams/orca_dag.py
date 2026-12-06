@@ -129,6 +129,7 @@ class OrcaTaskState:
     assigned_name: str | None = None
     assigned_kind: str | None = None
     responsible_name: str | None = None
+    live_summary: str | None = None
     output: str = ""
     error: str | None = None
     worktree_branch: str | None = None
@@ -150,6 +151,7 @@ class OrcaTaskState:
             "assigned_name": self.assigned_name,
             "assigned_kind": self.assigned_kind,
             "responsible_name": self.responsible_name,
+            "live_summary": self.live_summary,
             "output": self.output[:_UPSTREAM_EXCERPT_CHARS] if self.output else "",
             "error": self.error,
             "worktree_branch": self.worktree_branch,
@@ -433,7 +435,24 @@ class OrcaDagExecutor:
             st.attempts += 1
             st.status = "running"
             st.error = None
+            st.live_summary = None
             await self._emit(run)
+
+            async def _on_bot_progress(ev: dict[str, Any]) -> None:
+                nid = str(ev.get("node_id") or "").strip()
+                if nid and not st.assigned_id:
+                    st.assigned_id = nid
+                    self._apply_worker_info(st, "bot", nid)
+                nname = str(ev.get("node_name") or "").strip()
+                if nname and not st.assigned_name:
+                    st.assigned_name = nname
+                bkind = str(ev.get("kind") or "").strip()
+                if bkind and bkind != "bot_dispatch_progress":
+                    st.assigned_kind = bkind
+                summary = str(ev.get("summary") or "").strip()
+                if summary:
+                    st.live_summary = summary
+                await self._emit(run)
 
             try:
                 if st.target_type == "bot":
@@ -453,6 +472,7 @@ class OrcaDagExecutor:
                         isolation=st.isolation,
                         approval_policy="on-request" if st.require_approval else "never",
                         room_thread_id=run.room_thread_id,
+                        on_progress=_on_bot_progress,
                     )
                     st.assigned_id = res.node_id
                     st.assigned_name = res.node_name
@@ -463,6 +483,7 @@ class OrcaDagExecutor:
                     st.elapsed_ms = res.elapsed_ms or int((time.monotonic() - started_all) * 1000)
                     if res.status == "completed":
                         st.output = res.text
+                        st.live_summary = None
                         st.status = "completed"
                         await self._emit(run)
                         return
@@ -551,8 +572,12 @@ class OrcaDagExecutor:
 ORCA_DAG_HOST_BRIEFING = (
     "\n\n## Orca DAG Orchestration Mode\n"
     "This team uses the **Orca Task DAG** orchestration engine.\n"
-    "- For any multi-step or multi-machine task, first decompose the work into a "
-    "dependency graph and execute it with `orca_run_dag(goal, tasks)`.\n"
+    "- For ANY multi-step, parallel, or multi-machine request, first inspect online team Bots "
+    "with `bot_list` (if needed), then decompose the work into a dependency graph and execute it "
+    "with `orca_run_dag(goal, tasks)`.\n"
+    "- When multiple online Bots are available, distribute independent subtasks across DIFFERENT "
+    "online Bots (`target_type='bot'`, distinct `target_id`s or `kind`s) so they execute in parallel "
+    "and their progress is visible side-by-side.\n"
     "- Independent tasks (no shared `depends_on`) run automatically in parallel.\n"
     "- Dependent tasks automatically receive their upstream outputs and Git worktree branches.\n"
     "- For parallel coding tasks on remote bots, prefer `isolation='worktree'`.\n"

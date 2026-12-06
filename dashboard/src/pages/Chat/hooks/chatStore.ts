@@ -1808,6 +1808,10 @@ function applyOrcaDagProgress(
         typeof t.responsible_name === "string" && t.responsible_name.trim()
           ? t.responsible_name.trim()
           : null,
+      liveSummary:
+        typeof t.live_summary === "string" && t.live_summary.trim()
+          ? t.live_summary.trim()
+          : null,
       error: typeof t.error === "string" ? t.error : null,
       worktreeBranch:
         typeof t.worktree_branch === "string" ? t.worktree_branch : null,
