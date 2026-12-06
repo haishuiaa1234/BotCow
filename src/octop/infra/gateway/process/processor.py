@@ -1437,6 +1437,7 @@ class GlobalProcessor:
             ):
                 stream_source: AsyncIterator[dict[str, Any]] = self._stream_codex_team_host(
                     team_id=agent_id,
+                    room_thread_id=thread_id,
                     host_node_id=custom_host_cfg.ref_id,
                     user_id=user_id,
                     user_text=msg.text or "",
@@ -1636,6 +1637,7 @@ class GlobalProcessor:
         self,
         *,
         team_id: str,
+        room_thread_id: str,
         host_node_id: str,
         user_id: int,
         user_text: str,
@@ -1643,20 +1645,56 @@ class GlobalProcessor:
         member_ids: list[str],
         bot_member_ids: list[str],
     ) -> AsyncIterator[dict[str, Any]]:
+        speaker = f"codex:{host_node_id}"
         dispatcher = getattr(self._agent_manager, "bot_dispatcher", None)
         if dispatcher is None:
-            yield {"type": "error", "error": "bot dispatcher unavailable"}
+            yield {"type": "error", "message": "bot dispatcher unavailable", "agent_id": speaker}
+            yield {"type": "done", "agent_id": speaker}
             return
         user = await asyncio.to_thread(self._user_repo.get, user_id)
         if user is None:
-            yield {"type": "error", "error": "acting user not found"}
+            yield {"type": "error", "message": "acting user not found", "agent_id": speaker}
+            yield {"type": "done", "agent_id": speaker}
             return
-        briefing = self._team_host_briefing(
-            team_id,
-            instructions=instructions,
-            member_ids=member_ids,
-            bot_member_ids=bot_member_ids,
+
+        # Provide live bot roster directly in the briefing so even connectors
+        # without per-thread dynamic MCP (e.g. Antigravity Desktop) always know
+        # which Bots are online and can dispatch via MCP or octop-dispatch block.
+        live_bots = await asyncio.to_thread(
+            dispatcher.list_allowed_bots,
+            user,
+            allowed_node_ids=bot_member_ids if bot_member_ids else None,
+            online_only=False,
         )
+        orch_cfg = self._agent_manager.teams.orchestration_config(team_id)
+        briefing_parts = [
+            self._team_host_briefing(
+                team_id,
+                instructions=instructions,
+                member_ids=member_ids,
+                bot_member_ids=bot_member_ids,
+            )
+        ]
+        if live_bots:
+            bot_lines = [
+                f"- {b['name']} (node_id={b['node_id']}, kind={b['kind']}, "
+                f"status={'online' if b['online'] else 'offline'}, "
+                f"platform={b.get('platform') or 'unknown'}, "
+                f"active_turns={b['active_turns']})"
+                for b in live_bots
+            ]
+            briefing_parts.append("Current team Bot status snapshot:\n" + "\n".join(bot_lines))
+        if orch_cfg.mode == "orca_dag":
+            briefing_parts.append(
+                "Orchestration mode: Orca Task DAG (orca_run_dag / orca_retry_task). "
+                "If MCP tools (bot_list / dispatch_bot / orca_run_dag) are not mounted in your runtime, "
+                "you can answer status questions directly from the snapshot above, or output a fenced "
+                "```octop-dispatch``` JSON block like "
+                '{"action": "orca_run_dag", "goal": "...", "tasks": [{"id": "t1", "title": "...", "task": "...", "target_type": "bot", "target_id": "..."}]} '
+                "and the server will execute it for you."
+            )
+        briefing = "\n\n".join(p for p in briefing_parts if p)
+
         res = await dispatcher.dispatch(
             user,
             user_text,
@@ -1665,17 +1703,116 @@ class GlobalProcessor:
             team_id=team_id,
             team_agent_ids=member_ids,
             extra_instructions=briefing,
+            room_thread_id=room_thread_id,
         )
         if res.status != "completed":
-            yield {"type": "error", "error": res.error or f"host bot {res.status}"}
+            yield {
+                "type": "error",
+                "message": res.error or f"host bot {res.status}",
+                "agent_id": speaker,
+            }
+            yield {"type": "done", "agent_id": speaker}
             return
-        if res.text:
+
+        reply_text = res.text or ""
+        # Optional server-side fallback if a non-MCP host bot emitted an ```octop-dispatch``` block.
+        exec_summary = await self._maybe_run_codex_host_directive(
+            reply_text=reply_text,
+            user=user,
+            team_id=team_id,
+            room_thread_id=room_thread_id,
+            member_ids=member_ids,
+            bot_member_ids=bot_member_ids,
+            dispatcher=dispatcher,
+        )
+        final_text = f"{reply_text}\n\n{exec_summary}".strip() if exec_summary else reply_text
+        if final_text:
             yield {
                 "type": "token",
-                "content": res.text,
-                "agent_id": f"codex:{host_node_id}",
+                "content": final_text,
+                "agent_id": speaker,
                 "agent": res.node_name,
             }
+        yield {"type": "done", "agent_id": speaker}
+
+    async def _maybe_run_codex_host_directive(
+        self,
+        *,
+        reply_text: str,
+        user: Any,
+        team_id: str,
+        room_thread_id: str,
+        member_ids: list[str],
+        bot_member_ids: list[str],
+        dispatcher: Any,
+    ) -> str | None:
+        import json  # noqa: PLC0415
+        import re  # noqa: PLC0415
+
+        match = re.search(r"```octop-dispatch\s*(\{.*?\})\s*```", reply_text, re.DOTALL)
+        if not match:
+            return None
+        try:
+            directive = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(directive, dict):
+            return None
+        action = str(directive.get("action") or "").strip()
+        if action == "orca_run_dag":
+            executor = getattr(self._agent_manager, "_orca_dag_executor", None)
+            if executor is None:
+                return None
+            from octop.infra.agents.teams.orca_dag import OrcaTaskInput  # noqa: PLC0415
+
+            raw_tasks = directive.get("tasks")
+            if not isinstance(raw_tasks, list) or not raw_tasks:
+                return None
+            try:
+                specs = [OrcaTaskInput.model_validate(item) for item in raw_tasks]
+                orch_cfg = self._agent_manager.teams.orchestration_config(team_id)
+                run = await executor.create_and_run(
+                    team_id=team_id,
+                    user_id=int(user.id),
+                    room_thread_id=room_thread_id,
+                    goal=str(directive.get("goal") or "Orca DAG Run"),
+                    specs=specs,
+                    allowed_bot_ids=bot_member_ids,
+                    allowed_agent_ids=member_ids,
+                    default_worktree=orch_cfg.default_worktree,
+                    default_require_approval=orch_cfg.require_approval,
+                    default_max_retries=orch_cfg.max_retries,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return f"Orca DAG execution error: {exc}"
+            lines = [f"### Orca DAG 执行结果 (`{run.run_id}`, 状态: `{run.status}`)"]
+            for tid in run.task_order:
+                st = run.tasks[tid]
+                owner = f" · 负责人: {st.responsible_name}" if st.responsible_name else ""
+                branch = f" · 分支: `{st.worktree_branch}`" if st.worktree_branch else ""
+                body = (st.output or st.error or "").strip()[:800]
+                lines.append(f"- **[{st.id}] {st.title}** (`{st.status}`{owner}{branch})\n  {body}")
+            return "\n".join(lines)
+        if action == "dispatch_bot":
+            task_str = str(directive.get("task") or "").strip()
+            if not task_str:
+                return None
+            try:
+                sub = await dispatcher.dispatch(
+                    user,
+                    task_str,
+                    node_id=directive.get("node_id"),
+                    allowed_node_ids=bot_member_ids if bot_member_ids else None,
+                    cwd=directive.get("cwd"),
+                    kind=directive.get("kind"),
+                    platform=directive.get("platform"),
+                    isolation="worktree" if directive.get("isolation") == "worktree" else "shared",
+                    room_thread_id=room_thread_id,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return f"Bot dispatch error: {exc}"
+            return f"### Bot 执行结果 ({sub.node_name} · `{sub.status}`)\n{sub.text or sub.error or ''}"
+        return None
 
     async def iter_hitl_resume_chunks(
         self,

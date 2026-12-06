@@ -68,6 +68,7 @@ async def _default_claude_stream(
     history: list[dict[str, Any]],
     *,
     claude_bin: str | None = None,
+    mcp_servers: dict[str, Any] | None = None,
 ) -> AsyncIterator[str]:
     """Stream response chunks from local Claude Code CLI (``claude -p``)."""
     bin_path = _detect_claude_bin(claude_bin)
@@ -94,27 +95,49 @@ async def _default_claude_stream(
         else prompt
     )
 
-    proc = await asyncio.create_subprocess_exec(
-        bin_path,
-        "-p",
-        full_prompt,
-        "--output-format",
-        "text",
-        cwd=cwd or None,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        creationflags=_NO_WINDOW,
-    )
-    assert proc.stdout is not None
-    while True:
-        chunk = await proc.stdout.read(4096)
-        if not chunk:
-            break
-        yield chunk.decode("utf-8", errors="replace")
-    rc = await proc.wait()
-    if rc != 0:
-        err = (await proc.stderr.read()).decode("utf-8", errors="replace") if proc.stderr else ""
-        raise RuntimeError(f"claude exited with code {rc}: {err.strip()}")
+    argv = [bin_path, "-p", full_prompt, "--output-format", "text"]
+    mcp_tmp: Path | None = None
+    if isinstance(mcp_servers, dict) and mcp_servers:
+        import tempfile  # noqa: PLC0415
+
+        claude_mcp: dict[str, Any] = {}
+        for name, cfg in mcp_servers.items():
+            if not isinstance(cfg, dict) or cfg.get("enabled") is False:
+                continue
+            url = str(cfg.get("url") or "").strip()
+            if url:
+                claude_mcp[str(name)] = {"type": "http", "url": url}
+        if claude_mcp:
+            fd, tmp_name = tempfile.mkstemp(prefix="octop-claude-mcp-", suffix=".json")
+            mcp_tmp = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"mcpServers": claude_mcp}, fh)
+            argv.extend(["--mcp-config", str(mcp_tmp)])
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=cwd or None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            creationflags=_NO_WINDOW,
+        )
+        assert proc.stdout is not None
+        while True:
+            chunk = await proc.stdout.read(4096)
+            if not chunk:
+                break
+            yield chunk.decode("utf-8", errors="replace")
+        rc = await proc.wait()
+        if rc != 0:
+            err = (
+                (await proc.stderr.read()).decode("utf-8", errors="replace") if proc.stderr else ""
+            )
+            raise RuntimeError(f"claude exited with code {rc}: {err.strip()}")
+    finally:
+        if mcp_tmp is not None:
+            with contextlib.suppress(OSError):
+                mcp_tmp.unlink(missing_ok=True)
 
 
 @dataclass
@@ -127,6 +150,7 @@ class _ThreadState:
     archived: bool = False
     ephemeral: bool = False
     turns: list[dict[str, Any]] = field(default_factory=list)
+    mcp_servers: dict[str, Any] = field(default_factory=dict)
 
     def to_summary(self) -> dict[str, Any]:
         return {
@@ -287,6 +311,12 @@ class ClaudeAppBridge:
             cwd_raw = str(params.get("cwd") or "").strip()
             cwd = str(self._resolve_allowed_path(cwd_raw)) if cwd_raw else self._roots[0]
             now = _now_ts()
+            raw_cfg = params.get("config")
+            mcp_servers = (
+                dict(raw_cfg.get("mcp_servers") or {})
+                if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("mcp_servers"), dict)
+                else {}
+            )
             st = _ThreadState(
                 thread_id=tid,
                 name="New thread",
@@ -294,6 +324,7 @@ class ClaudeAppBridge:
                 created_at=now,
                 updated_at=now,
                 ephemeral=bool(params.get("ephemeral", False)),
+                mcp_servers=mcp_servers,
             )
             self._threads[tid] = st
             self._save_state()
@@ -425,7 +456,11 @@ class ClaudeAppBridge:
                 stream_fn(prompt, st.cwd, list(st.turns))
                 if stream_fn is not None
                 else _default_claude_stream(
-                    prompt, st.cwd, list(st.turns), claude_bin=self._claude_bin
+                    prompt,
+                    st.cwd,
+                    list(st.turns),
+                    claude_bin=self._claude_bin,
+                    mcp_servers=st.mcp_servers,
                 )
             )
             async for delta in agen:

@@ -698,6 +698,7 @@ class OctopServer:
         registry.set_cron_manager(cron_mgr)
         registry.set_bot_dispatcher(self.bot_dispatcher)
         registry.set_orca_dag_executor(self.orca_dag_executor)
+        self.bot_dispatcher.set_orca_dag_executor(self.orca_dag_executor)
         registry.set_team_processor(gateway.processor.teams)
         hitl_session_store = gateway.processor.hitl_coordinator.session_policies
         hitl_session_store.replace_repo(self.services.repos.thread_repo)

@@ -305,8 +305,24 @@ export function deriveTeamExecutionProgress(
       }
     }
 
-    // Track Expert Agent members (non-host speakers)
+    // Track Expert Agent members & Codex Host Bots (non-host speakers)
     if (!msgSpeaker || msgSpeaker === hostId || msgSpeaker.startsWith("bot:")) {
+      continue;
+    }
+    if (msgSpeaker.startsWith("codex:")) {
+      const nodeId = msgSpeaker.slice("codex:".length);
+      const isRunning = liveSet.has(msgSpeaker) || msg.status === "streaming";
+      if (!seenBotNodes.has(nodeId)) {
+        seenBotNodes.add(nodeId);
+        botItems.push({
+          key: `codex-host:${nodeId}`,
+          category: "bot",
+          name: (hostName || "").trim() || nodeId,
+          botKind: "codex",
+          status: isRunning ? "running" : "completed",
+          detail: isRunning ? "主持 Bot 正在处理…" : "已完成",
+        });
+      }
       continue;
     }
     const name = agentNameById.get(msgSpeaker) || msgSpeaker;
@@ -349,7 +365,14 @@ export function deriveTeamExecutionProgress(
 
   // Include liveSpeakers that haven't emitted a message yet
   for (const speaker of liveSet) {
-    if (!speaker || speaker === hostId || speaker.startsWith("bot:")) continue;
+    if (
+      !speaker ||
+      speaker === hostId ||
+      speaker.startsWith("bot:") ||
+      speaker.startsWith("codex:")
+    ) {
+      continue;
+    }
     if (!expertMap.has(speaker)) {
       expertMap.set(speaker, {
         key: `agent:${speaker}`,

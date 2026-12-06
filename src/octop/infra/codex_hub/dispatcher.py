@@ -65,6 +65,7 @@ class DispatchTokenPayload:
     team_id: str | None
     team_agent_ids: frozenset[str] | None
     expires_at: float
+    room_thread_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,12 +217,17 @@ class BotDispatcher:
         self._consecutive_failures: dict[str, int] = {}
         self._circuit_open_until: dict[str, float] = {}
         self._team_agent_dispatch: TeamAgentDispatchFn | None = None
+        self._orca_dag_executor: Any | None = None
         self._progress_listener: ProgressEventFn | None = None
         self._approval_handler: ApprovalHandlerFn | None = None
 
     def set_team_agent_dispatcher(self, fn: TeamAgentDispatchFn | None) -> None:
         """Register callback so a Codex team host can also dispatch to agent members."""
         self._team_agent_dispatch = fn
+
+    def set_orca_dag_executor(self, executor: Any | None) -> None:
+        """Register OrcaDagExecutor so Codex/Claude team hosts can invoke Orca DAG via MCP."""
+        self._orca_dag_executor = executor
 
     def set_progress_listener(self, fn: ProgressEventFn | None) -> None:
         """Register callback for live remote Bot progress events (e.g. team room streaming)."""
@@ -456,6 +462,7 @@ class BotDispatcher:
         allowed_node_ids: Collection[str] | None = None,
         team_id: str | None = None,
         team_agent_ids: Collection[str] | None = None,
+        room_thread_id: str | None = None,
     ) -> str:
         self._prune_tokens()
         token = secrets.token_urlsafe(32)
@@ -467,6 +474,7 @@ class BotDispatcher:
             team_id=team_id,
             team_agent_ids=frozenset(team_agent_ids) if team_agent_ids is not None else None,
             expires_at=time.monotonic() + self._token_ttl,
+            room_thread_id=room_thread_id,
         )
         return token
 
@@ -607,6 +615,7 @@ class BotDispatcher:
                     allowed_node_ids=allowed_node_ids,
                     team_id=team_id,
                     team_agent_ids=team_agent_ids,
+                    room_thread_id=room_thread_id,
                 )
                 mcp_cfg = {
                     "mcp_servers": {
@@ -1038,6 +1047,45 @@ class BotDispatcher:
                     },
                 }
             )
+        if payload.team_id and self._orca_dag_executor is not None:
+            tools.extend(
+                [
+                    {
+                        "name": "orca_run_dag",
+                        "description": (
+                            "Create and run an Orca Task DAG across this team's Bots and Expert Agents "
+                            "with parallel topological execution, Git worktree isolation, and circuit breaking."
+                        ),
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "goal": {
+                                    "type": "string",
+                                    "description": "Overall goal of the DAG",
+                                },
+                                "tasks": {
+                                    "type": "array",
+                                    "items": {"type": "object"},
+                                    "description": "List of DAG task specs (id, title, task, target_type, target_id, depends_on, isolation, etc.)",
+                                },
+                            },
+                            "required": ["goal", "tasks"],
+                        },
+                    },
+                    {
+                        "name": "orca_retry_task",
+                        "description": "Retry a failed or circuit_broken task in an Orca DAG run.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "run_id": {"type": "string"},
+                                "task_id": {"type": "string"},
+                            },
+                            "required": ["run_id", "task_id"],
+                        },
+                    },
+                ]
+            )
         return tools
 
     async def _call_mcp_tool(
@@ -1140,5 +1188,42 @@ class BotDispatcher:
             except OctopError as exc:
                 return (exc.message, True)
             return (reply, False)
+
+        if tool_name == "orca_run_dag":
+            if not payload.team_id or self._orca_dag_executor is None:
+                return ("Orca DAG executor not available", True)
+            from octop.infra.agents.teams.orca_dag import OrcaTaskInput  # noqa: PLC0415
+
+            goal = str(args.get("goal") or "").strip()
+            raw_tasks = args.get("tasks")
+            if not goal or not isinstance(raw_tasks, list) or not raw_tasks:
+                return ("goal and non-empty tasks are required", True)
+            try:
+                specs = [OrcaTaskInput.model_validate(item) for item in raw_tasks]
+                run = await self._orca_dag_executor.create_and_run(
+                    team_id=payload.team_id,
+                    user_id=payload.user_id,
+                    room_thread_id=payload.room_thread_id,
+                    goal=goal,
+                    specs=specs,
+                    allowed_bot_ids=tuple(payload.allowed_node_ids or ()),
+                    allowed_agent_ids=tuple(payload.team_agent_ids or ()),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return (str(exc), True)
+            return (json.dumps(run.to_snapshot(), ensure_ascii=False), False)
+
+        if tool_name == "orca_retry_task":
+            if self._orca_dag_executor is None:
+                return ("Orca DAG executor not available", True)
+            run_id = str(args.get("run_id") or "").strip()
+            task_id = str(args.get("task_id") or "").strip()
+            if not run_id or not task_id:
+                return ("run_id and task_id are required", True)
+            try:
+                run = await self._orca_dag_executor.retry_task(run_id, task_id)
+            except Exception as exc:  # noqa: BLE001
+                return (str(exc), True)
+            return (json.dumps(run.to_snapshot(), ensure_ascii=False), False)
 
         return (f"unknown tool: {tool_name}", True)
