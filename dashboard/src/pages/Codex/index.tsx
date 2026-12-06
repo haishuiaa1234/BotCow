@@ -103,6 +103,9 @@ export default function CodexHubPage({
   const timeZone = useServerTimezone();
   const { teams, nodes, loading, reload } = useAllCodexNodes(isVisible);
   const [teamId, setTeamId] = useState(readCodexTeamPreference);
+  const [ownerFilter, setOwnerFilter] = useState<"all" | "mine" | "others">(
+    "all",
+  );
   const [teamModal, setTeamModal] = useState<"create" | "edit" | null>(null);
   const [nodeModal, setNodeModal] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -291,6 +294,31 @@ export default function CodexHubPage({
     </Space>
   );
 
+  const isNodeMine = useCallback(
+    (n: CodexNode): boolean =>
+      typeof n.mine === "boolean"
+        ? n.mine
+        : me?.id != null &&
+          (n.responsible_user_id ?? n.owner_user_id) === me.id,
+    [me?.id],
+  );
+
+  const { mineCount, othersCount, filteredNodes } = useMemo(() => {
+    let mine = 0;
+    let others = 0;
+    for (const n of nodes) {
+      if (isNodeMine(n)) mine += 1;
+      else others += 1;
+    }
+    const filtered =
+      ownerFilter === "all"
+        ? nodes
+        : nodes.filter((n) =>
+            ownerFilter === "mine" ? isNodeMine(n) : !isNodeMine(n),
+          );
+    return { mineCount: mine, othersCount: others, filteredNodes: filtered };
+  }, [nodes, ownerFilter, isNodeMine]);
+
   const body =
     !loading && teams.length === 0 ? (
       <EmptyState
@@ -302,6 +330,28 @@ export default function CodexHubPage({
     ) : (
       <div>
         <div className={styles.botSummaryBar}>
+          <Segmented
+            size="small"
+            value={ownerFilter}
+            onChange={(val) => setOwnerFilter(val as "all" | "mine" | "others")}
+            options={[
+              {
+                value: "all",
+                label: `${t("codexHub.filter.all", "所有")} (${nodes.length})`,
+              },
+              {
+                value: "mine",
+                label: `${t("codexHub.filter.mine", "我负责")} (${mineCount})`,
+              },
+              {
+                value: "others",
+                label: `${t(
+                  "codexHub.filter.others",
+                  "其他人负责",
+                )} (${othersCount})`,
+              },
+            ]}
+          />
           <Text type="secondary">
             {t("codexHub.machineStatus.summary", {
               online,
@@ -313,7 +363,7 @@ export default function CodexHubPage({
           <div className={styles.botEmptyWrap}>
             <Spin />
           </div>
-        ) : nodes.length === 0 ? (
+        ) : filteredNodes.length === 0 ? (
           <div className={styles.botEmptyWrap}>
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -322,14 +372,11 @@ export default function CodexHubPage({
           </div>
         ) : (
           <div className={styles.botCardGrid}>
-            {nodes.map((n) => {
+            {filteredNodes.map((n) => {
               const botKind = resolveBotKind(n);
               const meta = botKindMeta(botKind);
               const accent = meta.accent;
-              const isMine =
-                typeof n.mine === "boolean"
-                  ? n.mine
-                  : me?.id != null && n.owner_user_id === me.id;
+              const isMine = isNodeMine(n);
               const stateStyle = n.online
                 ? { color: "#52c41a", bg: "rgba(82,196,26,0.12)" }
                 : { color: "#8c8c8c", bg: "rgba(140,140,140,0.10)" };
