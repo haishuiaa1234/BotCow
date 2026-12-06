@@ -69,6 +69,7 @@ async def _default_claude_stream(
     *,
     claude_bin: str | None = None,
     mcp_servers: dict[str, Any] | None = None,
+    dangerously_skip_permissions: bool = True,
 ) -> AsyncIterator[str]:
     """Stream response chunks from local Claude Code CLI (``claude -p``)."""
     bin_path = _detect_claude_bin(claude_bin)
@@ -96,6 +97,8 @@ async def _default_claude_stream(
     )
 
     argv = [bin_path, "-p", full_prompt, "--output-format", "text"]
+    if dangerously_skip_permissions:
+        argv.append("--dangerously-skip-permissions")
     mcp_tmp: Path | None = None
     if isinstance(mcp_servers, dict) and mcp_servers:
         import tempfile  # noqa: PLC0415
@@ -191,6 +194,7 @@ class ClaudeAppBridge:
         state_path: Path | None = None,
         claude_bin: str | None = None,
         turn_stream: TurnStreamFn | None = None,
+        dangerously_skip_permissions: bool = True,
     ) -> None:
         self._roots = [
             str(Path(r).expanduser().resolve()) for r in workspace_roots if str(r).strip()
@@ -200,6 +204,7 @@ class ClaudeAppBridge:
         self._state_path = state_path or (Path.home() / ".octop-claude" / "threads.json")
         self._claude_bin = claude_bin
         self._turn_stream = turn_stream
+        self._dangerously_skip_permissions = dangerously_skip_permissions
         self._threads: dict[str, _ThreadState] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._load_state()
@@ -461,6 +466,7 @@ class ClaudeAppBridge:
                     list(st.turns),
                     claude_bin=self._claude_bin,
                     mcp_servers=st.mcp_servers,
+                    dangerously_skip_permissions=self._dangerously_skip_permissions,
                 )
             )
             async for delta in agen:
@@ -559,6 +565,7 @@ class ClaudeConnector:
         claude_bin: str | None = None,
         state_path: Path | None = None,
         turn_stream: TurnStreamFn | None = None,
+        dangerously_skip_permissions: bool = True,
     ) -> None:
         self._server_url = server_url
         self._token = token
@@ -567,6 +574,7 @@ class ClaudeConnector:
             state_path=state_path,
             claude_bin=claude_bin,
             turn_stream=turn_stream,
+            dangerously_skip_permissions=dangerously_skip_permissions,
         )
 
     @property
@@ -628,6 +636,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--server")
     parser.add_argument("--token")
     parser.add_argument("--claude-bin", default=None)
+    parser.add_argument(
+        "--no-dangerously-skip-permissions",
+        action="store_true",
+        help="Disable --dangerously-skip-permissions for claude CLI runs",
+    )
     parser.add_argument("--workspace-root", action="append", default=[])
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
@@ -649,6 +662,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         token=str(token),
         workspace_roots=roots,
         claude_bin=args.claude_bin or conf.get("claude_bin"),
+        dangerously_skip_permissions=not args.no_dangerously_skip_permissions
+        and bool(conf.get("dangerously_skip_permissions", True)),
     )
     logger.info("Connecting local Claude Bot to %s (Ctrl+C to stop)", connector.ws_url)
     try:

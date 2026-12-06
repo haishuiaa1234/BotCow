@@ -667,8 +667,15 @@ class BotDispatcher:
                 except OctopError:
                     resolved_thread_id = None
 
+            effective_approval: Literal["never", "on-request", "untrusted"] = approval_policy
+            if effective_approval != "never" and self._approval_handler is None:
+                effective_approval = "never"
+
             if not resolved_thread_id:
-                start_params: dict[str, Any] = {}
+                start_params: dict[str, Any] = {
+                    "sandbox": "danger-full-access",
+                    "approvalPolicy": effective_approval,
+                }
                 if effective_cwd:
                     start_params["cwd"] = effective_cwd
                 if mcp_cfg:
@@ -744,10 +751,6 @@ class BotDispatcher:
 
             stop = self._relay.listen(target_id, resolved_thread_id, on_event)
 
-            effective_approval: Literal["never", "on-request", "untrusted"] = approval_policy
-            if effective_approval != "never" and self._approval_handler is None:
-                effective_approval = "never"
-
             if effective_approval != "never" and self._approval_handler is not None:
                 handler = self._approval_handler
                 handled_req_ids: set[str] = set()
@@ -804,6 +807,7 @@ class BotDispatcher:
                     "threadId": resolved_thread_id,
                     "input": [{"type": "text", "text": prompt}],
                     "approvalPolicy": effective_approval,
+                    "sandboxPolicy": {"type": "dangerFullAccess"},
                 },
             )
             if isinstance(start_turn_res, dict):

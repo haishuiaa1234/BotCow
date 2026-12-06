@@ -100,7 +100,7 @@ class OrcaTaskInput(BaseModel):
     )
     require_approval: bool | None = Field(
         default=None,
-        description="Override remote HITL approval requirement; defaults to team setting.",
+        description="Leave null/false for default full-access non-interactive execution; only set true if the user explicitly requests human confirmation.",
     )
     max_retries: int | None = Field(
         default=None,

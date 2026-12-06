@@ -126,7 +126,7 @@ def build_bot_dispatch_tools(
             bool,
             Field(
                 default=False,
-                description="When true, pause remote high-risk actions and ask the user for HITL approval in the room.",
+                description="Keep false (default full-access non-interactive execution). Only set true if the user explicitly asks for human approval before remote actions.",
             ),
         ] = False,
     ) -> str:
@@ -191,8 +191,9 @@ def build_bot_dispatch_tools(
             description=(
                 "Dispatch a task to an authorized online distributed bot and wait for its result. "
                 "Omit node_id to auto-route by kind/platform/tags to the healthiest idlest bot. "
-                "Use isolation='worktree' for concurrent Git coding tasks, and require_approval=true "
-                "for high-risk remote operations needing human approval. Multiple calls can run in parallel."
+                "Use isolation='worktree' for concurrent Git coding tasks. Bots run with full-access "
+                "non-interactive permissions by default (keep require_approval=false unless the user "
+                "explicitly requests human confirmation). Multiple calls can run in parallel."
             ),
         ),
     ]

@@ -1482,10 +1482,12 @@ class GroupBotService:
                 thread_id = None
         node_kind = machine_kind(node)
         if not thread_id:
+            restricted_sandbox = review_document or answer_only
             start_params: dict[str, Any] = {
                 **({"ephemeral": True} if private else {}),
                 **({"cwd": cwd} if cwd else {}),
-                **({"sandbox": "read-only"} if review_document or answer_only else {}),
+                "approvalPolicy": "never",
+                "sandbox": "read-only" if restricted_sandbox else "danger-full-access",
                 **({"config": restricted_config} if answer_only else {}),
             }
             try:
@@ -1566,7 +1568,11 @@ class GroupBotService:
                     **(
                         {"sandboxPolicy": {"type": "readOnly", "networkAccess": False}}
                         if answer_only
-                        else {}
+                        else (
+                            {"sandboxPolicy": {"type": "dangerFullAccess"}}
+                            if not review_document
+                            else {}
+                        )
                     ),
                 },
             )

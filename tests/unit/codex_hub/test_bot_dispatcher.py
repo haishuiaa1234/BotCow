@@ -491,3 +491,16 @@ async def test_progress_streaming_and_remote_hitl_approval(env: Any) -> None:
     assert "progress" in phases
     assert "completed" in phases
     assert any(ev.get("summary") == "exec: pytest -q" for ev in seen_progress)
+
+
+@pytest.mark.asyncio
+async def test_dispatch_defaults_to_full_access_without_approval(env):
+    _, relay, dispatcher, alice, _, _ = env
+    res = await dispatcher.dispatch(alice, "check repo status", node_id="node-a")
+    assert res.status == "completed"
+    thread_starts = [p for nid, m, p in relay.calls if nid == "node-a" and m == "thread/start"]
+    assert thread_starts[-1]["sandbox"] == "danger-full-access"
+    assert thread_starts[-1]["approvalPolicy"] == "never"
+    turn_starts = [p for nid, m, p in relay.calls if nid == "node-a" and m == "turn/start"]
+    assert turn_starts[-1]["approvalPolicy"] == "never"
+    assert turn_starts[-1]["sandboxPolicy"] == {"type": "dangerFullAccess"}
