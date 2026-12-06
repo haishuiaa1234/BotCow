@@ -46,32 +46,17 @@ export default function DiscussionDock({
   const [adding, setAdding] = useState(false);
   if (!entry || entry.target.kind !== kind) return null;
   const { discussion, target, draft } = entry;
-  const inline = kind === "codex_collaboration";
-  const label = t(
-    inline ? "codexHub.collaboration.title" : "messages.discussion",
-  );
-  const close = t(
-    inline ? "codexHub.collaboration.back" : "messages.closeDiscussion",
-  );
+  const label = t("messages.discussion");
+  const close = t("messages.closeDiscussion");
 
-  const Container = inline ? "section" : "aside";
   return (
-    <Container
-      className={inline ? styles.inlineDiscussion : styles.dock}
-      aria-label={label}
-    >
-      <div
-        className={`${styles.dockHead} ${
-          inline ? styles.dockHeadInline : styles.dockHeadSide
-        }`}
-      >
+    <aside className={styles.dock} aria-label={label}>
+      <div className={`${styles.dockHead} ${styles.dockHeadSide}`}>
         <span className={styles.dockBrandIcon}>
           <MessagesSquare size={14} />
         </span>
         <Text strong>{label}</Text>
-        <span className={styles.dockBadge}>
-          {inline ? "多人协同" : "协同群聊"}
-        </span>
+        <span className={styles.dockBadge}>协同群聊</span>
         <span className={styles.dockActions}>
           {!readOnly && (
             <Button
@@ -124,7 +109,7 @@ export default function DiscussionDock({
           setAdding(false);
         }}
       />
-    </Container>
+    </aside>
   );
 }
 

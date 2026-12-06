@@ -242,9 +242,6 @@ export default function NodeWorkspace({
   const [markdownRef, setMarkdownRef] = useState<MarkdownReference | null>(
     null,
   );
-  const [collaborationQuote, setCollaborationQuote] = useState<{
-    text: string;
-  } | null>(null);
   const [publishingAgentThread, setPublishingAgentThread] = useState<string>();
   const [toolAction, setToolAction] = useState<{
     action: "test" | "publish";
@@ -2532,9 +2529,8 @@ export default function NodeWorkspace({
             : undefined
         }
         collaborationThreadId={threadId}
-        collaborationOpen={collaborationOpen}
+        collaborationOpen={false}
         onReturnToThread={() => discussionDock.close()}
-        collaborationQuote={collaborationQuote}
         markdownRef={
           collaborationOpen && markdownRef?.group === dock?.discussion.group_id
             ? markdownRef
@@ -3248,21 +3244,16 @@ export default function NodeWorkspace({
                     </AnswerQuestions>
                   )}
                 </div>
-                {collaborationOpen && !denied && (
-                  <DiscussionDock
-                    kind="codex_collaboration"
-                    readOnly={!canOperate}
-                    onDocument={canOperateMachine ? setMarkdownRef : undefined}
-                    onQuote={
-                      canOperate
-                        ? (text) => setCollaborationQuote({ text })
-                        : undefined
-                    }
-                  />
-                )}
                 {online && sharedComposer}
               </div>
-              {!collaborationOpen && !denied && <DiscussionDock kind="codex" />}
+              {!denied && <DiscussionDock kind="codex" />}
+              {collaborationOpen && !denied && (
+                <DiscussionDock
+                  kind="codex_collaboration"
+                  readOnly={!canOperate}
+                  onDocument={canOperateMachine ? setMarkdownRef : undefined}
+                />
+              )}
               {isVisible && tab === "chat" && (
                 <CollaborationProgress
                   myTools={
