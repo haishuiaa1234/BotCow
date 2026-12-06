@@ -4706,7 +4706,12 @@ class AgentManager:
         return replace(cfg, interrupt_on={**(cfg.interrupt_on or {}), **extra})
 
     def _apply_team_host_config(self, cfg: HarnessAgentConfig, row: Any) -> HarnessAgentConfig:
-        from octop.infra.agents.teams import host_system_prompt, host_tools_disabled, is_team_agent
+        from octop.infra.agents.teams import (
+            HOST_TOOLS_ALLOWED,
+            host_system_prompt,
+            host_tools_disabled,
+            is_team_agent,
+        )
 
         if not is_team_agent(row):
             if "peer_invoke_mode" in _HARNESS_AGENT_CONFIG_FIELDS:
@@ -4726,7 +4731,11 @@ class AgentManager:
         if "skills_dir" in _HARNESS_AGENT_CONFIG_FIELDS:
             updates["skills_dir"] = None
         if "tools" in _HARNESS_AGENT_CONFIG_FIELDS:
-            updates["tools"] = None
+            existing_tools = getattr(cfg, "tools", None) or ()
+            kept = [
+                tool for tool in existing_tools if getattr(tool, "name", None) in HOST_TOOLS_ALLOWED
+            ]
+            updates["tools"] = kept or None
         if "subagents_auto_load" in _HARNESS_AGENT_CONFIG_FIELDS:
             updates["subagents_auto_load"] = False
         if "bootstrap_enabled" in _HARNESS_AGENT_CONFIG_FIELDS:

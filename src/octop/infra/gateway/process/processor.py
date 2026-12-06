@@ -1453,8 +1453,25 @@ class GlobalProcessor:
                     ),
                 )
             else:
+                stream_request = request
+                if team_host:
+                    team_members = self._agent_manager.teams.member_ids(agent_id)
+                    team_bots = self._agent_manager.teams.bot_member_ids(agent_id)
+                    host_instructions = (
+                        custom_host_cfg.instructions if custom_host_cfg is not None else ""
+                    )
+                    if team_bots or host_instructions.strip():
+                        briefing = self._team_host_briefing(
+                            agent_id,
+                            instructions=host_instructions,
+                            member_ids=team_members,
+                            bot_member_ids=team_bots,
+                        )
+                        prev_sys = request.get("system")
+                        merged_sys = f"{prev_sys}\n\n{briefing}".strip() if prev_sys else briefing
+                        stream_request = {**request, "system": merged_sys}
                 stream_source = iter_with_session_auto_approve(
-                    self._agent_manager.stream(agent_id, request),
+                    self._agent_manager.stream(agent_id, stream_request),
                     thread_id=thread_id,
                     policies=self._hitl.session_policies,
                     resume=lambda next_decisions: self._agent_manager.resume_hitl(

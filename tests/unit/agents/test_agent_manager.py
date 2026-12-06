@@ -258,6 +258,24 @@ def test_apply_team_host_config_forces_async_ask_agent(manager: AgentManager) ->
     assert "Host dispatch" in (out.system_prompt or "") or "主持人调度" in (out.system_prompt or "")
 
 
+def test_apply_team_host_config_keeps_allowed_bot_tools(manager: AgentManager) -> None:
+    from dataclasses import replace as dc_replace
+
+    from octop_harness.config import HarnessAgentConfig
+
+    bot_list_tool = SimpleNamespace(name="bot_list")
+    dispatch_bot_tool = SimpleNamespace(name="dispatch_bot")
+    cron_tool = SimpleNamespace(name="cron_create")
+    manager._teams.member_ids = MagicMock(return_value=[])  # type: ignore[method-assign]
+    cfg = HarnessAgentConfig(
+        workspace_dir=manager.paths.ensure_agent_workspace("host"),
+        tools=[bot_list_tool, dispatch_bot_tool, cron_tool],
+    )
+    out = manager._apply_team_host_config(cfg, dc_replace(_row(agent_id="host"), kind="team"))
+    kept_names = [getattr(tool, "name", None) for tool in (out.tools or ())]
+    assert kept_names == ["bot_list", "dispatch_bot"]
+
+
 def test_apply_expert_config_forces_sync_ask_agent(manager: AgentManager) -> None:
     from octop_harness.config import HarnessAgentConfig
 
