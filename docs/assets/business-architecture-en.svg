@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 880" width="100%">
+  <defs>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    </marker>
+    <pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#cbd5e1" opacity="0.55"/>
+    </pattern>
+  </defs>
+  <rect width="1400" height="880" rx="14" fill="#f8fafc"/>
+  <rect width="1400" height="880" rx="14" fill="url(#dot-grid)"/>
+  <text x="36" y="44" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#0f172a">01 · Business Architecture (BA)</text>
+  <text x="36" y="68" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#64748b">All-in-One AI Workbench for Enterprise Employees: Distributed Bot Fleet, End-to-End Requirement Loop &amp; AI Asset Flywheel</text>
+  <rect x="930" y="22" width="434" height="38" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+  <rect x="946" y="34" width="14" height="14" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="966" y="45" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Value Flow</text>
+  <rect x="1052" y="34" width="14" height="14" rx="3" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="1072" y="45" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Bot Fleet</text>
+  <rect x="1158" y="34" width="14" height="14" rx="3" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="1178" y="45" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Collab Loop</text>
+  <rect x="1264" y="34" width="14" height="14" rx="3" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="1284" y="45" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Assets &amp; Gov</text>
+  <rect x="36" y="88" width="1328" height="44" rx="8" fill="#0f172a"/>
+  <text x="700" y="115" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Strategic Vision: Complete Every Employee's Daily Work in One AI Workbench · Compounding Efficiency via Reusable AI Assets</text>
+  <rect x="36" y="148" width="1328" height="114" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="54" y="173" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#334155">End-to-End Business Value Stream</text>
+  <polygon points="54,186 284,186 298,216 284,246 54,246" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="72" y="211" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#1d4ed8">1. Raw Request</text>
+  <text x="72" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Plain-language business ask</text>
+  <polygon points="312,186 542,186 556,216 542,246 312,246 326,216" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="340" y="211" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#1d4ed8">2. AI Structuring</text>
+  <text x="340" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Clarify into clear specs</text>
+  <polygon points="570,186 800,186 814,216 800,246 570,246 584,216" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="598" y="211" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">3. Route &amp; Split</text>
+  <text x="598" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">3-tier intent + DAG plan</text>
+  <polygon points="828,186 1058,186 1072,216 1058,246 828,246 842,216" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="856" y="211" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">4. Human+AI Run</text>
+  <text x="856" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">@Bot / @Agent / @Person</text>
+  <polygon points="1086,186 1316,186 1330,216 1316,246 1086,246 1100,216" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="1114" y="211" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">5. Verify &amp; Reuse</text>
+  <text x="1114" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Accept &amp; save as AI asset</text>
+  <rect x="36" y="278" width="1328" height="430" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="54" y="304" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#334155">Three Core Business Pillars</text>
+  <rect x="54" y="320" width="422" height="370" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <rect x="54" y="320" width="422" height="36" rx="10" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="70" y="343" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">Pillar 1 · Distributed Bot Fleet Utilization</text>
+  <rect x="66" y="368" width="398" height="96" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="82" y="394" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">1. Unified Multi-Machine Onboarding</text>
+  <text x="82" y="416" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Connect Codex / Claude Code / Antigravity nodes</text>
+  <text x="82" y="437" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Turn scattered local tools into shared capacity</text>
+  <text x="82" y="450" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">Windows / macOS / Linux</text>
+  <rect x="66" y="474" width="398" height="96" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="82" y="500" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">2. Access Control &amp; Owner Binding</text>
+  <text x="82" y="522" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Filter by All / Mine / Others responsible</text>
+  <text x="82" y="543" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Highlight owners instantly when tasks fail</text>
+  <text x="82" y="556" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">Clear ownership &amp; governance</text>
+  <rect x="66" y="580" width="398" height="96" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="82" y="606" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">3. Tiered Dispatch &amp; Isolation</text>
+  <text x="82" y="628" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• fast / standard / heavy capability routing</text>
+  <text x="82" y="649" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Git Worktree isolation + circuit breaker + HITL</text>
+  <text x="82" y="662" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">Safe parallel execution</text>
+  <rect x="488" y="320" width="422" height="370" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+  <rect x="488" y="320" width="422" height="36" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="504" y="343" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">Pillar 2 · End-to-End Requirement Chat Loop</text>
+  <rect x="500" y="368" width="398" height="96" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="516" y="394" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">1. AI-Assisted Requirement Structuring</text>
+  <text x="516" y="416" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Help non-technical staff clarify vague requests</text>
+  <text x="516" y="437" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Structure goals, inputs &amp; acceptance criteria</text>
+  <text x="516" y="450" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#b45309">Zero blank-page friction</text>
+  <rect x="500" y="474" width="398" height="96" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="516" y="500" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">2. 3-Layer Intent Router &amp; DAG Split</text>
+  <text x="516" y="522" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• direct Q&amp;A / single_worker / parallel DAG</text>
+  <text x="516" y="543" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Explicit /dag &amp; /direct overrides + step retry</text>
+  <text x="516" y="556" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#b45309">Fast for simple, structured for complex</text>
+  <rect x="500" y="580" width="398" height="96" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="516" y="606" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">3. Unified @ Collab &amp; Result Review</text>
+  <text x="516" y="628" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• @Bot/@Agent independent follow-up cards</text>
+  <text x="516" y="649" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• @Person rooms + WeCom two-way notify &amp; review</text>
+  <text x="516" y="662" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#b45309">Full delivery in one chat</text>
+  <rect x="922" y="320" width="422" height="370" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+  <rect x="922" y="320" width="422" height="36" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="938" y="343" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">Pillar 3 · Enterprise AI Asset Flywheel</text>
+  <rect x="934" y="368" width="398" height="96" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="950" y="394" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">1. Turn Expertise into AI Experts</text>
+  <text x="950" y="416" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Convert domain SOPs into reusable Agents</text>
+  <text x="950" y="437" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Compose Agents + Bots into orchestrated Teams</text>
+  <text x="950" y="450" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#6d28d9">Preserve &amp; scale know-how</text>
+  <rect x="934" y="474" width="398" height="96" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="950" y="500" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">2. Curate Knowledge Bases &amp; Skills</text>
+  <text x="950" y="522" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Ground answers in enterprise Knowledge Bases</text>
+  <text x="950" y="543" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Package repeatable workflows as reusable Skills</text>
+  <text x="950" y="556" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#6d28d9">Continuously updated assets</text>
+  <rect x="934" y="580" width="398" height="96" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="950" y="606" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">3. Published Tools &amp; Team Reuse</text>
+  <text x="950" y="628" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Publish frequent workflows as Tools &amp; MCPs</text>
+  <text x="950" y="649" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">• Built once, @-invoked by every teammate</text>
+  <text x="950" y="662" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#6d28d9">Compounding daily productivity</text>
+  <line x1="476" y1="505" x2="488" y2="505" stroke="#0d9488" stroke-width="2" marker-end="url(#arr-teal)" marker-start="url(#arr-teal)"/>
+  <line x1="910" y1="505" x2="922" y2="505" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-purple)" marker-start="url(#arr-purple)"/>
+  <rect x="36" y="724" width="1328" height="128" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="54" y="750" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#6d28d9">Enterprise Governance &amp; Organization-Wide Enablement</text>
+  <rect x="54" y="766" width="312" height="68" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.2"/>
+  <text x="210" y="794" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Every Employee Role</text>
+  <text x="210" y="818" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Ops · Finance · HR · PM · Engineering</text>
+  <rect x="380" y="766" width="312" height="68" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.2"/>
+  <text x="536" y="794" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Enterprise IM Reach</text>
+  <text x="536" y="818" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">WeCom Two-Way · Feishu · Slack · Telegram</text>
+  <rect x="706" y="766" width="312" height="68" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.2"/>
+  <text x="862" y="794" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Security &amp; Audit</text>
+  <text x="862" y="818" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Multi-Tenant RBAC · SSO / LDAP · Audit Log</text>
+  <rect x="1032" y="766" width="312" height="68" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.2"/>
+  <text x="1188" y="794" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Model &amp; Deploy Freedom</text>
+  <text x="1188" y="818" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Any LLM / Ollama · Single-Wheel Zero Queue</text>
+</svg>
