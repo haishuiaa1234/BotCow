@@ -36,6 +36,7 @@ Designed so non-technical business colleagues can go from a rough idea to verifi
   - Simple questions → answered directly (`direct`).
   - Single-point tasks → dispatched to the best available Bot (`single_worker`).
   - Complex multi-step / cross-machine tasks → automatically decomposed into a parallel **DAG** with upstream context passing, live progress tracking, and per-step retry (`dag`), with explicit `/dag` and `/direct` overrides.
+- **Autonomous AI Teams (Parallel Sub-Agents & Sub-Bots)**: Organize multiple specialized **Agents** and distributed **Bots** into a reusable **Team**. Given a complex business goal, the Team coordinator autonomously plans the execution strategy, dispatches multiple **sub-Agents** and **sub-Bots** to work **in parallel**, aggregates their outputs, and delivers a unified verified result.
 - **Unified Human + AI Collaboration (`@Bot`, `@Agent`, `@Person`)**:
   - Consistent experience across **Bot**, **Expert**, and **Team** rooms: `@Bot` / `@Agent` opens an independent collapsible card with multi-turn **follow-up** and **quoting**; `@Colleague` launches a bound collaboration room with **two-way WeCom / OpenIM notifications**.
   - **Result Verification & Acceptance**: Review outputs, inspect files/diffs, ask follow-up questions, and track completion in the right-side task progress panel & Task Center.
