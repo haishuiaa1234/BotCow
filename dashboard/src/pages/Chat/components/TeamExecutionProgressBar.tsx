@@ -7,8 +7,10 @@ import {
   ChevronUp,
   Clock,
   Cpu,
+  FileText,
   GitBranch,
   Loader2,
+  MessageSquare,
   ShieldAlert,
   Sparkles,
   User,
@@ -59,9 +61,11 @@ export interface ParticipantProgress {
   key: string;
   category: "host" | "bot" | "agent";
   name: string;
+  taskTitle?: string | null;
   botKind?: "codex" | "claude" | "antigravity";
   status: ParticipantStatus;
   detail: string;
+  resultText?: string | null;
   dagTaskId?: string;
   dependsOn?: string[];
   responsibleName?: string | null;
@@ -70,6 +74,51 @@ export interface ParticipantProgress {
   worktreeBranch?: string | null;
   changedFilesCount?: number;
   elapsedMs?: number;
+}
+
+function summarizeTaskTitle(raw: unknown, maxLen = 72): string | null {
+  if (typeof raw !== "string") return null;
+  const firstLine =
+    raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) || "";
+  if (!firstLine) return null;
+  const compact = firstLine.replace(/\s+/g, " ");
+  return compact.length > maxLen ? `${compact.slice(0, maxLen)}…` : compact;
+}
+
+function lastUserQuestion(
+  messages: ChatMessage[],
+  fallbackGoal?: string | null,
+): string | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      const text =
+        typeof messages[i].content === "string"
+          ? messages[i].content.trim()
+          : "";
+      if (text) return text;
+    }
+  }
+  const goal = (fallbackGoal || "").trim();
+  return goal || null;
+}
+
+function extractToolTextResult(rawOutput: unknown): string | null {
+  if (typeof rawOutput !== "string") return null;
+  const trimmed = rawOutput.trim();
+  if (!trimmed) return null;
+  const parsed = safeParseJson(trimmed);
+  if (parsed) {
+    for (const key of ["result", "reply", "output", "content", "error"]) {
+      const val = parsed[key];
+      if (typeof val === "string" && val.trim()) {
+        return val.trim();
+      }
+    }
+  }
+  return trimmed;
 }
 
 function formatElapsed(ms?: number): string | null {
@@ -169,6 +218,10 @@ function extractOrcaDagFromMessages(
         responsibleName:
           typeof t.responsible_name === "string" ? t.responsible_name : null,
         liveSummary: typeof t.live_summary === "string" ? t.live_summary : null,
+        output:
+          typeof t.output === "string" && t.output.trim()
+            ? t.output.trim()
+            : null,
         error: typeof t.error === "string" ? t.error : null,
         worktreeBranch:
           typeof t.worktree_branch === "string" ? t.worktree_branch : null,
@@ -209,10 +262,12 @@ function extractOrcaDagFromMessages(
     );
     if (!head) continue;
     const tasks: OrcaDagTaskProgress[] = [];
-    const lineRe =
-      /^-\s*\*\*\[([^\]]+)\]\s*([^*]+?)\*\*\s*\(`([^`]+)`(?:[^)]*?负责人:\s*([^·`)]+))?(?:[^)]*?分支:\s*`([^`]+)`)?[^)]*\)/gm;
-    let m: RegExpExecArray | null;
-    while ((m = lineRe.exec(msg.content)) !== null) {
+    const lines = msg.content.split(/\r?\n/);
+    const bulletRe =
+      /^-\s*\*\*\[([^\]]+)\]\s*([^*]+?)\*\*\s*\(`([^`]+)`(?:[^)]*?负责人:\s*([^·`)]+))?(?:[^)]*?分支:\s*`([^`]+)`)?[^)]*\)/;
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const m = lines[idx].match(bulletRe);
+      if (!m) continue;
       const rawStatus = m[3].trim();
       const status: OrcaDagTaskProgress["status"] =
         rawStatus === "pending" ||
@@ -224,6 +279,18 @@ function extractOrcaDagFromMessages(
         rawStatus === "circuit_broken"
           ? rawStatus
           : "completed";
+      const bodyLines: string[] = [];
+      let nextIdx = idx + 1;
+      while (nextIdx < lines.length && !bulletRe.test(lines[nextIdx])) {
+        if (/^###\s/.test(lines[nextIdx])) break;
+        if (lines[nextIdx].startsWith("  ") || lines[nextIdx].trim() === "") {
+          bodyLines.push(lines[nextIdx].replace(/^  /, ""));
+          nextIdx += 1;
+        } else {
+          break;
+        }
+      }
+      const outputText = bodyLines.join("\n").trim() || null;
       tasks.push({
         id: m[1].trim(),
         title: m[2].trim(),
@@ -233,6 +300,7 @@ function extractOrcaDagFromMessages(
         attempts: 1,
         maxRetries: 1,
         responsibleName: m[4]?.trim() || null,
+        output: outputText,
         worktreeBranch: m[5]?.trim() || null,
       });
     }
@@ -307,13 +375,19 @@ export function deriveTeamExecutionProgress(
           : task.status === "circuit_broken"
           ? `${workerLabel} 重试耗尽已熔断`
           : `${workerLabel} 执行失败`);
+      const resultText =
+        (typeof task.output === "string" && task.output.trim()) ||
+        (typeof task.error === "string" && task.error.trim()) ||
+        null;
       return {
         key: `dag:${resolvedDag.runId}:${task.id}`,
         category: task.targetType === "bot" ? "bot" : "agent",
-        name: task.title,
+        name: workerLabel,
+        taskTitle: task.title,
         botKind: visualKind,
         status: mappedStatus,
         detail,
+        resultText,
         dagTaskId: task.id,
         dependsOn: task.dependsOn,
         responsibleName: task.responsibleName,
@@ -326,12 +400,35 @@ export function deriveTeamExecutionProgress(
     });
   }
 
+  // Index dispatch_bot tool calls by node_id so live botProgress rows can also show taskTitle & resultText
+  const botToolMetaByNode = new Map<
+    string,
+    { taskTitle: string | null; resultText: string | null }
+  >();
+  for (const msg of turnMsgs) {
+    if (msg.role !== "assistant" || msg.toolData?.name !== "dispatch_bot") {
+      continue;
+    }
+    const out = safeParseJson(msg.toolData.output);
+    const args = safeParseJson(msg.toolData.arguments);
+    const nodeId =
+      (typeof out?.node_id === "string" && out.node_id) ||
+      (typeof args?.node_id === "string" && args.node_id) ||
+      "";
+    if (!nodeId) continue;
+    botToolMetaByNode.set(nodeId, {
+      taskTitle: summarizeTaskTitle(args?.title ?? args?.task),
+      resultText: extractToolTextResult(msg.toolData.output),
+    });
+  }
+
   const botItems: ParticipantProgress[] = [];
   const seenBotNodes = new Set<string>();
 
   // 1. Live remote Bot progress from WS `bot_dispatch_progress` frames.
   for (const bp of botProgress) {
     seenBotNodes.add(bp.nodeId);
+    const toolMeta = botToolMetaByNode.get(bp.nodeId);
     const visualKind = resolveBotKind({ kind: bp.kind });
     const status: ParticipantStatus =
       bp.phase === "completed"
@@ -349,13 +446,18 @@ export function deriveTeamExecutionProgress(
           (status === "completed"
             ? "已完成"
             : `${botKindDisplayName(visualKind)} 正在处理…`);
+    const resultText =
+      toolMeta?.resultText ||
+      (status === "failed" || status === "timeout" ? bp.error || null : null);
     botItems.push({
       key: `bot:${bp.key}`,
       category: "bot",
       name: bp.nodeName || bp.nodeId,
+      taskTitle: toolMeta?.taskTitle ?? null,
       botKind: visualKind,
       status,
       detail,
+      resultText,
       worktreeBranch: bp.worktreeBranch,
       changedFilesCount: bp.changedFiles?.length ?? 0,
       elapsedMs: bp.elapsedMs,
@@ -407,10 +509,8 @@ export function deriveTeamExecutionProgress(
         const changed = Array.isArray(out?.changed_files)
           ? out.changed_files.length
           : 0;
-        const taskHint =
-          typeof args?.task === "string" && args.task.trim()
-            ? args.task.trim().slice(0, 60)
-            : "";
+        const taskTitle = summarizeTaskTitle(args?.title ?? args?.task);
+        const resultText = extractToolTextResult(msg.toolData.output);
         botItems.push({
           key,
           category: "bot",
@@ -418,13 +518,15 @@ export function deriveTeamExecutionProgress(
             (typeof out?.node_name === "string" && out.node_name) ||
             nodeId ||
             botKindDisplayName(visualKind),
+          taskTitle,
           botKind: visualKind,
           status,
           detail: inFlight
-            ? taskHint || `${botKindDisplayName(visualKind)} 派发执行中…`
+            ? `${botKindDisplayName(visualKind)} 派发执行中…`
             : typeof out?.error === "string" && out.error
             ? out.error
             : "已完成",
+          resultText,
           worktreeBranch:
             typeof out?.worktree_branch === "string"
               ? out.worktree_branch
@@ -446,14 +548,22 @@ export function deriveTeamExecutionProgress(
           args.target_agent_id.trim()) ||
         (typeof args?.member === "string" && args.member.trim()) ||
         "";
-      if (targetId && targetId !== hostId && !expertMap.has(targetId)) {
+      if (targetId && targetId !== hostId) {
         const inFlight = msg.toolData.output === undefined;
+        const prev = expertMap.get(targetId);
+        const taskTitle =
+          summarizeTaskTitle(
+            args?.title ?? args?.question ?? args?.task ?? args?.message,
+          ) ?? prev?.taskTitle;
+        const toolResult = extractToolTextResult(msg.toolData.output);
         expertMap.set(targetId, {
           key: `agent:${targetId}`,
           category: "agent",
           name: agentNameById.get(targetId) || targetId,
-          status: inFlight ? "running" : "completed",
-          detail: inFlight ? "已派发，等待响应…" : "已完成",
+          taskTitle,
+          status: prev?.status ?? (inFlight ? "running" : "completed"),
+          detail: prev?.detail ?? (inFlight ? "已派发，等待响应…" : "已完成"),
+          resultText: prev?.resultText || toolResult,
         });
       }
     }
@@ -465,15 +575,19 @@ export function deriveTeamExecutionProgress(
     if (msgSpeaker.startsWith("codex:")) {
       const nodeId = msgSpeaker.slice("codex:".length);
       const isRunning = liveSet.has(msgSpeaker) || msg.status === "streaming";
+      const contentText =
+        typeof msg.content === "string" ? msg.content.trim() : "";
       if (!seenBotNodes.has(nodeId)) {
         seenBotNodes.add(nodeId);
         botItems.push({
           key: `codex-host:${nodeId}`,
           category: "bot",
           name: (hostName || "").trim() || nodeId,
+          taskTitle: summarizeTaskTitle(lastUserQuestion(messages)),
           botKind: "codex",
           status: isRunning ? "running" : "completed",
           detail: isRunning ? "主持 Bot 正在处理…" : "已完成",
+          resultText: contentText || null,
         });
       }
       continue;
@@ -506,13 +620,24 @@ export function deriveTeamExecutionProgress(
       : isRunning
       ? "正在思考与生成…"
       : "已完成";
+    const msgContent =
+      !msg.toolData && typeof msg.content === "string"
+        ? msg.content.trim()
+        : "";
+    const mergedResult = msgContent
+      ? prev?.resultText && !prev.resultText.includes(msgContent)
+        ? `${prev.resultText}\n\n${msgContent}`
+        : msgContent
+      : prev?.resultText ?? null;
 
     expertMap.set(msgSpeaker, {
       key: `agent:${msgSpeaker}`,
       category: "agent",
       name,
+      taskTitle: prev?.taskTitle ?? null,
       status,
       detail,
+      resultText: mergedResult,
     });
   }
 
@@ -579,8 +704,24 @@ export default function TeamExecutionProgressBar(
 ) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
+  const [questionExpanded, setQuestionExpanded] = useState(false);
+  const [expandedResults, setExpandedResults] = useState<
+    Record<string, boolean>
+  >({});
 
   const items = useMemo(() => deriveTeamExecutionProgress(props), [props]);
+  const questionText = useMemo(
+    () => lastUserQuestion(props.messages, props.orcaDagRun?.goal),
+    [props.messages, props.orcaDagRun?.goal],
+  );
+  const isLongQuestion = Boolean(
+    questionText && (questionText.length > 72 || questionText.includes("\n")),
+  );
+
+  // Reset question expansion when switching to a new user prompt
+  useEffect(() => {
+    setQuestionExpanded(false);
+  }, [questionText]);
 
   const runningCount = items.filter(
     (i) => i.status === "running" || i.status === "waiting_approval",
@@ -597,6 +738,10 @@ export default function TeamExecutionProgressBar(
   }, [runningCount]);
 
   if (items.length === 0) return null;
+
+  const toggleResult = (key: string) => {
+    setExpandedResults((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   return (
     <div
@@ -641,10 +786,40 @@ export default function TeamExecutionProgressBar(
           {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
         </button>
 
+        {!collapsed && questionText && (
+          <div
+            className={styles.questionBox}
+            data-testid="team-progress-question"
+          >
+            <MessageSquare size={12} className={styles.questionIcon} />
+            <div
+              className={`${styles.questionText} ${
+                questionExpanded ? styles.questionExpanded : ""
+              }`}
+              title={questionText}
+            >
+              {questionText}
+            </div>
+            {isLongQuestion && (
+              <button
+                type="button"
+                className={styles.questionToggle}
+                onClick={() => setQuestionExpanded((v) => !v)}
+              >
+                {questionExpanded
+                  ? t("chat.teamProgress.collapseQuestion", "收起")
+                  : t("chat.teamProgress.expandQuestion", "展开")}
+              </button>
+            )}
+          </div>
+        )}
+
         {!collapsed && (
           <div className={styles.list}>
             {items.map((item) => {
               const elapsed = formatElapsed(item.elapsedMs);
+              const isResultExpanded = Boolean(expandedResults[item.key]);
+              const hasResult = Boolean(item.resultText);
               return (
                 <div
                   key={item.key}
@@ -685,6 +860,15 @@ export default function TeamExecutionProgressBar(
                       ? t("chat.teamProgress.hostTag", "调度")
                       : t("chat.teamProgress.expertTag", "专家")}
                   </span>
+                  {item.taskTitle && (
+                    <span
+                      className={styles.taskTitle}
+                      title={item.taskTitle}
+                      data-testid="team-progress-task-title"
+                    >
+                      {item.taskTitle}
+                    </span>
+                  )}
                   <span className={styles.detail} title={item.detail}>
                     {item.detail}
                   </span>
@@ -781,6 +965,34 @@ export default function TeamExecutionProgressBar(
                       </>
                     )}
                   </span>
+                  {hasResult && (
+                    <button
+                      type="button"
+                      className={styles.resultToggleBtn}
+                      aria-expanded={isResultExpanded}
+                      onClick={() => toggleResult(item.key)}
+                    >
+                      <FileText size={11} />
+                      <span>
+                        {isResultExpanded
+                          ? t("chat.teamProgress.hideResult", "收起结果")
+                          : t("chat.teamProgress.viewResult", "查看结果")}
+                      </span>
+                      {isResultExpanded ? (
+                        <ChevronUp size={11} />
+                      ) : (
+                        <ChevronDown size={11} />
+                      )}
+                    </button>
+                  )}
+                  {hasResult && isResultExpanded && (
+                    <div
+                      className={styles.resultPanel}
+                      data-testid={`team-progress-result-${item.key}`}
+                    >
+                      {item.resultText}
+                    </div>
+                  )}
                 </div>
               );
             })}

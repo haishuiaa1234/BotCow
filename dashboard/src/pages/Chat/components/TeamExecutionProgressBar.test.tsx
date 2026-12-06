@@ -248,4 +248,83 @@ describe("TeamExecutionProgressBar", () => {
     expect(screen.getByText("负责人: 张三")).toBeTruthy();
     expect(screen.getByText("负责人: 李四")).toBeTruthy();
   });
+
+  it("displays question with expand toggle for long prompts, task titles, and per-subagent expandable results", () => {
+    const longQuestion =
+      "帮我同时做三件事并整合出一份行动建议：检查本地仓库最近的 Git 提交记录和未提交改动；检查当前机器上正在运行的服务或端口占用情况；结合前两项结果，给出一份今天上线前需要清理和确认的检查清单。";
+    render(
+      <TeamExecutionProgressBar
+        hostAgentId="team-host"
+        isStreaming={false}
+        messages={[
+          { id: "u-1", role: "user", content: longQuestion, timestamp: 1 },
+        ]}
+        liveSpeakers={[]}
+        botProgress={[]}
+        orcaDagRun={{
+          runId: "dag_2",
+          goal: "Launch checklist",
+          status: "completed",
+          tasks: [
+            {
+              id: "t1",
+              title: "检查本地 Git 提交与改动",
+              targetType: "bot",
+              dependsOn: [],
+              status: "completed",
+              attempts: 1,
+              maxRetries: 1,
+              assignedName: "Win Bot",
+              assignedKind: "codex",
+              output: "最近提交 642aa2e2，工作区干净",
+              elapsedMs: 1200,
+            },
+            {
+              id: "t2",
+              title: "检查运行中服务与端口占用",
+              targetType: "agent",
+              dependsOn: [],
+              status: "completed",
+              attempts: 1,
+              maxRetries: 1,
+              assignedName: "运维专家",
+              output: "8080 端口运行 octop，5432 运行 postgres",
+              elapsedMs: 950,
+            },
+          ],
+        }}
+        agents={[]}
+        variant="dock"
+      />,
+    );
+
+    // Question box and expand/collapse toggle for long question
+    expect(screen.getByTestId("team-progress-question")).toBeTruthy();
+    expect(screen.getByText(longQuestion)).toBeTruthy();
+    const expandQ = screen.getByRole("button", { name: "展开" });
+    fireEvent.click(expandQ);
+    expect(screen.getByRole("button", { name: "收起" })).toBeTruthy();
+
+    // Task titles for both sub-Bot and sub-Agent
+    expect(screen.getByText("检查本地 Git 提交与改动")).toBeTruthy();
+    expect(screen.getByText("检查运行中服务与端口占用")).toBeTruthy();
+
+    // Per-subtask result viewing
+    const viewButtons = screen.getAllByRole("button", { name: /查看结果/ });
+    expect(viewButtons).toHaveLength(2);
+    expect(screen.queryByText("最近提交 642aa2e2，工作区干净")).toBeNull();
+
+    // Expand first subtask only
+    fireEvent.click(viewButtons[0]);
+    expect(screen.getByText("最近提交 642aa2e2，工作区干净")).toBeTruthy();
+    expect(
+      screen.queryByText("8080 端口运行 octop，5432 运行 postgres"),
+    ).toBeNull();
+
+    // Expand second subtask independently
+    fireEvent.click(viewButtons[1]);
+    expect(
+      screen.getByText("8080 端口运行 octop，5432 运行 postgres"),
+    ).toBeTruthy();
+  });
 });
