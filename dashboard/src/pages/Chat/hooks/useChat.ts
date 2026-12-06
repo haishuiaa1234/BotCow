@@ -957,6 +957,7 @@ export function useChat(
     pendingPlanPath,
     liveSpeakers,
     activeTurnId,
+    botProgress,
   } = useSyncExternalStore(subscribeStore, getStoreSnapshot);
 
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1443,6 +1444,7 @@ export function useChat(
     pendingPlanPath,
     liveSpeakers,
     activeTurnId,
+    botProgress,
     sendMessage,
     editAndResend,
     cancelStream,

@@ -18,6 +18,7 @@ import {
   parseDecisionNotice,
   type ChatAttachment,
   type ChatMessage,
+  type BotDispatchProgressItem,
   type SessionSnapshot,
   type SessionStreamState,
 } from "./sseHelpers";
@@ -286,6 +287,7 @@ const EMPTY_SNAPSHOT: SessionSnapshot = Object.freeze({
   pendingPlanPath: null,
   liveSpeakers: [] as string[],
   activeTurnId: null,
+  botProgress: [] as BotDispatchProgressItem[],
 });
 
 const sessionStates = new Map<string, SessionStreamState>();
@@ -491,6 +493,7 @@ function buildSnapshot(state: SessionStreamState): SessionSnapshot {
     pendingPlanPath: state.pendingPlanPath ?? null,
     liveSpeakers: [...state.liveSpeakers].sort(),
     activeTurnId: state.activeTurnId ?? null,
+    botProgress: state.botProgress ? [...state.botProgress.values()] : [],
   };
 }
 
@@ -575,6 +578,7 @@ function getOrCreate(sessionId: string): SessionStreamState {
       roomAgentId: undefined,
       isTeamRoom: false,
       liveSpeakers: new Set(),
+      botProgress: new Map(),
       activeTurnId: null,
       activeTurnUserId: null,
       pendingSteers: [],
@@ -668,6 +672,7 @@ function chunkPaintsImmediately(type: string): boolean {
 
 function beginStream(state: SessionStreamState, sessionId: string): void {
   clearAllLiveSpeakers(state);
+  state.botProgress?.clear();
   state.thinkingStartedAt = Date.now();
   state.isStreaming = true;
   touchStreamActivity(sessionId);
@@ -1729,6 +1734,9 @@ function handleHarnessChunk(
       updateContextUsageFromChunk(state, chunk);
       break;
     case "custom":
+      if (applyBotDispatchProgress(state, chunk.data)) {
+        break;
+      }
       // Decision runs on the host model call and the frame has no speaker.
       // In a team room an unlabeled chip would sit on its own invisible turn.
       // A wrap-up evaluation is a new host turn, not a rewrite of the dispatch.
@@ -1743,6 +1751,78 @@ function handleHarnessChunk(
   }
   if (chunkPaintsImmediately(chunk.type)) notify(state);
   else notifyStreamingPaint(state);
+}
+
+/** Upsert live remote Bot progress from ``bot_dispatch_progress`` custom frames. */
+function applyBotDispatchProgress(
+  state: SessionStreamState,
+  data: unknown,
+): boolean {
+  if (!data || typeof data !== "object") return false;
+  const raw = data as Record<string, unknown>;
+  if (raw.kind !== "bot_dispatch_progress") return false;
+  const nodeId = typeof raw.node_id === "string" ? raw.node_id.trim() : "";
+  if (!nodeId) return true;
+  const threadId =
+    typeof raw.thread_id === "string" && raw.thread_id.trim()
+      ? raw.thread_id.trim()
+      : null;
+  const key = threadId ? `${nodeId}:${threadId}` : nodeId;
+  if (!state.botProgress) state.botProgress = new Map();
+  const prev = state.botProgress.get(key);
+  const rawPhase = typeof raw.phase === "string" ? raw.phase : "progress";
+  const phase: BotDispatchProgressItem["phase"] =
+    rawPhase === "started" ||
+    rawPhase === "progress" ||
+    rawPhase === "completed" ||
+    rawPhase === "failed" ||
+    rawPhase === "timeout"
+      ? rawPhase
+      : "progress";
+  const nextSummary =
+    typeof raw.summary === "string" && raw.summary.trim()
+      ? raw.summary.trim()
+      : prev?.summary;
+  const nextDelta =
+    typeof raw.delta === "string" && raw.delta.trim()
+      ? raw.delta.trim()
+      : prev?.delta;
+  const changedFiles = Array.isArray(raw.changed_files)
+    ? raw.changed_files.filter((x): x is string => typeof x === "string")
+    : prev?.changedFiles;
+  state.botProgress.set(key, {
+    key,
+    nodeId,
+    nodeName:
+      (typeof raw.node_name === "string" && raw.node_name.trim()) ||
+      prev?.nodeName ||
+      nodeId,
+    kind:
+      (typeof raw.bot_kind === "string" && raw.bot_kind.trim()) ||
+      prev?.kind ||
+      "codex",
+    threadId,
+    phase,
+    summary: nextSummary,
+    delta: nextDelta,
+    worktreeBranch:
+      typeof raw.worktree_branch === "string" && raw.worktree_branch.trim()
+        ? raw.worktree_branch.trim()
+        : prev?.worktreeBranch ?? null,
+    worktreePath:
+      typeof raw.worktree_path === "string" && raw.worktree_path.trim()
+        ? raw.worktree_path.trim()
+        : prev?.worktreePath ?? null,
+    changedFiles,
+    elapsedMs:
+      typeof raw.elapsed_ms === "number" ? raw.elapsed_ms : prev?.elapsedMs,
+    error:
+      typeof raw.error === "string" && raw.error.trim()
+        ? raw.error.trim()
+        : prev?.error,
+    updatedAt: Date.now(),
+  });
+  return true;
 }
 
 /** Attach the latest decision result to this turn. One chip, updated in place. */

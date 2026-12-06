@@ -1417,7 +1417,11 @@ class TeamManager:
         speaker_id = f"bot:{node_id}" if node_id else "bot"
         frame: dict[str, Any] = {
             "type": "custom",
-            "data": {"kind": "bot_dispatch_progress", **event},
+            "data": {
+                **event,
+                "bot_kind": str(event.get("kind") or "codex"),
+                "kind": "bot_dispatch_progress",
+            },
         }
         try:
             await hub.push_to_thread(

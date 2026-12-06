@@ -235,7 +235,10 @@ export interface SessionStreamState {
    * until their ``done`` frame. Empty string = unlabeled host. Keeps process
    * panels open across tool gaps after the composer has unlocked.
    */
+  /** Sorted speaker keys still generating (see SessionStreamState.liveSpeakers). */
   liveSpeakers: Set<string>;
+  /** Live remote Bot dispatch progress for the current turn, keyed by node/thread. */
+  botProgress?: Map<string, BotDispatchProgressItem>;
   /** Mid-turn steer: ``turn.started`` / ``turn.resumed`` id (issue #1300). */
   activeTurnId?: string | null;
   /** User who started ``activeTurnId``. Shared sessions block everyone else. */
@@ -251,6 +254,24 @@ export interface SessionStreamState {
     /** ``steer_remove`` is in flight; the row stays until ``steer.ack``. */
     withdrawing?: boolean;
   }>;
+}
+
+/** Live progress entry for a remote Bot dispatched from a team room. */
+export interface BotDispatchProgressItem {
+  key: string;
+  nodeId: string;
+  nodeName: string;
+  kind: string;
+  threadId?: string | null;
+  phase: "started" | "progress" | "completed" | "failed" | "timeout";
+  summary?: string;
+  delta?: string;
+  worktreeBranch?: string | null;
+  worktreePath?: string | null;
+  changedFiles?: string[];
+  elapsedMs?: number;
+  error?: string;
+  updatedAt: number;
 }
 
 /** Read-only snapshot shape exposed via ``chatStore.getSnapshot``. */
@@ -269,4 +290,6 @@ export interface SessionSnapshot {
   /** Sorted speaker keys still generating (see SessionStreamState.liveSpeakers). */
   liveSpeakers: string[];
   activeTurnId?: string | null;
+  /** Live progress items for remote Bots dispatched in the current turn. */
+  botProgress: BotDispatchProgressItem[];
 }

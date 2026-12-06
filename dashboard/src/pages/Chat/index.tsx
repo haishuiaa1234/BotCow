@@ -62,6 +62,7 @@ import { octopThreadsApi } from "../../api/modules/octopThreads";
 import type { TokenUsage } from "../../api/types";
 import type { ChatAttachment } from "./hooks/useChat";
 import MessageList from "./components/MessageList";
+import TeamExecutionProgressBar from "./components/TeamExecutionProgressBar";
 import { FeedbackProvider } from "./FeedbackContext";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
 import WelcomeScreen from "./components/WelcomeScreen";
@@ -429,6 +430,7 @@ function ChatPageInner() {
     pendingPlanPath,
     liveSpeakers,
     activeTurnId,
+    botProgress,
     sendMessage,
     editAndResend,
     cancelStream,
@@ -2078,6 +2080,15 @@ function ChatPageInner() {
                 </div>
               )}
 
+            {isTeamChat ? (
+              <TeamExecutionProgressBar
+                hostAgentId={resolvedAgentId}
+                messages={messages}
+                liveSpeakers={liveSpeakers}
+                botProgress={botProgress}
+                agents={[...agents, ...sharedTeamMembers]}
+              />
+            ) : null}
             <ChatComposerChrome sessionUsageLabel={sessionUsageLabel} />
             {pendingAsk ? (
               <div className={styles.askQuestionDock}>
