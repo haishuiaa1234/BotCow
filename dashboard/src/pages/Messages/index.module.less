@@ -224,11 +224,102 @@
 
 .composer {
   position: relative;
+  flex-shrink: 0;
+  padding: 10px var(--chat-column-pad-x, 32px) 40px;
+  background: var(--fn-bg-elevated, #fff);
+  box-sizing: border-box;
+
+  @media (max-width: 767px) {
+    padding: 6px 12px 12px;
+  }
+}
+
+.composerCard {
+  max-width: var(--chat-column-max, 960px);
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
   display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  padding: 10px 12px 10px 14px;
+  background: var(--fn-bg-primary);
+  border: 1px solid var(--fn-border-primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  transition:
+    border-color var(--fn-transition-fast, 0.15s ease),
+    box-shadow var(--fn-transition-fast, 0.15s ease);
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--fn-color-brand) 48%, transparent);
+    box-shadow:
+      0 0 0 3px var(--fn-color-brand-glow),
+      0 4px 14px rgba(15, 23, 42, 0.08);
+  }
+}
+
+.composerAttached {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  align-items: flex-end;
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--fn-border-secondary);
+  margin-bottom: 8px;
+}
+
+.composerMentions {
+  width: 100%;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  padding: 0 !important;
+
+  :global(textarea) {
+    min-height: 64px !important;
+    padding: 0 !important;
+    font-size: 14px !important;
+    line-height: 1.6 !important;
+    color: var(--fn-text-primary);
+    background: transparent !important;
+  }
+}
+
+.composerActionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fn-color-brand-glow);
+}
+
+.composerToolBtn {
+  width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--fn-color-brand-glow) !important;
+  background: var(--fn-bg-secondary) !important;
+  color: var(--fn-text-secondary) !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    background: var(--fn-color-brand-bg) !important;
+    color: var(--fn-color-brand) !important;
+  }
+}
+
+.composerSendBtn {
+  width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  box-shadow: var(--fn-shadow-xs);
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
 }
 
 .quickMentions {
@@ -313,9 +404,9 @@
 }
 
 .attach {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .fileCard {
@@ -473,7 +564,7 @@
   }
 
   .composer {
-    padding: 8px 10px 10px;
+    padding: 10px 12px 40px;
   }
 
   .row,

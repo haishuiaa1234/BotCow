@@ -1047,139 +1047,149 @@ export default function ChatPane({
               }
             }}
           >
-            {attached && (
-              <div>
-                <MarkdownReferenceBar
-                  reference={attached}
-                  project={project}
-                  onClear={() => setDocumentRef(null)}
-                />
-                <Select
-                  aria-label={t("markdown.recipient")}
-                  placeholder={t("markdown.recipient")}
-                  value={documentBot}
-                  style={{ minWidth: 170 }}
-                  onChange={setDocumentBot}
-                  options={members
-                    .filter((m) => eligibleBots.includes(m.userID))
-                    .map((m) => ({
-                      value: m.userID,
-                      label: `@${m.nickname || m.userID}`,
-                    }))}
-                />
+            <div className={styles.composerCard}>
+              {attached && (
+                <div className={styles.composerAttached}>
+                  <MarkdownReferenceBar
+                    reference={attached}
+                    project={project}
+                    onClear={() => setDocumentRef(null)}
+                  />
+                  <Select
+                    aria-label={t("markdown.recipient")}
+                    placeholder={t("markdown.recipient")}
+                    value={documentBot}
+                    style={{ minWidth: 170 }}
+                    onChange={setDocumentBot}
+                    options={members
+                      .filter((m) => eligibleBots.includes(m.userID))
+                      .map((m) => ({
+                        value: m.userID,
+                        label: `@${m.nickname || m.userID}`,
+                      }))}
+                  />
+                </div>
+              )}
+              <Mentions
+                className={styles.composerMentions}
+                variant="borderless"
+                value={draft}
+                readOnly={sending}
+                autoSize={{ minRows: 2, maxRows: 8 }}
+                placement="top"
+                getPopupContainer={() => composerRef.current ?? document.body}
+                placeholder={
+                  isGroup
+                    ? t("messages.inputPlaceholderGroup")
+                    : t("messages.inputPlaceholder")
+                }
+                options={attached ? [] : mentionOptions}
+                filterOption={(input, option) => {
+                  const q = input.toLowerCase();
+                  const label = (option as { label?: unknown } | undefined)
+                    ?.label;
+                  return (
+                    String(option?.value ?? "")
+                      .toLowerCase()
+                      .includes(q) ||
+                    String(label ?? "")
+                      .toLowerCase()
+                      .includes(q)
+                  );
+                }}
+                onSearch={() => {
+                  // Starting a mention: pick up anyone who joined meanwhile.
+                  if (!mentioning.current && isGroup)
+                    void refreshMembers().catch(() => undefined);
+                  mentioning.current = true;
+                }}
+                onSelect={(option) => {
+                  mentioning.current = false;
+                  if (option.key && option.value) {
+                    picked.current.set(
+                      String(option.value),
+                      String(option.key),
+                    );
+                    rememberMention(String(option.key));
+                  }
+                }}
+                onBlur={() => {
+                  mentioning.current = false;
+                }}
+                onChange={(value) => {
+                  setDraft(value);
+                  if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    !mentioning.current
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <div className={styles.composerActionsRow}>
+                <div className={styles.attach}>
+                  <Tooltip title={t("messages.sendImage")}>
+                    <Button
+                      type="text"
+                      className={styles.composerToolBtn}
+                      icon={<ImagePlus size={16} />}
+                      onClick={() => imageInput.current?.click()}
+                      aria-label={t("messages.sendImage")}
+                    />
+                  </Tooltip>
+                  <Tooltip title={t("messages.sendFile")}>
+                    <Button
+                      type="text"
+                      className={styles.composerToolBtn}
+                      icon={<Paperclip size={16} />}
+                      onClick={() => fileInput.current?.click()}
+                      aria-label={t("messages.sendFile")}
+                    />
+                  </Tooltip>
+                  <input
+                    ref={imageInput}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      pickFiles(e.target.files, true);
+                      e.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      pickFiles(e.target.files, false);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                <Tooltip title={t("messages.send")}>
+                  <Button
+                    type="primary"
+                    className={styles.composerSendBtn}
+                    icon={<SendHorizontal size={16} />}
+                    loading={sending}
+                    disabled={
+                      !draft.trim() ||
+                      (!!attached && (!documentBot || !project.ready))
+                    }
+                    onClick={() => void send()}
+                    aria-label={t("messages.send")}
+                  />
+                </Tooltip>
               </div>
-            )}
-            <div className={styles.attach}>
-              <Tooltip title={t("messages.sendImage")}>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<ImagePlus size={16} />}
-                  onClick={() => imageInput.current?.click()}
-                  aria-label={t("messages.sendImage")}
-                />
-              </Tooltip>
-              <Tooltip title={t("messages.sendFile")}>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<Paperclip size={16} />}
-                  onClick={() => fileInput.current?.click()}
-                  aria-label={t("messages.sendFile")}
-                />
-              </Tooltip>
-              <input
-                ref={imageInput}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  pickFiles(e.target.files, true);
-                  e.target.value = "";
-                }}
-              />
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  pickFiles(e.target.files, false);
-                  e.target.value = "";
-                }}
-              />
             </div>
-            <Mentions
-              value={draft}
-              readOnly={sending}
-              autoSize={{ minRows: 2, maxRows: 8 }}
-              placement="top"
-              getPopupContainer={() => composerRef.current ?? document.body}
-              placeholder={
-                isGroup
-                  ? t("messages.inputPlaceholderGroup")
-                  : t("messages.inputPlaceholder")
-              }
-              options={attached ? [] : mentionOptions}
-              filterOption={(input, option) => {
-                const q = input.toLowerCase();
-                const label = (option as { label?: unknown } | undefined)
-                  ?.label;
-                return (
-                  String(option?.value ?? "")
-                    .toLowerCase()
-                    .includes(q) ||
-                  String(label ?? "")
-                    .toLowerCase()
-                    .includes(q)
-                );
-              }}
-              onSearch={() => {
-                // Starting a mention: pick up anyone who joined meanwhile.
-                if (!mentioning.current && isGroup)
-                  void refreshMembers().catch(() => undefined);
-                mentioning.current = true;
-              }}
-              onSelect={(option) => {
-                mentioning.current = false;
-                if (option.key && option.value) {
-                  picked.current.set(String(option.value), String(option.key));
-                  rememberMention(String(option.key));
-                }
-              }}
-              onBlur={() => {
-                mentioning.current = false;
-              }}
-              onChange={(value) => {
-                setDraft(value);
-                if (!/@[^\s@]*$/.test(value)) mentioning.current = false;
-              }}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing &&
-                  !mentioning.current
-                ) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <Button
-              type="primary"
-              icon={<SendHorizontal size={16} />}
-              loading={sending}
-              disabled={
-                !draft.trim() ||
-                (!!attached && (!documentBot || !project.ready))
-              }
-              onClick={() => void send()}
-              aria-label={t("messages.send")}
-            >
-              {t("messages.send")}
-            </Button>
           </div>
         )}
       </div>
