@@ -541,6 +541,7 @@ export default function ChatComposer({
 
   const canSend =
     (!disabled || addressed) &&
+    (!running || addressed) &&
     (!consult || !!draft.trim()) &&
     (!markdownRef ||
       (recipients.length === 1 && !!draft.trim() && project.ready)) &&

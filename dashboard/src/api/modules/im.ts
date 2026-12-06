@@ -260,11 +260,23 @@ const expertPath = (node: string, thread: string) =>
     thread,
   )}/expert-questions`;
 
+const chatExpertPath = (agentId: string, thread: string) =>
+  `/agents/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(
+    thread,
+  )}/expert-questions`;
+
 export const imApi = {
   expertTurns: (node: string, thread: string) =>
     request<ExpertTurn[]>(expertPath(node, thread)),
   askExperts: (node: string, thread: string, body: ExpertQuestionBody) =>
     request<{ accepted: boolean }>(expertPath(node, thread), {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  chatExpertTurns: (agentId: string, thread: string) =>
+    request<ExpertTurn[]>(chatExpertPath(agentId, thread)),
+  askChatExperts: (agentId: string, thread: string, body: ExpertQuestionBody) =>
+    request<{ accepted: boolean }>(chatExpertPath(agentId, thread), {
       method: "POST",
       body: JSON.stringify(body),
     }),

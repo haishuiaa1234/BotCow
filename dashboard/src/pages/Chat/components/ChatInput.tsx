@@ -8,7 +8,7 @@ import {
   useImperativeHandle,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { App } from "antd";
+import { App, Checkbox, Tag } from "antd";
 import cx from "classnames";
 
 import { useIsMobile } from "../../../hooks/useIsMobile";
@@ -46,7 +46,6 @@ import {
 import {
   insertSkillSlash,
   materializeSkillSlashes,
-  parseSkillSlugsInText,
   type SkillTokenRef,
 } from "../utils/skillSlash";
 import { useSkillDisplayName } from "../../Agent/Skills/skillDisplayNames";
@@ -55,20 +54,23 @@ import {
   readInputDraft,
   writeInputDraft,
 } from "../hooks/chatStore";
-import {
-  buildComposerContext,
-  resolveTurnModelRef,
-} from "../utils/chatMessages";
+import { resolveTurnModelRef } from "../utils/chatMessages";
 import type {
   EnqueueChatItemInput,
   QueuedChatItem,
 } from "../hooks/useChatMessageQueue";
 import type { HitlSessionPolicy } from "../utils/hitlSessionPolicy";
 import type { ChatSendOverrides } from "../hooks/useChatSend";
-import { imApi, type ImBotNode, type ImContact } from "../../../api/modules/im";
+import {
+  imApi,
+  type ImBotAgent,
+  type ImBotNode,
+  type ImContact,
+} from "../../../api/modules/im";
 import { useImEnabled } from "../../../context/imStore";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import QuickMentionBar from "../../../components/QuickMentionBar";
+import type { CollaborationRecipient } from "../../Codex/ChatComposer";
 import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
@@ -131,8 +133,23 @@ interface ChatInputProps {
   onHitlPolicyChange?: (policy: HitlSessionPolicy) => void;
   /** Shared conversation: model, reasoning, mode, and approval stay with the owner. */
   lockThreadSettings?: boolean;
-  /** Called when the user @mentions human colleagues on send. */
+  /** Called when the user @mentions human colleagues on send (legacy fallback). */
   onMentionColleagues?: (contacts: ImContact[], messageText: string) => void;
+  /** Ask @Agent or @Bot privately in inline follow-up cards (same as Bot chat). */
+  onConsult?: (
+    text: string,
+    recipientIds: string[],
+    includeSource: boolean,
+    summarize: boolean,
+  ) => Promise<boolean>;
+  /** Open or send to a human/team collaboration room (same as Bot chat). */
+  onCollaborate?: (
+    text: string,
+    recipients: CollaborationRecipient[],
+    includeSource: boolean,
+    summarize: boolean,
+    openDock?: boolean,
+  ) => Promise<boolean>;
   availableConnectors?: {
     mcp_server_name: string;
     label: string;
@@ -165,7 +182,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   function ChatInput(
     {
       onSend,
-      onQueue,
+      onQueue: _onQueue,
       queuedItems = [],
       onRemoveQueued,
       onReclaimQueued,
@@ -198,7 +215,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       hitlPolicy,
       onHitlPolicyChange,
       lockThreadSettings = false,
-      onMentionColleagues,
+      onMentionColleagues: _onMentionColleagues,
+      onConsult,
+      onCollaborate,
       availableConnectors,
       selectedConnectors = [],
       onConnectorsChange,
@@ -229,6 +248,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const currentUser = useCurrentUser();
     const [imContacts, setImContacts] = useState<ImContact[]>([]);
     const [imCodexNodes, setImCodexNodes] = useState<ImBotNode[]>([]);
+    const [imBotAgents, setImBotAgents] = useState<ImBotAgent[]>([]);
+    const [recipients, setRecipients] = useState<CollaborationRecipient[]>([]);
+    const [includeSource, setIncludeSource] = useState(false);
+    const [summarizeSource, setSummarizeSource] = useState(false);
+    const [mentionSubmitting, setMentionSubmitting] = useState(false);
     const pickedColleaguesRef = useRef<Map<string, ImContact>>(new Map());
     const recentStorageKey = `octop:chat_recent_mentions:${
       agentId || "default"
@@ -275,8 +299,12 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         void imApi
           .bots()
           .then((res) => {
-            if (alive && Array.isArray(res?.codex)) {
+            if (!alive) return;
+            if (Array.isArray(res?.codex)) {
               setImCodexNodes(res.codex);
+            }
+            if (Array.isArray(res?.agents)) {
+              setImBotAgents(res.agents);
             }
           })
           .catch(() => {});
@@ -623,10 +651,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       [text, skillTokenRefs],
     );
 
-    const selectedSkillSlugs = useMemo(
-      () => parseSkillSlugsInText(text, skillTokenRefs),
-      [text, skillTokenRefs],
-    );
+    useEffect(() => {
+      setRecipients([]);
+      setSummarizeSource(false);
+    }, [agentId, threadId]);
 
     const insertExpertMention = useCallback(
       (agent: ChatAgentOption) => {
@@ -692,19 +720,136 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       ],
     );
 
+    const toggleRecipient = useCallback(
+      (r: CollaborationRecipient) => {
+        rememberQuickMention(r.imId);
+        setRecipients((prev) =>
+          prev.some((x) => x.imId === r.imId)
+            ? prev.filter((x) => x.imId !== r.imId)
+            : [...prev, r],
+        );
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      },
+      [rememberQuickMention],
+    );
+
+    const resolveEffectiveRecipients = useCallback(
+      (wireText: string): CollaborationRecipient[] => {
+        const list: CollaborationRecipient[] = [...recipients];
+        const seen = new Set(list.map((r) => r.imId));
+        const push = (r: CollaborationRecipient) => {
+          if (seen.has(r.imId)) return;
+          seen.add(r.imId);
+          list.push(r);
+        };
+        // Match typed @Name for online/known Bots
+        for (const node of imCodexNodes) {
+          if (node.name && wireText.includes(`@${node.name}`)) {
+            push({
+              kind: "machine",
+              id: node.node_id,
+              imId: node.im_user_id,
+              name: node.name,
+              responsibleName: node.responsible_name,
+              online: node.online,
+            });
+          }
+        }
+        // Match typed @Name for Experts / Teams
+        const matchedExpertIds = mentionedExpertIds(
+          wireText,
+          (availableExperts ?? []).filter((a) => a.agent_id !== agentId),
+        );
+        for (const id of matchedExpertIds) {
+          const imAgent = imBotAgents.find((a) => a.agent_id === id);
+          const opt = (availableExperts ?? []).find((a) => a.agent_id === id);
+          const name = imAgent?.name || opt?.name || id;
+          push({
+            kind: imAgent?.kind === "team" ? "team" : "agent",
+            id,
+            imId: imAgent?.im_user_id || `octop_agent_${id}`,
+            name,
+            responsibleName: imAgent?.responsible_name,
+            mine: imAgent?.mine,
+          });
+        }
+        // Also match any IM bot agent typed by name that wasn't in availableExperts
+        for (const a of imBotAgents) {
+          if (
+            a.agent_id !== agentId &&
+            a.name &&
+            wireText.includes(`@${a.name}`)
+          ) {
+            push({
+              kind: a.kind === "team" ? "team" : "agent",
+              id: a.agent_id,
+              imId: a.im_user_id,
+              name: a.name,
+              responsibleName: a.responsible_name,
+              mine: a.mine,
+            });
+          }
+        }
+        // Match typed @Name for human colleagues
+        for (const [name, contact] of pickedColleaguesRef.current.entries()) {
+          if (wireText.includes(`@${name}`)) {
+            push({
+              kind: "person",
+              id: contact.user_id,
+              imId: contact.im_user_id,
+              name,
+            });
+          }
+        }
+        for (const c of imContacts) {
+          if (c.user_id === currentUser?.id) continue;
+          const name = c.display_name || c.username;
+          if (name && wireText.includes(`@${name}`)) {
+            push({
+              kind: "person",
+              id: c.user_id,
+              imId: c.im_user_id,
+              name,
+            });
+          }
+        }
+        return list;
+      },
+      [
+        recipients,
+        imCodexNodes,
+        imBotAgents,
+        availableExperts,
+        agentId,
+        imContacts,
+        currentUser?.id,
+      ],
+    );
+
     const submitMessage = useCallback(
       (messageOverride?: string) => {
         const actionSend = messageOverride !== undefined;
         const trimmed = (messageOverride ?? text).trim();
         const submittedAttachments = actionSend ? [] : attachments;
-        if ((!trimmed && submittedAttachments.length === 0) || disabled) return;
         const wireText = materializeSkillSlashes(
           trimmed,
           skillTokenRefs,
         ).trim();
-        const slashItem = matchSlashCommand(wireText);
+        const effectiveRecipients = actionSend
+          ? []
+          : resolveEffectiveRecipients(wireText);
+        const hasRecipients = effectiveRecipients.length > 0;
+        if (
+          (!trimmed &&
+            submittedAttachments.length === 0 &&
+            !hasRecipients) ||
+          (disabled && !hasRecipients) ||
+          mentionSubmitting
+        ) {
+          return;
+        }
+        const slashItem = !hasRecipients ? matchSlashCommand(wireText) : null;
         if (slashItem && slashItem.spec.client_action !== "none") {
-          // Slash actions are never queued — run immediately or leave input alone.
           if (isStreaming || holdSend) return;
           runSlashCommand(slashItem);
           return;
@@ -712,93 +857,94 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         const ta = textareaRef.current;
         const prevHeight = ta ? ta.getBoundingClientRect().height : 0;
 
-        if ((isStreaming && !isTeam) || holdSend) {
-          if (!onQueue) return;
-          const result = onQueue({
-            text: wireText,
-            attachments:
-              submittedAttachments.length > 0
-                ? submittedAttachments
-                : undefined,
-            composerContext: buildComposerContext({
-              skills: selectedSkillSlugs,
-              connectors: selectedConnectors,
-              knowledgeBaseIds: selectedKnowledgeBaseIds,
-              targetAgents: mentionedExpertIds(
-                wireText,
-                (availableExperts ?? []).filter(
-                  (agent) => agent.agent_id !== agentId,
-                ),
-              ),
-              selectedModel,
-              reasoningMode,
-              reasoningEffort,
-            }),
-            modelRef: resolveTurnModelRef(selectedModel, defaultModel),
-          });
-          if (result === "full") {
-            antMessage.warning(t("chat.queue.full"));
+        // @Agent / @Bot / @人 routing — identical to Bot chat (NodeWorkspace + ChatComposer).
+        if (hasRecipients && (onConsult || onCollaborate)) {
+          if (submittedAttachments.length > 0) {
+            antMessage.warning(t("codexHub.collaboration.textOnly"));
             return;
           }
-          if (result === "empty") return;
-          if (!actionSend) resetComposerAfterSubmit(prevHeight, trimmed);
+          const consultRecipients = effectiveRecipients.filter(
+            (r) => r.kind === "agent" || r.kind === "machine",
+          );
+          const groupRecipients = consultRecipients.length
+            ? effectiveRecipients.filter(
+                (r) => r.kind === "person" || r.kind === "team",
+              )
+            : effectiveRecipients;
+          // Strip inline @Name tokens for consult cards so the prompt stays clean.
+          let consultText = wireText;
+          for (const r of consultRecipients) {
+            if (r.name) {
+              consultText = consultText.split(`@${r.name}`).join("").trim();
+            }
+          }
+          if (!consultText) consultText = wireText;
+          if (consultRecipients.length > 0 && !consultText) {
+            return;
+          }
+          setMentionSubmitting(true);
+          void (async () => {
+            try {
+              if (consultRecipients.length > 0 && onConsult) {
+                const accepted = await onConsult(
+                  consultText,
+                  consultRecipients.map((r) =>
+                    r.kind === "machine" ? r.imId : String(r.id),
+                  ),
+                  includeSource,
+                  includeSource && summarizeSource,
+                );
+                if (!accepted) return;
+              }
+              if (groupRecipients.length > 0 && onCollaborate) {
+                const sent = await onCollaborate(
+                  wireText,
+                  groupRecipients,
+                  includeSource,
+                  includeSource && summarizeSource,
+                  consultRecipients.length === 0,
+                );
+                if (!sent) return;
+              }
+              setRecipients([]);
+              setSummarizeSource(false);
+              if (!actionSend) resetComposerAfterSubmit(prevHeight, trimmed);
+            } finally {
+              setMentionSubmitting(false);
+            }
+          })();
           return;
         }
 
-        const targetAgents = mentionedExpertIds(
-          wireText,
-          (availableExperts ?? []).filter(
-            (agent) => agent.agent_id !== agentId,
-          ),
-        );
-        const matchedColleagues: ImContact[] = [];
-        const seenColleagueIds = new Set<number>();
-        for (const [name, contact] of pickedColleaguesRef.current.entries()) {
-          if (
-            !seenColleagueIds.has(contact.user_id) &&
-            wireText.includes(`@${name}`)
-          ) {
-            seenColleagueIds.add(contact.user_id);
-            matchedColleagues.push(contact);
-          }
+        // Non-@ conversation belongs to the current dialog: strict one-question-one-answer,
+        // wait until the current reply completes before sending the next question.
+        if (isStreaming || holdSend) {
+          return;
         }
+
         const sentAttachments =
           submittedAttachments.length > 0 ? submittedAttachments : undefined;
-        if (targetAgents.length > 0) {
-          onSend(wireText, sentAttachments, {
-            selectedTargetAgents: targetAgents,
-          });
-        } else {
-          onSend(wireText, sentAttachments);
-        }
-        if (matchedColleagues.length > 0) {
-          onMentionColleagues?.(matchedColleagues, wireText);
-        }
+        onSend(wireText, sentAttachments);
         if (!actionSend) resetComposerAfterSubmit(prevHeight, trimmed);
       },
       [
         text,
         attachments,
         onSend,
-        onQueue,
+        onConsult,
+        onCollaborate,
+        resolveEffectiveRecipients,
+        includeSource,
+        summarizeSource,
+        mentionSubmitting,
         disabled,
         isStreaming,
         holdSend,
-        isTeam,
         matchSlashCommand,
         runSlashCommand,
         resetComposerAfterSubmit,
-        selectedConnectors,
-        selectedKnowledgeBaseIds,
-        selectedSkillSlugs,
         skillTokenRefs,
-        selectedModel,
-        reasoningMode,
-        reasoningEffort,
-        defaultModel,
-        availableExperts,
-        agentId,
-        onMentionColleagues,
+        antMessage,
         t,
       ],
     );
@@ -993,9 +1139,20 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       t,
     ]);
 
-    const canSend = Boolean(
-      (text.trim() || attachments.length > 0) && !disabled,
-    );
+    const hasRecipients = recipients.length > 0;
+    const consultMode =
+      recipients.some((r) => r.kind === "agent" || r.kind === "machine") &&
+      Boolean(onConsult);
+    const canSend = hasRecipients
+      ? !mentionSubmitting &&
+        (!consultMode || Boolean(text.trim())) &&
+        (Boolean(text.trim()) || recipients.some((r) => r.kind === "person"))
+      : Boolean(
+          (text.trim() || attachments.length > 0) &&
+            !disabled &&
+            !isStreaming &&
+            !holdSend,
+        );
     const showDrop = dragOver || nativeDropActive;
 
     return (
@@ -1052,69 +1209,155 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               const agents = [...(availableExperts ?? [])]
                 .filter((a) => a.agent_id !== agentId)
                 .sort((a, b) => {
-                  const ra = rank.get(`agent:${a.agent_id}`);
-                  const rb = rank.get(`agent:${b.agent_id}`);
+                  const imA = imBotAgents.find(
+                    (x) => x.agent_id === a.agent_id,
+                  );
+                  const imB = imBotAgents.find(
+                    (x) => x.agent_id === b.agent_id,
+                  );
+                  const ra = rank.get(
+                    imA?.im_user_id ?? `agent:${a.agent_id}`,
+                  );
+                  const rb = rank.get(
+                    imB?.im_user_id ?? `agent:${b.agent_id}`,
+                  );
                   if (ra !== undefined || rb !== undefined) {
                     return (ra ?? 9999) - (rb ?? 9999);
                   }
                   return a.name.localeCompare(b.name);
                 })
                 .slice(0, 5);
-              const insertTag = (tag: string) => {
-                userHasEditedRef.current = true;
-                const sep = !text || /\s$/.test(text) ? "" : " ";
-                setComposerText(`${text}${sep}@${tag} `);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              };
               return (
-                <QuickMentionBar
-                  groups={[
-                    {
-                      key: "codex",
-                      title: t("chat.navScopeCodex", "Bot"),
-                      items: codex.map((n) => ({
-                        key: n.node_id,
-                        label: n.name,
-                        active: text.includes(`@${n.name}`),
-                        onSelect: () => {
-                          rememberQuickMention(`codex:${n.node_id}`);
-                          insertTag(n.name);
-                        },
-                      })),
-                    },
-                    {
-                      key: "people",
-                      title: t("messages.people", "同事"),
-                      items: people.map((c) => {
-                        const name = c.display_name || c.username;
-                        return {
-                          key: c.im_user_id,
-                          label: name,
-                          badge: c.wecom_bound ? "企微" : undefined,
-                          active: text.includes(`@${name}`),
-                          onSelect: () => {
-                            pickedColleaguesRef.current.set(name, c);
-                            rememberQuickMention(c.im_user_id);
-                            insertTag(name);
-                          },
-                        };
-                      }),
-                    },
-                    {
-                      key: "agent",
-                      title: t("chat.navScopeExperts", "专家"),
-                      items: agents.map((a) => ({
-                        key: a.agent_id,
-                        label: a.name,
-                        active: text.includes(`@${a.name}`),
-                        onSelect: () => {
-                          rememberQuickMention(`agent:${a.agent_id}`);
-                          insertTag(a.name);
-                        },
-                      })),
-                    },
-                  ]}
-                />
+                <>
+                  {recipients.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 10px 0",
+                      }}
+                    >
+                      {recipients.map((r) => (
+                        <Tag
+                          key={r.imId}
+                          closable
+                          onClose={() =>
+                            setRecipients((prev) =>
+                              prev.filter((x) => x.imId !== r.imId),
+                            )
+                          }
+                        >
+                          @{r.name}
+                        </Tag>
+                      ))}
+                      {consultMode && (
+                        <Tag color="purple">
+                          {t("codexHub.experts.destination")}
+                        </Tag>
+                      )}
+                      <Checkbox
+                        checked={includeSource}
+                        disabled={mentionSubmitting || !text.trim()}
+                        onChange={(e) => {
+                          setIncludeSource(e.target.checked);
+                          if (!e.target.checked) setSummarizeSource(false);
+                        }}
+                      >
+                        {t("codexHub.collaboration.includeContext")}
+                      </Checkbox>
+                      <Checkbox
+                        checked={summarizeSource}
+                        disabled={
+                          mentionSubmitting || !includeSource || !text.trim()
+                        }
+                        onChange={(e) => setSummarizeSource(e.target.checked)}
+                      >
+                        {t("codexHub.collaboration.summarizeContext")}
+                      </Checkbox>
+                    </div>
+                  )}
+                  <QuickMentionBar
+                    groups={[
+                      {
+                        key: "codex",
+                        title: t("chat.navScopeCodex", "Bot"),
+                        items: codex.map((n) => ({
+                          key: n.im_user_id || n.node_id,
+                          label: n.name,
+                          active: recipients.some(
+                            (r) =>
+                              r.imId === n.im_user_id ||
+                              (r.kind === "machine" && r.id === n.node_id),
+                          ),
+                          onSelect: () =>
+                            toggleRecipient({
+                              kind: "machine",
+                              id: n.node_id,
+                              imId: n.im_user_id,
+                              name: n.name,
+                              responsibleName: n.responsible_name,
+                              online: n.online,
+                            }),
+                        })),
+                      },
+                      {
+                        key: "people",
+                        title: t("messages.people", "同事"),
+                        items: people.map((c) => {
+                          const name = c.display_name || c.username;
+                          return {
+                            key: c.im_user_id,
+                            label: name,
+                            badge: c.wecom_bound ? "企微" : undefined,
+                            active: recipients.some(
+                              (r) => r.imId === c.im_user_id,
+                            ),
+                            onSelect: () =>
+                              toggleRecipient({
+                                kind: "person",
+                                id: c.user_id,
+                                imId: c.im_user_id,
+                                name,
+                              }),
+                          };
+                        }),
+                      },
+                      {
+                        key: "agent",
+                        title: t("chat.navScopeExperts", "专家"),
+                        items: agents.map((a) => {
+                          const imAgent = imBotAgents.find(
+                            (x) => x.agent_id === a.agent_id,
+                          );
+                          const imId =
+                            imAgent?.im_user_id ?? `octop_agent_${a.agent_id}`;
+                          return {
+                            key: imId,
+                            label: a.name,
+                            active: recipients.some(
+                              (r) =>
+                                r.imId === imId ||
+                                ((r.kind === "agent" || r.kind === "team") &&
+                                  r.id === a.agent_id),
+                            ),
+                            onSelect: () =>
+                              toggleRecipient({
+                                kind:
+                                  imAgent?.kind === "team" ? "team" : "agent",
+                                id: a.agent_id,
+                                imId,
+                                name: a.name,
+                                responsibleName: imAgent?.responsible_name,
+                                mine: imAgent?.mine,
+                              }),
+                          };
+                        }),
+                      },
+                    ]}
+                  />
+                </>
               );
             })()}
           {showDrop && (
@@ -1157,12 +1400,17 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               placeholder={
-                isStreaming || holdSend
+                hasRecipients
                   ? t(
-                      "chat.steer.placeholder",
-                      "Keep typing to queue a mid-turn steer…",
+                      "codexHub.collaboration.inputPlaceholder",
+                      "向已选对象提问或协同…",
                     )
-                  : t("chatWelcome.inputPlaceholder", "Message workspace...")
+                  : isStreaming || holdSend
+                    ? t(
+                        "chat.waitForCompletionPlaceholder",
+                        "当前回复生成中，请等待完成后继续提问（或使用 @ 单独咨询其他 Bot/专家/同事）…",
+                      )
+                    : t("chatWelcome.inputPlaceholder", "Message workspace...")
               }
               rows={1}
               disabled={disabled}

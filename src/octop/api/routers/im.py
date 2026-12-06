@@ -991,6 +991,58 @@ async def ask_experts(
     return AskOut()
 
 
+_chat_expert_path = "/agents/{agent_id}/threads/{thread_id}/expert-questions"
+
+
+@router.get(
+    _chat_expert_path,
+    summary="Read inline expert and Bot answers in an expert or team chat thread",
+    response_model=list[ExpertTurnOut],
+)
+async def chat_expert_questions(
+    agent_id: str,
+    thread_id: str,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> list[ExpertTurnOut]:
+    svc = ExpertQuestions(server.services, source_kind="chat")
+    return [ExpertTurnOut(**row) for row in await svc.visible_history(user, agent_id, thread_id)]
+
+
+@router.post(
+    _chat_expert_path,
+    summary="Ask experts and Bots privately in an expert or team chat thread",
+    description="Dispatches one turn per recipient. Read the cards from this thread's history. Reuse the question id and turn index when retrying.",
+    status_code=202,
+    response_model=AskOut,
+)
+async def ask_chat_experts(
+    agent_id: str,
+    thread_id: str,
+    body: ExpertQuestionBody,
+    request: Request,
+    user: User = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> AskOut:
+    svc = ExpertQuestions(server.services, source_kind="chat")
+    scope = await svc.scope(user, agent_id, thread_id)
+    await svc.ask(
+        scope,
+        user,
+        _bots(server),
+        _discussions(server),
+        question_id=str(body.question_id),
+        anchor=body.anchor,
+        agent_ids=body.agent_ids,
+        turn_index=body.turn_index,
+        question=body.question,
+        include_source=body.include_source,
+        summarize=body.summarize,
+        locale=resolve_request_locale(request),
+    )
+    return AskOut()
+
+
 class NotifyWecomMentionsBody(BaseModel):
     mentioned_im_user_ids: list[str] = Field(..., min_length=1, max_length=50)
     target_kind: Literal["group", "direct"]

@@ -22,9 +22,10 @@ export function useExpertQuestions(
   node: string,
   thread: string | null,
   userId: number | undefined,
+  sourceKind: "codex" | "chat" = "codex",
 ) {
   const { t } = useTranslation();
-  const scope = JSON.stringify([node, thread, userId]);
+  const scope = JSON.stringify([sourceKind, node, thread, userId]);
   const active = useRef(scope);
   active.current = scope;
   const [snapshot, setSnapshot] = useState<{
@@ -35,12 +36,15 @@ export function useExpertQuestions(
   const [loadFailed, setLoadFailed] = useState("");
   const retry = useRef<{ signature: string; id: string }>();
   useEffect(() => {
-    if (!thread || !userId) return;
+    if (!node || !thread || !userId) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const rows = await imApi.expertTurns(node, thread!);
+        const rows =
+          sourceKind === "chat"
+            ? await imApi.chatExpertTurns(node, thread!)
+            : await imApi.expertTurns(node, thread!);
         if (disposed) return;
         setLoadFailed("");
         setSnapshot({ scope, rows });
@@ -60,17 +64,22 @@ export function useExpertQuestions(
       disposed = true;
       clearTimeout(timer);
     };
-  }, [scope, node, thread, userId, revision]);
+  }, [scope, sourceKind, node, thread, userId, revision]);
 
-  async function ask(body: ExpertQuestionBody) {
-    if (!thread) return false;
+  async function ask(body: ExpertQuestionBody, threadOverride?: string) {
+    const targetThread = threadOverride ?? thread;
+    if (!node || !targetThread) return false;
     try {
-      await imApi.askExperts(node, thread, body);
-      if (active.current !== scope) return false;
+      if (sourceKind === "chat") {
+        await imApi.askChatExperts(node, targetThread, body);
+      } else {
+        await imApi.askExperts(node, targetThread, body);
+      }
+      if (active.current !== scope && !threadOverride) return false;
       refresh((n) => n + 1);
       return true;
     } catch (err) {
-      if (active.current === scope) {
+      if (active.current === scope || threadOverride) {
         message.error(apiErrorMessage(err, t("codexHub.failed"), t));
         refresh((n) => n + 1);
       }
@@ -83,9 +92,11 @@ export function useExpertQuestions(
     anchor: string,
     include: boolean,
     summarize: boolean,
+    threadOverride?: string,
   ) {
     const signature = JSON.stringify([
       scope,
+      threadOverride ?? thread,
       question,
       recipientIds,
       anchor,
@@ -94,14 +105,17 @@ export function useExpertQuestions(
     ]);
     if (retry.current?.signature !== signature)
       retry.current = { signature, id: questionId() };
-    const ok = await ask({
-      question_id: retry.current.id,
-      question,
-      agent_ids: recipientIds,
-      anchor,
-      include_source: include,
-      summarize,
-    });
+    const ok = await ask(
+      {
+        question_id: retry.current.id,
+        question,
+        agent_ids: recipientIds,
+        anchor,
+        include_source: include,
+        summarize,
+      },
+      threadOverride,
+    );
     if (ok) retry.current = undefined;
     return ok;
   }

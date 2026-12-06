@@ -43,6 +43,12 @@ import {
 import { prependAnchorShift } from "../utils/prependAnchor";
 import * as chatStore from "../hooks/chatStore";
 import { shouldBlockHistoryRefresh } from "../hooks/wsResumeGate";
+import type {
+  ExpertQuestionBody,
+  ExpertTurn,
+} from "../../../api/modules/im";
+import { ExpertQuestion } from "../../Codex/ExpertQuestions";
+import type { ExpertAnswerTarget } from "../../Messages/taskNavigation";
 import styles from "../index.module.less";
 
 /** Virtualize long threads; short chats keep the simpler DOM path. */
@@ -120,6 +126,12 @@ interface MessageListProps {
   compactProcess?: boolean;
   /** Notify chat chrome when the in-thread turn rail is shown (for gutter align). */
   onTurnRailVisibilityChange?: (visible: boolean) => void;
+  /** Inline @Agent / @Bot consultation cards attached to this thread. */
+  expertGroups?: ExpertTurn[][];
+  expertFocus?: ExpertAnswerTarget;
+  onAskExpert?: (body: ExpertQuestionBody) => Promise<boolean>;
+  onQuoteExpert?: (text: string) => void;
+  currentUserId?: number;
 }
 
 interface GroupRenderContext {
@@ -146,6 +158,7 @@ interface GroupRenderContext {
   shellCommandDisabledTitle?: string;
   compactProcess?: boolean;
   registerBubbleRef: (messageId: string, el: HTMLDivElement | null) => void;
+  expertCardsByAnchor: Map<string, ReactNode[]>;
 }
 
 function renderMessageGroup(
@@ -217,11 +230,15 @@ function renderMessageGroup(
           onEditUserMessage={ctx.onEditUserMessage}
           onWithdrawSteer={ctx.onWithdrawSteer}
         />
+        {ctx.expertCardsByAnchor.get(group.messages[0].id)}
       </div>
     );
   }
 
   const groupKey = group.messages[0]?.id ?? "assistant-turn";
+  const anchoredCards = group.messages.flatMap(
+    (msg) => ctx.expertCardsByAnchor.get(msg.id) ?? [],
+  );
   return (
     <div
       key={groupKey}
@@ -254,6 +271,7 @@ function renderMessageGroup(
         shellCommandDisabledTitle={ctx.shellCommandDisabledTitle}
         compactProcess={ctx.compactProcess}
       />
+      {anchoredCards.length > 0 ? anchoredCards : null}
     </div>
   );
 }
@@ -289,6 +307,11 @@ export default function MessageList(props: MessageListProps) {
     shellCommandDisabledTitle,
     compactProcess,
     onTurnRailVisibilityChange,
+    expertGroups = [],
+    expertFocus,
+    onAskExpert,
+    onQuoteExpert,
+    currentUserId,
   } = props;
 
   const { t } = useTranslation();
@@ -763,6 +786,34 @@ export default function MessageList(props: MessageListProps) {
     scrollToBottom(true, true);
   }, [isStreaming, messages, scrollToBottom]);
 
+  const expertCardsByAnchor = useMemo(() => {
+    const byAnchor = new Map<string, ReactNode[]>();
+    if (!expertGroups.length) return byAnchor;
+    const messageIds = new Set(messages.map((m) => m.id));
+    for (const group of expertGroups) {
+      if (!group.length) continue;
+      const anchor = messageIds.has(group[0].anchor) ? group[0].anchor : "";
+      const card = (
+        <ExpertQuestion
+          key={JSON.stringify([group[0].asker_user_id, group[0].question_id])}
+          turns={group}
+          focus={expertFocus}
+          ask={
+            onAskExpert &&
+            (group[0].asker_user_id ?? currentUserId) === currentUserId
+              ? onAskExpert
+              : undefined
+          }
+          quote={onQuoteExpert}
+        />
+      );
+      byAnchor.set(anchor, [...(byAnchor.get(anchor) ?? []), card]);
+    }
+    return byAnchor;
+  }, [expertGroups, messages, expertFocus, onAskExpert, onQuoteExpert, currentUserId]);
+
+  const unanchoredExpertCards = expertCardsByAnchor.get("") ?? [];
+
   const groupContext = useMemo<GroupRenderContext>(
     () => ({
       agentId,
@@ -788,6 +839,7 @@ export default function MessageList(props: MessageListProps) {
       shellCommandDisabledTitle,
       compactProcess,
       registerBubbleRef,
+      expertCardsByAnchor,
     }),
     [
       agentId,
@@ -813,12 +865,14 @@ export default function MessageList(props: MessageListProps) {
       shellCommandDisabledTitle,
       compactProcess,
       registerBubbleRef,
+      expertCardsByAnchor,
     ],
   );
 
   const footer = useMemo(
     () => (
       <>
+        {unanchoredExpertCards.length > 0 ? unanchoredExpertCards : null}
         {showGenerating && (
           <div className={styles.generatingSlot}>
             <GeneratingIndicator
@@ -835,6 +889,7 @@ export default function MessageList(props: MessageListProps) {
       </>
     ),
     [
+      unanchoredExpertCards,
       showGenerating,
       thinkingStartedAt,
       isAwaitingAssistantReply,
@@ -845,7 +900,8 @@ export default function MessageList(props: MessageListProps) {
     ],
   );
 
-  const hasFooter = showGenerating || Boolean(refreshFooter);
+  const hasFooter =
+    unanchoredExpertCards.length > 0 || showGenerating || Boolean(refreshFooter);
 
   const virtuosoContext = useMemo<VirtuosoListContext>(
     () => ({

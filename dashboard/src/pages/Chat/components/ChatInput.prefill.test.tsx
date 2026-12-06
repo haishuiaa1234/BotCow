@@ -193,11 +193,13 @@ describe("ChatInput prefill clear-on-send", () => {
     expect(textarea.value).toBe("unfinished draft");
   });
 
-  it("passes mentioned team members as target agent ids", () => {
+  it("routes @mentioned experts to onConsult inline cards instead of onSend", () => {
     const onSend = vi.fn();
+    const onConsult = vi.fn(async () => true);
     render(
       <ChatInput
         onSend={onSend}
+        onConsult={onConsult}
         onCancel={vi.fn()}
         onNewChat={vi.fn()}
         isStreaming={false}
@@ -213,9 +215,13 @@ describe("ChatInput prefill clear-on-send", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    expect(onSend).toHaveBeenCalledWith("@Researcher inspect this", undefined, {
-      selectedTargetAgents: ["member-1"],
-    });
+    expect(onConsult).toHaveBeenCalledWith(
+      "inspect this",
+      ["member-1"],
+      false,
+      false,
+    );
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("does not render an action row when no actions are configured", () => {
@@ -262,7 +268,7 @@ describe("ChatInput prefill clear-on-send", () => {
     { isStreaming: true, holdSend: false, isTeam: false },
     { isStreaming: false, holdSend: true, isTeam: true },
   ])(
-    "queues an immediate action without replacing the draft: %j",
+    "blocks immediate non-@ actions while current reply is still running: %j",
     (streamState) => {
       const onSend = vi.fn();
       const onQueue = vi.fn(() => "ok" as const);
@@ -288,9 +294,7 @@ describe("ChatInput prefill clear-on-send", () => {
       fireEvent.change(textarea, { target: { value: "unfinished draft" } });
       fireEvent.click(screen.getByRole("button", { name: "Queue summary" }));
 
-      expect(onQueue).toHaveBeenCalledWith(
-        expect.objectContaining({ text: "Summarize the report" }),
-      );
+      expect(onQueue).not.toHaveBeenCalled();
       expect(onSend).not.toHaveBeenCalled();
       expect(textarea.value).toBe("unfinished draft");
     },
@@ -427,7 +431,7 @@ describe("ChatInput prefill clear-on-send", () => {
     expect(textarea.value).toBe("target expert draft");
   });
 
-  it("sends immediately in a team room while a turn is still streaming", () => {
+  it("waits for current turn completion before sending next non-@ question in a team room", () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
     render(
@@ -445,7 +449,7 @@ describe("ChatInput prefill clear-on-send", () => {
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: "second question" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
-    expect(onSend).toHaveBeenCalledWith("second question", undefined);
+    expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).not.toHaveBeenCalled();
   });
 });

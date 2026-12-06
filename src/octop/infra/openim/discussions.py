@@ -350,6 +350,13 @@ class DiscussionService:
                 )
 
     async def require_source_access(self, user: User, row: ImDiscussionRow) -> None:
+        if row.kind in ("chat", "chat_collaboration"):
+            thread = await asyncio.to_thread(self._threads.get_thread, row.thread_id)
+            if thread is not None and (thread.user_id == user.id or user.is_admin):
+                return
+            if await self._is_member(user, row):
+                return
+            raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         assert row.node_id is not None
         node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, row.node_id)
         if node is None or not (
@@ -364,8 +371,46 @@ class DiscussionService:
 
     async def collaboration_source(self, user: User, row: ImDiscussionRow) -> str:
         await self.require_source_access(user, row)
+        if row.kind in ("chat", "chat_collaboration"):
+            return await self.recent_chat_source(row.thread_id)
         assert row.node_id is not None
         return await self.recent_codex_source(row.node_id, row.thread_id)
+
+    async def recent_chat_source(self, thread_id: str) -> str:
+        import json
+
+        rows, _ = await asyncio.to_thread(
+            self._services.thread_message_repo.page,
+            thread_id,
+            limit=SOURCE_TURNS * 2,
+        )
+        parts: list[str] = []
+        for row in rows:
+            role = (row.role or "").strip()
+            if role not in ("user", "assistant"):
+                continue
+            text = ""
+            try:
+                payload = json.loads(row.message_json)
+            except Exception:
+                payload = None
+            if isinstance(payload, dict):
+                content = payload.get("content")
+                if isinstance(content, str):
+                    text = content.strip()
+                elif isinstance(content, list):
+                    chunks = [
+                        str(block.get("text") or "").strip()
+                        for block in content
+                        if isinstance(block, dict) and block.get("type") == "text"
+                    ]
+                    text = "\n".join(c for c in chunks if c).strip()
+            if not text:
+                continue
+            label = "User" if role == "user" else "Assistant"
+            parts.append(f"{label}: {text}")
+        joined = "\n\n".join(parts)
+        return joined[-SOURCE_CHARS:] if len(joined) > SOURCE_CHARS else joined
 
     async def recent_codex_source(self, node_id: str, thread_id: str) -> str:
         try:

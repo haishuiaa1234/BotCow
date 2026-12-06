@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from octop.i18n import tr
@@ -79,11 +79,24 @@ def _expert_context(
 
 
 class ExpertQuestions:
-    def __init__(self, services: SharedServices) -> None:
+    def __init__(
+        self,
+        services: SharedServices,
+        *,
+        source_kind: Literal["codex", "chat"] = "codex",
+    ) -> None:
         self._services = services
         self._repo = services.codex_hub_repo
+        self._source_kind = source_kind
 
     async def scope(self, user: User, node_id: str, thread_id: str) -> Scope:
+        if self._source_kind == "chat":
+            thread = await asyncio.to_thread(self._services.thread_repo.get, thread_id)
+            if thread is None or thread.agent_id != node_id:
+                raise OctopError(ErrorCode.NOT_FOUND, "thread not found")
+            if thread.user_id != user.id and not user.is_admin:
+                raise OctopError(ErrorCode.FORBIDDEN, "operate access required")
+            return user.id, node_id, thread_id
         node = await asyncio.to_thread(self._repo.get_node, node_id)
         if (
             node is None
@@ -97,6 +110,13 @@ class ExpertQuestions:
     async def visible_history(
         self, user: User, node_id: str, thread_id: str
     ) -> list[dict[str, Any]]:
+        if self._source_kind == "chat":
+            thread = await asyncio.to_thread(self._services.thread_repo.get, thread_id)
+            if thread is None or thread.agent_id != node_id:
+                raise OctopError(ErrorCode.NOT_FOUND, "thread not found")
+            if thread.user_id != user.id and not user.is_admin:
+                raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
+            return await self.history((None, node_id, thread_id))
         node = await asyncio.to_thread(self._repo.get_node, node_id)
         if node is None or not (
             await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
@@ -105,7 +125,12 @@ class ExpertQuestions:
         return await self.history((None, node_id, thread_id))
 
     async def history(self, scope: tuple[int | None, str, str]) -> list[dict[str, Any]]:
-        rows = await asyncio.to_thread(self._repo.expert_turns, scope)
+        reader = (
+            self._repo.chat_expert_turns
+            if self._source_kind == "chat"
+            else self._repo.expert_turns
+        )
+        rows = await asyncio.to_thread(reader, scope)
         for row in rows:
             if row["status"] == "running" and row["run_owner"] != _run_owner:
                 row["status"] = "interrupted"
@@ -194,27 +219,37 @@ class ExpertQuestions:
                 if error is not None:
                     rejected[key] = error
             eligible = [target for key, target in targets.items() if key not in rejected]
-            node = await asyncio.to_thread(self._repo.get_node, scope[1])
-            if node is not None and eligible:
-                await asyncio.to_thread(
-                    share_mentioned,
-                    self._services,
-                    node,
-                    scope[2],
-                    user.id,
-                    [
-                        ShareSubject("agent" if kind == "agent" else "codex_node", ref)
-                        for kind, ref in eligible
-                    ],
-                    question=question,
-                )
+            if self._source_kind == "codex":
+                node = await asyncio.to_thread(self._repo.get_node, scope[1])
+                if node is not None and eligible:
+                    await asyncio.to_thread(
+                        share_mentioned,
+                        self._services,
+                        node,
+                        scope[2],
+                        user.id,
+                        [
+                            ShareSubject("agent" if kind == "agent" else "codex_node", ref)
+                            for kind, ref in eligible
+                        ],
+                        question=question,
+                    )
             if include_source and eligible:
-                source = await discussions.recent_codex_source(scope[1], scope[2])
+                source = (
+                    await discussions.recent_chat_source(scope[2])
+                    if self._source_kind == "chat"
+                    else await discussions.recent_codex_source(scope[1], scope[2])
+                )
                 if source and summarize:
                     source = await bots.summarize_context(source, locale)
 
+        reserver = (
+            self._repo.reserve_chat_expert_turns
+            if self._source_kind == "chat"
+            else self._repo.reserve_expert_turns
+        )
         claimed = await asyncio.to_thread(
-            self._repo.reserve_expert_turns,
+            reserver,
             scope,
             question_id,
             anchor,
@@ -274,8 +309,13 @@ class ExpertQuestions:
         context: list[str],
         rejection: str | None,
     ) -> None:
+        finisher = (
+            self._repo.finish_chat_expert_turn
+            if self._source_kind == "chat"
+            else self._repo.finish_expert_turn
+        )
         if rejection is not None:
-            await asyncio.to_thread(self._repo.finish_expert_turn, pk, "failed", rejection, None)
+            await asyncio.to_thread(finisher, pk, "failed", rejection, None)
             return
         try:
             answer = await bots.consult_recipient(
@@ -286,4 +326,4 @@ class ExpertQuestions:
         except Exception:
             logger.exception("Private expert turn %d failed", pk)
             status, text = "failed", tr("im.private_expert_failed", locale)
-        await asyncio.to_thread(self._repo.finish_expert_turn, pk, status, text, session_key)
+        await asyncio.to_thread(finisher, pk, status, text, session_key)

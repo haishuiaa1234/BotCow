@@ -103,9 +103,15 @@ import ChatTitleBar from "./components/ChatTitleBar";
 import DiscussionButton from "../Messages/DiscussionButton";
 import DiscussionDock from "../Messages/DiscussionDock";
 import CollaborationProgress from "../Messages/CollaborationProgress";
-import type { GroupAnswerTarget } from "../Messages/taskNavigation";
+import type {
+  ExpertAnswerTarget,
+  GroupAnswerTarget,
+} from "../Messages/taskNavigation";
 import ChatPane from "../Messages/ChatPane";
 import { imApi, type ImContact } from "../../api/modules/im";
+import { contextLines, encodeMentions } from "../../utils/imMessages";
+import { useExpertQuestions } from "../Codex/ExpertQuestions";
+import type { CollaborationRecipient } from "../Codex/ChatComposer";
 import {
   discussionDock,
   imView,
@@ -1432,7 +1438,18 @@ function ChatPageInner() {
       !historyError &&
       (historyLoading || !historyHydrated),
   );
-  const showWelcome = !hasMessages && !awaitingThreadHistory;
+  const chatExperts = useExpertQuestions(
+    resolvedAgentId ?? "",
+    imEnabled && !imConversation && !codexSelection ? activeThreadId : null,
+    user?.id,
+    "chat",
+  );
+  const [expertFocus, setExpertFocus] = useState<ExpertAnswerTarget>();
+
+  const showWelcome =
+    !hasMessages &&
+    chatExperts.groups.length === 0 &&
+    !awaitingThreadHistory;
 
   useEffect(() => {
     if (showWelcome || !agentChatReady || noAgents) {
@@ -1462,6 +1479,221 @@ function ChatPageInner() {
     if (!name || name === "New Chat") return t("chatWelcome.newChat");
     return name;
   }, [activeSession, t]);
+
+  const ensureChatThreadId = useCallback(async (): Promise<string | null> => {
+    if (activeThreadId) return activeThreadId;
+    if (!resolvedAgentId) return null;
+    try {
+      const created = createSession();
+      const resolved = await created.resolvedId;
+      return resolved || created.session.threadId || created.session.id || null;
+    } catch {
+      return null;
+    }
+  }, [activeThreadId, resolvedAgentId, createSession]);
+
+  const handleChatConsult = useCallback(
+    async (
+      text: string,
+      recipientIds: string[],
+      includeSource: boolean,
+      summarize: boolean,
+    ): Promise<boolean> => {
+      if (!imEnabled || !resolvedAgentId) return false;
+      const targetThreadId = await ensureChatThreadId();
+      if (!targetThreadId) return false;
+      const anchor = messages[messages.length - 1]?.id ?? "";
+      return chatExperts.start(
+        text,
+        recipientIds,
+        anchor,
+        includeSource,
+        summarize,
+        targetThreadId,
+      );
+    },
+    [imEnabled, resolvedAgentId, ensureChatThreadId, messages, chatExperts],
+  );
+
+  const openChatCollaboration = useCallback(
+    async (
+      text: string,
+      recipients: CollaborationRecipient[],
+      includeSource: boolean,
+      summarizeSource: boolean,
+      openDock = true,
+    ): Promise<boolean> => {
+      if (!imEnabled || !resolvedAgentId || !user) return false;
+      const targetThreadId = await ensureChatThreadId();
+      if (!targetThreadId) return false;
+      const title = activeSessionTitle || t("chatWelcome.newChat");
+      const target = {
+        kind: "chat_collaboration" as const,
+        threadId: targetThreadId,
+        agentId: resolvedAgentId,
+        title,
+      };
+      try {
+        const collabDiscussion = recipients.length
+          ? await imApi.startDiscussion({
+              kind: target.kind,
+              thread_id: targetThreadId,
+              agent_id: resolvedAgentId,
+              title,
+              member_user_ids: recipients.flatMap((r) =>
+                r.kind === "person" ? [r.id] : [],
+              ),
+              node_ids: recipients.flatMap((r) =>
+                r.kind === "machine" ? [r.id] : [],
+              ),
+              agent_ids: recipients.flatMap((r) =>
+                r.kind === "agent" || r.kind === "team" ? [r.id] : [],
+              ),
+            })
+          : null;
+        if (!collabDiscussion) return false;
+        const mentions = new Map<string, string>();
+        for (const { name, imId } of recipients) {
+          let label = name;
+          for (let suffix = 2; mentions.has(label); suffix++)
+            label = `${name} (${suffix})`;
+          mentions.set(label, imId);
+        }
+        if (!text) {
+          discussionDock.open({ discussion: collabDiscussion, target });
+          return true;
+        }
+        await imStore.start(user.id);
+        const sdk = imStore.sdk();
+        const groupText = [
+          ...Array.from(mentions.keys(), (name) => `@${name}`),
+          text,
+        ]
+          .join(" ")
+          .trim();
+        const at = encodeMentions(groupText, mentions, true);
+        const botIds = recipients.flatMap((r) =>
+          r.kind === "person" ? [] : [r.imId],
+        );
+        const needsGroupHistory = recipients.some(
+          (r) =>
+            r.kind !== "person" &&
+            (r.kind !== "agent" ||
+              !collabDiscussion.continuing_agent_ids?.includes(r.id)),
+        );
+        const context = needsGroupHistory
+          ? await sdk
+              .getAdvancedHistoryMessageList({
+                conversationID: collabDiscussion.conversation_id,
+                count: 30,
+                startClientMsgID: "",
+                viewType: 0,
+              })
+              .then(({ data }) =>
+                contextLines(data.messageList, 30, t("messages.everyone")),
+              )
+              .catch(() => [])
+          : [];
+        const { data: outgoing } = at.atUserIDList.length
+          ? await sdk.createTextAtMessage({
+              text: at.text,
+              atUserIDList: at.atUserIDList,
+              atUsersInfo: at.atUsersInfo,
+            })
+          : await sdk.createTextMessage(groupText);
+        const { data: sent } = await sdk.sendMessage({
+          recvID: "",
+          groupID: collabDiscussion.group_id,
+          message: outgoing,
+        });
+        imStore.publishMessages([sent]);
+        if (recipients.length) {
+          const humanImIds = recipients
+            .filter((r) => r.kind === "person")
+            .map((r) => r.imId);
+          if (
+            humanImIds.length > 0 &&
+            typeof imApi.notifyWecomMentions === "function"
+          ) {
+            void imApi
+              .notifyWecomMentions({
+                mentioned_im_user_ids: humanImIds,
+                target_kind: "group",
+                target_id: collabDiscussion.group_id,
+                target_label: collabDiscussion.title,
+                message_text: groupText,
+                bot_im_user_ids: botIds,
+                agent_id: resolvedAgentId,
+              })
+              .then((res) => {
+                if (res.notified.length > 0) {
+                  antMessage.success(
+                    `已通过企业微信提醒 ${res.notified.length} 位成员`,
+                  );
+                } else if (res.skipped.length > 0) {
+                  const reasons = new Set(res.skipped.map((s) => s.reason));
+                  if (reasons.has("no_wecom_channel")) {
+                    antMessage.warning(
+                      "未检测到已连接的企业微信通道，无法推送 @ 提醒",
+                    );
+                  } else if (reasons.has("no_wecom_identity")) {
+                    antMessage.warning(
+                      "被 @ 成员尚未绑定企业微信账号，无法推送提醒",
+                    );
+                  } else if (reasons.has("push_failed")) {
+                    const detail = res.skipped.find((s) => s.detail)?.detail;
+                    antMessage.warning(
+                      detail
+                        ? `企业微信推送失败：${detail}`
+                        : "企业微信推送失败，请检查机器人可见范围或通道状态",
+                    );
+                  }
+                }
+              })
+              .catch(() => {});
+          }
+          try {
+            await imApi.dispatchCollaboration(collabDiscussion.discussion_id, {
+              message_id: sent.clientMsgID,
+              text: groupText,
+              user_ids: recipients.flatMap((r) =>
+                r.kind === "person" ? [r.id] : [],
+              ),
+              bot_user_ids: botIds,
+              context,
+              include_source_context: includeSource,
+              summarize_source_context: summarizeSource,
+            });
+          } catch (err) {
+            antMessage.warning(
+              apiErrorMessage(
+                err,
+                t("codexHub.collaboration.dispatchFailed"),
+                t,
+              ),
+            );
+          }
+        }
+        if (openDock) {
+          discussionDock.open({ discussion: collabDiscussion, target });
+        }
+        return true;
+      } catch (err) {
+        antMessage.error(
+          apiErrorMessage(err, t("messages.createFailed"), t),
+        );
+        return false;
+      }
+    },
+    [
+      imEnabled,
+      resolvedAgentId,
+      user,
+      ensureChatThreadId,
+      activeSessionTitle,
+      t,
+    ],
+  );
 
   const handleMentionColleagues = useCallback(
     (contacts: ImContact[], messageText: string) => {
@@ -1892,6 +2124,17 @@ function ChatPageInner() {
                         agentId={resolvedAgentId}
                         composerLookups={composerLookups}
                         loading={awaitingThreadHistory}
+                        expertGroups={chatExperts.groups}
+                        expertFocus={expertFocus}
+                        onAskExpert={
+                          imEnabled && resolvedAgentId && activeThreadId
+                            ? chatExperts.ask
+                            : undefined
+                        }
+                        onQuoteExpert={(quoted) =>
+                          chatInputRef.current?.setPrefillText(quoted)
+                        }
+                        currentUserId={user?.id}
                         historyHasMore={historyHasMore}
                         historyLoadingMore={historyLoadingMore}
                         historyRefreshing={historyRefreshing}
@@ -2184,6 +2427,12 @@ function ChatPageInner() {
               }
               onSend={wrappedHandleSend}
               onMentionColleagues={handleMentionColleagues}
+              onConsult={
+                imEnabled && resolvedAgentId ? handleChatConsult : undefined
+              }
+              onCollaborate={
+                imEnabled && resolvedAgentId ? openChatCollaboration : undefined
+              }
               onQueue={enqueueUnlessSharedBusy}
               queuedItems={displayQueuedItems}
               onRemoveQueued={removeQueued}
@@ -2262,7 +2511,8 @@ function ChatPageInner() {
                   ])}
                   mode="chat"
                   threadId={activeThreadId}
-                  experts={[]}
+                  experts={chatExperts.groups}
+                  onExpert={setExpertFocus}
                   onGroup={openChatCollaborationTask}
                   hasTeamExecution={
                     isTeamChat &&

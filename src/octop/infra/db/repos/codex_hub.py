@@ -871,3 +871,71 @@ class CodexHubRepo:
                 "completed_at=COALESCE(completed_at, ?) WHERE id=?",
                 (status, answer, session_key, now_ts() if status == "completed" else None, pk),
             )
+
+    def chat_expert_turns(self, scope: tuple[int | None, str, str]) -> list[dict[str, Any]]:
+        user_id, source_agent_id, thread_id = scope
+        user_filter = " AND t.user_id=?" if user_id is not None else ""
+        params = (
+            (source_agent_id, thread_id, user_id)
+            if user_id is not None
+            else (source_agent_id, thread_id)
+        )
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT t.*, COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name, "
+                "COALESCE(NULLIF(asker.display_name, ''), asker.username) AS asker_name "
+                "FROM chat_expert_turns t LEFT JOIN users u "
+                "ON u.id = t.author_user_id AND t.author_user_id <> t.user_id "
+                "LEFT JOIN users asker ON asker.id = t.user_id "
+                f"WHERE t.source_agent_id=? AND t.thread_id=?{user_filter} ORDER BY t.id",
+                params,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def reserve_chat_expert_turns(
+        self,
+        scope: tuple[int, str, str],
+        question_id: str,
+        anchor: str,
+        experts: list[tuple[str, str, int]],
+        turn_index: int,
+        question: str,
+        owner: str,
+        created_at: int,
+        author: int | None = None,
+    ) -> list[tuple[int, str]]:
+        claimed: list[tuple[int, str]] = []
+        with self._db.transaction() as conn:
+            for agent_id, name, position in experts:
+                row = conn.execute(
+                    "INSERT INTO chat_expert_turns(user_id,source_agent_id,thread_id,question_id,"
+                    "anchor,agent_id,name,position,turn_index,question,status,run_owner,created_at,"
+                    "author_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,'running',?,?,?) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
+                    (
+                        *scope,
+                        question_id,
+                        anchor,
+                        agent_id,
+                        name,
+                        position,
+                        turn_index,
+                        question,
+                        owner,
+                        created_at,
+                        author,
+                    ),
+                ).fetchone()
+                if row is not None:
+                    claimed.append((int(row["id"]), agent_id))
+        return claimed
+
+    def finish_chat_expert_turn(
+        self, pk: int, status: str, answer: str, session_key: str | None
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE chat_expert_turns SET status=?, answer=?, session_key=?, "
+                "completed_at=COALESCE(completed_at, ?) WHERE id=?",
+                (status, answer, session_key, now_ts() if status == "completed" else None, pk),
+            )
