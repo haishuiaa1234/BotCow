@@ -127,9 +127,15 @@ class OpenIMClient:
         await self._send_text(sender_user_id, sender_nickname, text, group_id=group_id, ex=ex)
 
     async def send_direct_text(
-        self, *, sender_user_id: str, sender_nickname: str, recipient: str, text: str
+        self,
+        *,
+        sender_user_id: str,
+        sender_nickname: str,
+        recipient: str,
+        text: str,
+        ex: str = "",
     ) -> None:
-        await self._send_text(sender_user_id, sender_nickname, text, recipient=recipient)
+        await self._send_text(sender_user_id, sender_nickname, text, recipient=recipient, ex=ex)
 
     async def _send_text(
         self,

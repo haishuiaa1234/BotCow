@@ -244,16 +244,15 @@ class DiscussionService:
         if not required.issubset(present):
             raise OctopError(ErrorCode.FORBIDDEN, "not part of this collaboration")
         if row.kind == "codex_collaboration":
-            await self.require_source_access(user, row)
-            if recipients and row.node_id:
-                node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, row.node_id)
-                if (
-                    node is None
-                    or not (
-                        await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
-                    ).all_sessions
-                ):
-                    raise OctopError(ErrorCode.FORBIDDEN, "read-only source session")
+            assert row.node_id is not None
+            require_all = bool(recipients)
+            if not await asyncio.to_thread(
+                self._codex_source_access_sync, row.node_id, row.thread_id, user.id, require_all
+            ):
+                raise OctopError(
+                    ErrorCode.FORBIDDEN,
+                    "read-only source session" if require_all else "cannot read the source session",
+                )
         return row
 
     async def collaboration_tasks(
@@ -358,10 +357,9 @@ class DiscussionService:
                 return
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
         assert row.node_id is not None
-        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, row.node_id)
-        if node is None or not (
-            await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
-        ).can_read(row.thread_id):
+        if not await asyncio.to_thread(
+            self._codex_source_access_sync, row.node_id, row.thread_id, user.id, False
+        ):
             raise OctopError(ErrorCode.FORBIDDEN, "cannot read the source session")
 
     async def require_group_source_access(self, user: User, group_id: str) -> None:
@@ -482,15 +480,20 @@ class DiscussionService:
             return thread.title or ""
         if not node_id:
             raise OctopError(ErrorCode.IM_GROUP_INVALID, "node_id is required")
-        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
-        if (
-            node is None
-            or not (
-                await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
-            ).all_sessions
+        if not await asyncio.to_thread(
+            self._codex_source_access_sync, node_id, thread_id, user.id, True
         ):
             raise OctopError(ErrorCode.FORBIDDEN, "view-only access to this machine")
         return ""
+
+    def _codex_source_access_sync(
+        self, node_id: str, thread_id: str, user_id: int, require_all: bool
+    ) -> bool:
+        node = self._services.codex_hub_repo.get_node(node_id)
+        if node is None:
+            return False
+        access = BotSessionAccess(self._services, node, user_id)
+        return access.all_sessions if require_all else access.can_read(thread_id)
 
     async def _may_manage(self, user: User, row: ImDiscussionRow) -> bool:
         return row.owner_user_id == user.id

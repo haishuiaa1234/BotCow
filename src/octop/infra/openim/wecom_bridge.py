@@ -5,16 +5,26 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import mimetypes
 import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from octop_gateway.models import ChannelSubject, InboundMessage, MessageEvent
+import httpx
+from octop_gateway.models import (
+    ChannelSubject,
+    FileContent,
+    ImageContent,
+    InboundMessage,
+    MessageEvent,
+)
 
 from octop.infra.db.repos.audit import AuditRepo
 from octop.infra.db.repos.users import UserRepo
+from octop.infra.openim.artifacts import MAX_ARTIFACTS, GroupArtifact, GroupArtifacts
 from octop.infra.openim.bots import parse_bot
 from octop.infra.openim.service import OpenIMService, clip, im_user_id
 from octop.infra.users.identity import User
@@ -42,6 +52,36 @@ def parse_im_user_id(value: str) -> int | None:
     if not suffix.isdigit():
         return None
     return int(suffix)
+
+
+def _media_filename(part: ImageContent | FileContent, index: int) -> str:
+    if isinstance(part, FileContent) and part.filename and part.filename.strip():
+        return Path(part.filename.strip()).name
+    if part.local_path:
+        name = Path(part.local_path).name
+        if name:
+            return name
+    ext = mimetypes.guess_extension(part.mime_type or "") or (
+        ".png" if isinstance(part, ImageContent) else ".bin"
+    )
+    prefix = "wecom_image" if isinstance(part, ImageContent) else "wecom_file"
+    return f"{prefix}_{index}{ext}"
+
+
+async def _read_media_bytes(part: ImageContent | FileContent) -> bytes | None:
+    if part.local_path:
+        local = Path(part.local_path)
+        if local.is_file():
+            return await asyncio.to_thread(local.read_bytes)
+    if part.url and part.url.startswith(("http://", "https://")):
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+                resp = await client.get(part.url)
+                resp.raise_for_status()
+                return resp.content
+        except Exception as exc:
+            logger.warning("Failed to download WeCom media from %s: %s", part.url, exc)
+    return None
 
 
 @dataclass(slots=True)
@@ -114,10 +154,12 @@ class WeComMentionBridge:
         *,
         route_ttl_seconds: float = _ROUTE_TTL_SECONDS,
         audit_repo_provider: Callable[[], AuditRepo | None] | None = None,
+        artifacts_root: Path | None = None,
     ) -> None:
         self._openim_provider = openim_provider
         self._route_ttl_seconds = route_ttl_seconds
         self._audit_repo_provider = audit_repo_provider
+        self._artifacts_root = artifacts_root
         self._boxes: dict[tuple[str, str], _BridgeSessionBox] = {}
 
     def set_openim_provider(self, provider: Callable[[], OpenIMService]) -> None:
@@ -125,6 +167,9 @@ class WeComMentionBridge:
 
     def set_audit_repo_provider(self, provider: Callable[[], AuditRepo | None]) -> None:
         self._audit_repo_provider = provider
+
+    def set_artifacts_root(self, artifacts_root: Path | None) -> None:
+        self._artifacts_root = artifacts_root
 
     def _prune_expired(self, now: float | None = None) -> None:
         ts = time.time() if now is None else now
@@ -589,10 +634,11 @@ class WeComMentionBridge:
                 box.active_slot = slot_num
                 forward_text = slot_match.group(2).strip()
 
+        media_parts = [p for p in message.content if isinstance(p, (ImageContent, FileContent))]
         target_desc = _target_desc(route)
-        if not forward_text:
+        if not forward_text and not media_parts:
             yield MessageEvent.text(
-                f"当前处于 Workspace **#{route.slot} {target_desc}** 对话桥接中，请发送文本消息以回复，或回复 **退出** / **0** 退出。"
+                f"当前处于 Workspace **#{route.slot} {target_desc}** 对话桥接中，请发送文本、图片或文件以回复，或回复 **退出** / **0** 退出。"
             )
             return
         if self._openim_provider is None:
@@ -602,19 +648,37 @@ class WeComMentionBridge:
             openim = self._openim_provider()
             await openim.ensure_users([route.octop_user_id])
             sender_im = im_user_id(route.octop_user_id)
+            saved_files: list[GroupArtifact] = []
+            media_labels: list[str] = []
+            if media_parts:
+                saved_files, media_labels = await self._persist_inbound_media(
+                    openim=openim,
+                    route=route,
+                    media_parts=media_parts[:MAX_ARTIFACTS],
+                )
+            outbound_text = forward_text
+            if not outbound_text and media_labels:
+                outbound_text = "\n".join(media_labels)
+            elif outbound_text and media_labels and not saved_files:
+                outbound_text = f"{outbound_text}\n" + "\n".join(media_labels)
+            ex_kwargs: dict[str, Any] = (
+                {"ex": json.dumps({"files": saved_files})} if saved_files else {}
+            )
             if route.target_kind == "group":
                 await openim.client.send_group_text(
                     sender_user_id=sender_im,
                     sender_nickname=route.octop_nickname,
                     group_id=route.target_id,
-                    text=forward_text,
+                    text=outbound_text,
+                    **ex_kwargs,
                 )
             else:
                 await openim.client.send_direct_text(
                     sender_user_id=sender_im,
                     sender_nickname=route.octop_nickname,
                     recipient=route.target_id,
-                    text=forward_text,
+                    text=outbound_text,
+                    **ex_kwargs,
                 )
         except Exception as exc:
             logger.warning(
@@ -634,9 +698,44 @@ class WeComMentionBridge:
             actor=route.octop_nickname,
             action="im.wecom_mention_reply",
             target=f"{route.target_kind}:{route.target_id}",
-            payload={"channel_id": channel_id, "wecom_userid": sender, "slot": route.slot},
+            payload={
+                "channel_id": channel_id,
+                "wecom_userid": sender,
+                "slot": route.slot,
+                "attachments": len(saved_files),
+            },
         )
         hint = "；发送 **列表** 可切换多人会话" if len(box.slots) > 1 else ""
         yield MessageEvent.text(
             f"✅ 已转发至 Workspace **#{route.slot} {target_desc}**（回复 **退出** 或 **0** 可退出桥接{hint}）。"
         )
+
+    async def _persist_inbound_media(
+        self,
+        *,
+        openim: OpenIMService,
+        route: WorkspaceTarget,
+        media_parts: list[ImageContent | FileContent],
+    ) -> tuple[list[GroupArtifact], list[str]]:
+        saved: list[GroupArtifact] = []
+        labels: list[str] = []
+        artifacts = (
+            GroupArtifacts(openim, self._artifacts_root)
+            if route.target_kind == "group" and self._artifacts_root is not None
+            else None
+        )
+        for index, part in enumerate(media_parts, start=1):
+            name = _media_filename(part, index)
+            prefix = "图片" if isinstance(part, ImageContent) else "文件"
+            data = await _read_media_bytes(part)
+            if artifacts is not None and data is not None:
+                stored = await artifacts._store(route.target_id, name, data)
+                if stored is not None:
+                    saved.append(stored)
+                    labels.append(f"[{prefix}] {stored['name']}")
+                    continue
+            if part.url:
+                labels.append(f"[{prefix}: {name}] {part.url}")
+            else:
+                labels.append(f"[{prefix}: {name}]")
+        return saved, labels

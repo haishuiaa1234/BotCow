@@ -30,6 +30,7 @@ import {
   Gauge,
   MoreHorizontal,
   Pencil,
+  Send,
   Star,
   TriangleAlert,
   Undo2,
@@ -43,6 +44,7 @@ import {
   type CodexSubmittedRequirement,
   type CodexNode,
 } from "../../api/modules/codexHub";
+import { imApi, type ImContact } from "../../api/modules/im";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { message } from "../../utils/antdMessage";
 import { copyText } from "../../utils/copyText";
@@ -106,6 +108,10 @@ function RequirementCard({
   const [handoffError, setHandoffError] = useState("");
   const [accepting, setAccepting] = useState(false);
   const [acceptanceNote, setAcceptanceNote] = useState("");
+  const [wecomSending, setWecomSending] = useState(false);
+  const [wecomPickerOpen, setWecomPickerOpen] = useState(false);
+  const [wecomContacts, setWecomContacts] = useState<ImContact[]>([]);
+  const [selectedWecomIds, setSelectedWecomIds] = useState<string[]>([]);
   const [preview, setPreview] = useState<{
     fileId: string;
     fileName: string;
@@ -360,6 +366,80 @@ function RequirementCard({
       message.error(apiErrorMessage(err, t("codexHub.failed"), t));
     } finally {
       setAccepting(false);
+    }
+  };
+
+  const sendRejectionToWecom = async (explicitIds?: string[]) => {
+    if (wecomSending) return;
+    setWecomSending(true);
+    try {
+      const contacts =
+        wecomContacts.length > 0 ? wecomContacts : await imApi.contacts();
+      if (wecomContacts.length === 0) setWecomContacts(contacts);
+
+      let targetIds = explicitIds?.filter(Boolean) ?? [];
+      if (targetIds.length === 0) {
+        const candidates = [req?.created_by, req?.owner, req?.developer]
+          .map((v) => (v || "").trim().toLowerCase())
+          .filter(Boolean);
+        targetIds = contacts
+          .filter((c) => {
+            const uname = c.username.trim().toLowerCase();
+            const dname = (c.display_name || "").trim().toLowerCase();
+            return candidates.some((cand) => cand === uname || cand === dname);
+          })
+          .map((c) => c.im_user_id);
+      }
+
+      if (targetIds.length === 0) {
+        setWecomPickerOpen(true);
+        return;
+      }
+
+      const existing = await imApi
+        .findDiscussion("codex_collaboration", item.thread_id)
+        .catch(() => null);
+      const discussion =
+        existing ??
+        (await imApi.startDiscussion({
+          kind: "codex_collaboration",
+          title: `${item.number} ${title}`.slice(0, 60),
+          thread_id: item.thread_id,
+          node_id: item.node_id,
+          member_user_ids: [],
+        }));
+
+      const noteText =
+        (decision?.note || "").trim() ||
+        acceptanceNote.trim() ||
+        (req?.result || "").trim();
+      const summary = [
+        `【需求验收不通过】${item.number} ${title}`,
+        noteText ? `异常原因：${noteText}` : "请查看需求详情并跟进处理。",
+      ].join("\n");
+
+      const res = await imApi.notifyWecomMentions({
+        mentioned_im_user_ids: Array.from(new Set(targetIds)),
+        target_kind: "group",
+        target_id: discussion.group_id,
+        target_label: discussion.title,
+        message_text: summary,
+        node_id: item.node_id,
+      });
+      setWecomPickerOpen(false);
+      if (res.notified.length > 0) {
+        message.success(
+          t("codexHub.requirement.notifyWecomSent", {
+            count: res.notified.length,
+          }),
+        );
+      } else {
+        message.warning(t("codexHub.requirement.notifyWecomNoRecipient"));
+      }
+    } catch (err) {
+      message.error(apiErrorMessage(err, t("codexHub.failed"), t));
+    } finally {
+      setWecomSending(false);
     }
   };
 
@@ -885,6 +965,59 @@ function RequirementCard({
                 </p>
                 {decision?.note && (
                   <p className={styles.requirementText}>{decision.note}</p>
+                )}
+                {(decision?.decision === "rejected" || rejected) && (
+                  <div style={{ marginTop: 8 }}>
+                    <Popover
+                      open={wecomPickerOpen}
+                      onOpenChange={setWecomPickerOpen}
+                      trigger="click"
+                      title={t(
+                        "codexHub.requirement.notifyWecomSelectRecipient",
+                      )}
+                      content={
+                        <div style={{ width: 260, display: "grid", gap: 8 }}>
+                          <Select
+                            mode="multiple"
+                            style={{ width: "100%" }}
+                            placeholder={t(
+                              "codexHub.requirement.notifyWecomSelectRecipient",
+                            )}
+                            value={selectedWecomIds}
+                            onChange={setSelectedWecomIds}
+                            options={wecomContacts.map((c) => ({
+                              value: c.im_user_id,
+                              label: c.display_name
+                                ? `${c.display_name} (${c.username})`
+                                : c.username,
+                            }))}
+                            showSearch
+                            optionFilterProp="label"
+                          />
+                          <Button
+                            type="primary"
+                            size="small"
+                            loading={wecomSending}
+                            disabled={selectedWecomIds.length === 0}
+                            onClick={() =>
+                              void sendRejectionToWecom(selectedWecomIds)
+                            }
+                          >
+                            {t("codexHub.requirement.notifyWecomSend")}
+                          </Button>
+                        </div>
+                      }
+                    >
+                      <Button
+                        size="small"
+                        icon={<Send size={13} />}
+                        loading={wecomSending}
+                        onClick={() => void sendRejectionToWecom()}
+                      >
+                        {t("codexHub.requirement.notifyWecomRejection")}
+                      </Button>
+                    </Popover>
+                  </div>
                 )}
               </div>
               <div>

@@ -46,6 +46,7 @@ import type {
   MessageItem,
 } from "@openim/wasm-client-sdk";
 import MarkdownActions from "./MarkdownActions";
+import { useQuickMentions } from "./useQuickMentions";
 import {
   imApi,
   type ImDiscussion,
@@ -223,57 +224,6 @@ export default function ChatPane({
   const composerRef = useRef<HTMLDivElement>(null);
   const [discussion, setDiscussion] = useState<ImDiscussion | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [wecomBoundIds, setWecomBoundIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [recentMentions, setRecentMentions] = useState<string[]>([]);
-  const recentStorageKey = `octop:im_recent_mentions:${conversation.conversationID}`;
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(recentStorageKey);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      setRecentMentions(
-        Array.isArray(parsed)
-          ? parsed.filter((x): x is string => typeof x === "string")
-          : [],
-      );
-    } catch {
-      setRecentMentions([]);
-    }
-  }, [recentStorageKey]);
-  const rememberMention = useCallback(
-    (userID: string) => {
-      setRecentMentions((prev) => {
-        const next = [userID, ...prev.filter((id) => id !== userID)].slice(
-          0,
-          20,
-        );
-        try {
-          localStorage.setItem(recentStorageKey, JSON.stringify(next));
-        } catch {
-          // ignore storage quota errors
-        }
-        return next;
-      });
-    },
-    [recentStorageKey],
-  );
-  useEffect(() => {
-    if (!isGroup || typeof imApi.contacts !== "function") return;
-    let alive = true;
-    void imApi
-      .contacts()
-      .then((list) => {
-        if (!alive) return;
-        setWecomBoundIds(
-          new Set(list.filter((c) => c.wecom_bound).map((c) => c.im_user_id)),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [isGroup]);
   const [preview, setPreview] = useState<
     (ResultFile & { groupId: string }) | null
   >(null);
@@ -754,6 +704,17 @@ export default function ChatPane({
     },
     [duplicateNames, everyone, explicitMentions],
   );
+  const { wecomBoundIds, rememberMention, quickGroups, insertQuickMention } =
+    useQuickMentions({
+      conversationId: conversation.conversationID,
+      isGroup,
+      members,
+      selfID,
+      mentionValueFor,
+      picked,
+      setDraft,
+      t,
+    });
   const mentionOptions = isGroup
     ? [
         { value: everyone, key: AT_ALL, label: `@${everyone}` },
@@ -769,54 +730,6 @@ export default function ChatPane({
           }),
       ]
     : [];
-  const quickGroups = useMemo(() => {
-    if (!isGroup) return [];
-    const recentRank = new Map(recentMentions.map((id, idx) => [id, idx]));
-    const others = members.filter((m) => m.userID !== selfID);
-    const sortBucket = (list: GroupMemberItem[], preferWecom: boolean) =>
-      [...list].sort((a, b) => {
-        const ra = recentRank.get(a.userID);
-        const rb = recentRank.get(b.userID);
-        if (ra !== undefined || rb !== undefined) {
-          return (ra ?? 9999) - (rb ?? 9999);
-        }
-        if (preferWecom) {
-          const wa = wecomBoundIds.has(a.userID) ? 0 : 1;
-          const wb = wecomBoundIds.has(b.userID) ? 0 : 1;
-          if (wa !== wb) return wa - wb;
-        }
-        return (a.nickname || a.userID).localeCompare(b.nickname || b.userID);
-      });
-    const people = sortBucket(
-      others.filter((m) => !botKind(m.userID)),
-      true,
-    ).slice(0, 5);
-    const agents = sortBucket(
-      others.filter((m) => botKind(m.userID) === "agent"),
-      false,
-    ).slice(0, 5);
-    const codex = sortBucket(
-      others.filter((m) => botKind(m.userID) === "codex"),
-      false,
-    ).slice(0, 5);
-    return [
-      { key: "codex", title: t("chat.navScopeCodex", "Bot"), items: codex },
-      { key: "people", title: t("messages.people", "同事"), items: people },
-      { key: "agent", title: t("chat.navScopeExperts", "专家"), items: agents },
-    ];
-  }, [isGroup, members, recentMentions, selfID, wecomBoundIds]);
-  const insertQuickMention = useCallback(
-    (m: GroupMemberItem) => {
-      const value = mentionValueFor(m);
-      picked.current.set(value, m.userID);
-      rememberMention(m.userID);
-      setDraft((prev) => {
-        const sep = !prev || /\s$/.test(prev) ? "" : " ";
-        return `${prev}${sep}@${value} `;
-      });
-    },
-    [mentionValueFor, rememberMention],
-  );
   const memberPreview = sortedMembers.slice(0, MEMBER_PREVIEW);
   const previewNames = memberPreview.map((m) => {
     const name = m.nickname || m.userID;

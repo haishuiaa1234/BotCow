@@ -8489,6 +8489,11 @@
       "confirmAcceptance": "确认当前交付已满足验收条件？",
       "acceptanceSaved": "验收结果已保存",
       "rejectionReasonRequired": "请填写验收不通过的原因",
+      "notifyWecomRejection": "推送异常至企微",
+      "notifyWecomSent": "已将异常原因推送至企微（{{count}} 人）",
+      "notifyWecomSelectRecipient": "选择企微接收人",
+      "notifyWecomSend": "发送通知",
+      "notifyWecomNoRecipient": "未能发送至企微：目标用户未绑定企微或通道未配置",
       "decisions": {
         "passed": "验收通过",
         "rejected": "验收不通过，等待修复"

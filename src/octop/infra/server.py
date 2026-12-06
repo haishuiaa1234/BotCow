@@ -339,6 +339,7 @@ class OctopServer:
         self.wecom_bridge = WeComMentionBridge(
             self.openim,
             audit_repo_provider=lambda: self.services.audit_repo if self.services else None,
+            artifacts_root=self.paths.root / "im-artifacts",
         )
         self._started = False
         self._started_at: int | None = None

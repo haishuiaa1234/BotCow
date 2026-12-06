@@ -8489,6 +8489,11 @@
       "confirmAcceptance": "Does this delivery meet the acceptance criteria?",
       "acceptanceSaved": "Acceptance decision saved",
       "rejectionReasonRequired": "Enter a reason for rejecting this delivery",
+      "notifyWecomRejection": "Notify WeCom",
+      "notifyWecomSent": "Rejection reason pushed to WeCom ({{count}})",
+      "notifyWecomSelectRecipient": "Select WeCom recipient",
+      "notifyWecomSend": "Send",
+      "notifyWecomNoRecipient": "Could not notify WeCom: recipient not bound or no WeCom channel",
       "decisions": {
         "passed": "Accepted",
         "rejected": "Rejected; awaiting a fix"

@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from octop_gateway.models import ChannelSubject, InboundMessage, MessageEvent, TextContent
+from octop_gateway.models import (
+    ChannelSubject,
+    FileContent,
+    ImageContent,
+    InboundMessage,
+    MessageEvent,
+    TextContent,
+)
 from octop_gateway.utils import extract_text
 
 from octop.infra.gateway.wecom import CodexWeComChannel, WeComChannel
@@ -474,3 +483,58 @@ async def test_multi_sender_concurrent_conversations_and_switching() -> None:
     ex_all = [e async for e in wrapped(_make_inbound("wx_bob", "0"))]
     assert "已退出 Workspace 对话桥接" in extract_text(ex_all[0].content)
     assert bridge.list_routes("ch-1", "wx_bob") == []
+
+
+@pytest.mark.asyncio
+async def test_forwards_wecom_image_and_file_to_group_artifacts(tmp_path: Path) -> None:
+    openim = MagicMock()
+    openim.ensure_users = AsyncMock()
+    openim.client.send_group_text = AsyncMock()
+    bridge = WeComMentionBridge(lambda: openim, artifacts_root=tmp_path / "im-artifacts")
+    user_repo = _make_user_repo()
+    gw = _make_gateway()
+    sender = User(id=1, username="alice", role="member", display_name="Alice")
+
+    await bridge.notify_mentions(
+        gateway=gw,
+        user_repo=user_repo,
+        sender=sender,
+        mentioned_im_user_ids=["octop_2"],
+        target_kind="group",
+        target_id="grp_media",
+        target_label="联调群",
+        message_text="请看报错截图",
+    )
+
+    img_file = tmp_path / "error_shot.png"
+    img_file.write_bytes(b"\x89PNG\r\n\x1a\nfake-png")
+    log_file = tmp_path / "trace.log"
+    log_file.write_bytes(b"ERROR 500 timeout")
+
+    inbound = InboundMessage(
+        channel_type="wecom",
+        channel_id="ch-1",
+        channel_subject=ChannelSubject(subject_id="wx_bob", metadata={"chat_type": "single"}),
+        content=[
+            TextContent(text="附上截图和日志"),
+            ImageContent(local_path=str(img_file), mime_type="image/png"),
+            FileContent(local_path=str(log_file), filename="trace.log", mime_type="text/plain"),
+        ],
+        metadata={"chat_type": "single"},
+    )
+
+    async def inner(msg: InboundMessage) -> AsyncIterator[MessageEvent]:
+        yield MessageEvent.text("ai")
+
+    wrapped = bridge.wrap_processor("ch-1", inner)
+    events = [e async for e in wrapped(inbound)]
+    assert len(events) == 1
+    assert "已转发至 Workspace" in extract_text(events[0].content)
+
+    openim.client.send_group_text.assert_awaited_once()
+    call_kwargs = openim.client.send_group_text.await_args.kwargs
+    assert call_kwargs["group_id"] == "grp_media"
+    assert call_kwargs["text"] == "附上截图和日志"
+    ex = json.loads(call_kwargs["ex"])
+    assert len(ex["files"]) == 2
+    assert [f["name"] for f in ex["files"]] == ["error_shot.png", "trace.log"]

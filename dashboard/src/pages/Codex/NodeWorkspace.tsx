@@ -48,7 +48,6 @@ import type { VerifiedToolPackage } from "../PublishedTools/PublishToolModal";
 import {
   codexHubApi,
   CodexNodeSession,
-  CodexRpcError,
   joinRemotePath,
   remotePathWithin,
   type CodexNode,
@@ -60,6 +59,7 @@ import {
 } from "../../api/modules/codexHub";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { useCodexWecomNotify } from "./useCodexWecomNotify";
 import {
   toolDevelopmentsApi,
   type ToolDevelopment,
@@ -150,215 +150,36 @@ const PublishToolModal = lazy(
   () => import("../PublishedTools/PublishToolModal"),
 );
 
-interface ThreadSummary {
-  id: string;
-  projectId?: string | null;
-  name?: string | null;
-  preview?: string | null;
-  cwd?: string | null;
-  createdAt?: number;
-  updatedAt?: number;
-}
+import {
+  ALL_WORKSPACES,
+  AUTO_REFRESH_MS,
+  NO_CWD,
+  PROJECT_THREAD_PAGE,
+  STICK_PX,
+  appendField,
+  asRecord,
+  isWriterLock,
+  itemsEqual,
+  legacyTurnPage,
+  listTurnPage,
+  projectKey,
+  projectParams,
+  projectRoot,
+  readThreadTurns,
+  recentParams,
+  sortThreads,
+  toolProjectId,
+  turnItems,
+  upsert,
+  workspaceLabel,
+  type CodexProject,
+  type OlderHistory,
+  type ThreadSummary,
+  type Turn,
+  type WorkspaceTab,
+} from "./nodeWorkspaceUtils";
 
-const ALL_WORKSPACES = "__all__";
-type WorkspaceTab = "chat" | "files" | "git" | "terminal";
-
-interface CodexProject {
-  id: string;
-  name?: string | null;
-  roots?: unknown[];
-  recencyAt?: number | null;
-}
-
-function projectRoot(project: CodexProject): string | null {
-  const first = project.roots?.[0];
-  if (typeof first === "string") return first;
-  if (first && typeof first === "object" && "path" in first) {
-    const value = (first as { path?: unknown }).path;
-    return typeof value === "string" ? value : null;
-  }
-  return null;
-}
-const projectParams = { limit: 10, sortKey: "recencyAt" };
-const recentParams = { limit: 25, sortKey: "updated_at", useStateDbOnly: true };
-const PROJECT_THREAD_PAGE = 5;
-const TURN_PAGE = 20;
-
-function sortThreads(a: ThreadSummary, b: ThreadSummary) {
-  return (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0);
-}
-
-function projectKey(id: string) {
-  return `project:${id}`;
-}
-
-function toolProjectId(developmentId: string) {
-  return "tool-development:" + developmentId;
-}
-
-/** Last path segment, for both POSIX and Windows cwd values. */
-export function workspaceLabel(cwd: string): string {
-  const parts = cwd.split(/[\\/]+/).filter(Boolean);
-  return parts[parts.length - 1] ?? cwd;
-}
-
-/** Another Codex client (IDE / desktop app) holds the thread open for writing. */
-function isWriterLock(err: unknown): boolean {
-  return /active writer/i.test(
-    err instanceof Error ? err.message : String(err),
-  );
-}
-
-export type Turn = { id?: string; items?: CodexItem[]; itemsView?: string };
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function upsert(items: CodexItem[], next: CodexItem): CodexItem[] {
-  const idx = items.findIndex((i) => i.id === next.id);
-  if (idx < 0) return [...items, next];
-  const copy = items.slice();
-  copy[idx] = { ...copy[idx], ...next };
-  return copy;
-}
-
-function appendField(
-  items: CodexItem[],
-  itemId: string,
-  type: string,
-  field: string,
-  delta: string,
-  turnId?: string,
-): CodexItem[] {
-  const idx = items.findIndex((i) => i.id === itemId);
-  if (idx < 0) {
-    return [
-      ...items,
-      {
-        id: itemId,
-        type,
-        [field]: delta,
-        ...(turnId ? { [TURN_ID]: turnId } : {}),
-      },
-    ];
-  }
-  const copy = items.slice();
-  const prev = copy[idx][field];
-  copy[idx] = {
-    ...copy[idx],
-    [field]: `${typeof prev === "string" ? prev : ""}${delta}`,
-    ...(turnId && typeof copy[idx][TURN_ID] !== "string"
-      ? { [TURN_ID]: turnId }
-      : {}),
-  };
-  return copy;
-}
-
-type OlderHistory = { cursor: string } | { turns: Turn[] };
-type HistoryPage = { turns: Turn[]; older: OlderHistory | null };
-
-async function listTurnPage(
-  session: CodexNodeSession,
-  threadId: string,
-  cursor?: string,
-  itemsView: "summary" | "full" = "full",
-): Promise<HistoryPage> {
-  const page = await session.call<{
-    data?: Turn[];
-    nextCursor?: string | null;
-  }>("thread/turns/list", {
-    threadId,
-    cursor: cursor ?? null,
-    limit: TURN_PAGE,
-    sortDirection: "desc",
-    itemsView,
-  });
-  return {
-    turns: [...(page?.data ?? [])].reverse(),
-    older: page?.nextCursor ? { cursor: page.nextCursor } : null,
-  };
-}
-
-function legacyTurnPage(turns: Turn[]): HistoryPage {
-  const start = Math.max(0, turns.length - TURN_PAGE);
-  return {
-    turns: turns.slice(start),
-    older: start ? { turns: turns.slice(0, start) } : null,
-  };
-}
-
-/** Read without taking the writer slot from Codex desktop or the IDE. */
-async function readThreadTurns(
-  session: CodexNodeSession,
-  threadId: string,
-  itemsView: "summary" | "full" = "summary",
-): Promise<HistoryPage> {
-  try {
-    return await listTurnPage(session, threadId, undefined, itemsView);
-  } catch (err) {
-    if (
-      !(err instanceof CodexRpcError && err.code === "-32601") &&
-      !/method not found|unknown method|unrecognized method|thread is not paginated|paginated_threads is not supported/i.test(
-        String(err),
-      )
-    ) {
-      throw err;
-    }
-    const res = await session.call<{ thread?: { turns?: Turn[] } }>(
-      "thread/read",
-      { threadId, includeTurns: true },
-    );
-    return legacyTurnPage(res?.thread?.turns ?? []);
-  }
-}
-
-/** Background refresh of the session list / open session (changes made in the
- * Codex app or IDE do not reach this page as live events). */
-export const AUTO_REFRESH_MS = 8000;
-/** Allow for fractional scroll positions and high-DPI subpixel offsets at the bottom. */
-const STICK_PX = 24;
-
-/** Only compared when the session's `updatedAt` moved, not on every tick. */
-function itemsEqual(a: CodexItem[], b: CodexItem[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    const x = a[i];
-    const y = b[i];
-    if (x === y) continue;
-    if (
-      x.id !== y.id ||
-      x.type !== y.type ||
-      x.status !== y.status ||
-      x.text !== y.text ||
-      x.command !== y.command ||
-      x.aggregatedOutput !== y.aggregatedOutput ||
-      x.query !== y.query ||
-      x[TURN_ID] !== y[TURN_ID] ||
-      x.content !== y.content ||
-      x.changes !== y.changes ||
-      x.result !== y.result ||
-      x.error !== y.error
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Flatten turns, tagging every item with its turn for process grouping. */
-export function turnItems(turns: Turn[]): CodexItem[] {
-  return turns.flatMap((turn) =>
-    (turn.items ?? []).map((item) =>
-      turn.id ? { ...item, [TURN_ID]: turn.id } : item,
-    ),
-  );
-}
-
-const NO_CWD = "__none__";
+export { AUTO_REFRESH_MS, turnItems, workspaceLabel, type Turn };
 
 /**
  * CloudCLI-style workbench for one machine: sidebar (machines, then projects
@@ -417,6 +238,7 @@ export default function NodeWorkspace({
     node.platform === "antigravity" &&
     node.codex_version === "antigravity-sidecar";
   const user = useCurrentUser();
+  const notifyCodexWecom = useCodexWecomNotify();
   const [markdownRef, setMarkdownRef] = useState<MarkdownReference | null>(
     null,
   );
@@ -2241,47 +2063,14 @@ export default function NodeWorkspace({
         const humanImIds = recipients
           .filter((r) => r.kind === "person")
           .map((r) => r.imId);
-        if (
-          humanImIds.length > 0 &&
-          typeof imApi.notifyWecomMentions === "function"
-        ) {
-          void imApi
-            .notifyWecomMentions({
-              mentioned_im_user_ids: humanImIds,
-              target_kind: "group",
-              target_id: discussion.group_id,
-              target_label: discussion.title,
-              message_text: groupText,
-              bot_im_user_ids: botIds,
-              node_id: node.node_id,
-            })
-            .then((res) => {
-              if (res.notified.length > 0) {
-                message.success(
-                  `已通过企业微信提醒 ${res.notified.length} 位成员`,
-                );
-              } else if (res.skipped.length > 0) {
-                const reasons = new Set(res.skipped.map((s) => s.reason));
-                if (reasons.has("no_wecom_channel")) {
-                  message.warning(
-                    "未检测到已连接的企业微信通道，无法推送 @ 提醒",
-                  );
-                } else if (reasons.has("no_wecom_identity")) {
-                  message.warning(
-                    "被 @ 成员尚未绑定企业微信账号，无法推送提醒",
-                  );
-                } else if (reasons.has("push_failed")) {
-                  const detail = res.skipped.find((s) => s.detail)?.detail;
-                  message.warning(
-                    detail
-                      ? `企业微信推送失败：${detail}`
-                      : "企业微信推送失败，请检查机器人可见范围或通道状态",
-                  );
-                }
-              }
-            })
-            .catch(() => {});
-        }
+        notifyCodexWecom({
+          humanImIds,
+          groupId: discussion.group_id,
+          groupTitle: discussion.title,
+          messageText: groupText,
+          botImUserIds: botIds,
+          nodeId: node.node_id,
+        });
         try {
           await imApi.dispatchCollaboration(discussion.discussion_id, {
             message_id: sent.clientMsgID,
@@ -2648,21 +2437,22 @@ export default function NodeWorkspace({
           />
         ))}
         {turnDiff && <TurnDiffCard diff={turnDiff} onOpenFile={openFile} />}
-        {runningTurn && (() => {
-          const kind = resolveBotKind(node);
-          const botBrand = botKindDisplayName(kind);
-          return (
-            <Text
-              type="secondary"
-              className={styles.hint}
-              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-            >
-              <Spin size="small" />
-              <BotKindIcon kind={kind} size={14} alt={botBrand} />
-              <span>{t("codexHub.thread.running", { bot: botBrand })}</span>
-            </Text>
-          );
-        })()}
+        {runningTurn &&
+          (() => {
+            const kind = resolveBotKind(node);
+            const botBrand = botKindDisplayName(kind);
+            return (
+              <Text
+                type="secondary"
+                className={styles.hint}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                <Spin size="small" />
+                <BotKindIcon kind={kind} size={14} alt={botBrand} />
+                <span>{t("codexHub.thread.running", { bot: botBrand })}</span>
+              </Text>
+            );
+          })()}
       </div>
       {showScrollBottom && (
         <Tooltip

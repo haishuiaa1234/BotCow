@@ -535,16 +535,24 @@ class GroupBotService:
             if b.kind == "agent" and self._expert_session(discussion_id, user_id, b.ref)
         ]
 
+    def _project_directory_access_sync(self, node_id: str, user_id: int) -> tuple[Any, bool]:
+        node = self._services.codex_hub_repo.get_node(node_id)
+        if node is None or not is_rpc_bot(node):
+            return None, False
+        access = BotSessionAccess(self._services, node, user_id)
+        return node, access.all_sessions
+
     async def project_directories(self, user: User, node_id: str) -> list[str]:
         if not user_has_permission(user, "codex_hub"):
             raise OctopError(ErrorCode.FORBIDDEN, "Codex access required")
-        node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
-        if node is None or not is_rpc_bot(node):
+        node, all_sessions = await asyncio.to_thread(
+            self._project_directory_access_sync, node_id, user.id
+        )
+        if node is None:
             raise OctopError(ErrorCode.CODEX_NODE_NOT_FOUND, "Codex not found")
         if not self._relay.is_online(node_id):
             raise OctopError(ErrorCode.NOT_FOUND, "Machine offline")
-        access = await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
-        if not access.all_sessions:
+        if not all_sessions:
             return []
         return await self._relay.workspaces.roots(self._relay, node_id)
 
@@ -563,9 +571,14 @@ class GroupBotService:
         discussions = DiscussionService(self._im, self._services, self._threads, self._relay)
         await discussions.collaboration_dispatch(user, discussion_id, [])
         repo = self._services.im_discussion_repo
-        if not await asyncio.to_thread(repo.task_exists, discussion_id, task_id):
+        task_ok, existing = await asyncio.to_thread(
+            lambda: (
+                repo.task_exists(discussion_id, task_id),
+                repo.find("task_collaboration", task_id),
+            )
+        )
+        if not task_ok:
             raise OctopError(ErrorCode.NOT_FOUND, "task not found")
-        existing = await asyncio.to_thread(repo.find, "task_collaboration", task_id)
         if existing:
             await discussions.collaboration_dispatch(user, existing.discussion_id, [])
             return existing.group_id
@@ -1435,11 +1448,17 @@ class GroupBotService:
         hub = CodexHubService(self._services)
         answer_only = False
         if collaboration:
-            node = await asyncio.to_thread(self._services.codex_hub_repo.get_node, node_id)
-            if node is None or not is_rpc_bot(node):
+
+            def _collab_node_access() -> tuple[Any, bool] | None:
+                n = self._services.codex_hub_repo.get_node(node_id)
+                if n is None or not is_rpc_bot(n):
+                    return None
+                return n, not BotSessionAccess(self._services, n, user.id).all_sessions
+
+            resolved = await asyncio.to_thread(_collab_node_access)
+            if resolved is None:
                 return BotAnswer(tr("im.bot_no_access", locale), status="failed")
-            access = await asyncio.to_thread(BotSessionAccess, self._services, node, user.id)
-            answer_only = not access.all_sessions
+            node, answer_only = resolved
         else:
             try:
                 ctx = await asyncio.to_thread(hub.node_context, user, node_id)
