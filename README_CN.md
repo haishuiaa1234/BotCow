@@ -47,30 +47,216 @@
 
 ---
 
-## 整体架构
+## 4A 企业架构全景
+
+围绕企业级落地规范，以下从 **业务架构（BA）**、**应用架构（AA）**、**数据架构（DA）**、**技术架构（TA）** 四个维度完整呈现 Workspace 的系统设计。
+
+### 1. BA 业务架构（Business Architecture）
+
+> 聚焦「全员日常工作入口 → 需求闭环交付 → 企业资产复利」三大核心价值流。
 
 ```mermaid
 flowchart TB
-    EMP["企业全体员工（统一 Web 工作台 + 企业微信 / 飞书 / Slack / Telegram）"]
-    CP["Workspace 控制面（FastAPI + SQLite / PostgreSQL + 权限 / SSO）"]
+    classDef role fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+    classDef flow fill:#ecfdf5,stroke:#059669,color:#064e3b,stroke-width:1.5px
+    classDef bot fill:#fff7ed,stroke:#ea580c,color:#7c2d12,stroke-width:1.5px
+    classDef asset fill:#fdf4ff,stroke:#c026d3,color:#701a75,stroke-width:1.5px
 
-    subgraph P1["方向一 · 分布式 Bot 资产纳管"]
-        BOTS["散落在员工电脑与服务器的远程 Bot 机群（Codex / Claude Code / Antigravity）"]
+    subgraph ROLES["企业使用角色"]
+        direction LR
+        R1["业务员工<br/>运营 / 财务 / 人力 / 产品"]:::role
+        R2["领域骨干<br/>SOP 与知识沉淀者"]:::role
+        R3["Bot 负责人<br/>机器与工具运维者"]:::role
+        R4["企业管理员<br/>权限 / 安全 / 模型治理"]:::role
     end
 
-    subgraph P2["方向二 · 业务需求全流程对话框闭环"]
-        FLOW["AI 辅助需求结构化 → 3 层意图路由与 DAG 拆解执行 → @Bot/@Agent/@同事 协同 → 结果核对与验收"]
+    subgraph V1["价值流一 · 业务需求全流程对话框闭环"]
+        direction LR
+        B1["1. 口语化诉求输入"]:::flow --> B2["2. AI 辅助结构化梳理"]:::flow --> B3["3. 智能拆解与路由派发"]:::flow --> B4["4. 人机协同与实时追踪"]:::flow --> B5["5. 结果核对与验收归档"]:::flow
     end
 
-    subgraph P3["方向三 · 企业员工资产 AI 化沉淀"]
-        ASSETS["专属 Agent（专家） · 企业知识库 · 可复用 Skill · 已发布工具 · MCP 连接器"]
+    subgraph V2["价值流二 · 分布式 Bot 生产力纳管"]
+        direction LR
+        M1["散落员工机 / 服务器 Bot 接入"]:::bot --> M2["权限分级 & 负责人绑定"]:::bot --> M3["按能力分层调度 & 故障追责"]:::bot
     end
 
-    EMP <--> CP
-    CP <--> FLOW
-    FLOW <--> BOTS
-    FLOW <--> ASSETS
-    ASSETS -. "持续沉淀 · 越用越高效" .-> EMP
+    subgraph V3["价值流三 · 企业员工资产 AI 化飞轮"]
+        direction LR
+        A1["日常成果与经验提取"]:::asset --> A2["沉淀为 Agent / KB / Skill / 工具"]:::asset --> A3["跨团队 @ 调用与共享复用"]:::asset
+    end
+
+    ROLES --> V1
+    V1 <--> V2
+    V1 --> V3
+    V3 -. "持续反哺 · 越用越高效" .-> V1
+```
+
+---
+
+### 2. AA 应用架构（Application Architecture）
+
+> 按「多端触达 → 核心工作台域 → 智能编排域 → 资产与治理域 → 外部执行生态」五层解耦。
+
+```mermaid
+flowchart TB
+    classDef ch fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e,stroke-width:1.5px
+    classDef app fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+    classDef orch fill:#ecfdf5,stroke:#059669,color:#064e3b,stroke-width:1.5px
+    classDef gov fill:#fefce8,stroke:#ca8a04,color:#713f12,stroke-width:1.5px
+    classDef ext fill:#fff7ed,stroke:#ea580c,color:#7c2d12,stroke-width:1.5px
+
+    subgraph L1["触达与入口层"]
+        direction LR
+        C1["Web AI 工作台<br/>React 18 SPA / PWA"]:::ch
+        C2["企业 IM 通道<br/>企微 / 飞书 / Slack / Telegram"]:::ch
+        C3["CLI & 自动化触发<br/>Click CLI / Cron 定时任务"]:::ch
+    end
+
+    subgraph L2["核心业务应用层"]
+        direction LR
+        U1["统一对话工作台<br/>Bot / 专家 / 团队三合一"]:::app
+        U2["人机协同中心<br/>@Bot/@Agent 追问卡片 · @同事协同群"]:::app
+        U3["需求与任务中心<br/>结构化提单 · 进度追踪 · 结果验收"]:::app
+        U4["分布式 Bot 中心<br/>节点纳管 · 负责人筛选 · 终端/文件"]:::app
+    end
+
+    subgraph L3["智能调度与编排层"]
+        direction LR
+        O1["3 层意图路由器<br/>direct / single_worker / dag"]:::orch
+        O2["Orca 风格 DAG 引擎<br/>并行执行 · 上下文注入 · 单步重试"]:::orch
+        O3["Bot 机群调度器<br/>能力分层 · 熔断 · Worktree 隔离 · HITL"]:::orch
+    end
+
+    subgraph L4["企业 AI 资产与治理层"]
+        direction LR
+        G1["Agent 专家与团队工坊"]:::gov
+        G2["企业知识库 & Skill 技能市场"]:::gov
+        G3["已发布工具 & MCP 连接器网关"]:::gov
+        G4["多用户 RBAC / SSO / LDAP / 审计"]:::gov
+    end
+
+    subgraph L5["执行与模型生态层"]
+        direction LR
+        E1["多模型 LLM 提供商<br/>OpenAI / Claude / DeepSeek / Ollama"]:::ext
+        E2["远程 Coding Bot 机群<br/>Codex / Claude Code / Antigravity"]:::ext
+        E3["企业业务系统 & OpenIM<br/>企微双向通知 / 内部 API"]:::ext
+    end
+
+    L1 --> L2
+    L2 --> L3
+    L2 --> L4
+    L3 --> L4
+    L3 --> L5
+    L4 --> L5
+```
+
+---
+
+### 3. DA 数据架构（Data Architecture）
+
+> 统一控制面关系模型（SQLite / PostgreSQL 同构迁移）与非结构化工作区/知识资产分层治理。
+
+```mermaid
+flowchart TB
+    classDef meta fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+    classDef rt fill:#ecfdf5,stroke:#059669,color:#064e3b,stroke-width:1.5px
+    classDef kb fill:#fdf4ff,stroke:#c026d3,color:#701a75,stroke-width:1.5px
+    classDef store fill:#f8fafc,stroke:#475569,color:#0f172a,stroke-width:1.5px
+
+    subgraph D1["主数据与治理域"]
+        direction LR
+        M1["用户与组织<br/>users / SSO / RBAC"]:::meta
+        M2["Bot 节点与负责人<br/>codex_nodes / responsible_owners"]:::meta
+        M3["会话共享与审计<br/>session_shares / audit_log / usage_log"]:::meta
+    end
+
+    subgraph D2["对话、协同与任务执行域"]
+        direction LR
+        T1["会话与消息归档<br/>threads / thread_messages"]:::rt
+        T2["@卡片与多轮追问<br/>codex_expert_turns / chat_expert_turns"]:::rt
+        T3["群协同与任务进度<br/>im_discussions / im_collaboration_tasks"]:::rt
+        T4["DAG 编排与记忆<br/>轨迹投影 / Agent 长期记忆"]:::rt
+    end
+
+    subgraph D3["企业 AI 资产与文件域"]
+        direction LR
+        K1["专家与团队定义<br/>agents / SOUL / 人设与编排配置"]:::kb
+        K2["知识库与文档切片<br/>knowledge_bases / documents / 向量索引"]:::kb
+        K3["技能与工具资产<br/>skill_packages / published_tools / MCP"]:::kb
+        K4["工作区与产物文件<br/>inbound 附件 / Worktree 代码 / 交付报告"]:::kb
+    end
+
+    subgraph D4["底层持久化与存储引擎"]
+        direction LR
+        S1["关系型控制面<br/>SQLite WAL（单机） / PostgreSQL（企业）"]:::store
+        S2["对象与文件存储<br/>本地工作区 / COS / S3 / Docker 沙箱"]:::store
+        S3["实时消息存储<br/>OpenIM 群聊与推送通道"]:::store
+    end
+
+    D1 --> S1
+    D2 --> S1
+    D2 --> S3
+    D3 --> S1
+    D3 --> S2
+```
+
+---
+
+### 4. TA 技术架构（Technical Architecture）
+
+> 单 Python Wheel 交付，前后端严格分层，依托四大解耦运行时库与轻量级远程中继协议。
+
+```mermaid
+flowchart TB
+    classDef fe fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e,stroke-width:1.5px
+    classDef api fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b,stroke-width:1.5px
+    classDef core fill:#ecfdf5,stroke:#059669,color:#064e3b,stroke-width:1.5px
+    classDef lib fill:#fdf4ff,stroke:#c026d3,color:#701a75,stroke-width:1.5px
+    classDef infra fill:#fff7ed,stroke:#ea580c,color:#7c2d12,stroke-width:1.5px
+
+    subgraph FE["前端展示层（dashboard/）"]
+        direction LR
+        F1["React 18 + TypeScript + Vite"]:::fe
+        F2["Ant Design + i18next 中英双语"]:::fe
+        F3["SSE 流式渲染 + WebSocket 实时状态"]:::fe
+    end
+
+    subgraph API["网关与接口层（src/octop/api/）"]
+        direction LR
+        A1["FastAPI + Uvicorn 异步服务"]:::api
+        A2["JWT / SSO 鉴权中间件 + OpenAPI Scalar"]:::api
+        A3["Codex Hub WebSocket 中继网关"]:::api
+    end
+
+    subgraph CORE["核心领域引擎（src/octop/infra/）"]
+        direction LR
+        C1["Agent / Team 管理器 & 意图路由器"]:::core
+        C2["Orca DAG 执行器 & BotDispatcher"]:::core
+        C3["OpenIM / 企微双向桥接 & Cron 调度"]:::core
+        C4["50+ 版本同构迁移引擎（SQLite / PG）"]:::core
+    end
+
+    subgraph LIBS["四大解耦运行时内核"]
+        direction LR
+        L1["octop-harness<br/>Agent 循环 / 工具 / 沙箱"]:::lib
+        L2["octop-gateway<br/>多 IM 协议与媒体通道"]:::lib
+        L3["octop-memory<br/>记忆捕获 / 召回 / 排序"]:::lib
+        L4["octop-browser<br/>Chrome CDP 浏览器控制"]:::lib
+    end
+
+    subgraph EDGE["分布式执行节点 & 部署形态"]
+        direction LR
+        E1["远程 Bot 连接器<br/>JSON-RPC · Codex / Claude / Antigravity"]:::infra
+        E2["隔离执行环境<br/>Git Worktree · Docker 沙箱"]:::infra
+        E3["极简部署<br/>单 Python Wheel · 零外部消息队列"]:::infra
+    end
+
+    FE -- "HTTPS / SSE / WS" --> API
+    API --> CORE
+    CORE --> LIBS
+    API <-- "WSS JSON-RPC 双向中继" --> E1
+    E1 --> E2
+    CORE -. "单进程内嵌运行" .-> E3
 ```
 
 ---
