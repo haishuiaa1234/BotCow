@@ -8801,7 +8801,7 @@
       "downloadAntigravity": "下载 Windows 一键安装包（Antigravity）",
       "downloadClaude": "下载 Windows 一键安装包（Claude）",
       "claudeHint": "需要本机已安装 Python + websockets，并安装登录 `claude` CLI。可加 --workspace-root <目录> 限制可访问目录。",
-      "antigravityHint": "请登录本机的 Antigravity 桌面应用并保持打开。安装程序会启用 workspace Sidecar，你可以用桌面端已登录的账号查看本地项目和继续对话。",
+      "antigravityHint": "请登录本机的 Antigravity 桌面应用并保持打开。安装程序会启用 workspace Sidecar；如需远程自动执行命令无需逐次确认，请在本地 Antigravity 设置中开启 Permissions → Turbo (Always proceed)。",
       "quickShort": "接入本机",
       "quickHint": "把正在使用的这台电脑上的 Codex 接进来",
       "noEligibleTeam": "没有可接入的 Codex 团队。请在工作台创建团队，或请团队管理员授予接入权限。",

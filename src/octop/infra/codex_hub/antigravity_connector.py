@@ -83,6 +83,7 @@ async def _default_antigravity_stream(
     history: list[dict[str, Any]],
     *,
     agy_bin: str | None = None,
+    turbo: bool = True,
 ) -> AsyncIterator[str]:
     """Stream response chunks from google-antigravity SDK or ``agy`` CLI."""
     runtime, bin_path = _detect_runtime(agy_bin)
@@ -123,10 +124,12 @@ async def _default_antigravity_stream(
         return
 
     if runtime == "cli" and bin_path:
+        argv = [bin_path]
+        if turbo:
+            argv.append("--dangerously-skip-permissions")
+        argv.extend(["-p", full_prompt])
         proc = await asyncio.create_subprocess_exec(
-            bin_path,
-            "-p",
-            full_prompt,
+            *argv,
             cwd=cwd or None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -439,6 +442,7 @@ class AntigravityAppBridge:
         agy_bin: str | None = None,
         turn_stream: TurnStreamFn | None = None,
         desktop: AntigravityDesktop | None = None,
+        turbo: bool = True,
     ) -> None:
         self._roots = [_local_path(r) for r in workspace_roots if r.strip()]
         if not self._roots and desktop is None:
@@ -447,6 +451,7 @@ class AntigravityAppBridge:
         self._agy_bin = agy_bin
         self._turn_stream = turn_stream
         self._desktop = desktop
+        self._turbo = bool(turbo)
         self._threads: dict[str, _ThreadState] = {}
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         if desktop is None:
@@ -924,7 +929,11 @@ class AntigravityAppBridge:
                 stream_fn(prompt, st.cwd, list(st.turns))
                 if stream_fn is not None
                 else _default_antigravity_stream(
-                    prompt, st.cwd, list(st.turns), agy_bin=self._agy_bin
+                    prompt,
+                    st.cwd,
+                    list(st.turns),
+                    agy_bin=self._agy_bin,
+                    turbo=self._turbo,
                 )
             )
             async for delta in agen:
@@ -1024,6 +1033,7 @@ class AntigravityConnector:
         state_path: Path | None = None,
         turn_stream: TurnStreamFn | None = None,
         desktop: AntigravityDesktop | None = None,
+        turbo: bool = True,
     ) -> None:
         self._server_url = server_url
         self._token = token
@@ -1033,6 +1043,7 @@ class AntigravityConnector:
             agy_bin=agy_bin,
             turn_stream=turn_stream,
             desktop=desktop,
+            turbo=turbo,
         )
         runtime = "sidecar" if desktop is not None else _detect_runtime(agy_bin)[0]
         self._runtime_label = f"antigravity-{runtime}"
@@ -1146,6 +1157,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--token")
     parser.add_argument("--agy-bin", default=None)
     parser.add_argument("--workspace-root", action="append", default=[])
+    parser.add_argument(
+        "--no-turbo",
+        action="store_true",
+        help="Disable Turbo (--dangerously-skip-permissions) for agy CLI runs",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sidecar", action="store_true")
@@ -1189,6 +1205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         workspace_roots=args.workspace_root or roots,
         agy_bin=args.agy_bin or conf.get("agy_bin"),
         desktop=desktop,
+        turbo=False if args.no_turbo else bool(conf.get("turbo", True)),
     )
     logger.info("Connecting local Antigravity Bot to %s (Ctrl+C to stop)", connector.ws_url)
     try:

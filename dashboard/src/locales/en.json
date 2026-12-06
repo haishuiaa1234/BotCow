@@ -8801,7 +8801,7 @@
       "downloadAntigravity": "Download Windows Antigravity Installer",
       "downloadClaude": "Download Windows Claude Installer",
       "claudeHint": "Requires Python + websockets and the `claude` CLI installed and signed in. Add --workspace-root <dir> to scope filesystem access.",
-      "antigravityHint": "Sign in to the local Antigravity App and keep it open. Setup enables the workspace Sidecar so you can browse local projects and chat using the account already signed in to Antigravity.",
+      "antigravityHint": "Sign in to the local Antigravity App and keep it open. Setup enables the workspace Sidecar; for unattended remote command execution, enable Settings → Permissions → Turbo (Always proceed) in the local Antigravity App.",
       "quickShort": "Connect this PC",
       "quickHint": "Connect Codex on the computer you are using",
       "noEligibleTeam": "No team lets you connect Codex. Create a team in the Workbench or ask your team admin for access.",
