@@ -46,6 +46,7 @@ from octop.infra.codex_hub.service import CodexHubService
 from octop.infra.codex_hub.session_access import (
     BotSessionAccess,
     is_rpc_bot,
+    machine_kind,
     share_mentioned,
 )
 from octop.infra.codex_hub.workspace import is_sensitive, normalize_path, readable, usable_root
@@ -1479,23 +1480,30 @@ class GroupBotService:
                 thread = _result_thread(res)
             except OctopError:
                 thread_id = None
+        node_kind = machine_kind(node)
         if not thread_id:
-            res = await self._relay.call(
-                node_id,
-                "thread/start",
-                {
-                    **({"ephemeral": True} if private else {}),
-                    **({"cwd": cwd} if cwd else {}),
-                    **({"sandbox": "read-only"} if review_document or answer_only else {}),
-                    **({"config": restricted_config} if answer_only else {}),
-                },
-            )
+            start_params: dict[str, Any] = {
+                **({"ephemeral": True} if private else {}),
+                **({"cwd": cwd} if cwd else {}),
+                **({"sandbox": "read-only"} if review_document or answer_only else {}),
+                **({"config": restricted_config} if answer_only else {}),
+            }
+            try:
+                res = await self._relay.call(node_id, "thread/start", start_params)
+            except OctopError:
+                if node_kind == "antigravity" and "cwd" in start_params:
+                    fallback_params = {k: v for k, v in start_params.items() if k != "cwd"}
+                    res = await self._relay.call(node_id, "thread/start", fallback_params)
+                else:
+                    raise
             thread = _result_thread(res)
             thread_id = thread.get("id")
             if not isinstance(thread_id, str) or not thread_id:
                 raise OctopError(ErrorCode.INTERNAL_ERROR, "thread/start returned no id")
             if private:
-                if thread.get("ephemeral") is not True:
+                # Antigravity Desktop creates an isolated conversation per CreateConversation
+                # call, though older connectors omit ``ephemeral: true`` from the summary.
+                if thread.get("ephemeral") is not True and node_kind != "antigravity":
                     return BotAnswer(
                         tr("im.collaboration_private_unavailable", locale), status="failed"
                     )

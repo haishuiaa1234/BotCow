@@ -742,14 +742,28 @@ class AntigravityAppBridge:
             return _page(rows, params)
         if method == "thread/start":
             body: dict[str, Any] = {}
+            is_ephemeral = bool(params.get("ephemeral", False))
             if raw_cwd := params.get("cwd"):
-                cwd = await asyncio.to_thread(self._resolve_allowed_path, str(raw_cwd))
-                match = next((p for p in projects.values() if cwd in p.roots), None)
-                if match is None:
-                    raise ValueError("Select a local project configured in the Antigravity App")
-                body["projectId"] = match.project_id
+                try:
+                    cwd = await asyncio.to_thread(self._resolve_allowed_path, str(raw_cwd))
+                except (PermissionError, ValueError):
+                    if not is_ephemeral:
+                        raise
+                    cwd = None
+                if cwd is not None:
+                    match = next((p for p in projects.values() if cwd in p.roots), None)
+                    if match is None:
+                        if not is_ephemeral:
+                            raise ValueError(
+                                "Select a local project configured in the Antigravity App"
+                            )
+                    else:
+                        body["projectId"] = match.project_id
             conversation = (await desktop.call("CreateConversation", body))["conversation"]
-            return {"thread": _native_summary(conversation, projects)}
+            summary = _native_summary(conversation, projects)
+            if is_ephemeral:
+                summary["ephemeral"] = True
+            return {"thread": summary}
 
         if method not in {
             "thread/resume",
@@ -840,13 +854,17 @@ class AntigravityAppBridge:
                     current = await asyncio.to_thread(desktop.transcript, thread_id)
                     fresh = [event for event in current if event["step_index"] > last_step]
                     turns = _transcript_turns(fresh)
+                    expected_prompt = prompt.replace("\r\n", "\n").strip()
                     items: list[dict[str, Any]] = next(
                         (
                             row["items"]
                             for row in turns
-                            if row["items"][0]["content"][0]["text"] == prompt.strip()
+                            if str(row["items"][0]["content"][0]["text"])
+                            .replace("\r\n", "\n")
+                            .strip()
+                            == expected_prompt
                         ),
-                        [],
+                        turns[-1]["items"] if turns else [],
                     )
                     for item in items:
                         if item["id"] not in sent_items:
@@ -1109,7 +1127,7 @@ def _configure_sidecar(gemini_dir: Path, config_path: Path, *, enabled: bool) ->
             {
                 "command": sys.executable,
                 "args": [str(Path(__file__).resolve()), "--config", str(config_path), "--sidecar"],
-                "display_name": "Octop Antigravity Bot",
+                "display_name": "workspace Antigravity Bot",
                 "restart_policy": "on-failure",
                 # The App restarts running Sidecars when their configuration changes.
                 "env": {"OCTOP_CONNECTOR_REVISION": uuid.uuid4().hex},
@@ -1122,7 +1140,7 @@ def _configure_sidecar(gemini_dir: Path, config_path: Path, *, enabled: bool) ->
 def main(argv: Sequence[str] | None = None) -> int:
     import argparse  # noqa: PLC0415
 
-    parser = argparse.ArgumentParser(description="Connect local Google Antigravity to Octop.")
+    parser = argparse.ArgumentParser(description="Connect local Google Antigravity to workspace.")
     parser.add_argument("--config", help="JSON file with server / token / workspace_roots")
     parser.add_argument("--server")
     parser.add_argument("--token")
