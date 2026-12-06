@@ -20,6 +20,55 @@ vi.mock("react-i18next", () => ({
 }));
 
 describe("TeamExecutionProgressBar", () => {
+  it("shows immediately at second 0 when host starts streaming", () => {
+    render(
+      <TeamExecutionProgressBar
+        hostAgentId="team-host"
+        hostName="我的Bot团队"
+        isStreaming={true}
+        messages={[{ id: "u-1", role: "user", content: "hello", timestamp: 1 }]}
+        liveSpeakers={[]}
+        botProgress={[]}
+        agents={[]}
+      />,
+    );
+
+    expect(screen.getByTestId("team-execution-progress-bar")).toBeTruthy();
+    expect(screen.getByText("我的Bot团队")).toBeTruthy();
+    expect(screen.getByText("正在分析任务并调度成员…")).toBeTruthy();
+  });
+
+  it("shows expert member immediately when ask_agent tool call is in flight", () => {
+    const messages: ChatMessage[] = [
+      { id: "u-1", role: "user", content: "review PR", timestamp: 1 },
+      {
+        id: "t-ask",
+        role: "assistant",
+        content: "",
+        timestamp: 2,
+        speakerAgentId: "team-host",
+        toolData: {
+          name: "ask_agent",
+          arguments: JSON.stringify({ agent_id: "expert-rev" }),
+        },
+      },
+    ];
+
+    const derived = deriveTeamExecutionProgress({
+      hostAgentId: "team-host",
+      isStreaming: true,
+      messages,
+      liveSpeakers: [],
+      botProgress: [],
+      agents: [{ agent_id: "expert-rev", name: "代码审查专家" }],
+    });
+
+    expect(derived).toHaveLength(1);
+    expect(derived[0].name).toBe("代码审查专家");
+    expect(derived[0].status).toBe("running");
+    expect(derived[0].detail).toBe("已派发，等待响应…");
+  });
+
   it("renders live remote Bots and Expert Agents with worktree & status badges", () => {
     const botProgress: BotDispatchProgressItem[] = [
       {
@@ -70,6 +119,7 @@ describe("TeamExecutionProgressBar", () => {
     render(
       <TeamExecutionProgressBar
         hostAgentId="team-host"
+        isStreaming={true}
         messages={messages}
         liveSpeakers={["expert-qa"]}
         botProgress={botProgress}
@@ -120,6 +170,7 @@ describe("TeamExecutionProgressBar", () => {
 
     const derived = deriveTeamExecutionProgress({
       hostAgentId: "team-host",
+      isStreaming: false,
       messages,
       liveSpeakers: [],
       botProgress: [],

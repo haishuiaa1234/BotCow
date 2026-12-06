@@ -1811,6 +1811,18 @@ function ChatPageInner() {
                 }
               />
             )}
+            {isTeamChat ? (
+              <TeamExecutionProgressBar
+                hostAgentId={resolvedAgentId}
+                hostName={activeAgent?.name}
+                isStreaming={isStreaming}
+                thinkingStartedAt={thinkingStartedAt}
+                messages={messages}
+                liveSpeakers={liveSpeakers}
+                botProgress={botProgress}
+                agents={[...agents, ...sharedTeamMembers]}
+              />
+            ) : null}
             <div className={styles.chatContent}>
               {!agentChatReady || noAgents ? (
                 <AgentNotReadyScreen
@@ -2080,15 +2092,6 @@ function ChatPageInner() {
                 </div>
               )}
 
-            {isTeamChat ? (
-              <TeamExecutionProgressBar
-                hostAgentId={resolvedAgentId}
-                messages={messages}
-                liveSpeakers={liveSpeakers}
-                botProgress={botProgress}
-                agents={[...agents, ...sharedTeamMembers]}
-              />
-            ) : null}
             <ChatComposerChrome sessionUsageLabel={sessionUsageLabel} />
             {pendingAsk ? (
               <div className={styles.askQuestionDock}>

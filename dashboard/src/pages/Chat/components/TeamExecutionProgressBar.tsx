@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cpu,
   GitBranch,
   Loader2,
   ShieldAlert,
@@ -16,8 +17,7 @@ import {
   botKindDisplayName,
   resolveBotKind,
 } from "../../../components/BotKindIcon";
-import type { ChatMessage } from "../hooks/sseHelpers";
-import type { BotDispatchProgressItem } from "../hooks/sseHelpers";
+import type { BotDispatchProgressItem, ChatMessage } from "../hooks/sseHelpers";
 import styles from "./TeamExecutionProgressBar.module.less";
 
 export interface TeamAgentLookup {
@@ -27,6 +27,9 @@ export interface TeamAgentLookup {
 
 export interface TeamExecutionProgressBarProps {
   hostAgentId?: string | null;
+  hostName?: string | null;
+  isStreaming: boolean;
+  thinkingStartedAt?: number | null;
   messages: ChatMessage[];
   liveSpeakers: string[];
   botProgress: BotDispatchProgressItem[];
@@ -40,9 +43,9 @@ type ParticipantStatus =
   | "failed"
   | "timeout";
 
-interface ParticipantProgress {
+export interface ParticipantProgress {
   key: string;
-  category: "bot" | "agent";
+  category: "host" | "bot" | "agent";
   name: string;
   botKind?: "codex" | "claude" | "antigravity";
   status: ParticipantStatus;
@@ -89,7 +92,15 @@ function safeParseJson(raw: unknown): Record<string, unknown> | null {
 export function deriveTeamExecutionProgress(
   props: TeamExecutionProgressBarProps,
 ): ParticipantProgress[] {
-  const { hostAgentId, messages, liveSpeakers, botProgress, agents } = props;
+  const {
+    hostAgentId,
+    hostName,
+    isStreaming,
+    messages,
+    liveSpeakers,
+    botProgress,
+    agents,
+  } = props;
   const hostId = (hostAgentId || "").trim();
   const agentNameById = new Map<string, string>();
   for (const a of agents) {
@@ -98,7 +109,7 @@ export function deriveTeamExecutionProgress(
     }
   }
 
-  const items: ParticipantProgress[] = [];
+  const botItems: ParticipantProgress[] = [];
   const seenBotNodes = new Set<string>();
 
   // 1. Live remote Bot progress from WS `bot_dispatch_progress` frames.
@@ -121,7 +132,7 @@ export function deriveTeamExecutionProgress(
           (status === "completed"
             ? "已完成"
             : `${botKindDisplayName(visualKind)} 正在处理…`);
-    items.push({
+    botItems.push({
       key: `bot:${bp.key}`,
       category: "bot",
       name: bp.nodeName || bp.nodeId,
@@ -135,16 +146,28 @@ export function deriveTeamExecutionProgress(
   }
 
   // 2. Inspect current-turn messages for:
-  //    (a) fallback `dispatch_bot` tool calls (if page refreshed mid/post turn)
-  //    (b) Expert Agent members participating in this turn
+  //    (a) `dispatch_bot` tool calls (immediate visibility + reload fallback)
+  //    (b) `ask_agent` tool calls (immediate visibility before expert emits tokens)
+  //    (c) Expert Agent members participating in this turn
   const turnMsgs = lastTurnMessages(messages);
   const liveSet = new Set(liveSpeakers.map((s) => s.trim()).filter(Boolean));
   const expertMap = new Map<string, ParticipantProgress>();
+  let hostActiveTool: string | null = null;
 
   for (const msg of turnMsgs) {
     if (msg.role !== "assistant") continue;
 
-    // Fallback for `dispatch_bot` tool calls not yet in `botProgress`
+    // Track host's own in-flight tool (e.g. bot_list, ask_agent, dispatch_bot)
+    const msgSpeaker = (msg.speakerAgentId || "").trim();
+    if (
+      (!msgSpeaker || msgSpeaker === hostId) &&
+      msg.toolData?.name &&
+      msg.toolData.output === undefined
+    ) {
+      hostActiveTool = msg.toolData.name;
+    }
+
+    // Fallback / immediate visibility for `dispatch_bot` tool calls
     if (msg.toolData?.name === "dispatch_bot") {
       const out = safeParseJson(msg.toolData.output);
       const args = safeParseJson(msg.toolData.arguments);
@@ -168,7 +191,11 @@ export function deriveTeamExecutionProgress(
         const changed = Array.isArray(out?.changed_files)
           ? out.changed_files.length
           : 0;
-        items.push({
+        const taskHint =
+          typeof args?.task === "string" && args.task.trim()
+            ? args.task.trim().slice(0, 60)
+            : "";
+        botItems.push({
           key,
           category: "bot",
           name:
@@ -178,7 +205,7 @@ export function deriveTeamExecutionProgress(
           botKind: visualKind,
           status,
           detail: inFlight
-            ? `${botKindDisplayName(visualKind)} 正在处理…`
+            ? taskHint || `${botKindDisplayName(visualKind)} 派发执行中…`
             : typeof out?.error === "string" && out.error
             ? out.error
             : "已完成",
@@ -193,10 +220,33 @@ export function deriveTeamExecutionProgress(
       }
     }
 
+    // Immediate visibility for `ask_agent` tool calls before member emits first chunk
+    if (msg.toolData?.name === "ask_agent") {
+      const args = safeParseJson(msg.toolData.arguments);
+      const targetId =
+        (typeof args?.agent_id === "string" && args.agent_id.trim()) ||
+        (typeof args?.to_agent_id === "string" && args.to_agent_id.trim()) ||
+        (typeof args?.target_agent_id === "string" &&
+          args.target_agent_id.trim()) ||
+        (typeof args?.member === "string" && args.member.trim()) ||
+        "";
+      if (targetId && targetId !== hostId && !expertMap.has(targetId)) {
+        const inFlight = msg.toolData.output === undefined;
+        expertMap.set(targetId, {
+          key: `agent:${targetId}`,
+          category: "agent",
+          name: agentNameById.get(targetId) || targetId,
+          status: inFlight ? "running" : "completed",
+          detail: inFlight ? "已派发，等待响应…" : "已完成",
+        });
+      }
+    }
+
     // Track Expert Agent members (non-host speakers)
-    const speaker = (msg.speakerAgentId || "").trim();
-    if (!speaker || speaker === hostId || speaker.startsWith("bot:")) continue;
-    const name = agentNameById.get(speaker) || speaker;
+    if (!msgSpeaker || msgSpeaker === hostId || msgSpeaker.startsWith("bot:")) {
+      continue;
+    }
+    const name = agentNameById.get(msgSpeaker) || msgSpeaker;
     const hasPendingHitl = Boolean(
       msg.hitlData && msg.hitlData.status === "pending",
     );
@@ -205,11 +255,11 @@ export function deriveTeamExecutionProgress(
         ? msg.toolData.name
         : null;
     const isRunning =
-      liveSet.has(speaker) ||
+      liveSet.has(msgSpeaker) ||
       msg.status === "streaming" ||
       Boolean(inFlightTool);
 
-    const prev = expertMap.get(speaker);
+    const prev = expertMap.get(msgSpeaker);
     const status: ParticipantStatus = hasPendingHitl
       ? "waiting_approval"
       : isRunning
@@ -225,8 +275,8 @@ export function deriveTeamExecutionProgress(
       ? "正在思考与生成…"
       : "已完成";
 
-    expertMap.set(speaker, {
-      key: `agent:${speaker}`,
+    expertMap.set(msgSpeaker, {
+      key: `agent:${msgSpeaker}`,
       category: "agent",
       name,
       status,
@@ -248,7 +298,41 @@ export function deriveTeamExecutionProgress(
     }
   }
 
-  return [...items, ...expertMap.values()];
+  const memberItems = [...botItems, ...expertMap.values()];
+
+  // 3. Second-0 Host coordinator row:
+  //    Show immediately when the team turn starts streaming (before any bot/expert
+  //    is dispatched), or while the host is wrapping up after members finish.
+  const hostStreaming =
+    isStreaming || (hostId ? liveSet.has(hostId) : false) || liveSet.has("");
+  const anyMemberRunning = memberItems.some(
+    (m) => m.status === "running" || m.status === "waiting_approval",
+  );
+
+  if (hostStreaming && (memberItems.length === 0 || !anyMemberRunning)) {
+    const coordinatorName =
+      (hostName || "").trim() ||
+      (hostId ? agentNameById.get(hostId) : "") ||
+      "团队主持人";
+    const detail =
+      memberItems.length > 0
+        ? "正在汇总成员结果…"
+        : hostActiveTool
+        ? `正在调度 (${hostActiveTool})…`
+        : "正在分析任务并调度成员…";
+    return [
+      {
+        key: `host:${hostId || "coordinator"}`,
+        category: "host",
+        name: coordinatorName,
+        status: "running",
+        detail,
+      },
+      ...memberItems,
+    ];
+  }
+
+  return memberItems;
 }
 
 export default function TeamExecutionProgressBar(
@@ -259,20 +343,29 @@ export default function TeamExecutionProgressBar(
 
   const items = useMemo(() => deriveTeamExecutionProgress(props), [props]);
 
-  if (items.length === 0) return null;
-
   const runningCount = items.filter(
     (i) => i.status === "running" || i.status === "waiting_approval",
   ).length;
   const completedCount = items.filter((i) => i.status === "completed").length;
 
+  // Auto-expand when a new execution wave starts (0 -> >0 running)
+  const prevRunningRef = useRef(0);
+  useEffect(() => {
+    if (runningCount > 0 && prevRunningRef.current === 0) {
+      setCollapsed(false);
+    }
+    prevRunningRef.current = runningCount;
+  }, [runningCount]);
+
+  if (items.length === 0) return null;
+
   return (
     <div
-      className={styles.wrap}
+      className={styles.banner}
       data-testid="team-execution-progress-bar"
       aria-live="polite"
     >
-      <div className={styles.card}>
+      <div className={styles.inner}>
         <button
           type="button"
           className={styles.header}
@@ -293,7 +386,7 @@ export default function TeamExecutionProgressBar(
                 ? t("chat.teamProgress.runningCount", {
                     running: runningCount,
                     total: items.length,
-                    defaultValue: "{{running}} 进行中 · 共 {{total}} 个成员",
+                    defaultValue: "{{running}} 进行中 · 共 {{total}} 项",
                   })
                 : t("chat.teamProgress.doneCount", {
                     completed: completedCount,
@@ -322,6 +415,8 @@ export default function TeamExecutionProgressBar(
                         size={14}
                         alt=""
                       />
+                    ) : item.category === "host" ? (
+                      <Cpu size={14} className={styles.hostIcon} />
                     ) : (
                       <Sparkles size={14} className={styles.agentIcon} />
                     )}
@@ -329,9 +424,14 @@ export default function TeamExecutionProgressBar(
                   <span className={styles.name} title={item.name}>
                     {item.name}
                   </span>
-                  <span className={styles.roleTag}>
+                  <span
+                    className={styles.roleTag}
+                    data-category={item.category}
+                  >
                     {item.category === "bot"
                       ? botKindDisplayName(item.botKind || "codex")
+                      : item.category === "host"
+                      ? t("chat.teamProgress.hostTag", "调度")
                       : t("chat.teamProgress.expertTag", "专家")}
                   </span>
                   <span className={styles.detail} title={item.detail}>
