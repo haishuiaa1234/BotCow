@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable, Collection
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from langchain_core.tools import StructuredTool
 from langgraph.config import get_config
@@ -20,14 +20,16 @@ if TYPE_CHECKING:
 BotScopeResolver = Callable[[str], Collection[str] | None]
 
 
-def _tool_ctx() -> tuple[str | None, int]:
+def _tool_ctx() -> tuple[str | None, int, str | None]:
     cfg = get_config().get("configurable") or {}
     agent_raw = cfg.get("agent_id")
     user_raw = cfg.get("user")
+    thread_raw = cfg.get("thread_id")
     if user_raw is None:
         raise ValueError("missing configurable.user")
     agent_id = str(agent_raw).strip() if agent_raw else None
-    return agent_id, int(user_raw)
+    thread_id = str(thread_raw).strip() if thread_raw else None
+    return agent_id, int(user_raw), thread_id
 
 
 def build_bot_dispatch_tools(
@@ -38,8 +40,30 @@ def build_bot_dispatch_tools(
 ) -> list[StructuredTool]:
     """Return ``[bot_list, dispatch_bot]`` tools scoped to the acting user."""
 
-    async def _bot_list() -> str:
-        agent_id, user_id = _tool_ctx()
+    async def _bot_list(
+        kind: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Optional bot engine filter: codex, claude, or antigravity.",
+            ),
+        ] = None,
+        platform: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Optional OS filter: linux, windows, or darwin.",
+            ),
+        ] = None,
+        tags: Annotated[
+            list[str] | None,
+            Field(
+                default=None,
+                description="Optional capability tags to match (e.g. ['linux', 'gpu']).",
+            ),
+        ] = None,
+    ) -> str:
+        agent_id, user_id, _ = _tool_ctx()
         user = await asyncio.to_thread(user_repo.get, user_id)
         if user is None:
             return json.dumps({"error": "acting user not found"}, ensure_ascii=False)
@@ -51,26 +75,62 @@ def build_bot_dispatch_tools(
             user,
             allowed_node_ids=allowed,
             online_only=True,
+            kind=kind,
+            platform=platform,
+            tags=tags,
         )
         return json.dumps({"bots": bots}, ensure_ascii=False)
 
     async def _dispatch_bot(
-        task: Annotated[
-            str, Field(description="Clear task instructions for the remote Codex bot.")
-        ],
+        task: Annotated[str, Field(description="Clear task instructions for the remote bot.")],
         node_id: Annotated[
             str | None,
             Field(
                 default=None,
-                description="Optional target bot node_id from bot_list. Omit to pick the idlest online bot.",
+                description="Optional target bot node_id from bot_list. Omit to auto-route to the healthiest idlest matching bot.",
             ),
         ] = None,
         cwd: Annotated[
             str | None,
             Field(default=None, description="Optional working directory on the target machine."),
         ] = None,
+        kind: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Optional bot engine filter when auto-routing: codex, claude, or antigravity.",
+            ),
+        ] = None,
+        platform: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Optional OS filter when auto-routing: linux, windows, or darwin.",
+            ),
+        ] = None,
+        tags: Annotated[
+            list[str] | None,
+            Field(
+                default=None,
+                description="Optional capability tags when auto-routing (e.g. ['linux', 'gpu']).",
+            ),
+        ] = None,
+        isolation: Annotated[
+            Literal["shared", "worktree"],
+            Field(
+                default="shared",
+                description="Use 'worktree' to isolate concurrent Git edits in a dedicated branch/worktree.",
+            ),
+        ] = "shared",
+        require_approval: Annotated[
+            bool,
+            Field(
+                default=False,
+                description="When true, pause remote high-risk actions and ask the user for HITL approval in the room.",
+            ),
+        ] = False,
     ) -> str:
-        agent_id, user_id = _tool_ctx()
+        agent_id, user_id, room_thread_id = _tool_ctx()
         user = await asyncio.to_thread(user_repo.get, user_id)
         if user is None:
             return json.dumps({"error": "acting user not found"}, ensure_ascii=False)
@@ -89,6 +149,12 @@ def build_bot_dispatch_tools(
                 node_id=target,
                 allowed_node_ids=allowed,
                 cwd=workdir,
+                kind=kind,
+                platform=platform,
+                tags=tags,
+                isolation=isolation,
+                approval_policy="on-request" if require_approval else "never",
+                room_thread_id=room_thread_id,
             )
         except OctopError as exc:
             return json.dumps({"error": exc.message, "code": str(exc.code)}, ensure_ascii=False)
@@ -98,7 +164,14 @@ def build_bot_dispatch_tools(
             "thread_id": res.thread_id,
             "status": res.status,
             "result": res.text,
+            "elapsed_ms": res.elapsed_ms,
         }
+        if res.worktree_branch:
+            payload["worktree_branch"] = res.worktree_branch
+        if res.worktree_path:
+            payload["worktree_path"] = res.worktree_path
+        if res.changed_files:
+            payload["changed_files"] = list(res.changed_files)
         if res.error:
             payload["error"] = res.error
         return json.dumps(payload, ensure_ascii=False)
@@ -108,17 +181,18 @@ def build_bot_dispatch_tools(
             coroutine=_bot_list,
             name="bot_list",
             description=(
-                "List online distributed Codex bots you are allowed to call, "
-                "sorted by idlest (fewest active turns) first."
+                "List online distributed bots (Codex/Claude/Antigravity) you are allowed to call, "
+                "sorted by health & idlest first. Supports filtering by kind, platform, and tags."
             ),
         ),
         StructuredTool.from_function(
             coroutine=_dispatch_bot,
             name="dispatch_bot",
             description=(
-                "Dispatch a task to an authorized online distributed Codex bot and wait for its result. "
-                "Omit node_id to automatically route to the idlest available bot. "
-                "Multiple dispatch_bot calls can be issued in parallel."
+                "Dispatch a task to an authorized online distributed bot and wait for its result. "
+                "Omit node_id to auto-route by kind/platform/tags to the healthiest idlest bot. "
+                "Use isolation='worktree' for concurrent Git coding tasks, and require_approval=true "
+                "for high-risk remote operations needing human approval. Multiple calls can run in parallel."
             ),
         ),
     ]

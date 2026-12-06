@@ -103,6 +103,18 @@ class CodexRelay:
             return None
         return {**link.info, "connected_at": link.connected_at}
 
+    def pending_thread_requests(
+        self, node_id: str, thread_id: str | None = None
+    ) -> list[PendingRequest]:
+        """Return currently unresolved server→client requests for *node_id*."""
+        link = self._links.get(node_id)
+        if link is None:
+            return []
+        reqs = list(link.requests.values())
+        if thread_id is not None:
+            reqs = [r for r in reqs if r.thread_id == thread_id]
+        return reqs
+
     async def attach_node(
         self,
         node_id: str,

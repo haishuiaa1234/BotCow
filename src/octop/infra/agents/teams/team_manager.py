@@ -19,7 +19,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import fields
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from langchain_core.messages import AIMessage, HumanMessage
 from octop_harness.messages import extract_call_response
@@ -1404,6 +1404,105 @@ class TeamManager:
             locale=self._locale_for(user_id or None),
         )
         await self._push_room_to_channels(room_thread_id, speaker_id, card)
+
+    async def publish_bot_dispatch_progress(self, event: dict[str, Any]) -> None:
+        """Stream live remote Bot dispatch progress frames into the team room."""
+        room_thread_id = str(event.get("room_thread_id") or "").strip()
+        if not room_thread_id:
+            return
+        hub = getattr(self._gateway, "ws_hub", None) if self._gateway is not None else None
+        if hub is None:
+            return
+        node_id = str(event.get("node_id") or "")
+        speaker_id = f"bot:{node_id}" if node_id else "bot"
+        frame: dict[str, Any] = {
+            "type": "custom",
+            "data": {"kind": "bot_dispatch_progress", **event},
+        }
+        try:
+            await hub.push_to_thread(
+                room_thread_id,
+                stamp_stream_speaker(frame, speaker_id),
+            )
+        except Exception:
+            logger.debug(
+                "failed to push bot dispatch progress thread=%s node=%s",
+                room_thread_id,
+                node_id,
+                exc_info=True,
+            )
+
+    async def request_remote_bot_approval(
+        self, req: dict[str, Any]
+    ) -> Literal["accept", "decline"]:
+        """Bridge a remote Bot approval request into the team room HITL flow.
+
+        Returns ``"accept"`` or ``"decline"`` for ``CodexRelay.respond()``.
+        """
+        room_thread_id = str(req.get("room_thread_id") or "").strip()
+        node_id = str(req.get("node_id") or "")
+        node_name = str(req.get("node_name") or node_id or "remote-bot")
+        bot_thread_id = str(req.get("thread_id") or "")
+        method = str(req.get("method") or "remote_action")
+        params = req.get("params")
+        user_id = req.get("user_id")
+        if not room_thread_id or self._hitl is None:
+            return "decline"
+
+        speaker_id = f"bot:{node_id}" if node_id else "bot"
+        action_args: dict[str, Any] = {
+            "node": node_name,
+            "method": method,
+        }
+        if isinstance(params, dict):
+            for key in ("command", "cwd", "reason", "path", "changes"):
+                if key in params:
+                    action_args[key] = params[key]
+        chunk: dict[str, Any] = {
+            "type": "hitl_required",
+            "request": {
+                "action_requests": [
+                    {
+                        "name": f"remote_bot:{method}",
+                        "args": action_args,
+                        "description": f"[{node_name}] {method}",
+                    }
+                ],
+                "review_configs": [
+                    {
+                        "action_name": f"remote_bot:{method}",
+                        "allowed_decisions": ["approve", "reject"],
+                    }
+                ],
+            },
+        }
+        pending_id: str | None = None
+        try:
+            relay_chunk, pending_id = await self._open_member_hitl(
+                chunk,
+                speaker_id=speaker_id,
+                member_thread_id=bot_thread_id or f"bot:{node_id}",
+                room_thread_id=room_thread_id,
+                payload={"user": user_id} if user_id else {},
+            )
+            await self._push_room_frame(relay_chunk, room_thread_id, speaker_id)
+            await self._announce_member_hitl(relay_chunk, room_thread_id, speaker_id)
+            decisions = await self._wait_member_hitl(pending_id)
+            for item in decisions:
+                decision_type = str(item.get("type") or item.get("decision") or "").strip().lower()
+                if decision_type in ("approve", "accept"):
+                    return "accept"
+            return "decline"
+        except Exception:
+            if pending_id:
+                self._expire_hitl(pending_id)
+            logger.warning(
+                "remote bot HITL approval failed room=%s node=%s",
+                room_thread_id,
+                node_id,
+                exc_info=True,
+            )
+            return "decline"
 
     async def _peer_result_messages(
         self,

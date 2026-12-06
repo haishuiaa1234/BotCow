@@ -26,7 +26,15 @@ class FakeRelay:
         self.online: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self._listeners: dict[tuple[str, str], list[Any]] = {}
+        self._request_listeners: dict[tuple[str, str], list[Any]] = {}
+        self._pending: dict[tuple[str, str], list[Any]] = {}
+        self.responses: list[tuple[str, str, Any]] = []
         self.replies: dict[str, str] = {}
+        self.fail_nodes: set[str] = set()
+        self.hang_nodes: set[str] = set()
+        self.exec_handler: Any = None
+        self.progress_events: list[tuple[str, dict[str, Any]]] = []
+        self.emit_approval_on_turn: bool = False
         self._seq = 0
         self.on_turn_start: Any = None
 
@@ -39,18 +47,40 @@ class FakeRelay:
     def link_info(self, node_id: str) -> dict[str, Any] | None:
         return self.online.get(node_id)
 
-    def listen(self, node_id: str, thread_id: str, fn: Any) -> Any:
+    def pending_thread_requests(self, node_id: str, thread_id: str | None = None) -> list[Any]:
+        return list(self._pending.get((node_id, thread_id or ""), []))
+
+    def listen(self, node_id: str, thread_id: str, fn: Any, *, requests: bool = False) -> Any:
         key = (node_id, thread_id)
-        self._listeners.setdefault(key, []).append(fn)
+        target = self._request_listeners if requests else self._listeners
+        target.setdefault(key, []).append(fn)
 
         def _stop() -> None:
-            if key in self._listeners and fn in self._listeners[key]:
-                self._listeners[key].remove(fn)
+            if key in target and fn in target[key]:
+                target[key].remove(fn)
 
         return _stop
 
-    async def call(self, node_id: str, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def respond(
+        self, node_id: str, request_id: str, *, result: Any = None, error: Any = None
+    ) -> Any:
+        self.responses.append((node_id, request_id, result if error is None else error))
+        for reqs in self._pending.values():
+            reqs[:] = [r for r in reqs if getattr(r, "request_id", None) != request_id]
+        return None
+
+    async def call(
+        self,
+        node_id: str,
+        method: str,
+        params: dict[str, Any],
+        *,
+        timeout: float = 120.0,
+    ) -> dict[str, Any]:
+        del timeout
         self.calls.append((node_id, method, dict(params)))
+        if method == "command/exec" and self.exec_handler is not None:
+            return dict(self.exec_handler(node_id, params))
         if method == "thread/start":
             self._seq += 1
             return {"thread": {"id": f"thr-{node_id}-{self._seq}"}}
@@ -60,13 +90,37 @@ class FakeRelay:
             tid = str(params["threadId"])
             if self.on_turn_start is not None:
                 await self.on_turn_start(node_id, tid, params)
+            if node_id in self.hang_nodes:
+                return {"turn": {"id": "turn-hang"}}
             reply_text = self.replies.get(node_id, f"reply from {node_id}")
 
             async def _emit() -> None:
                 await asyncio.sleep(0)
+                if self.emit_approval_on_turn:
+                    from types import SimpleNamespace
+
+                    req = SimpleNamespace(
+                        request_id="req-1",
+                        method="item/commandExecution/requestApproval",
+                        params={"command": "rm -rf /tmp/test", "threadId": tid},
+                        thread_id=tid,
+                    )
+                    self._pending.setdefault((node_id, tid), []).append(req)
+                    for fn in list(self._request_listeners.get((node_id, tid), [])):
+                        fn(req.method, req.params)
+                    await asyncio.sleep(0.02)
+                for ev_method, ev_params in list(self.progress_events):
+                    for fn in list(self._listeners.get((node_id, tid), [])):
+                        fn(ev_method, ev_params)
                 for fn in list(self._listeners.get((node_id, tid), [])):
-                    fn("item/completed", {"item": {"type": "agentMessage", "text": reply_text}})
-                    fn("turn/completed", {"turn": {"status": "completed"}})
+                    if node_id in self.fail_nodes:
+                        fn(
+                            "turn/completed",
+                            {"turn": {"status": "failed", "error": {"message": "boom"}}},
+                        )
+                    else:
+                        fn("item/completed", {"item": {"type": "agentMessage", "text": reply_text}})
+                        fn("turn/completed", {"turn": {"status": "completed"}})
 
             asyncio.create_task(_emit())
             return {"turn": {"id": "turn-1"}}
@@ -270,3 +324,163 @@ async def test_mcp_bot_to_bot_dispatch_flow(env: Any) -> None:
     with pytest.raises(OctopError) as exc_tok:
         await dispatcher.handle_mcp_request("bad-token", {"id": 4, "method": "tools/list"})
     assert exc_tok.value.code == ErrorCode.AUTH_FAILED
+
+
+@pytest.mark.asyncio
+async def test_capability_routing_filters_by_platform_and_tags(env: Any) -> None:
+    _, relay, dispatcher, alice, _, _ = env
+    relay.set_online("node-shared", hostname="alice-gpu", platform="linux", tags=["gpu", "cuda"])
+    relay.replies["node-shared"] = "trained on gpu"
+
+    linux_gpu = dispatcher.list_allowed_bots(alice, platform="linux", tags=["gpu"])
+    assert [b["node_id"] for b in linux_gpu] == ["node-shared"]
+    assert "gpu" in linux_gpu[0]["capabilities"]
+
+    res = await dispatcher.dispatch(alice, "train model", platform="linux", tags=["gpu"])
+    assert res.status == "completed"
+    assert res.node_id == "node-shared"
+    assert res.text == "trained on gpu"
+
+    with pytest.raises(OctopError) as exc_none:
+        await dispatcher.dispatch(alice, "run", tags=["nonexistent-tag"])
+    assert exc_none.value.code == ErrorCode.CODEX_NODE_OFFLINE
+
+
+@pytest.mark.asyncio
+async def test_circuit_breaker_and_timeout_interrupt(env: Any) -> None:
+    services, relay, _, alice, _, _ = env
+    dispatcher = BotDispatcher(
+        services,
+        relay,  # type: ignore[arg-type]
+        config=services.config,
+        turn_timeout=0.05,
+        circuit_failure_threshold=2,
+        circuit_cooldown_sec=60.0,
+    )
+    relay.fail_nodes.add("node-a")
+
+    r1 = await dispatcher.dispatch(alice, "try 1", node_id="node-a")
+    assert r1.status == "failed"
+    assert not dispatcher.is_circuit_open("node-a")
+
+    r2 = await dispatcher.dispatch(alice, "try 2", node_id="node-a")
+    assert r2.status == "failed"
+    assert dispatcher.is_circuit_open("node-a")
+
+    # Auto-routing skips circuit-broken node-a even if it is otherwise first alphabetically
+    r3 = await dispatcher.dispatch(alice, "auto route")
+    assert r3.status == "completed"
+    assert r3.node_id != "node-a"
+
+    # Timeout triggers active turn/interrupt on remote node
+    relay.hang_nodes.add("node-b")
+    r_timeout = await dispatcher.dispatch(alice, "slow task", node_id="node-b")
+    assert r_timeout.status == "timeout"
+    interrupts = [p for nid, m, p in relay.calls if nid == "node-b" and m == "turn/interrupt"]
+    assert len(interrupts) == 1
+    assert interrupts[0]["turnId"] == "turn-hang"
+
+
+@pytest.mark.asyncio
+async def test_worktree_isolation_preserves_dirty_and_cleans_clean(env: Any) -> None:
+    _, relay, dispatcher, alice, _, _ = env
+    dirty_mode = {"dirty": True}
+
+    def _fake_exec(_node_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        cmd = params.get("command") or []
+        joined = " ".join(str(x) for x in cmd)
+        if "rev-parse --show-toplevel" in joined:
+            return {"exitCode": 0, "stdout": "/repo/app\n", "stderr": ""}
+        if "worktree add" in joined:
+            return {"exitCode": 0, "stdout": "", "stderr": ""}
+        if "status --porcelain" in joined:
+            out = " M src/main.py\n" if dirty_mode["dirty"] else ""
+            return {"exitCode": 0, "stdout": out, "stderr": ""}
+        if "diff --stat" in joined:
+            return {"exitCode": 0, "stdout": " src/main.py | 2 +-\n", "stderr": ""}
+        if "rev-parse HEAD" in joined:
+            return {"exitCode": 0, "stdout": "abc123\n", "stderr": ""}
+        if "worktree remove" in joined or "branch -d" in joined:
+            return {"exitCode": 0, "stdout": "", "stderr": ""}
+        return {"exitCode": 0, "stdout": "", "stderr": ""}
+
+    relay.exec_handler = _fake_exec
+
+    # Dirty worktree is preserved with branch & changed_files reported
+    res_dirty = await dispatcher.dispatch(
+        alice,
+        "fix bug",
+        node_id="node-shared",
+        cwd="/repo/app",
+        isolation="worktree",
+    )
+    assert res_dirty.status == "completed"
+    assert res_dirty.worktree_branch is not None
+    assert res_dirty.worktree_branch.startswith("octop/task-")
+    assert res_dirty.worktree_path is not None
+    assert "/repo/app/.octop-worktrees/" in res_dirty.worktree_path
+    assert res_dirty.changed_files == ("src/main.py",)
+
+    # Clean worktree is auto-removed
+    dirty_mode["dirty"] = False
+    res_clean = await dispatcher.dispatch(
+        alice,
+        "read only check",
+        node_id="node-shared",
+        cwd="/repo/app",
+        isolation="worktree",
+    )
+    assert res_clean.status == "completed"
+    assert res_clean.worktree_branch is None
+    assert res_clean.changed_files == ()
+    removes = [
+        p
+        for _, m, p in relay.calls
+        if m == "command/exec"
+        and "worktree" in (p.get("command") or [])
+        and "remove" in (p.get("command") or [])
+    ]
+    assert len(removes) == 1
+
+
+@pytest.mark.asyncio
+async def test_progress_streaming_and_remote_hitl_approval(env: Any) -> None:
+    _, relay, dispatcher, alice, _, _ = env
+    seen_progress: list[dict[str, Any]] = []
+    seen_approvals: list[dict[str, Any]] = []
+
+    async def _on_progress(ev: dict[str, Any]) -> None:
+        seen_progress.append(ev)
+
+    async def _on_approval(req: dict[str, Any]) -> Any:
+        seen_approvals.append(req)
+        return "accept"
+
+    dispatcher.set_progress_listener(_on_progress)
+    dispatcher.set_approval_handler(_on_approval)
+    relay.emit_approval_on_turn = True
+    relay.progress_events = [
+        ("item/started", {"item": {"type": "commandExecution", "command": "pytest -q"}}),
+    ]
+
+    res = await dispatcher.dispatch(
+        alice,
+        "run dangerous cleanup",
+        node_id="node-a",
+        approval_policy="on-request",
+        room_thread_id="room-123",
+    )
+    assert res.status == "completed"
+    # Verify turn/start sent approvalPolicy="on-request"
+    turn_starts = [p for nid, m, p in relay.calls if nid == "node-a" and m == "turn/start"]
+    assert turn_starts[-1]["approvalPolicy"] == "on-request"
+    # Verify HITL handler was invoked and relay.respond received accept
+    assert len(seen_approvals) == 1
+    assert seen_approvals[0]["room_thread_id"] == "room-123"
+    assert relay.responses == [("node-a", "req-1", {"decision": "accept"})]
+    # Verify progress phases were streamed
+    phases = [ev["phase"] for ev in seen_progress]
+    assert "started" in phases
+    assert "progress" in phases
+    assert "completed" in phases
+    assert any(ev.get("summary") == "exec: pytest -q" for ev in seen_progress)

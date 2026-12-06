@@ -648,6 +648,13 @@ class OctopServer:
             return str(res or "")
 
         self.bot_dispatcher.set_team_agent_dispatcher(_dispatch_team_agent)
+        if gateway.processor.teams is not None:
+            self.bot_dispatcher.set_progress_listener(
+                gateway.processor.teams.publish_bot_dispatch_progress
+            )
+            self.bot_dispatcher.set_approval_handler(
+                gateway.processor.teams.request_remote_bot_approval
+            )
         registry.set_cron_manager(cron_mgr)
         registry.set_bot_dispatcher(self.bot_dispatcher)
         registry.set_team_processor(gateway.processor.teams)
