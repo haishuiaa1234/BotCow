@@ -102,7 +102,7 @@
 
 ### 需求平台与评分
 
-Bot 会话提交需求的默认目标为 `https://reqflow.geneseeq.com`。部署时在
+Bot 会话提交需求的默认目标为 `https://example.com`。部署时在
 `config.json` 的 `requirement_platform` 中设置生产站点的 `url` 和生产 Token；
 `OCTOP_REQUIREMENT_PLATFORM_URL`、`OCTOP_REQUIREMENT_PLATFORM_TOKEN` 环境变量优先于
 文件配置。显式配置的测试地址不会被默认值覆盖，测试 Token 也不能替代生产 Token。

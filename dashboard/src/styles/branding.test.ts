@@ -25,7 +25,7 @@ function displayStrings(value: unknown): string[] {
   return [];
 }
 
-describe("Geneseeq workbench identity", () => {
+describe("Workspace workbench identity", () => {
   it.each(["zh", "en"] as const)(
     "uses the workbench name in all %s display copy, keeping technical identifiers",
     (locale) => {
@@ -98,8 +98,8 @@ describe("Geneseeq workbench identity", () => {
       "utf8",
     );
     expect(source).toContain("shellBrandName");
-    expect(source).toContain("shixiaohe-mascot.png");
-    expect(source).toContain("dinfectome-logo.webp");
+    expect(source).toContain("octop-mascot-empty.png");
+    expect(source).toContain("logo_mark.svg");
     expect(source).not.toContain("styles.version");
   });
 
@@ -126,7 +126,7 @@ describe("Geneseeq workbench identity", () => {
         ?.getAttribute("content"),
     ).toBe(name);
     expect(doc.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(
-      "/geneseeq-favicon.ico",
+      "/favico.svg",
     );
   });
 
@@ -162,8 +162,8 @@ describe("Geneseeq workbench identity", () => {
     (size) => {
       const filename =
         size === 180
-          ? "geneseeq-apple-touch-icon.png"
-          : `geneseeq-icon-${size}.png`;
+          ? "apple-touch-icon.png"
+          : `workspace-icon-${size}.png`;
       const png = PNG.sync.read(
         readFileSync(resolve(dashboard, "public", filename)),
       );
@@ -190,12 +190,12 @@ describe("Geneseeq workbench identity", () => {
   );
 
   it.each(["dark", "white"])(
-    "serves the Geneseeq logo at the old %s loading image URL",
+    "serves the Workspace logo at the old %s loading image URL",
     (variant) => {
       const publicDir = resolve(dashboard, "public");
       expect(
         readFileSync(resolve(publicDir, `logo_horizontal_${variant}.png`)),
-      ).toEqual(readFileSync(resolve(publicDir, "geneseeq-logo.png")));
+      ).toEqual(readFileSync(resolve(publicDir, "logo_mark.svg")));
     },
   );
 
@@ -208,7 +208,7 @@ describe("Geneseeq workbench identity", () => {
     expect(new DOMParser().parseFromString(offline, "text/html").title).toBe(
       `${name} - 离线中`,
     );
-    expect(offline).toContain('src="geneseeq-icon-192.png"');
+    expect(offline).toContain('src="pwa-192.png"');
     expect(offline).not.toContain("Octop");
   });
 });

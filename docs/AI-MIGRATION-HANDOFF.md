@@ -19,7 +19,7 @@
 | 项目 | 当前值 |
 |---|---|
 | 仓库 | `https://github.com/haishuiaa1234/Octop.git` |
-| 本次迁移目标仓库 | `https://e.coding.net/geneseeq/hospital/workspace.git` |
+| 本次迁移目标仓库 | `https://github.com/haishuiaa1234/workspace.git` |
 | 当前工作区 | `D:\work\code\Octop` |
 | 当前分支 | `main_gys` |
 | 当前 HEAD | `7b8c10748e570369e4e5c694d0b8b4af722edfd3`，`Merge main into main_gys preserving fork features` |
@@ -48,7 +48,7 @@
 - `C:\Users\gaoya\.codex\worktrees\integrate-main-gys\Octop`（`codex/integrate-main-into-main-gys`）
 - `C:\Users\gaoya\.codex\worktrees\peer-tool-config\Octop`（`codex/peer-tool-config`，已并入当前历史）
 - `C:\Users\gaoya\.codex\worktrees\shared-expert-badge\Octop`（`codex/shared-expert-badge`，已并入当前历史）
-- `C:\Users\gaoya\.codex\worktrees\logo-shixiaohe`（`codex/shixiaohe-welcome-logo`，当前未并入 `main_gys`）
+- `C:\Users\gaoya\.codex\worktrees\logo-lumi`（`codex/lumi-welcome-logo`，当前未并入 `main_gys`）
 - `C:\Users\gaoya\.codex\worktrees\workbench-name-release\Octop`（品牌命名分支，提交已在当前历史中）
 - `C:\Users\gaoya\.codex\worktrees\chat-response-time-release\Octop`（ detached worktree，需确认是否仍有价值）
 
@@ -62,7 +62,7 @@
 ### 2.1 代码与依赖
 
 ```powershell
-git clone https://e.coding.net/geneseeq/hospital/workspace.git Octop
+git clone https://github.com/haishuiaa1234/workspace.git Octop
 cd Octop
 git fetch --all --tags --prune
 git switch main_gys
@@ -108,13 +108,13 @@ npm run build
 
 | 环境 | 应用 | 主数据库 |
 |---|---|---|
-| `172.16.18.6` | `https://workspace.geneseeq.com` | `/home/geneseeq/.octop/octop.db` |
-| `172.16.18.109` | `https://workspace.dinfectome.com` | `D:\Octop-Dinfectome\data\octop.db` |
+| `172.16.18.6` | `https://workspace.example.com` | `/home/workspace/.octop/octop.db` |
+| `172.16.18.109` | `https://workspace.aurora.com` | `D:\Octop-Aurora\data\octop.db` |
 
 该会话记载两端已部署 `7b8c1074`（1.0.3b5），保留了备份和原用户、专家、会话，自动更新任务继续运行。部署记录位于 `D:\work\octop-main-gys-backup-20261112-150745\deployment-result-20261112.md`。Linux 正式服务使用：
 
-- 代码目录：`/home/geneseeq/octop-live`
-- 运行数据：`/home/geneseeq/.octop/`
+- 代码目录：`/home/workspace/octop-live`
+- 运行数据：`/home/workspace/.octop/`
 - 健康检查端口：`8088`
 
 这些是历史核对结果，不代表新机器可以直接使用；迁移前应先备份并按环境重新确认。凭据只从新机器的受控 Secret/凭据管理渠道注入。
@@ -137,11 +137,11 @@ npm run build
 
 ### 3.3 品牌与专家界面
 
-- 已支持 `brand` 配置和 `OCTOP_BRAND=dinfectome`，默认品牌保持不变；登录页、导航、启动图、favicon 和欢迎态均按服务端品牌切换。
+- 已支持 `brand` 配置和 `OCTOP_BRAND=aurora`，默认品牌保持不变；登录页、导航、启动图、favicon 和欢迎态均按服务端品牌切换。
 - 已将部分界面名称改为“智能工作台”，并调整专家卡片创建人、共享状态标签和左侧栏版本更新按钮。
 - 已修复共享团队/专家对接收方不可见的问题；历史提交 `4af22339` 已在当前 `main_gys` 历史中。
 - 多人、角色及混合共享已实现并以 `bc0fbb7a` 推送；后续需求不要重新当作未实现功能。
-- `codex/shixiaohe-welcome-logo` 仍有未合入提交 `fee6581d`；若要采用蓝色“世小和”欢迎态，先比较该分支与当前 HEAD 再决定合并。
+- `codex/lumi-welcome-logo` 仍有未合入提交 `fee6581d`；若要采用蓝色“Lumi”欢迎态，先比较该分支与当前 HEAD 再决定合并。
 
 ### 3.4 企业微信与 Agent 协作
 
@@ -171,7 +171,7 @@ npm run build
 | 评测中心 | 已实现并验证 | 继续开发前先读 `outputs/evaluation-center-verification.md`，不要把历史全量失败误判为本功能失败 |
 | 队列专家个人安装 | 已定位为发布安装后缺少数据库/源码工具配置，不是扫码登录权限问题 | 给安装实例补齐受控配置，再做一次 `get_cohort_catalog` 实际调用 |
 | 管家转派队列专家 | 修复 `62b42b06` 已推送、部署并通过线上数据库探针 | 完整企业微信业务消息仍需按需重放验证 |
-| CRM 问诊专家代码读取工具 | 已在独立专家仓库实现 v0.6.0 的 `list/search/read` 及代码理解 Skill；历史验证通过 | 尚未完成线上部署和生产 `/home/geneseeq/code/lc_crm` 的连通性验证；实际文件在 `D:\work\code\expert-archives` |
+| CRM 问诊专家代码读取工具 | 已在独立专家仓库实现 v0.6.0 的 `list/search/read` 及代码理解 Skill；历史验证通过 | 尚未完成线上部署和生产 `/home/workspace/code/lc_crm` 的连通性验证；实际文件在 `D:\work\code\expert-archives` |
 | 用户管理权限保存失败 | 未完成 | 需要浏览器 Network 中失败的 `PATCH /api/users/...` Payload（只提供 `permissions`/`role`，不要 Cookie/Authorization） |
 | 专家问答文件下载/在线预览 | 已实现并推送；生产构建故障也有后续恢复记录 | 使用实际专家和存在的文件验证下载、鉴权及预览 |
 | GENESIS 本地 Agent/专家 | 测评报告已发布至原站点 D 行；专家归档 v0.2.0 已在独立仓库本地提交 `b4e1455`，未推送、未部署到运行专家 | 分开迁移本地 demo、报告和专家归档；核对服务器源码路径与只读访问 |
@@ -203,15 +203,15 @@ npm run build
 | `01a19abc-1500-75d0-aa01-8c786934da20` | 实现本地 GENESIS 问诊 Agent | 报告已发布；专家归档 v0.2.0 仅本地提交，尚未部署 |
 | `01a1a9b7-9711-7d30-b3b5-b4859456de32` | 查询生产环境目录 | 核实正式服务代码、数据目录和端口 |
 | `01a19f62-ff86-7470-8a23-796b869f68f6` | 为CRM问诊专家新增代码读取工具 | v0.6.0 本地归档已实现，待线上部署；发布窗口等待退出也已修复 |
-| `01a1a542-8f25-7700-9250-6c01e705f5af` | workspae.geneseeq.com 用户管理界面，调整权限保存失败，错误如附件 | 等待脱敏 PATCH payload |
+| `01a1a542-8f25-7700-9250-6c01e705f5af` | workspae.workspace.com 用户管理界面，调整权限保存失败，错误如附件 | 等待脱敏 PATCH payload |
 | `01a19f43-509f-7802-80b4-cd5d05cef59f` | 修复专家问答文件下载 | 下载/预览已推送；4GB 构建及线上恢复已完成 |
-| `01a19a33-fc80-7412-a597-e5aa656fad79` | 配置 dinfectome 时切换迪飞 Logo | 当前版本已支持，未新增修改 |
+| `01a19a33-fc80-7412-a597-e5aa656fad79` | 配置 aurora 时切换迪飞 Logo | 当前版本已支持，未新增修改 |
 | `01a18bdb-85dc-7933-bf25-5e8fffb727f5` | 整理Genesis产品关系英文表格 | 已生成英文关系表；数据文件按受控方式迁移 |
 | `01a18723-417e-7580-b3e4-9afc400f587f` | 修复企业微信消息已读计数 | 已实现并有前端回归测试 |
 | `01a1851e-87e3-7d02-af21-6d1b74f0280b` | 了解内部 Agent 架构 | 已说明单进程、harness、LangGraph、工具和 checkpoint 链路 |
 | `01a1813a-c3b6-7583-b2d6-6b3060216bfb` | 显示迪飞配置 Logo | 已修改 favicon/品牌显示并验证 |
 | `01a17cda-1112-72f0-9da5-699b71b5198f` | 支持共享给多人或所有人 | 多人、角色及混合共享已推送 `bc0fbb7a` |
-| `01a17d02-1c82-7aa1-9a9f-9f689e8726fb` | 部署 dinfectome Octop 服务 | `172.16.18.109` 已部署；后续会话已更新至 `7b8c1074` |
+| `01a17d02-1c82-7aa1-9a9f-9f689e8726fb` | 部署 aurora Octop 服务 | `172.16.18.109` 已部署；后续会话已更新至 `7b8c1074` |
 | `01a17c09-725e-7993-b62a-95131e00cd55` | 规划纷享销客CRM专家 | 在线知识方案已讨论；Linux 浏览器中文字体问题已修复 |
 | `01a17c50-19bf-7dd3-9803-60f1ca901ff7` | 调整专家卡片创建人布局 | 已完成并验证 |
 | `01a17b1a-9edd-7a23-a320-bdd19e8970ce` | 调整共享专家状态 | 已调整标签位置并验证 |
@@ -229,7 +229,7 @@ npm run build
 | `01a15836-8c20-7840-a129-6fff20ccb169` | 接入队列系统专家 | 后续 `c21bae64` 已推送部署开发代码下载与发布指南 |
 | `01a15cf8-78b3-7171-a2c2-5efe14ba4c04` | 排查企业微信登录使用异常 | 定位为发布实例缺少工具配置，不是登录权限问题 |
 | `01a15bfa-4ba8-7592-b4f8-15ad42444b42` | 检查仓库隐私配置信息 | 发现内部地址和历史不透明 token，未确认真实生产凭据 |
-| `01a13da7-349f-72a3-9b9c-d163dcebfaaf` | 替换为世小和 Logo | 含共享团队、品牌及后续 `ceb6048a` 部署记录；最新部署见上游整合会话 |
+| `01a13da7-349f-72a3-9b9c-d163dcebfaaf` | 替换为Lumi Logo | 含共享团队、品牌及后续 `ceb6048a` 部署记录；最新部署见上游整合会话 |
 
 ## 7. 下一次 AI 接手时的推荐顺序
 

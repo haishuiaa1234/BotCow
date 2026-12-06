@@ -70,7 +70,7 @@ describe("nav rail leaves folding to the seam", () => {
     expect(rail.style.paddingLeft).toBe("");
     expect(screen.getByRole("img", { name: "app.name" })).toHaveAttribute(
       "src",
-      "/geneseeq-icon-192.png",
+      "/pwa-192.png",
     );
   });
 

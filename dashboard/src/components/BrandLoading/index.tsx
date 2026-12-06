@@ -23,7 +23,7 @@ export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
     >
       <div className={styles.stack}>
         <div className={styles.logo}>
-          <img src={publicUrl("geneseeq-logo.png")} alt="" height={64} />
+          <img src={publicUrl("logo_mark.svg")} alt="" height={64} />
           <span>智能工作台</span>
         </div>
         <p className={styles.status} role="status" aria-live="polite">

@@ -83,9 +83,9 @@ it("shows an empty state when no accounts have matching assignments", async () =
 });
 
 it.each([
-  "[查看 Codex 会话](https://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)",
-  String.raw`[查看 Codex 会话]\(https\://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)`,
-  String.raw`[查看 Codex 会话]\(https\://workspace.geneseeq.com/chat?codex_node=GM9NQ1\&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95\)`,
+  "[查看 Codex 会话](https://workspace.example.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)",
+  String.raw`[查看 Codex 会话]\(https\://workspace.workspace.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95)`,
+  String.raw`[查看 Codex 会话]\(https\://workspace.workspace.com/chat?codex_node=GM9NQ1\&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95\)`,
 ])(
   "makes normal and escaped requirement source links clickable: %s",
   async (source) => {
@@ -105,7 +105,7 @@ it.each([
     const link = await screen.findByRole("link", { name: "查看 Codex 会话" });
     expect(link).toHaveAttribute(
       "href",
-      "https://workspace.geneseeq.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95",
+      "https://workspace.example.com/chat?codex_node=GM9NQ1&codex_thread=01a21ffd-90a4-7e80-8f2e-719903caec95",
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.parentElement).toHaveTextContent("报告说明");

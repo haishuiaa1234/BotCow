@@ -11,7 +11,7 @@ const INDEX_HTML = readFileSync(
 describe("boot favicon branding", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["dinfectome", "default", "unknown"])(
+  it.each(["aurora", "default", "unknown"])(
     "selects the browser icon for %s before React loads",
     async (brand) => {
       const doc = new DOMParser().parseFromString(INDEX_HTML, "text/html");
@@ -29,12 +29,12 @@ describe("boot favicon branding", () => {
       await vi.waitFor(() => {
         const favicon = doc.querySelector('link[rel="icon"]');
         expect(favicon?.getAttribute("href")).toBe(
-          brand === "dinfectome"
-            ? "/dinfectome-favicon.svg"
-            : "/geneseeq-favicon.ico",
+          brand === "aurora"
+            ? "/favico.svg"
+            : "/favico.svg",
         );
         expect(favicon?.getAttribute("type")).toBe(
-          brand === "dinfectome" ? "image/svg+xml" : "image/x-icon",
+          brand === "aurora" ? "image/svg+xml" : "image/x-icon",
         );
       });
     },
@@ -93,7 +93,7 @@ describe("index.html boot theme", () => {
     expect(doc.querySelector("#octop-chrome")).not.toBeNull();
     const boot = doc.querySelector("#octop-stage #octop-boot");
     const image = boot?.querySelector("img");
-    expect(image?.getAttribute("src")).toBe("/geneseeq-logo.png");
+    expect(image?.getAttribute("src")).toBe("/logo_mark.svg");
     expect(image?.getAttribute("alt")).toBe("");
     expect(boot?.textContent).toContain("智能工作台");
     expect(boot?.querySelector("[role='status']")?.textContent?.trim()).toBe(

@@ -5,11 +5,11 @@
     <link
       rel="icon"
       type="image/x-icon"
-      href="%BASE_URL%geneseeq-favicon.ico"
+      href="%BASE_URL%favico.svg"
     />
     <link
       rel="apple-touch-icon"
-      href="%BASE_URL%geneseeq-apple-touch-icon.png"
+      href="%BASE_URL%apple-touch-icon.png"
     />
     <meta
       name="viewport"
@@ -378,7 +378,7 @@
         <div id="octop-boot">
           <div class="octop-boot-stack">
             <div class="workbench-boot-logo">
-              <img src="%BASE_URL%geneseeq-logo.png" alt="" height="64" />
+              <img src="%BASE_URL%logo_mark.svg" alt="" height="64" />
               <span>智能工作台</span>
             </div>
             <p class="octop-boot-status" role="status" aria-live="polite">
@@ -415,10 +415,10 @@
             return response.ok ? response.json() : null;
           })
           .then(function (branding) {
-            if (branding && branding.brand === "dinfectome") {
+            if (branding && branding.brand === "aurora") {
               if (favicon) {
                 favicon.type = "image/svg+xml";
-                favicon.href = "%BASE_URL%dinfectome-favicon.svg";
+                favicon.href = "%BASE_URL%favico.svg";
               }
             }
           })

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useWelcomeQuickCardsLayout } from "../hooks/useWelcomeQuickCardsLayout";
 import WelcomeQuickCards, { WelcomeQuickCardProbe } from "./WelcomeQuickCards";
 import styles from "../index.module.less";
-import { getDinfectomeMascotSrc } from "../../../assets/mascot";
+import { getAuroraMascotSrc } from "../../../assets/mascot";
 import { useServerBrand } from "../../../hooks/useServerBrand";
 
 export interface WelcomeQuickCard {
@@ -56,9 +56,9 @@ export default function WelcomeScreen({
             <img
               className={styles.welcomeMascot}
               src={
-                brand === "dinfectome"
-                  ? getDinfectomeMascotSrc("welcome")
-                  : "/shixiaohe-logo.png"
+                brand === "aurora"
+                  ? getAuroraMascotSrc("welcome")
+                  : "/logo_mark.svg"
               }
               alt={t("chatWelcome.logoAlt")}
               draggable={false}

@@ -16,14 +16,14 @@ describe("server brand favicon", () => {
     favicon = document.createElement("link");
     favicon.rel = "icon";
     favicon.type = "image/x-icon";
-    favicon.href = "/geneseeq-favicon.ico";
+    favicon.href = "/favico.svg";
     document.head.appendChild(favicon);
   });
 
   afterEach(() => favicon.remove());
 
-  it("uses the same Dinfectome response for page branding and the browser icon", async () => {
-    branding.mockResolvedValue({ brand: "dinfectome" });
+  it("uses the same Aurora response for page branding and the browser icon", async () => {
+    branding.mockResolvedValue({ brand: "aurora" });
     const { useServerBrand, useBrandFavicon } = await import(
       "./useServerBrand"
     );
@@ -32,8 +32,8 @@ describe("server brand favicon", () => {
       return useServerBrand();
     });
 
-    await waitFor(() => expect(hook.result.current).toBe("dinfectome"));
-    expect(favicon).toHaveAttribute("href", "/dinfectome-favicon.svg");
+    await waitFor(() => expect(hook.result.current).toBe("aurora"));
+    expect(favicon).toHaveAttribute("href", "/favico.svg");
     expect(favicon).toHaveAttribute("type", "image/svg+xml");
     hook.rerender();
     expect(branding).toHaveBeenCalledTimes(1);
@@ -43,14 +43,14 @@ describe("server brand favicon", () => {
   it.each(["default", "other", undefined])(
     "uses the default G icon for brand %s",
     async (brand) => {
-      favicon.href = "/dinfectome-favicon.svg";
+      favicon.href = "/favico.svg";
       favicon.type = "image/svg+xml";
       branding.mockResolvedValue({ brand });
       const { useBrandFavicon } = await import("./useServerBrand");
       renderHook(() => useBrandFavicon());
 
       await waitFor(() => expect(branding).toHaveBeenCalledTimes(1));
-      expect(favicon).toHaveAttribute("href", "/geneseeq-favicon.ico");
+      expect(favicon).toHaveAttribute("href", "/favico.svg");
       expect(favicon).toHaveAttribute("type", "image/x-icon");
     },
   );
@@ -61,7 +61,7 @@ describe("server brand favicon", () => {
     renderHook(() => useBrandFavicon());
 
     await waitFor(() => expect(branding).toHaveBeenCalledTimes(1));
-    expect(favicon).toHaveAttribute("href", "/geneseeq-favicon.ico");
+    expect(favicon).toHaveAttribute("href", "/favico.svg");
     expect(favicon).toHaveAttribute("type", "image/x-icon");
   });
 });

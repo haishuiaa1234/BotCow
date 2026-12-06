@@ -82,7 +82,7 @@ test("深色主题覆盖底色，浅色仍是默认", () => {
 });
 
 test("壳启动页和仪表盘使用相同的品牌图片", () => {
-  for (const name of ["geneseeq-logo.png", "dinfectome-logo.webp"]) {
+  for (const name of ["logo_mark.svg", "logo_mark.svg"]) {
     const shell = readFileSync(new URL(`./assets/${name}`, import.meta.url));
     const dashboard = readFileSync(
       new URL(`../../../../dashboard/public/${name}`, import.meta.url),

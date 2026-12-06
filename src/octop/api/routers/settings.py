@@ -31,7 +31,7 @@ router = APIRouter()
 
 
 class BrandingSettingsResponse(BaseModel):
-    brand: str = Field(description="Dashboard logo brand: default or dinfectome.")
+    brand: str = Field(description="Dashboard logo brand: default or aurora.")
 
 
 @router.get(

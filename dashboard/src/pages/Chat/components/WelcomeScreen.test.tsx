@@ -7,11 +7,11 @@ describe("WelcomeScreen logo", () => {
     render(<WelcomeScreen onPromptClick={vi.fn()} quickCards={[]} />);
 
     const logo = screen.getByRole("img");
-    expect(logo).toHaveAttribute("src", "/shixiaohe-logo.png");
+    expect(logo).toHaveAttribute("src", "/logo_mark.svg");
     expect(logo).not.toHaveAttribute("role", "button");
     expect(logo).not.toHaveAttribute("tabindex");
     fireEvent.click(logo);
-    expect(logo).toHaveAttribute("src", "/shixiaohe-logo.png");
+    expect(logo).toHaveAttribute("src", "/logo_mark.svg");
   });
 
   it("keeps the logo hidden when the chat requests it", () => {

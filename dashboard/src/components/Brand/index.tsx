@@ -12,18 +12,18 @@ export default function Brand({ variant = "navigation" }: BrandProps) {
   const compact = variant === "compact";
   const brand = useServerBrand();
   const logoSrc =
-    brand === "dinfectome"
-      ? "/dinfectome-logo.webp"
+    brand === "aurora"
+      ? "/logo_mark.svg"
       : compact
-      ? "/geneseeq-icon-192.png"
-      : "/geneseeq-logo.png";
+      ? "/pwa-192.png"
+      : "/logo_mark.svg";
 
   return (
     <div className={`${styles.brand} ${styles[variant]}`}>
       <img
         src={publicUrl(logoSrc)}
         alt={t(
-          brand === "dinfectome" || compact ? "app.name" : "app.companyName",
+          brand === "aurora" || compact ? "app.name" : "app.companyName",
         )}
         className={styles.logo}
         draggable={false}

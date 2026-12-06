@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from octop.infra.codex_hub.requirements import RequirementService
     from octop.infra.db.services import SharedServices
 
-# REPORT_REPOSITORY = "https://e.coding.net/geneseeq/baogaozidonghua/Geneseeq_OncologyReportAutomation.git"
+# REPORT_REPOSITORY = "https://github.com/example/report-automation.git"
 # REPORT_BRANCH = "master"  # Automatic cloning is paused; use the selected existing workspace.
 TRANSFER_PREFIX = "codex_requirement_transfer:"
 PREPARATION_LEASE = 1800

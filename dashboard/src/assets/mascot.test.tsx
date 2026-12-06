@@ -8,7 +8,7 @@ import StreamConnectingIndicator from "../components/StreamConnectingIndicator";
 import ThinkingBubble from "../pages/Chat/components/ThinkingBubble";
 
 const dashboard = resolve(__dirname, "../..");
-const logo = "/shixiaohe-mascot.png";
+const logo = "/octop-mascot-empty.png";
 const originalHash =
   "c8a3bf96e9796990dcbe3dd2c8a0cae24f9aee94b38977e179848d9a6428f6a2";
 
@@ -93,9 +93,9 @@ describe("Shared Shi Xiao He mascot", () => {
       resolve(dashboard, "../desktop/src/renderer/src/splash.tsx"),
       "utf8",
     );
-    expect(source).toContain("./assets/shixiaohe-mascot.png");
+    expect(source).toContain("./assets/octop-mascot-empty.png");
     expect(source).toContain(
-      'brand === "dinfectome" ? dinfectomeMascotUrl : mascotUrl',
+      'brand === "aurora" ? auroraMascotUrl : mascotUrl',
     );
     expect(source).not.toContain("octop-mascot-");
     expect(source).not.toContain("pickMascot");

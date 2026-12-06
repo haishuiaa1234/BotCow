@@ -86,13 +86,13 @@ describe("setup lockdown handling", () => {
     mod.clearSetupRequired();
     mod.markSetupRequired();
     fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ brand: "dinfectome" }), {
+      new Response(JSON.stringify({ brand: "aurora" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
     );
     await expect(mod.request("/settings/branding")).resolves.toEqual({
-      brand: "dinfectome",
+      brand: "aurora",
     });
     expect(replace).not.toHaveBeenCalled();
   });

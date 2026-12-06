@@ -11,7 +11,7 @@ from octop.config import OctopConfig
 
 
 @pytest.mark.parametrize("configured", [False, True])
-@pytest.mark.parametrize("brand", ["default", "dinfectome"])
+@pytest.mark.parametrize("brand", ["default", "aurora"])
 async def test_branding_is_public_before_and_after_setup(configured, brand):
     config = OctopConfig(brand=brand)
     server = SimpleNamespace(

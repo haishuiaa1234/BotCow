@@ -334,13 +334,13 @@ describe("TeamExecutionProgressBar", () => {
   it("extracts full multi-section markdown output from persisted Orca DAG summary without truncating", () => {
     const persistedMarkdown = [
       "### Orca DAG 执行结果 (`dag_hist`, 状态: `completed`)",
-      "- **[t1] 巡检 Windows 1** (`completed` · 负责人: geneseeq)",
+      "- **[t1] 巡检 Windows 1** (`completed` · 负责人: workspace)",
       "  ### 巡检报告",
       "",
       "| 项目 | 结果 |",
       "| --- | --- |",
       "| Python | 3.12.8 |",
-      "- **[t2] 汇总对比** (`completed` · 负责人: geneseeq)",
+      "- **[t2] 汇总对比** (`completed` · 负责人: workspace)",
       "  ## 开发环境巡检对比",
       "",
       "### 任务适配建议",

@@ -107,7 +107,7 @@ def test_idempotency_key_is_stable_for_the_same_content() -> None:
 
 
 def test_platform_from_config_needs_a_token() -> None:
-    assert RequirementPlatformConfig().url == "https://reqflow.geneseeq.com"
+    assert RequirementPlatformConfig().url == "https://example.com"
     assert isinstance(platform_from_config(None), LocalRequirementPlatform)
     assert isinstance(
         platform_from_config(RequirementPlatformConfig(token="")), LocalRequirementPlatform

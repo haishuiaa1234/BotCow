@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import markUrl from "./assets/shixiaohe-mascot.png";
-import dinfectomeMascotUrl from "./assets/dinfectome-mascot-1.png";
+import markUrl from "./assets/octop-mascot-empty.png";
+import auroraMascotUrl from "./assets/octop-mascot-empty.png";
 import { normalizeShellBrand, shellBrandName } from "../../shared/shell-brand";
 import { decodeShellError } from "../../shared/shell-error";
 import { LinuxWindowControls } from "./linux-window-controls";
@@ -27,7 +27,7 @@ function FailureMark() {
   const brand = normalizeShellBrand(new URLSearchParams(window.location.search).get("brand"));
   return (
     <div className={styles.mark} aria-hidden="true">
-      <img className={styles.markImg} src={brand === "dinfectome" ? dinfectomeMascotUrl : markUrl} alt="" width={352} height={255} />
+      <img className={styles.markImg} src={brand === "aurora" ? auroraMascotUrl : markUrl} alt="" width={352} height={255} />
       <span className={styles.badge}>
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <rect x="5.15" y="1" width="1.7" height="6.2" rx="0.85" fill="currentColor" />

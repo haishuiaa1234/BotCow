@@ -172,11 +172,11 @@ export default defineConfig(({ mode }) => {
         // Include the offline fallback in the SW precache.
         includeAssets: [
           "offline.html",
-          "geneseeq-logo.png",
-          "geneseeq-favicon.ico",
-          "geneseeq-icon-192.png",
-          "geneseeq-icon-512.png",
-          "geneseeq-apple-touch-icon.png",
+          "logo_mark.svg",
+          "favico.svg",
+          "pwa-192.png",
+          "pwa-512.png",
+          "apple-touch-icon.png",
         ],
         workbox: {
           // Notification clicks are handled here. The production worker must

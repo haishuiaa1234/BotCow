@@ -25,13 +25,13 @@ describe("Brand", () => {
   });
 
   it.each(["navigation", "auth", "compact"] as const)(
-    "uses the supplied artwork for dinfectome in %s",
+    "uses the supplied artwork for aurora in %s",
     (variant) => {
-      branding.brand = "dinfectome";
+      branding.brand = "aurora";
       render(<Brand variant={variant} />);
       expect(screen.getByRole("img")).toHaveAttribute(
         "src",
-        "/dinfectome-logo.webp",
+        "/logo_mark.svg",
       );
       expect(screen.getByRole("img")).toHaveAttribute("alt", "workspace");
     },
@@ -40,18 +40,18 @@ describe("Brand", () => {
   it("shows the corporate logo and product name in navigation", () => {
     render(<Brand />);
     expect(screen.getByText("workspace")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "世和基因" })).toHaveAttribute(
+    expect(screen.getByRole("img", { name: "Workspace" })).toHaveAttribute(
       "src",
-      "/geneseeq-logo.png",
+      "/logo_mark.svg",
     );
   });
 
   it("uses the same official artwork for authentication pages", () => {
     render(<Brand variant="auth" />);
     expect(screen.getByText("workspace")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "世和基因" })).toHaveAttribute(
+    expect(screen.getByRole("img", { name: "Workspace" })).toHaveAttribute(
       "src",
-      "/geneseeq-logo.png",
+      "/logo_mark.svg",
     );
   });
 
@@ -60,11 +60,11 @@ describe("Brand", () => {
     expect(screen.queryByText("workspace")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "workspace" })).toHaveAttribute(
       "src",
-      "/geneseeq-icon-192.png",
+      "/pwa-192.png",
     );
   });
 
-  it.each(["default", "dinfectome"])(
+  it.each(["default", "aurora"])(
     "shows the workbench logo during loading with the %s brand",
     (brand) => {
       branding.brand = brand;
@@ -73,7 +73,7 @@ describe("Brand", () => {
       expect(screen.getByText("智能工作台")).toBeInTheDocument();
       expect(container.querySelector("img")).toHaveAttribute(
         "src",
-        "/geneseeq-logo.png",
+        "/logo_mark.svg",
       );
 
       rerender(<BrandLoading label="正在切换页面…" />);
@@ -81,7 +81,7 @@ describe("Brand", () => {
       expect(screen.getByText("智能工作台")).toBeInTheDocument();
       expect(container.querySelector("img")).toHaveAttribute(
         "src",
-        "/geneseeq-logo.png",
+        "/logo_mark.svg",
       );
     },
   );

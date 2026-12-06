@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
-  getDinfectomeMascotSrc,
-  SHIXIAOHE_MASCOT_SRC,
+  getAuroraMascotSrc,
+  LUMI_MASCOT_SRC,
 } from "../../assets/mascot";
 import { useServerBrand } from "../../hooks/useServerBrand";
 import cx from "classnames";
@@ -30,9 +30,9 @@ export default function StreamConnectingIndicator({
 }: StreamConnectingIndicatorProps) {
   const brand = useServerBrand();
   const mascotSrc =
-    brand === "dinfectome"
-      ? getDinfectomeMascotSrc("connecting")
-      : SHIXIAOHE_MASCOT_SRC;
+    brand === "aurora"
+      ? getAuroraMascotSrc("connecting")
+      : LUMI_MASCOT_SRC;
   const rootClass = cx(
     styles.root,
     tone === "onDark" && styles.onDark,

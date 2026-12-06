@@ -5,14 +5,14 @@ import StreamConnectingIndicator from "../components/StreamConnectingIndicator";
 import ThinkingBubble from "../pages/Chat/components/ThinkingBubble";
 import WelcomeScreen from "../pages/Chat/components/WelcomeScreen";
 
-const branding = vi.hoisted(() => ({ brand: "dinfectome" }));
+const branding = vi.hoisted(() => ({ brand: "aurora" }));
 vi.mock("../hooks/useServerBrand", () => ({
   useServerBrand: () => branding.brand,
 }));
 
-describe("Dinfectome illustrations", () => {
+describe("Aurora illustrations", () => {
   beforeEach(() => {
-    branding.brand = "dinfectome";
+    branding.brand = "aurora";
   });
 
   it("uses multiple supplied illustrations across welcome, thinking, connecting and empty states", () => {
@@ -28,7 +28,7 @@ describe("Dinfectome illustrations", () => {
       img.getAttribute("src"),
     );
     expect(sources).toHaveLength(4);
-    expect(sources.every((src) => src?.startsWith("/dinfectome-mascot-"))).toBe(
+    expect(sources.every((src) => src?.startsWith("/aurora-mascot-"))).toBe(
       true,
     );
     expect(new Set(sources).size).toBe(3);
@@ -52,7 +52,7 @@ describe("Dinfectome illustrations", () => {
     render(<WelcomeScreen onPromptClick={vi.fn()} quickCards={[]} />);
     expect(screen.getByRole("img")).toHaveAttribute(
       "src",
-      "/shixiaohe-logo.png",
+      "/logo_mark.svg",
     );
   });
 });

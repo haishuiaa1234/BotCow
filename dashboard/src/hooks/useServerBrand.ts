@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { octopSettingsApi } from "../api/modules/settings";
 import { publicUrl } from "../utils/publicUrl";
 
-export type ServerBrand = "default" | "dinfectome";
+export type ServerBrand = "default" | "aurora";
 
 let cachedBrand: ServerBrand | null = null;
 let inflight: Promise<ServerBrand> | null = null;
 
 function normalizeBrand(value: unknown): ServerBrand {
-  return value === "dinfectome" ? "dinfectome" : "default";
+  return value === "aurora" ? "aurora" : "default";
 }
 
 async function fetchServerBrand(): Promise<ServerBrand> {
@@ -46,10 +46,10 @@ export function useBrandFavicon(): void {
   useEffect(() => {
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!favicon) return;
-    const dinfectome = brand === "dinfectome";
-    favicon.type = dinfectome ? "image/svg+xml" : "image/x-icon";
+    const aurora = brand === "aurora";
+    favicon.type = aurora ? "image/svg+xml" : "image/x-icon";
     favicon.href = publicUrl(
-      dinfectome ? "/dinfectome-favicon.svg" : "/geneseeq-favicon.ico",
+      aurora ? "/favico.svg" : "/favico.svg",
     );
   }, [brand]);
 }

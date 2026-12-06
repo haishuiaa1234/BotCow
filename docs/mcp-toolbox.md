@@ -8,4 +8,4 @@
 
 发布后可通过 `/api/v1/mcp-toolbox/{publication_id}/run` 或 `/api/v1/mcp-toolbox/{publication_id}/mcp` 调用，使用发布时返回的 Bearer Token。Token 只在发布响应中显示，发布响应禁止缓存。
 
-本实现从生产服务器 `/home/geneseeq/octop-live` 的本地未提交文件导入，合入 `main_gys` 后由同一仓库管理。后续发布应保持生产工作树干净，先在开发环境提交，再由服务器拉取并构建，避免再次遗留仅在生产存在的源码。
+本实现从生产服务器 `/home/workspace/octop-live` 的本地未提交文件导入，合入 `main_gys` 后由同一仓库管理。后续发布应保持生产工作树干净，先在开发环境提交，再由服务器拉取并构建，避免再次遗留仅在生产存在的源码。

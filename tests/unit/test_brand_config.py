@@ -7,7 +7,7 @@ from octop.config import load_config
 
 @pytest.mark.parametrize(
     "brand, expected",
-    [(None, "default"), ("", "default"), ("other", "default"), ("dinfectome", "dinfectome")],
+    [(None, "default"), ("", "default"), ("other", "default"), ("aurora", "aurora")],
 )
 def test_brand_from_config(tmp_path, monkeypatch, brand, expected):
     monkeypatch.delenv("OCTOP_BRAND", raising=False)
@@ -19,8 +19,8 @@ def test_brand_from_config(tmp_path, monkeypatch, brand, expected):
 def test_brand_environment_overrides_config(tmp_path, monkeypatch):
     path = tmp_path / "config.json"
     path.write_text('{"brand": "default"}', encoding="utf-8")
-    monkeypatch.setenv("OCTOP_BRAND", "dinfectome")
-    assert load_config(path).brand == "dinfectome"
+    monkeypatch.setenv("OCTOP_BRAND", "aurora")
+    assert load_config(path).brand == "aurora"
 
 
 def test_fresh_config_preserves_current_brand(tmp_path, monkeypatch):

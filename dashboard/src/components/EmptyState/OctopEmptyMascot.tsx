@@ -1,7 +1,7 @@
 import cx from "classnames";
 import { useServerBrand } from "../../hooks/useServerBrand";
 import {
-  getDinfectomeMascotSrc,
+  getAuroraMascotSrc,
   OCTOP_EMPTY_MASCOT_SRC,
 } from "../../assets/mascot";
 import styles from "./EmptyState.module.less";
@@ -23,8 +23,8 @@ export function OctopEmptyMascot({
 }: OctopEmptyMascotProps) {
   const brand = useServerBrand();
   const src =
-    brand === "dinfectome"
-      ? getDinfectomeMascotSrc("empty")
+    brand === "aurora"
+      ? getAuroraMascotSrc("empty")
       : OCTOP_EMPTY_MASCOT_SRC;
   return (
     <img

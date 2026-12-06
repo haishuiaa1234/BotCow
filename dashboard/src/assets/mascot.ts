@@ -2,26 +2,26 @@
  * Shared Shi Xiao He mascot (served from ``dashboard/public``).
  * Prefer ``OctopEmptyMascot`` / ``EmptyState variant="mascot"`` over hardcoding.
  */
-export const SHIXIAOHE_MASCOT_SRC = `${
+export const LUMI_MASCOT_SRC = `${
   import.meta.env.BASE_URL
-}shixiaohe-mascot.png`;
-export const OCTOP_EMPTY_MASCOT_SRC = SHIXIAOHE_MASCOT_SRC;
+}octop-mascot-empty.png`;
+export const OCTOP_EMPTY_MASCOT_SRC = LUMI_MASCOT_SRC;
 
-export type DinfectomeMascotVariant =
+export type AuroraMascotVariant =
   | "welcome"
   | "thinking"
   | "connecting"
   | "empty";
 
-const DINFECTOME_MASCOTS: Record<DinfectomeMascotVariant, string> = {
-  welcome: `${import.meta.env.BASE_URL}dinfectome-mascot-1.png`,
-  thinking: `${import.meta.env.BASE_URL}dinfectome-mascot-2.png`,
-  connecting: `${import.meta.env.BASE_URL}dinfectome-mascot-3.png`,
-  empty: `${import.meta.env.BASE_URL}dinfectome-mascot-1.png`,
+const AURORA_MASCOTS: Record<AuroraMascotVariant, string> = {
+  welcome: `${import.meta.env.BASE_URL}octop-mascot-empty.png`,
+  thinking: `${import.meta.env.BASE_URL}octop-mascot-empty.png`,
+  connecting: `${import.meta.env.BASE_URL}octop-mascot-empty.png`,
+  empty: `${import.meta.env.BASE_URL}octop-mascot-empty.png`,
 };
 
-export function getDinfectomeMascotSrc(
-  variant: DinfectomeMascotVariant,
+export function getAuroraMascotSrc(
+  variant: AuroraMascotVariant,
 ): string {
-  return DINFECTOME_MASCOTS[variant];
+  return AURORA_MASCOTS[variant];
 }

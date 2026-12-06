@@ -186,7 +186,7 @@ class RequirementPlatformConfig:
 
     # Production is the default for deployed Octop instances. Tests and local
     # development must opt into the test endpoint explicitly.
-    url: str = "https://reqflow.geneseeq.com"
+    url: str = ""
     token: str = ""
 
     @property
@@ -743,8 +743,8 @@ def load_config(path: Path) -> OctopConfig:
         default_timezone=str(merged.get("default_timezone") or "Asia/Shanghai"),
         enable_dashboard=bool(merged["enable_dashboard"]),
         brand=(
-            "dinfectome"
-            if os.environ.get("OCTOP_BRAND", merged.get("brand")) == "dinfectome"
+            "aurora"
+            if os.environ.get("OCTOP_BRAND", merged.get("brand")) == "aurora"
             else "default"
         ),
         enable_api_docs=bool(merged["enable_api_docs"]),

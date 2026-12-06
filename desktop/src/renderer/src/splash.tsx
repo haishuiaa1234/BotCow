@@ -1,8 +1,8 @@
-import geneseeqLogoUrl from "./assets/geneseeq-logo.png";
+import workspaceLogoUrl from "./assets/logo_mark.svg";
 import { useEffect } from "react";
-import dinfectomeLogoUrl from "./assets/dinfectome-logo.webp";
-import mascotUrl from "./assets/shixiaohe-mascot.png";
-import dinfectomeMascotUrl from "./assets/dinfectome-mascot-1.png";
+import auroraLogoUrl from "./assets/logo_mark.svg";
+import mascotUrl from "./assets/octop-mascot-empty.png";
+import auroraMascotUrl from "./assets/octop-mascot-empty.png";
 import { normalizeShellBrand, shellBrandName } from "../../shared/shell-brand";
 import { LinuxWindowControls } from "./linux-window-controls";
 import { mount } from "./mount";
@@ -33,12 +33,12 @@ function Splash() {
       <div className={styles.stack}>
         <img
           className={styles.logo}
-          src={brand === "dinfectome" ? dinfectomeLogoUrl : geneseeqLogoUrl}
+          src={brand === "aurora" ? auroraLogoUrl : workspaceLogoUrl}
           alt={name}
           height={72}
         />
         <h1 className={styles.name}>{name}</h1>
-        <img className={styles.mascot} src={brand === "dinfectome" ? dinfectomeMascotUrl : mascotUrl} alt="" />
+        <img className={styles.mascot} src={brand === "aurora" ? auroraMascotUrl : mascotUrl} alt="" />
         <p className={styles.status}>
           <span className={styles.spinner} aria-hidden="true">
             <span className={styles.track} />

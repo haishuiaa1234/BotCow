@@ -1,0 +1,16 @@
+Workspace — Third-Party Licenses & Attribution Notice
+=====================================================
+
+1. Octop (Upstream Base)
+   - Repository: https://github.com/TencentCloud/Octop
+   - License: MIT License (Copyright (c) 2026 Octop)
+   - This project is a derivative work built on top of Octop and its runtime
+     libraries (octop-harness, octop-gateway, octop-memory, octop-browser).
+
+2. Orca (Architectural Inspiration)
+   - Repository: https://github.com/stablyai/orca
+   - License: MIT License
+   - Selected multi-machine coding orchestration concepts — including Git
+     worktree isolation, DAG task execution, capability-tier routing, and
+     3-layer intent classification — are inspired by Orca and independently
+     implemented in this repository.
