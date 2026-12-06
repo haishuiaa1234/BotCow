@@ -67,7 +67,7 @@
   <circle cx="700" cy="400" r="320" fill="url(#orb-blue)"/>
   <circle cx="240" cy="280" r="240" fill="url(#orb-teal)"/>
   <circle cx="1160" cy="280" r="240" fill="url(#orb-amber)"/>
-  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">Workspace · Business Architecture</text>
+  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">WorkMeshBot · Business Architecture</text>
   <text x="48" y="80" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" fill="#475569">All-in-One AI Workbench for Enterprise Employees — Complete Daily Work in One Place, Compounding Efficiency via AI Assets</text>
   <rect x="1044" y="30" width="308" height="34" rx="17" fill="#1e1b4b" stroke="#4338ca" stroke-width="1.2"/>
   <text x="1198.0" y="51.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#ffffff">Goal: One Workbench for All Daily Work</text>
@@ -91,7 +91,7 @@
   <g transform="translate(690,344) scale(0.84)" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
   </g>
-  <text x="700" y="400" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="18" font-weight="800" fill="#ffffff">Workspace</text>
+  <text x="700" y="400" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#ffffff">WorkMeshBot</text>
   <text x="700" y="424" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#c7d2fe">Enterprise AI Workbench</text>
   <rect x="590" y="444" width="220" height="26" rx="13" fill="#3730a3" stroke="#6366f1" stroke-width="1.2"/>
   <text x="700.0" y="461.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#e0e7ff">Ops · Finance · HR · PM · Eng</text>

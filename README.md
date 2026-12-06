@@ -1,24 +1,24 @@
-# Workspace
+# WorkMeshBot
 
-**The All-in-One Self-Hosted AI Workbench for Every Enterprise Employee**
+**The All-in-One Self-Hosted AI Workbench & Distributed Bot Platform for Traditional Enterprise Digital Transformation**
 
 [中文文档](./README_CN.md)
 
-**Workspace** is a self-hosted, multi-user AI workbench built for **all employees in traditional enterprises** — not just software engineers. Its goal is simple: **let every employee complete their entire day's work inside one unified workspace**, while continuously turning daily work into reusable AI assets so organizational productivity compounds over time.
+**WorkMeshBot** is an open-source, self-hosted, multi-user AI workbench and distributed Bot orchestration platform built for **traditional enterprise digital transformation** — serving **all employees**, not just software engineers. It pools scattered desktop/CLI Bots (Codex, Claude Code, Antigravity) across employee machines into a governed digital-employee mesh, so **every employee can complete their entire day's work inside one unified workspace**, while continuously turning daily work into reusable AI assets so organizational productivity compounds over time.
 
 > Built on top of [TencentCloud/Octop](https://github.com/TencentCloud/Octop) (MIT License), with distributed orchestration, Git worktree isolation, DAG task execution, and intent routing inspired by [stablyai/orca](https://github.com/stablyai/orca) (MIT License).
 
 ---
 
-## Why Workspace?
+## Why WorkMeshBot?
 
-Most open-source AI agent tools are built for **a single developer on a single laptop**. Meanwhile, traditional enterprises face three very different challenges:
+Most open-source AI agent tools are built for **a single developer on a single laptop**. Meanwhile, traditional enterprises pursuing digital transformation face three very different challenges:
 
 1. **Scattered AI Tools & Idle Bots**: Powerful desktop/CLI Bots (Codex, Claude Code, Antigravity, local automation scripts) live on isolated employee machines and cannot be shared, governed, or scheduled across teams.
 2. **The "Blank-Page" Gap for Business Staff**: Operations, finance, HR, clinical/business analysts, and PMs know *what* they need, but struggle to write precise prompts, break down multi-step work, dispatch it to the right AI/Bot, and verify the final deliverables.
 3. **Knowledge Evaporates After Every Chat**: Valuable SOPs, domain know-how, report templates, and workflows stay trapped in chat logs instead of becoming reusable company assets.
 
-**Workspace** solves all three in one self-hosted platform.
+**WorkMeshBot** solves all three in one self-hosted platform.
 
 ---
 
@@ -44,7 +44,7 @@ Designed so non-technical business colleagues can go from a rough idea to verifi
 Turn everyday employee experience into compounding organizational intelligence:
 - **Convert Work into Reusable Assets**: Continuously capture and update proven workflows into **AI Experts (Agents)**, **Knowledge Bases**, **Skills**, and **Published Tools**.
 - **Shared Across Teams**: Once one employee refines a report workflow, SOP, or domain expert, the whole team can `@` it, share it, or combine it into an orchestrated Team.
-- **Compounding Productivity**: The more employees use Workspace, the richer the company's Agent/Skill/KB library becomes — making tomorrow's work faster and more accurate than today's.
+- **Compounding Productivity**: The more employees use WorkMeshBot, the richer the company's Agent/Skill/KB library becomes — making tomorrow's work faster and more accurate than today's.
 
 ---
 
@@ -52,11 +52,11 @@ Turn everyday employee experience into compounding organizational intelligence:
 
 ### 01 · Business Architecture (BA)
 
-![Workspace Business Architecture](./docs/assets/business-architecture-en.svg)
+![WorkMeshBot Business Architecture](./docs/assets/business-architecture-en.svg)
 
 ### 02 · Product Architecture (PA)
 
-![Workspace Product Architecture](./docs/assets/product-architecture-en.svg)
+![WorkMeshBot Product Architecture](./docs/assets/product-architecture-en.svg)
 
 ---
 
@@ -70,8 +70,8 @@ Turn everyday employee experience into compounding organizational intelligence:
 ### Run from Source
 
 ```bash
-git clone https://github.com/haishuiaa1234/workspace.git
-cd workspace
+git clone https://github.com/haishuiaa1234/WorkMeshBot.git
+cd WorkMeshBot
 
 # Install backend dependencies
 uv sync
@@ -79,7 +79,7 @@ uv sync
 # (Optional) Build the frontend dashboard
 cd dashboard && npm install && npm run build && cd ..
 
-# Start Workspace
+# Start WorkMeshBot
 uv run octop run
 ```
 

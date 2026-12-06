@@ -1,24 +1,24 @@
-# Workspace
+# WorkMeshBot
 
-**面向传统企业全体员工的新时代 AI 工作台**
+**面向传统企业数字化转型的开源全员 AI 工作台与分布式 Bot 调度平台**
 
 [English](./README.md)
 
-**Workspace** 是一个自托管、多用户的企业级 AI 协同工作台。它不是只给程序员用的编程工具，而是面向**企业内所有岗位员工**的统一工作入口——**目标是在一个工作台内完成当天的所有工作，并且随着业务资产的持续沉淀，团队整体效率越来越高。**
+**WorkMeshBot** 是一个面向**传统企业数字化转型**的自托管、多用户企业级 AI 协同工作台与分布式 Bot 调度平台。它将公司员工电脑上分散的 Codex、Claude Code、Antigravity 等 Bot 算力与本地工具统一纳管，让**企业内所有岗位员工**都能在一个工作台内完成当天的全部工作——通过意图路由、DAG 并行编排、人机协同（`@Bot` / `@Agent` / `@人`）与知识资产持续沉淀，低成本构建传统企业的“数字员工”基础设施，让组织效率随时间复利增长。
 
 > 本项目基于 [TencentCloud/Octop](https://github.com/TencentCloud/Octop)（MIT 协议）二次开发改造，多机调度、Git Worktree 隔离、DAG 任务编排与意图路由设计灵感借鉴自 [stablyai/orca](https://github.com/stablyai/orca)（MIT 协议）。
 
 ---
 
-## 为什么传统企业需要 Workspace？
+## 为什么传统企业数字化转型需要 WorkMeshBot？
 
-市面上的热门 AI 工具大多面向**个人开发者单机使用**；而在真实的企业日常办公中，大家面临的是完全不同的三大痛点：
+市面上的热门 AI 工具大多面向**个人开发者单机使用**；而在真实的企业日常办公与数字化转型中，大家面临的是完全不同的三大痛点：
 
 1. **Bot 与算力散落各处，无法共享复用**：各部门、各员工电脑上装了不少强大的本地 Bot（Codex、Claude Code、Antigravity、本地脚本工具），但各自孤立，既管不起来，也无法跨人调度。
 2. **业务同事“说不清需求、拆不了任务、难验收结果”**：运营、财务、人力、产品、业务分析等非技术同事知道自己想解决什么问题，但很难把模糊想法变成结构化需求，更难手动拆解交给不同 AI 去跑并逐项核对结果。
 3. **经验聊完就散，企业资产无法沉淀**：每天积累的业务 SOP、文档模板、专业问答和工具流程都沉在聊天记录里，换个人还得从头再来。
 
-**Workspace** 正是围绕这三大方向打造的企业全员 AI 工作台。
+**WorkMeshBot** 正是围绕这三大方向打造的传统企业数字化全员 AI 工作台。
 
 ---
 
@@ -51,11 +51,11 @@
 
 ### 01 · 业务架构图（Business Architecture）
 
-![Workspace 业务架构图](./docs/assets/business-architecture-zh.svg)
+![WorkMeshBot 业务架构图](./docs/assets/business-architecture-zh.svg)
 
 ### 02 · 产品架构图（Product Architecture）
 
-![Workspace 产品架构图](./docs/assets/product-architecture-zh.svg)
+![WorkMeshBot 产品架构图](./docs/assets/product-architecture-zh.svg)
 
 ---
 
@@ -69,8 +69,8 @@
 ### 源码启动
 
 ```bash
-git clone https://github.com/haishuiaa1234/workspace.git
-cd workspace
+git clone https://github.com/haishuiaa1234/WorkMeshBot.git
+cd WorkMeshBot
 
 # 安装后端依赖
 uv sync
