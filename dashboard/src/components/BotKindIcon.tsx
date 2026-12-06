@@ -21,6 +21,12 @@ export interface BotKindMeta {
   labelKey: string;
 }
 
+export function botKindDisplayName(kind: BotVisualKind): string {
+  if (kind === "claude") return "Claude";
+  if (kind === "antigravity") return "Antigravity";
+  return "Codex";
+}
+
 export function botKindMeta(kind: BotVisualKind): BotKindMeta {
   if (kind === "claude") {
     return {

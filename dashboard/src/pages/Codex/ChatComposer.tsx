@@ -159,6 +159,7 @@ type Suggestion =
  */
 export default function ChatComposer({
   nativeTargetLabel,
+  botLabel = "Codex",
   models,
   model,
   effort,
@@ -188,6 +189,7 @@ export default function ChatComposer({
   tools,
 }: {
   nativeTargetLabel?: string;
+  botLabel?: string;
   models: CodexModel[];
   /** Explicit choice for the next turns; null follows the thread / config. */
   model: string | null;
@@ -991,8 +993,8 @@ export default function ChatComposer({
             : addressed
             ? t("codexHub.collaboration.inputPlaceholder")
             : running
-            ? t("codexHub.composer.steerPlaceholder")
-            : t("codexHub.thread.inputPlaceholder")
+            ? t("codexHub.composer.steerPlaceholder", { bot: botLabel })
+            : t("codexHub.thread.inputPlaceholder", { bot: botLabel })
         }
       />
       <div className={styles.composerBar}>
@@ -1116,7 +1118,9 @@ export default function ChatComposer({
           )}
           <Tooltip
             title={
-              !addressed && running ? t("codexHub.composer.steer") : undefined
+              !addressed && running
+                ? t("codexHub.composer.steer", { bot: botLabel })
+                : undefined
             }
           >
             <Button

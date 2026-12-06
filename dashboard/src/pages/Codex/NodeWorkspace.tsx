@@ -91,6 +91,7 @@ import { downloadCodexFile } from "./downloadFile";
 import {
   BotKindBadge,
   BotKindIcon,
+  botKindDisplayName,
   botKindMeta,
   resolveBotKind,
 } from "../../components/BotKindIcon";
@@ -2647,11 +2648,21 @@ export default function NodeWorkspace({
           />
         ))}
         {turnDiff && <TurnDiffCard diff={turnDiff} onOpenFile={openFile} />}
-        {runningTurn && (
-          <Text type="secondary" className={styles.hint}>
-            <Spin size="small" /> {t("codexHub.thread.running")}
-          </Text>
-        )}
+        {runningTurn && (() => {
+          const kind = resolveBotKind(node);
+          const botBrand = botKindDisplayName(kind);
+          return (
+            <Text
+              type="secondary"
+              className={styles.hint}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <Spin size="small" />
+              <BotKindIcon kind={kind} size={14} alt={botBrand} />
+              <span>{t("codexHub.thread.running", { bot: botBrand })}</span>
+            </Text>
+          );
+        })()}
       </div>
       {showScrollBottom && (
         <Tooltip
@@ -2696,6 +2707,7 @@ export default function NodeWorkspace({
         />
       )}
       <ChatComposer
+        botLabel={botKindDisplayName(resolveBotKind(node))}
         nativeTargetLabel={
           node.platform === "antigravity"
             ? t("codexHub.experts.antigravityTarget")
