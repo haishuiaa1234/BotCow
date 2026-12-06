@@ -1206,21 +1206,35 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                   );
                 })
                 .slice(0, 5);
-              const agents = [...(availableExperts ?? [])]
-                .filter((a) => a.agent_id !== agentId)
+              const agentMap = new Map<
+                string,
+                {
+                  agent_id: string;
+                  name: string;
+                  im_user_id: string;
+                  kind?: "expert" | "team";
+                  responsible_name?: string | null;
+                  mine?: boolean;
+                }
+              >();
+              for (const a of imBotAgents) {
+                if (a.agent_id !== agentId) {
+                  agentMap.set(a.agent_id, a);
+                }
+              }
+              for (const a of availableExperts ?? []) {
+                if (a.agent_id !== agentId && !agentMap.has(a.agent_id)) {
+                  agentMap.set(a.agent_id, {
+                    agent_id: a.agent_id,
+                    name: a.name,
+                    im_user_id: `octop_agent_${a.agent_id}`,
+                  });
+                }
+              }
+              const agents = Array.from(agentMap.values())
                 .sort((a, b) => {
-                  const imA = imBotAgents.find(
-                    (x) => x.agent_id === a.agent_id,
-                  );
-                  const imB = imBotAgents.find(
-                    (x) => x.agent_id === b.agent_id,
-                  );
-                  const ra = rank.get(
-                    imA?.im_user_id ?? `agent:${a.agent_id}`,
-                  );
-                  const rb = rank.get(
-                    imB?.im_user_id ?? `agent:${b.agent_id}`,
-                  );
+                  const ra = rank.get(a.im_user_id);
+                  const rb = rank.get(b.im_user_id);
                   if (ra !== undefined || rb !== undefined) {
                     return (ra ?? 9999) - (rb ?? 9999);
                   }

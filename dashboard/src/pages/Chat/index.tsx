@@ -2484,7 +2484,17 @@ function ChatPageInner() {
               availableSkills={isTeamChat ? undefined : chatSkills}
               availableAgents={chatAgentOptions}
               availableExperts={
-                isTeamChat ? teamExpertOptions : chatAgentOptionsPickable
+                isTeamChat
+                  ? [
+                      ...teamExpertOptions,
+                      ...chatAgentOptionsPickable.filter(
+                        (opt) =>
+                          !teamExpertOptions.some(
+                            (m) => m.agent_id === opt.agent_id,
+                          ),
+                      ),
+                    ]
+                  : chatAgentOptionsPickable
               }
               availableSubagents={isTeamChat ? undefined : chatSubagents}
               agentId={resolvedAgentId}
