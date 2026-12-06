@@ -202,3 +202,24 @@ def test_manifest_persistence_and_team_payload(team_env: dict[str, Any]) -> None
     assert len(payload["bot_members"]) == 1
     assert payload["bot_members"][0]["node_id"] == "bot-b-shared"
     assert payload["bot_members"][0]["online"] is True
+
+
+def test_with_system_briefing_coerces_to_chat_request() -> None:
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from octop_harness.request import ChatRequest
+
+    from octop.infra.gateway.process.processor import _with_system_briefing
+
+    base_req: dict[str, Any] = {
+        "messages": [HumanMessage(content="测试一下")],
+        "thread_id": "t-1",
+        "user": "1",
+    }
+    wrapped = _with_system_briefing(base_req, "Team Codex bot members: bot-a, bot-b.")
+    assert "system" not in wrapped
+    coerced = ChatRequest.coerce(wrapped)
+    normalized = coerced.normalize_messages()
+    assert isinstance(normalized[0], SystemMessage)
+    assert "bot-a, bot-b" in str(normalized[0].content)
+    assert isinstance(normalized[1], HumanMessage)
+    assert normalized[1].content == "测试一下"

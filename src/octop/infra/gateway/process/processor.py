@@ -109,6 +109,29 @@ def _elapsed_ms(started: float) -> int:
     return max(0, int((time.perf_counter() - started) * 1000))
 
 
+def _with_system_briefing(request: dict[str, Any], briefing: str) -> dict[str, Any]:
+    """Prepend *briefing* as a system message without adding unknown ``ChatRequest`` keys."""
+    text = briefing.strip()
+    if not text:
+        return request
+    raw_messages = request.get("messages")
+    if isinstance(raw_messages, list):
+        if raw_messages and not isinstance(raw_messages[0], dict):
+            from langchain_core.messages import SystemMessage  # noqa: PLC0415
+
+            messages: Any = [SystemMessage(content=text), *raw_messages]
+        else:
+            messages = [{"role": "system", "content": text}, *raw_messages]
+    elif isinstance(raw_messages, str):
+        messages = [
+            {"role": "system", "content": text},
+            {"role": "user", "content": raw_messages},
+        ]
+    else:
+        return request
+    return {**request, "messages": messages}
+
+
 def _inbound_thread_id(msg: InboundMessage) -> str | None:
     """Dashboard turns stamp ``metadata.thread_id``; IM often omits it."""
     raw = (msg.metadata or {}).get("thread_id")
@@ -1436,14 +1459,16 @@ class GlobalProcessor:
                     member_ids=team_members,
                     bot_member_ids=team_bots,
                 )
-                prev_sys = request.get("system")
-                merged_sys = f"{prev_sys}\n\n{briefing}".strip() if prev_sys else briefing
-                host_request: dict[str, Any] = {
-                    **request,
-                    "thread_id": host_thread_id,
-                    "system": merged_sys,
-                    "team_peers": tuple(team_members),
-                }
+                host_cfg_extra = dict(request.get("configurable") or {})
+                host_cfg_extra["team_peers"] = tuple(team_members)
+                host_request = _with_system_briefing(
+                    {
+                        **request,
+                        "thread_id": host_thread_id,
+                        "configurable": host_cfg_extra,
+                    },
+                    briefing,
+                )
                 stream_source = iter_with_session_auto_approve(
                     self._agent_manager.stream(host_agent_id, host_request),
                     thread_id=host_thread_id,
@@ -1467,9 +1492,7 @@ class GlobalProcessor:
                             member_ids=team_members,
                             bot_member_ids=team_bots,
                         )
-                        prev_sys = request.get("system")
-                        merged_sys = f"{prev_sys}\n\n{briefing}".strip() if prev_sys else briefing
-                        stream_request = {**request, "system": merged_sys}
+                        stream_request = _with_system_briefing(request, briefing)
                 stream_source = iter_with_session_auto_approve(
                     self._agent_manager.stream(agent_id, stream_request),
                     thread_id=thread_id,
