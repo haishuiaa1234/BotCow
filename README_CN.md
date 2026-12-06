@@ -1,51 +1,76 @@
 # Workspace
 
-**自托管多 Agent 与多机远程 Coding Bot 协同工作台**
+**面向传统企业全体员工的新时代 AI 工作台**
 
 [English](./README.md)
 
-**Workspace** 是一个面向研发团队的自托管多用户 AI 协同平台，将**多台远程机器上的 Coding Bot**（**Codex**、**Claude Code**、**Antigravity**）、**AI 专家**、**多 Agent 编排团队**与**人类同事**统一到一个 Web 工作台与 IM 协同闭环中。单包部署，无需外部消息队列。
+**Workspace** 是一个自托管、多用户的企业级 AI 协同工作台。它不是只给程序员用的编程工具，而是面向**企业内所有岗位员工**的统一工作入口——**目标是在一个工作台内完成当天的所有工作，并且随着业务资产的持续沉淀，团队整体效率越来越高。**
 
-> 本项目基于 [TencentCloud/Octop](https://github.com/TencentCloud/Octop)（MIT 协议）二次开发改造，多机调度、Git Worktree 隔离、DAG 任务图编排与意图路由设计灵感借鉴自 [stablyai/orca](https://github.com/stablyai/orca)（MIT 协议）。
-
----
-
-## 为什么做 Workspace？
-
-当前开源社区的绝大多数多 Agent 编程工具（如 Orca、Vibe Kanban、Superset 等）主要面向**个人单机本地开发**；而传统多用户 AI 对话平台又无法统一管理团队成员各自电脑上的 Codex / Claude Code / Antigravity 实例。
-
-**Workspace** 将两者结合，专为小团队与企业研发场景打造：
-
-- **跨机器 Coding Bot 机群中继**：把多台 Windows / macOS / Linux 机器上的 **Codex**、**Claude Code**、**Antigravity** 统一接入 Web 工作台，支持能力标签与分层路由（`fast` / `standard` / `heavy`）、节点熔断、超时主动中断、实时进度流与远程人工审批（HITL）。
-- **Git Worktree 自动隔离**：多个任务并行操作同一代码仓库时，自动为每个任务创建独立 Git Worktree，避免文件覆盖与冲突。
-- **Orca 风格 DAG 任务编排 + 3 层意图路由**：
-  - 简单概念问答 → 主持人直接回答（`direct`），不小题大做；
-  - 单点轻量操作 → 单次派发空闲 Bot（`single_worker`）；
-  - 复杂多机并行 / 巡检汇总 → 自动拆解为并行 **DAG 任务图**（`dag`），支持上游结果注入、单步重试、下游熔断阻塞与负责人标红提示；
-  - 支持 `/dag`、`/direct` 显式前缀随时强制切换模式。
-- **统一的人机混合协同（`@Bot` / `@Agent` / `@人`）**：
-  - 在 **Bot**、**专家**、**团队**三类对话框中体验完全一致：`@Bot` / `@Agent` 生成独立可展开卡片并支持多轮**追问**与**引用**；`@同事` 拉起绑定协同群并支持企业微信双向提醒；
-  - 非 `@` 对话归属当前对话框，严格一问一答、等待完成后继续下一次提问。
-- **轻量化自托管**：FastAPI + React 18 / TypeScript + Click CLI 单包交付，同时支持 **SQLite**（零配置）与 **PostgreSQL**，内置 RBAC、SSO/LDAP、知识库、技能包、MCP 连接器与定时任务。
+> 本项目基于 [TencentCloud/Octop](https://github.com/TencentCloud/Octop)（MIT 协议）二次开发改造，多机调度、Git Worktree 隔离、DAG 任务编排与意图路由设计灵感借鉴自 [stablyai/orca](https://github.com/stablyai/orca)（MIT 协议）。
 
 ---
 
-## 架构概览
+## 为什么传统企业需要 Workspace？
+
+市面上的热门 AI 工具大多面向**个人开发者单机使用**；而在真实的企业日常办公中，大家面临的是完全不同的三大痛点：
+
+1. **Bot 与算力散落各处，无法共享复用**：各部门、各员工电脑上装了不少强大的本地 Bot（Codex、Claude Code、Antigravity、本地脚本工具），但各自孤立，既管不起来，也无法跨人调度。
+2. **业务同事“说不清需求、拆不了任务、难验收结果”**：运营、财务、人力、产品、业务分析等非技术同事知道自己想解决什么问题，但很难把模糊想法变成结构化需求，更难手动拆解交给不同 AI 去跑并逐项核对结果。
+3. **经验聊完就散，企业资产无法沉淀**：每天积累的业务 SOP、文档模板、专业问答和工具流程都沉在聊天记录里，换个人还得从头再来。
+
+**Workspace** 正是围绕这三大方向打造的企业全员 AI 工作台。
+
+---
+
+## 三大核心方向
+
+### 方向一：企业散落 Bot 的分布式统一管理与调度利用
+- **分布式纳管**：将散落在不同员工电脑、不同服务器（Windows / macOS / Linux）上的 **Codex**、**Claude Code**、**Antigravity** 等 Bot 统一接入系统，化零为整，变成企业公共 AI 生产力。
+- **权限与负责人机制**：支持细粒度访问授权、按「所有 / 我负责 / 其他人负责」快速筛选；任务执行异常时自动标红并精准定位到对应**负责人**。
+- **智能路由与稳定隔离**：支持能力分层调度（`fast` / `standard` / `heavy`）、节点熔断、超时主动中断、远程人工审批（HITL），以及多任务并行时的 Git Worktree 自动隔离。
+
+### 方向二：业务需求从“描述 → 结构化 → 拆解执行 → 结果核对”全流程对话框闭环
+让非技术背景的业务同事在一个对话框内就能跑完端到端任务：
+- **AI 辅助需求描述与结构化**：在对话中通过 AI 引导把口语化、零散的业务诉求梳理为清晰的结构化需求。
+- **自动拆解与智能派发（3 层意图路由 + DAG 任务图）**：
+  - 简单问答 → 直接回答（`direct`），不小题大做；
+  - 单点轻量任务 → 快速派给合适的空闲 Bot（`single_worker`）；
+  - 复杂跨机 / 多步骤任务 → 自动拆解为并行 **DAG 任务图**（`dag`），自动传递上游结果、实时展示每步进度、支持单步重试，也可通过 `/dag`、`/direct` 手动指定模式。
+- **统一的人机混合协同与结果核对（`@Bot` / `@Agent` / `@人`）**：
+  - 在 **Bot**、**专家**、**团队**三类对话框中体验完全一致：`@Bot` / `@Agent` 生成独立可展开卡片，支持多轮**追问**与**引用核对**；`@同事` 一键拉起协同群并支持**企业微信双向提醒**；
+  - 非 `@` 对话严格一问一答、等待完成后继续下一次提问，右侧「任务进度」与任务中心全程可追踪、可验收。
+
+### 方向三：企业员工资产 AI 化，越用越聪明、效率持续复利
+- **个人经验持续沉淀为 AI 资产**：把日常工作中打磨出来的业务方法、行业文档、分析流程与常用脚本，便捷沉淀并持续更新为可复用的 **AI 专家（Agent）**、**企业知识库（Knowledge Base）**、**技能（Skill）** 与 **已发布工具（Published Tools）**。
+- **团队共享与协同复用**：一位资深同事沉淀出的专家、技能或知识库，团队其他成员可以直接在对话框中 `@` 调用或编入团队协同执行。
+- **越用越高效的飞轮效应**：员工在工作台里完成的每一项工作都在反向丰富企业的 AI 资产库，让组织效率随时间推移不断提升。
+
+---
+
+## 整体架构
 
 ```mermaid
-flowchart LR
-    UI["Web 工作台 / IM 通道（企业微信、飞书、Slack、Telegram）"]
-    CP["Workspace 控制面（FastAPI + SQLite / PostgreSQL）"]
-    ROUTER["3 层意图路由 + Orca 风格 DAG 编排引擎"]
-    EXPERTS["AI 专家与团队（octop-harness）"]
-    BOTS["跨机器 Coding Bot 机群（Codex / Claude Code / Antigravity + Git Worktree）"]
-    COLLAB["人机协同与任务中心（OpenIM + 负责人追踪）"]
+flowchart TB
+    EMP["企业全体员工（统一 Web 工作台 + 企业微信 / 飞书 / Slack / Telegram）"]
+    CP["Workspace 控制面（FastAPI + SQLite / PostgreSQL + 权限 / SSO）"]
 
-    UI <--> CP
-    CP <--> ROUTER
-    ROUTER --> EXPERTS
-    ROUTER --> BOTS
-    CP <--> COLLAB
+    subgraph P1["方向一 · 分布式 Bot 资产纳管"]
+        BOTS["散落在员工电脑与服务器的远程 Bot 机群（Codex / Claude Code / Antigravity）"]
+    end
+
+    subgraph P2["方向二 · 业务需求全流程对话框闭环"]
+        FLOW["AI 辅助需求结构化 → 3 层意图路由与 DAG 拆解执行 → @Bot/@Agent/@同事 协同 → 结果核对与验收"]
+    end
+
+    subgraph P3["方向三 · 企业员工资产 AI 化沉淀"]
+        ASSETS["专属 Agent（专家） · 企业知识库 · 可复用 Skill · 已发布工具 · MCP 连接器"]
+    end
+
+    EMP <--> CP
+    CP <--> FLOW
+    FLOW <--> BOTS
+    FLOW <--> ASSETS
+    ASSETS -. "持续沉淀 · 越用越高效" .-> EMP
 ```
 
 ---
@@ -73,7 +98,7 @@ cd dashboard && npm install && npm run build && cd ..
 uv run octop run
 ```
 
-访问 `http://localhost:8000` 完成初始化向导，配置模型后即可在 **Bot** 页面一键接入你的 Codex / Claude Code / Antigravity 机器。
+访问 `http://localhost:8000` 完成初始化向导，配置模型后即可开始接入企业 Bot、创建专家/知识库/技能并开启全员 AI 工作台。
 
 ---
 

@@ -1,51 +1,77 @@
 # Workspace
 
-**Self-Hosted Multi-Agent & Remote Coding Bot Fleet Workspace**
+**The All-in-One Self-Hosted AI Workbench for Every Enterprise Employee**
 
 [中文文档](./README_CN.md)
 
-**Workspace** is a self-hosted, multi-user AI assistant and coding-agent orchestration platform. It unifies **remote coding Bot fleets** (**Codex**, **Claude Code**, **Antigravity**), **AI Experts**, **Orchestrated Teams**, and **Human Colleagues** in a single web dashboard and IM workflow — packaged as one Python wheel with zero external message queue required.
+**Workspace** is a self-hosted, multi-user AI workbench built for **all employees in traditional enterprises** — not just software engineers. Its goal is simple: **let every employee complete their entire day's work inside one unified workspace**, while continuously turning daily work into reusable AI assets so organizational productivity compounds over time.
 
-> Built on top of [TencentCloud/Octop](https://github.com/TencentCloud/Octop) (MIT License), with multi-machine orchestration, Git worktree isolation, DAG task execution, and intent routing inspired by [stablyai/orca](https://github.com/stablyai/orca) (MIT License).
+> Built on top of [TencentCloud/Octop](https://github.com/TencentCloud/Octop) (MIT License), with distributed orchestration, Git worktree isolation, DAG task execution, and intent routing inspired by [stablyai/orca](https://github.com/stablyai/orca) (MIT License).
 
 ---
 
 ## Why Workspace?
 
-Most open-source AI coding workspaces focus on a **single developer on one local machine**, while general AI chat platforms cannot orchestrate **remote developer machines** running Codex, Claude Code, or Antigravity.
+Most open-source AI agent tools are built for **a single developer on a single laptop**. Meanwhile, traditional enterprises face three very different challenges:
 
-**Workspace** bridges that gap for engineering teams:
+1. **Scattered AI Tools & Idle Bots**: Powerful desktop/CLI Bots (Codex, Claude Code, Antigravity, local automation scripts) live on isolated employee machines and cannot be shared, governed, or scheduled across teams.
+2. **The "Blank-Page" Gap for Business Staff**: Operations, finance, HR, clinical/business analysts, and PMs know *what* they need, but struggle to write precise prompts, break down multi-step work, dispatch it to the right AI/Bot, and verify the final deliverables.
+3. **Knowledge Evaporates After Every Chat**: Valuable SOPs, domain know-how, report templates, and workflows stay trapped in chat logs instead of becoming reusable company assets.
 
-- **Remote Coding Bot Fleet Hub**: Connect Windows, macOS, and Linux machines running **Codex**, **Claude Code**, or **Antigravity** into one multi-user control plane with live progress streaming, capability-tag routing (`fast` / `standard` / `heavy`), node circuit breakers, active timeout interruption, and remote HITL approvals.
-- **Automatic Git Worktree Isolation**: Parallel Bot tasks targeting the same repository automatically run in isolated Git worktrees to prevent file collisions.
-- **Orca-Style DAG Orchestration & 3-Layer Intent Router**:
-  - Simple Q&A → answered directly by the team host (`direct`).
-  - Lightweight single-node tasks → dispatched cleanly to an idle Bot (`single_worker`).
-  - Complex multi-machine / multi-step tasks → automatically planned into a parallel **DAG** with upstream context injection, per-step retry, circuit-breaking, and responsible-person tracking (`dag`).
-  - Explicit `/dag` and `/direct` slash prefixes allow overriding the router on demand.
+**Workspace** solves all three in one self-hosted platform.
+
+---
+
+## Three Core Pillars
+
+### 1. Distributed Management & Utilization of Scattered Enterprise Bots
+- Connect **Codex**, **Claude Code**, **Antigravity**, and other local/remote Bot nodes across Windows, macOS, and Linux into a single governed control plane.
+- **Role-Based Access & Responsible Owners**: Assign owners/delegates to every Bot, filter by ownership (`All / Mine / Others`), and highlight responsible owners automatically if a task stalls or fails.
+- **Smart Scheduling & Safety**: Capability-tier routing (`fast` / `standard` / `heavy`), node circuit breakers, active timeout interruption, remote HITL approvals, and automatic Git worktree isolation for parallel tasks.
+
+### 2. End-to-End Business Requirement Workflow — Right Inside the Chat
+Designed so non-technical business colleagues can go from a rough idea to verified results without switching tools:
+- **AI-Assisted Requirement Structuring**: Clarify vague business needs into structured, actionable specifications directly in conversation.
+- **Intelligent Task Decomposition & Dispatch (3-Layer Intent Router + DAG Engine)**:
+  - Simple questions → answered directly (`direct`).
+  - Single-point tasks → dispatched to the best available Bot (`single_worker`).
+  - Complex multi-step / cross-machine tasks → automatically decomposed into a parallel **DAG** with upstream context passing, live progress tracking, and per-step retry (`dag`), with explicit `/dag` and `/direct` overrides.
 - **Unified Human + AI Collaboration (`@Bot`, `@Agent`, `@Person`)**:
-  - Consistent experience across **Bot**, **Expert**, and **Team** conversations: `@Bot` and `@Agent` create independent collapsible answer cards with multi-turn follow-up and quoting; `@Person` opens a bound collaboration room (with OpenIM & WeCom two-way notifications).
-  - Non-`@` messages follow strict turn-by-turn conversation flow.
-- **Self-Hosted & Enterprise-Ready**: Single Python package (FastAPI + React/Vite + Click CLI), supporting both **SQLite** (zero-config) and **PostgreSQL**, RBAC, SSO/LDAP, Knowledge Bases, Skills, Connectors (MCP), and Cron Jobs.
+  - Consistent experience across **Bot**, **Expert**, and **Team** rooms: `@Bot` / `@Agent` opens an independent collapsible card with multi-turn **follow-up** and **quoting**; `@Colleague` launches a bound collaboration room with **two-way WeCom / OpenIM notifications**.
+  - **Result Verification & Acceptance**: Review outputs, inspect files/diffs, ask follow-up questions, and track completion in the right-side task progress panel & Task Center.
+
+### 3. AI-Native Enterprise Asset Flywheel (Getting Faster Every Day)
+Turn everyday employee experience into compounding organizational intelligence:
+- **Convert Work into Reusable Assets**: Continuously capture and update proven workflows into **AI Experts (Agents)**, **Knowledge Bases**, **Skills**, and **Published Tools**.
+- **Shared Across Teams**: Once one employee refines a report workflow, SOP, or domain expert, the whole team can `@` it, share it, or combine it into an orchestrated Team.
+- **Compounding Productivity**: The more employees use Workspace, the richer the company's Agent/Skill/KB library becomes — making tomorrow's work faster and more accurate than today's.
 
 ---
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    UI["Web Dashboard / IM (WeCom, Feishu, Slack, Telegram)"]
-    CP["Workspace Control Plane (FastAPI + SQLite / PostgreSQL)"]
-    ROUTER["3-Layer Intent Router + Orca-Style DAG Engine"]
-    EXPERTS["AI Experts & Teams (octop-harness)"]
-    BOTS["Remote Coding Bot Fleet (Codex / Claude Code / Antigravity + Git Worktree)"]
-    COLLAB["Human Collaboration & Task Center (OpenIM + Responsible Owners)"]
+flowchart TB
+    EMP["Every Enterprise Employee (Web Workbench + WeCom / Feishu / Slack / Telegram)"]
+    CP["Workspace Control Plane (FastAPI + SQLite / PostgreSQL + RBAC / SSO)"]
 
-    UI <--> CP
-    CP <--> ROUTER
-    ROUTER --> EXPERTS
-    ROUTER --> BOTS
-    CP <--> COLLAB
+    subgraph P1["Pillar 1 · Distributed Bot Fleet"]
+        BOTS["Remote Bots across Employee & Server Machines (Codex / Claude Code / Antigravity)"]
+    end
+
+    subgraph P2["Pillar 2 · End-to-End Requirement & Collaboration Flow"]
+        FLOW["Requirement Structuring → 3-Layer Intent Router & DAG Engine → @Bot/@Agent/@Person → Result Review"]
+    end
+
+    subgraph P3["Pillar 3 · Enterprise AI Asset Flywheel"]
+        ASSETS["Reusable AI Experts (Agents) · Knowledge Bases · Skills · Published Tools · MCP Connectors"]
+    end
+
+    EMP <--> CP
+    CP <--> FLOW
+    FLOW <--> BOTS
+    FLOW <--> ASSETS
+    ASSETS -. "Compounding reuse" .-> EMP
 ```
 
 ---
@@ -73,7 +99,7 @@ cd dashboard && npm install && npm run build && cd ..
 uv run octop run
 ```
 
-Open `http://localhost:8000` to complete the first-run setup wizard, configure your LLM provider, and connect your first remote Codex / Claude Code / Antigravity Bot from the **Bot** page.
+Open `http://localhost:8000` to complete the first-run setup wizard, configure your LLM provider, and start connecting your team's Bots, Experts, Knowledge Bases, and Skills.
 
 ### Development Commands
 
