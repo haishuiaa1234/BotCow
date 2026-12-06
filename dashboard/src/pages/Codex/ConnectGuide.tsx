@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Collapse, Segmented, Typography } from "antd";
+import { Alert, Button, Collapse, Segmented, Switch, Typography } from "antd";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -29,12 +29,51 @@ const { Paragraph, Text } = Typography;
 
 export type ConnectBotKind = "codex" | "claude" | "antigravity";
 
+function FullAccessToggle({
+  botKind,
+  checked,
+  onChange,
+}: {
+  botKind: ConnectBotKind;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  if (botKind === "codex") return null;
+  const hintKey =
+    botKind === "antigravity"
+      ? checked
+        ? "codexHub.connect.fullAccessAntigravityOn"
+        : "codexHub.connect.fullAccessAntigravityOff"
+      : checked
+      ? "codexHub.connect.fullAccessClaudeOn"
+      : "codexHub.connect.fullAccessClaudeOff";
+  return (
+    <div className={styles.fullAccessBox}>
+      <div className={styles.fullAccessRow}>
+        <Text strong>{t("codexHub.connect.fullAccessLabel")}</Text>
+        <Switch
+          size="small"
+          checked={checked}
+          onChange={onChange}
+          aria-label={t("codexHub.connect.fullAccessLabel")}
+        />
+      </div>
+      <Text type="secondary" className={styles.fullAccessHint}>
+        {t(hintKey)}
+      </Text>
+    </div>
+  );
+}
+
 export function InstallerDownload({
   prepare,
   botKind = "codex",
+  fullAccess = true,
 }: {
   prepare: Parameters<typeof codexWindowsInstaller>[0];
   botKind?: ConnectBotKind;
+  fullAccess?: boolean;
 }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -46,12 +85,12 @@ export function InstallerDownload({
     try {
       if (botKind === "antigravity") {
         saveLocalBlobAsFile(
-          await antigravityWindowsInstaller(prepare),
+          await antigravityWindowsInstaller(prepare, { fullAccess }),
           "workspace-antigravity-setup.zip",
         );
       } else if (botKind === "claude") {
         saveLocalBlobAsFile(
-          await claudeWindowsInstaller(prepare),
+          await claudeWindowsInstaller(prepare, { fullAccess }),
           "workspace-claude-setup.zip",
         );
       } else {
@@ -107,6 +146,7 @@ export function EnrollmentGuide({
   const { t } = useTranslation();
   const [botKind, setBotKind] = useState<ConnectBotKind>("codex");
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
+  const [fullAccess, setFullAccess] = useState(true);
   const [state, setState] = useState<CodexEnrollmentState>("pending");
   const [unreachable, setUnreachable] = useState(false);
 
@@ -181,9 +221,15 @@ export function EnrollmentGuide({
               { value: "linux", label: "Linux" },
             ]}
           />
+          <FullAccessToggle
+            botKind={botKind}
+            checked={fullAccess}
+            onChange={setFullAccess}
+          />
           {os === "windows" ? (
             <InstallerDownload
               botKind={botKind}
+              fullAccess={fullAccess}
               prepare={async () => {
                 const current =
                   state === "pending" &&
@@ -200,9 +246,9 @@ export function EnrollmentGuide({
             <Command
               text={
                 botKind === "antigravity"
-                  ? antigravityEnrollmentCommand(enrollment.code)
+                  ? antigravityEnrollmentCommand(enrollment.code, fullAccess)
                   : botKind === "claude"
-                  ? claudeEnrollmentCommand(enrollment.code)
+                  ? claudeEnrollmentCommand(enrollment.code, fullAccess)
                   : codexEnrollmentCommand(enrollment.code)
               }
             />
@@ -236,6 +282,7 @@ export default function ConnectGuide({ token }: { token: string }) {
   const { t } = useTranslation();
   const [botKind, setBotKind] = useState<ConnectBotKind>("codex");
   const [os, setOs] = useState<CodexOs>(detectCodexOs);
+  const [fullAccess, setFullAccess] = useState(true);
 
   return (
     <div className={styles.connectGuide}>
@@ -255,9 +302,15 @@ export default function ConnectGuide({ token }: { token: string }) {
           { value: "linux", label: "Linux" },
         ]}
       />
+      <FullAccessToggle
+        botKind={botKind}
+        checked={fullAccess}
+        onChange={setFullAccess}
+      />
       {os === "windows" ? (
         <InstallerDownload
           botKind={botKind}
+          fullAccess={fullAccess}
           prepare={async () => ({ credential: token })}
         />
       ) : (
@@ -267,9 +320,9 @@ export default function ConnectGuide({ token }: { token: string }) {
           <Command
             text={
               botKind === "antigravity"
-                ? antigravityOneLiner(os, token)
+                ? antigravityOneLiner(os, token, fullAccess)
                 : botKind === "claude"
-                ? claudeOneLiner(os, token)
+                ? claudeOneLiner(os, token, fullAccess)
                 : codexOneLiner(os, token)
             }
           />
@@ -304,9 +357,9 @@ export default function ConnectGuide({ token }: { token: string }) {
                     <Command
                       text={
                         botKind === "antigravity"
-                          ? antigravityConnectCommand(token)
+                          ? antigravityConnectCommand(token, fullAccess)
                           : botKind === "claude"
-                          ? claudeConnectCommand(token)
+                          ? claudeConnectCommand(token, fullAccess)
                           : codexConnectCommand(token)
                       }
                     />

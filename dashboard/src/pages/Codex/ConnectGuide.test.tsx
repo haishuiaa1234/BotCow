@@ -127,4 +127,52 @@ describe("ConnectGuide", () => {
     expect(status.mock.calls[0][1].aborted).toBe(true);
     status.mockRestore();
   });
+
+  it("defaults Antigravity & Claude installer download full-access switch to ON and allows turning it OFF", async () => {
+    const request = vi
+      .spyOn(apiRequest, "requestBlob")
+      .mockResolvedValue(new Blob(["PK"]));
+    const save = vi
+      .spyOn(fileDownload, "saveLocalBlobAsFile")
+      .mockImplementation(() => undefined);
+    const credential = "cxn_" + "B".repeat(43);
+
+    render(<ConnectGuide token={credential} />);
+    fireEvent.click(screen.getByText("Antigravity Bot"));
+    fireEvent.click(screen.getByText("Windows"));
+
+    const toggle = screen.getByRole("switch", {
+      name: "codexHub.connect.fullAccessLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "codexHub.connect.downloadAntigravity",
+      }),
+    );
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
+      credential,
+      full_access: true,
+    });
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "codexHub.connect.downloadAntigravity",
+      }),
+    );
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({
+      credential,
+      full_access: false,
+    });
+
+    fireEvent.click(screen.getByText("Linux"));
+    expect(screen.getByText(/OCTOP_BOT_FULL_ACCESS=0/)).toBeTruthy();
+
+    vi.restoreAllMocks();
+  });
 });

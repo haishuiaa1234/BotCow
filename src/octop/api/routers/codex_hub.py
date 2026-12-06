@@ -1172,7 +1172,7 @@ class SubmittedRequirementsOut(BaseModel):
     "/codex/requirements/submitted",
     summary="List the caller's submitted Codex requirements",
     description="Across source sessions the caller can still view, newest update first. "
-    "Includes Octop submissions only. Hospital search accepts a name or project number.",
+    "Includes workspace submissions only. Hospital search accepts a name or project number.",
 )
 async def list_submitted_requirements(
     hospital: str = Query("", max_length=200, description="Hospital name or project number"),
@@ -1734,6 +1734,7 @@ class AntigravityZipIn(BaseModel):
     server: str = Field(min_length=7, max_length=512)
     credential: str = Field(pattern=r"^cx[en]_[A-Za-z0-9_-]{43}$")
     enrollment_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
+    full_access: bool = True
 
 
 @router.post(
@@ -1753,9 +1754,10 @@ def antigravity_windows_setup_zip(
     import io  # noqa: PLC0415
     import zipfile  # noqa: PLC0415
 
-    setup_payload: dict[str, str] = {
+    setup_payload: dict[str, Any] = {
         "server": body.server.strip().rstrip("/"),
         "credential": body.credential,
+        "full_access": bool(body.full_access),
     }
     if body.enrollment_id:
         setup_payload["enrollment_id"] = body.enrollment_id
@@ -1800,9 +1802,10 @@ def claude_windows_setup_zip(
     import io  # noqa: PLC0415
     import zipfile  # noqa: PLC0415
 
-    setup_payload: dict[str, str] = {
+    setup_payload: dict[str, Any] = {
         "server": body.server.strip().rstrip("/"),
         "credential": body.credential,
+        "full_access": bool(body.full_access),
     }
     if body.enrollment_id:
         setup_payload["enrollment_id"] = body.enrollment_id

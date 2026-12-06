@@ -687,14 +687,19 @@ export function codexConnectCommand(token: string): string {
   return `octop codex connect --server ${codexServerUrl()} --token ${token}`;
 }
 
-export function antigravityConnectCommand(token: string): string {
+export function antigravityConnectCommand(
+  token: string,
+  fullAccess = true,
+): string {
   const server = codexServerUrl();
-  return `curl -fsSL ${server}/api/codex/antigravity-connector.py -o antigravity_connector.py && python3 antigravity_connector.py --server ${server} --token ${token}`;
+  const flag = fullAccess ? "" : " --no-turbo";
+  return `curl -fsSL ${server}/api/codex/antigravity-connector.py -o antigravity_connector.py && python3 antigravity_connector.py --server ${server} --token ${token}${flag}`;
 }
 
-export function claudeConnectCommand(token: string): string {
+export function claudeConnectCommand(token: string, fullAccess = true): string {
   const server = codexServerUrl();
-  return `curl -fsSL ${server}/api/codex/claude-connector.py -o claude_connector.py && python3 claude_connector.py --server ${server} --token ${token}`;
+  const flag = fullAccess ? "" : " --no-dangerously-skip-permissions";
+  return `curl -fsSL ${server}/api/codex/claude-connector.py -o claude_connector.py && python3 claude_connector.py --server ${server} --token ${token}${flag}`;
 }
 
 export type CodexOs = "windows" | "mac" | "linux";
@@ -720,34 +725,53 @@ export function codexEnrollmentCommand(code: string): string {
   return `curl -fsSL '${server}/api/codex/connect.sh' | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN= OCTOP_CODEX_ENROLLMENT='${code}' sh`;
 }
 
-export function antigravityOneLiner(os: CodexOs, token: string): string {
+export function antigravityOneLiner(
+  os: CodexOs,
+  token: string,
+  fullAccess = true,
+): string {
   const server = codexServerUrl();
+  const fullVal = fullAccess ? "1" : "0";
   if (os === "windows") {
-    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; irm ${server}/api/codex/antigravity-connect.ps1 | iex`;
+    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; $env:OCTOP_BOT_FULL_ACCESS='${fullVal}'; irm ${server}/api/codex/antigravity-connect.ps1 | iex`;
   }
-  return `curl -fsSL ${server}/api/codex/antigravity-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN='${token}' sh`;
+  return `curl -fsSL ${server}/api/codex/antigravity-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN='${token}' OCTOP_BOT_FULL_ACCESS=${fullVal} sh`;
 }
 
-export function antigravityEnrollmentCommand(code: string): string {
+export function antigravityEnrollmentCommand(
+  code: string,
+  fullAccess = true,
+): string {
   const server = codexServerUrl();
-  return `curl -fsSL ${server}/api/codex/antigravity-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' sh`;
+  const fullVal = fullAccess ? "1" : "0";
+  return `curl -fsSL ${server}/api/codex/antigravity-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' OCTOP_BOT_FULL_ACCESS=${fullVal} sh`;
 }
 
-export function claudeOneLiner(os: CodexOs, token: string): string {
+export function claudeOneLiner(
+  os: CodexOs,
+  token: string,
+  fullAccess = true,
+): string {
   const server = codexServerUrl();
+  const fullVal = fullAccess ? "1" : "0";
   if (os === "windows") {
-    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; irm ${server}/api/codex/claude-connect.ps1 | iex`;
+    return `$env:OCTOP_CODEX_SERVER='${server}'; $env:OCTOP_CODEX_TOKEN='${token}'; $env:OCTOP_BOT_FULL_ACCESS='${fullVal}'; irm ${server}/api/codex/claude-connect.ps1 | iex`;
   }
-  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN='${token}' sh`;
+  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_TOKEN='${token}' OCTOP_BOT_FULL_ACCESS=${fullVal} sh`;
 }
 
-export function claudeEnrollmentCommand(code: string): string {
+export function claudeEnrollmentCommand(
+  code: string,
+  fullAccess = true,
+): string {
   const server = codexServerUrl();
-  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' sh`;
+  const fullVal = fullAccess ? "1" : "0";
+  return `curl -fsSL ${server}/api/codex/claude-connect.sh | OCTOP_CODEX_SERVER='${server}' OCTOP_CODEX_ENROLLMENT='${code}' OCTOP_BOT_FULL_ACCESS=${fullVal} sh`;
 }
 
 export async function claudeWindowsInstaller(
   prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
+  options?: { fullAccess?: boolean },
 ): Promise<Blob> {
   const api = new URL(getWsUrl("/"), window.location.href);
   const protocol = api.protocol === "wss:" ? "https:" : "http:";
@@ -759,12 +783,17 @@ export async function claudeWindowsInstaller(
   return requestBlob("/codex/claude-windows-setup.zip", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ server, ...creds }),
+    body: JSON.stringify({
+      server,
+      ...creds,
+      full_access: options?.fullAccess ?? true,
+    }),
   });
 }
 
 export async function antigravityWindowsInstaller(
   prepare: () => Promise<{ credential: string; enrollment_id?: string }>,
+  options?: { fullAccess?: boolean },
 ): Promise<Blob> {
   const api = new URL(getWsUrl("/"), window.location.href);
   const protocol = api.protocol === "wss:" ? "https:" : "http:";
@@ -776,7 +805,11 @@ export async function antigravityWindowsInstaller(
   return requestBlob("/codex/antigravity-windows-setup.zip", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ server, ...creds }),
+    body: JSON.stringify({
+      server,
+      ...creds,
+      full_access: options?.fullAccess ?? true,
+    }),
   });
 }
 

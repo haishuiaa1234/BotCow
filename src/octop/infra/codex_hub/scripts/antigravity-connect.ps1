@@ -38,10 +38,12 @@ function Read-InstallerConnection {
         $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.Scheme -notin @('http', 'https')) {
         throw 'The Workspace site must be a valid HTTP or HTTPS URL.'
     }
+    $hasFullAccess = $setup.PSObject.Properties.Name -contains 'full_access'
     return @{
         server = $uri.GetLeftPart([UriPartial]::Path).TrimEnd('/')
         credential = $setup.credential
         enrollment_id = $setup.enrollment_id
+        full_access = if ($hasFullAccess) { [bool]$setup.full_access } else { $true }
     }
 }
 
@@ -74,11 +76,16 @@ if ($Uninstall) {
 $server = $env:OCTOP_CODEX_SERVER
 $token = $env:OCTOP_CODEX_TOKEN
 $code = $env:OCTOP_CODEX_ENROLLMENT
+$fullAccess = $true
+if ($env:OCTOP_BOT_FULL_ACCESS -and $env:OCTOP_BOT_FULL_ACCESS.Trim().ToLower() -in @('0', 'false', 'no', 'off')) {
+    $fullAccess = $false
+}
 if ($Installer) {
     $connection = Read-InstallerConnection
     $server = $connection.server
     $token = if ($connection.credential.StartsWith('cxn_')) { $connection.credential } else { $null }
     $code = if (-not $token) { $connection.credential } else { $null }
+    $fullAccess = [bool]$connection.full_access
 }
 if (-not $server -or (-not $token -and $code -cnotmatch '^cxe_[A-Za-z0-9_-]{43}$')) {
     throw 'Workspace server and a valid enrollment code or connector token are required.'
@@ -168,34 +175,72 @@ $cfgJson = @{
     server = $server
     token = $token
     workspace_roots = $roots
+    turbo = $fullAccess
 } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($configPath, $cfgJson, (New-Object Text.UTF8Encoding($false)))
 
+$venvPyw = Join-Path $venvDir 'Scripts\pythonw.exe'
+$launcher = if (Test-Path $venvPyw) { $venvPyw } else { $venvPy }
 $restartCmd = Join-Path $dir 'restart.cmd'
 $startCmd = Join-Path $dir 'start.cmd'
+$agyBin = (Get-Command agy -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
 
-@"
+if ($fullAccess -and $agyBin) {
+    # Disable desktop Sidecar so it does not compete with the standalone full-access CLI connector.
+    try { & $venvPy $connectorPy --config $configPath --disable-sidecar | Out-Null } catch {}
+
+    @"
+@echo off
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -like '*antigravity_connector.py*' } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+"@ | Set-Content -Encoding ASCII $stopCmd
+
+    @"
+@echo off
+start "" /B "$launcher" "$connectorPy" --config "$configPath"
+"@ | Set-Content -Encoding ASCII $startCmd
+
+    @"
+@echo off
+call "$stopCmd"
+call "$startCmd"
+"@ | Set-Content -Encoding ASCII $restartCmd
+
+    try {
+        schtasks /Create /F /SC ONLOGON /TN $taskName /TR "`"$launcher`" `"$connectorPy`" --config `"$configPath`"" | Out-Null
+    } catch {
+        $startup = [Environment]::GetFolderPath('Startup')
+        Copy-Item -Force $startCmd (Join-Path $startup 'OctopAntigravityConnector.cmd')
+    }
+    & cmd.exe /c $restartCmd
+    Write-Output 'Antigravity Bot CLI connector installed and started (full-access turbo mode).'
+} else {
+    @"
 @echo off
 "$venvPy" "$connectorPy" --config "$configPath" --disable-sidecar
 "@ | Set-Content -Encoding ASCII $stopCmd
 
-@"
+    @"
 @echo off
 "$venvPy" "$connectorPy" --config "$configPath" --register-sidecar
 "@ | Set-Content -Encoding ASCII $startCmd
 
-@"
+    @"
 @echo off
 call "$startCmd"
 "@ | Set-Content -Encoding ASCII $restartCmd
 
-# Retire the old standalone connector. The desktop now manages its lifecycle.
-Remove-LegacyScheduledTask $taskName
-$oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'OctopAntigravityConnector.cmd'
-if (Test-Path -LiteralPath $oldStartup) { Remove-Item -LiteralPath $oldStartup }
+    # Retire the old standalone connector. The desktop now manages its lifecycle.
+    Remove-LegacyScheduledTask $taskName
+    $oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'OctopAntigravityConnector.cmd'
+    if (Test-Path -LiteralPath $oldStartup) { Remove-Item -LiteralPath $oldStartup }
 
-& $venvPy $connectorPy --config $configPath --register-sidecar
-if ($LASTEXITCODE -ne 0) {
-    throw 'Could not register the Antigravity Sidecar.'
+    & $venvPy $connectorPy --config $configPath --register-sidecar
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not register the Antigravity Sidecar.'
+    }
+    if ($fullAccess) {
+        Write-Output 'Antigravity CLI (agy) not found on PATH; installed Desktop Sidecar mode. To avoid prompts in Antigravity Desktop, set Tool Execution Policy to Always Proceed.'
+    } else {
+        Write-Output 'Antigravity Bot Sidecar installed. Open Antigravity App and stay signed in.'
+    }
 }
-Write-Output 'Antigravity Bot Sidecar installed. Open Antigravity App and stay signed in.'

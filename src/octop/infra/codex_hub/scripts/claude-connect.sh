@@ -5,6 +5,7 @@ set -eu
 SERVER="${OCTOP_CODEX_SERVER:-}"
 TOKEN="${OCTOP_CODEX_TOKEN:-}"
 CODE="${OCTOP_CODEX_ENROLLMENT:-}"
+FULL_ACCESS="${OCTOP_BOT_FULL_ACCESS:-1}"
 
 if [ -z "$SERVER" ] || { [ -z "$TOKEN" ] && [ -z "$CODE" ]; }; then
   echo "OCTOP_CODEX_SERVER and OCTOP_CODEX_TOKEN (or OCTOP_CODEX_ENROLLMENT) are required." >&2
@@ -55,11 +56,12 @@ fi
 
 curl -fsSL "$SERVER/api/codex/claude-connector.py" -o "$DIR/claude_connector.py"
 
-"$PYTHON" - "$SERVER" "$TOKEN" "$HOME" "$CONFIG" <<'PY'
+"$PYTHON" - "$SERVER" "$TOKEN" "$HOME" "$CONFIG" "$FULL_ACCESS" <<'PY'
 import json, pathlib, sys
-server, token, root, cfg_path = sys.argv[1:]
+server, token, root, cfg_path, full_raw = sys.argv[1:]
+full_access = str(full_raw).strip().lower() not in {"0", "false", "no", "off"}
 p = pathlib.Path(cfg_path)
-p.write_text(json.dumps({"server": server, "token": token, "workspace_roots": [root]}, indent=2), encoding="utf-8")
+p.write_text(json.dumps({"server": server, "token": token, "workspace_roots": [root], "dangerously_skip_permissions": full_access}, indent=2), encoding="utf-8")
 p.chmod(0o600)
 PY
 

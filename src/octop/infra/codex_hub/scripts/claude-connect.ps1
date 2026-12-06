@@ -32,10 +32,12 @@ function Read-InstallerConnection {
         $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.Scheme -notin @('http', 'https')) {
         throw 'The Workspace site must be a valid HTTP or HTTPS URL.'
     }
+    $hasFullAccess = $setup.PSObject.Properties.Name -contains 'full_access'
     return @{
         server = $uri.GetLeftPart([UriPartial]::Path).TrimEnd('/')
         credential = $setup.credential
         enrollment_id = $setup.enrollment_id
+        full_access = if ($hasFullAccess) { [bool]$setup.full_access } else { $true }
     }
 }
 
@@ -57,11 +59,16 @@ if ($Uninstall) {
 $server = $env:OCTOP_CODEX_SERVER
 $token = $env:OCTOP_CODEX_TOKEN
 $code = $env:OCTOP_CODEX_ENROLLMENT
+$fullAccess = $true
+if ($env:OCTOP_BOT_FULL_ACCESS -and $env:OCTOP_BOT_FULL_ACCESS.Trim().ToLower() -in @('0', 'false', 'no', 'off')) {
+    $fullAccess = $false
+}
 if ($Installer) {
     $connection = Read-InstallerConnection
     $server = $connection.server
     $token = if ($connection.credential.StartsWith('cxn_')) { $connection.credential } else { $null }
     $code = if (-not $token) { $connection.credential } else { $null }
+    $fullAccess = [bool]$connection.full_access
 }
 if (-not $server -or (-not $token -and $code -cnotmatch '^cxe_[A-Za-z0-9_-]{43}$')) {
     throw 'Workspace server and a valid enrollment code or connector token are required.'
@@ -111,6 +118,7 @@ $cfgJson = @{
     server = $server
     token = $token
     workspace_roots = @($env:USERPROFILE)
+    dangerously_skip_permissions = $fullAccess
 } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($configPath, $cfgJson, (New-Object Text.UTF8Encoding($false)))
 
