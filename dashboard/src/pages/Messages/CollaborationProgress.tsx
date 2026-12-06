@@ -103,6 +103,7 @@ function writeDockWidth(width: number | null): void {
 type Props = {
   myTools?: ReactNode;
   teamExecution?: ReactNode;
+  hasTeamExecution?: boolean;
   mode?: "codex" | "chat";
   nodeId?: string;
   threadId: string | null;
@@ -780,6 +781,7 @@ function SessionTasks({
   onGroup,
   selectedCard,
   onSelectCard,
+  hasTeamExecution,
 }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
@@ -930,7 +932,8 @@ function SessionTasks({
       ) : !current && threadId ? (
         <Spin size="small" />
       ) : (
-        total === 0 && (
+        total === 0 &&
+        !hasTeamExecution && (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={t("codexHub.collaboration.progress.empty")}

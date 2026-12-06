@@ -1686,11 +1686,11 @@ class GlobalProcessor:
             briefing_parts.append("Current team Bot status snapshot:\n" + "\n".join(bot_lines))
         if orch_cfg.mode == "orca_dag":
             briefing_parts.append(
-                "Orchestration mode: Orca Task DAG (orca_run_dag / orca_retry_task).\n"
-                "CRITICAL COORDINATOR RULE: You are the Orca Team Coordinator. For any multi-step, "
-                "parallel, or multi-machine request, DO NOT execute all subtasks locally by yourself. "
-                "Instead, decompose the request into parallel DAG tasks distributed across the online "
-                "team Bots listed above (assigning different `target_id`s for independent parallel tasks "
+                "Orchestration mode: Orca Task DAG (auto-detected).\n"
+                "- For simple single-step questions or casual chat, answer directly without forcing a DAG.\n"
+                "- When the request genuinely involves multiple steps, parallel subtasks, or multiple machines, "
+                "act as the Orca Coordinator and decompose it into parallel DAG tasks distributed across the "
+                "online team Bots listed above (assigning different `target_id`s for independent parallel tasks "
                 "and `depends_on` for downstream synthesis).\n"
                 "- If `orca_run_dag` MCP tool is mounted, call it directly.\n"
                 "- If MCP tools are NOT mounted in your runtime, reply with a brief plan followed by a "
@@ -1738,7 +1738,9 @@ class GlobalProcessor:
             import re as _re  # noqa: PLC0415
 
             cleaned = _re.sub(
-                r"```octop-dispatch\s*\{.*?\}\s*```", "", reply_text, flags=_re.DOTALL
+                r"```(?:octop-dispatch|octop|json)?\s*\{[\s\S]*?\"action\"\s*:\s*\"(?:orca_run_dag|dispatch_bot)\"[\s\S]*?\}\s*```",
+                "",
+                reply_text,
             ).strip()
             final_text = f"{cleaned}\n\n{exec_summary}".strip() if cleaned else exec_summary
         else:
@@ -1766,14 +1768,21 @@ class GlobalProcessor:
         import json  # noqa: PLC0415
         import re  # noqa: PLC0415
 
-        match = re.search(r"```octop-dispatch\s*(\{.*?\})\s*```", reply_text, re.DOTALL)
-        if not match:
-            return None
-        try:
-            directive = json.loads(match.group(1))
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(directive, dict):
+        directive: dict[str, Any] | None = None
+        for match in re.finditer(
+            r"```(?:octop-dispatch|octop|json)?\s*(\{[\s\S]*?\})\s*```", reply_text
+        ):
+            try:
+                parsed = json.loads(match.group(1))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict) and parsed.get("action") in (
+                "orca_run_dag",
+                "dispatch_bot",
+            ):
+                directive = parsed
+                break
+        if directive is None:
             return None
         action = str(directive.get("action") or "").strip()
         if action == "orca_run_dag":

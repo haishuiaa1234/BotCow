@@ -62,7 +62,9 @@ import { octopThreadsApi } from "../../api/modules/octopThreads";
 import type { TokenUsage } from "../../api/types";
 import type { ChatAttachment } from "./hooks/useChat";
 import MessageList from "./components/MessageList";
-import TeamExecutionProgressBar from "./components/TeamExecutionProgressBar";
+import TeamExecutionProgressBar, {
+  deriveTeamExecutionProgress,
+} from "./components/TeamExecutionProgressBar";
 import { FeedbackProvider } from "./FeedbackContext";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
 import WelcomeScreen from "./components/WelcomeScreen";
@@ -2262,6 +2264,20 @@ function ChatPageInner() {
                   threadId={activeThreadId}
                   experts={[]}
                   onGroup={openChatCollaborationTask}
+                  hasTeamExecution={
+                    isTeamChat &&
+                    deriveTeamExecutionProgress({
+                      hostAgentId: resolvedAgentId,
+                      hostName: activeAgent?.name,
+                      isStreaming,
+                      thinkingStartedAt,
+                      messages,
+                      liveSpeakers,
+                      botProgress,
+                      orcaDagRun,
+                      agents: [...agents, ...sharedTeamMembers],
+                    }).length > 0
+                  }
                   teamExecution={
                     isTeamChat ? (
                       <TeamExecutionProgressBar

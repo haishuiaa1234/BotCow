@@ -22,6 +22,7 @@ import type {
   BotDispatchProgressItem,
   ChatMessage,
   OrcaDagRunSnapshot,
+  OrcaDagTaskProgress,
 } from "../hooks/sseHelpers";
 import styles from "./TeamExecutionProgressBar.module.less";
 
@@ -105,6 +106,151 @@ function safeParseJson(raw: unknown): Record<string, unknown> | null {
   }
 }
 
+function extractOrcaDagFromMessages(
+  turnMsgs: ChatMessage[],
+): OrcaDagRunSnapshot | null {
+  for (let i = turnMsgs.length - 1; i >= 0; i -= 1) {
+    const msg = turnMsgs[i];
+    if (msg.role !== "assistant" || msg.toolData?.name !== "orca_run_dag") {
+      continue;
+    }
+    const out = safeParseJson(msg.toolData.output);
+    const args = safeParseJson(msg.toolData.arguments);
+    const source = out ?? args;
+    if (!source) continue;
+    const rawTasks = Array.isArray(source.tasks) ? source.tasks : [];
+    if (rawTasks.length === 0) continue;
+    const inFlight = msg.toolData.output === undefined;
+    const tasks: OrcaDagTaskProgress[] = [];
+    for (const item of rawTasks) {
+      if (!item || typeof item !== "object") continue;
+      const t = item as Record<string, unknown>;
+      const id = typeof t.id === "string" ? t.id.trim() : "";
+      if (!id) continue;
+      const rawStatus =
+        typeof t.status === "string"
+          ? t.status
+          : inFlight
+          ? "running"
+          : "completed";
+      const status: OrcaDagTaskProgress["status"] =
+        rawStatus === "pending" ||
+        rawStatus === "ready" ||
+        rawStatus === "running" ||
+        rawStatus === "completed" ||
+        rawStatus === "failed" ||
+        rawStatus === "blocked" ||
+        rawStatus === "circuit_broken"
+          ? rawStatus
+          : "pending";
+      tasks.push({
+        id,
+        title:
+          typeof t.title === "string" && t.title.trim() ? t.title.trim() : id,
+        targetType: t.target_type === "agent" ? "agent" : "bot",
+        dependsOn: Array.isArray(t.depends_on)
+          ? t.depends_on.filter((x): x is string => typeof x === "string")
+          : [],
+        status,
+        attempts: typeof t.attempts === "number" ? t.attempts : 0,
+        maxRetries: typeof t.max_retries === "number" ? t.max_retries : 0,
+        assignedName:
+          typeof t.assigned_name === "string"
+            ? t.assigned_name
+            : typeof t.target_id === "string"
+            ? t.target_id
+            : null,
+        assignedKind:
+          typeof t.assigned_kind === "string"
+            ? t.assigned_kind
+            : typeof t.kind === "string"
+            ? t.kind
+            : null,
+        responsibleName:
+          typeof t.responsible_name === "string" ? t.responsible_name : null,
+        liveSummary: typeof t.live_summary === "string" ? t.live_summary : null,
+        error: typeof t.error === "string" ? t.error : null,
+        worktreeBranch:
+          typeof t.worktree_branch === "string" ? t.worktree_branch : null,
+        changedFiles: Array.isArray(t.changed_files)
+          ? t.changed_files.filter((x): x is string => typeof x === "string")
+          : [],
+        elapsedMs: typeof t.elapsed_ms === "number" ? t.elapsed_ms : undefined,
+      });
+    }
+    if (tasks.length === 0) continue;
+    const rawRunStatus =
+      typeof source.status === "string"
+        ? source.status
+        : inFlight
+        ? "running"
+        : "completed";
+    const status: OrcaDagRunSnapshot["status"] =
+      rawRunStatus === "running" ||
+      rawRunStatus === "completed" ||
+      rawRunStatus === "failed" ||
+      rawRunStatus === "partial"
+        ? rawRunStatus
+        : "completed";
+    return {
+      runId:
+        (typeof source.run_id === "string" && source.run_id) || `msg:${msg.id}`,
+      goal: typeof source.goal === "string" ? source.goal : "",
+      status,
+      tasks,
+    };
+  }
+  // Fallback for persisted codex-host Orca DAG markdown summary after page reload
+  for (let i = turnMsgs.length - 1; i >= 0; i -= 1) {
+    const msg = turnMsgs[i];
+    if (msg.role !== "assistant" || typeof msg.content !== "string") continue;
+    const head = msg.content.match(
+      /###\s*Orca DAG 执行结果\s*\(`([^`]+)`,\s*状态:\s*`([^`]+)`\)/,
+    );
+    if (!head) continue;
+    const tasks: OrcaDagTaskProgress[] = [];
+    const lineRe =
+      /^-\s*\*\*\[([^\]]+)\]\s*([^*]+?)\*\*\s*\(`([^`]+)`(?:[^)]*?负责人:\s*([^·`)]+))?(?:[^)]*?分支:\s*`([^`]+)`)?[^)]*\)/gm;
+    let m: RegExpExecArray | null;
+    while ((m = lineRe.exec(msg.content)) !== null) {
+      const rawStatus = m[3].trim();
+      const status: OrcaDagTaskProgress["status"] =
+        rawStatus === "pending" ||
+        rawStatus === "ready" ||
+        rawStatus === "running" ||
+        rawStatus === "completed" ||
+        rawStatus === "failed" ||
+        rawStatus === "blocked" ||
+        rawStatus === "circuit_broken"
+          ? rawStatus
+          : "completed";
+      tasks.push({
+        id: m[1].trim(),
+        title: m[2].trim(),
+        targetType: "bot",
+        dependsOn: [],
+        status,
+        attempts: 1,
+        maxRetries: 1,
+        responsibleName: m[4]?.trim() || null,
+        worktreeBranch: m[5]?.trim() || null,
+      });
+    }
+    if (tasks.length > 0) {
+      return {
+        runId: head[1],
+        goal: "",
+        status:
+          head[2] === "running" || head[2] === "failed" || head[2] === "partial"
+            ? head[2]
+            : "completed",
+        tasks,
+      };
+    }
+  }
+  return null;
+}
+
 export function deriveTeamExecutionProgress(
   props: TeamExecutionProgressBarProps,
 ): ParticipantProgress[] {
@@ -126,9 +272,13 @@ export function deriveTeamExecutionProgress(
     }
   }
 
-  // 0. If an Orca DAG run is active/present in this turn, show its structured task graph!
-  if (orcaDagRun && orcaDagRun.tasks.length > 0) {
-    return orcaDagRun.tasks.map((task) => {
+  const turnMsgs = lastTurnMessages(messages);
+  const resolvedDag = orcaDagRun ?? extractOrcaDagFromMessages(turnMsgs);
+
+  // 0. If an Orca DAG run is active/present in this turn (live or persisted in tool output),
+  //    show its structured multi-subtask progress!
+  if (resolvedDag && resolvedDag.tasks.length > 0) {
+    return resolvedDag.tasks.map((task) => {
       const visualKind =
         task.targetType === "bot"
           ? resolveBotKind({ kind: task.assignedKind })
@@ -158,7 +308,7 @@ export function deriveTeamExecutionProgress(
           ? `${workerLabel} 重试耗尽已熔断`
           : `${workerLabel} 执行失败`);
       return {
-        key: `dag:${orcaDagRun.runId}:${task.id}`,
+        key: `dag:${resolvedDag.runId}:${task.id}`,
         category: task.targetType === "bot" ? "bot" : "agent",
         name: task.title,
         botKind: visualKind,
@@ -216,7 +366,6 @@ export function deriveTeamExecutionProgress(
   //    (a) `dispatch_bot` tool calls (immediate visibility + reload fallback)
   //    (b) `ask_agent` tool calls (immediate visibility before expert emits tokens)
   //    (c) Expert Agent members participating in this turn
-  const turnMsgs = lastTurnMessages(messages);
   const liveSet = new Set(liveSpeakers.map((s) => s.trim()).filter(Boolean));
   const expertMap = new Map<string, ParticipantProgress>();
   let hostActiveTool: string | null = null;
@@ -472,7 +621,7 @@ export default function TeamExecutionProgressBar(
             <span className={styles.title}>
               {t("chat.teamProgress.title", "团队执行进度")}
             </span>
-            {props.orcaDagRun && (
+            {(props.orcaDagRun || items.some((i) => Boolean(i.dagTaskId))) && (
               <span className={styles.dagBadge}>Orca DAG</span>
             )}
             <span className={styles.counts}>

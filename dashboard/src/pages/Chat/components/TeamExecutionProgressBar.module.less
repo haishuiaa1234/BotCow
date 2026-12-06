@@ -6,27 +6,36 @@
   z-index: 4;
 
   &[data-variant="dock"] {
-    background: transparent;
-    border-bottom: none;
-    margin-bottom: 10px;
+    background: var(--fn-bg-primary, #ffffff);
+    border: 1px solid var(--fn-border-secondary, rgba(15, 23, 42, 0.1));
+    border-inline-start: 3px solid var(--fn-color-brand, #3b82f6);
+    border-radius: 10px;
+    margin-bottom: 4px;
+    overflow: hidden;
 
     .inner {
       max-width: none;
       padding: 0;
     }
 
+    .header {
+      padding: 8px 10px;
+      border-bottom: 1px solid
+        var(--fn-border-secondary, rgba(15, 23, 42, 0.06));
+    }
+
     .list {
       max-height: none;
       gap: 6px;
-      padding-bottom: 4px;
+      padding: 8px 10px;
     }
 
     .row {
       flex-wrap: wrap;
       align-items: flex-start;
-      padding: 8px 10px;
-      border: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.08));
-      background: var(--bg-surface, #ffffff);
+      padding: 7px 9px;
+      border: 1px solid var(--fn-border-secondary, rgba(15, 23, 42, 0.08));
+      background: var(--bg-subtle, rgba(15, 23, 42, 0.025));
     }
 
     .detail {
