@@ -20,9 +20,8 @@ def memory_backend_from_agent_config(
 
     Recognized ``config_json.memory.backend`` shapes:
 
-    * omitted / null → empty on SQLite control plane (harness default
-      ``memory.sqlite``); on PostgreSQL control plane, default to the same
-      DSN with per-agent schema (``use_control_plane_dsn``)
+    * omitted / null → empty (harness default local SQLite ``memory.sqlite``,
+      even when the control plane uses PostgreSQL)
     * ``{"type": "sqlite", "db_path": "..."}`` (db_path optional)
     * ``{"type": "postgres", "dsn": "..."}``
     * ``{"type": "postgres", "use_control_plane_dsn": true}``
@@ -30,13 +29,6 @@ def memory_backend_from_agent_config(
     mem = cfg.get("memory") if isinstance(cfg.get("memory"), dict) else {}
     backend = mem.get("backend") if isinstance(mem, dict) else None
     if backend is None:
-        if octop_config.database.is_postgresql:
-            return {
-                "memory_backend": {
-                    "type": "postgres",
-                    "dsn": octop_config.database.postgresql_conninfo(),
-                }
-            }
         return {}
     if not isinstance(backend, dict):
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, "memory.backend must be an object")

@@ -13,7 +13,7 @@ def test_default_memory_backend_empty_on_sqlite_control_plane() -> None:
     assert memory_backend_from_agent_config({}, octop_config=OctopConfig()) == {}
 
 
-def test_default_memory_backend_follows_postgresql_control_plane() -> None:
+def test_default_memory_backend_uses_sqlite_on_postgresql_control_plane() -> None:
     cfg = OctopConfig(
         database=DatabaseConfig(
             driver="postgresql",
@@ -23,12 +23,7 @@ def test_default_memory_backend_follows_postgresql_control_plane() -> None:
             password="x",
         )
     )
-    out = memory_backend_from_agent_config({}, octop_config=cfg)
-    assert out["memory_backend"]["type"] == "postgres"
-    assert "127.0.0.1" in out["memory_backend"]["dsn"]
-    assert (
-        out["memory_backend"]["dsn"].endswith("/octop") or "/octop" in out["memory_backend"]["dsn"]
-    )
+    assert memory_backend_from_agent_config({}, octop_config=cfg) == {}
 
 
 def test_explicit_sqlite_overrides_postgresql_control_plane() -> None:
@@ -96,7 +91,7 @@ def test_use_control_plane_dsn_requires_postgresql() -> None:
         )
 
 
-def test_open_memory_kwargs_follows_postgresql_control_plane(tmp_path: Path) -> None:
+def test_open_memory_kwargs_uses_sqlite_on_postgresql_control_plane(tmp_path: Path) -> None:
     cfg = OctopConfig(
         database=DatabaseConfig(
             driver="postgresql",
@@ -113,9 +108,9 @@ def test_open_memory_kwargs_follows_postgresql_control_plane(tmp_path: Path) -> 
         workspace_dir=tmp_path,
     )
     assert ns == "agent_a1"
-    assert backend == "postgres"
+    assert backend == "sqlite"
     assert backend_config is not None
-    assert "dsn" in backend_config
+    assert Path(backend_config["db_path"]) == tmp_path / "memory.sqlite"
 
 
 def test_memory_db_path_prefers_existing_nested(tmp_path: Path) -> None:
