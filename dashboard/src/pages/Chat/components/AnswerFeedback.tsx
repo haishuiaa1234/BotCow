@@ -139,7 +139,7 @@ export default function AnswerFeedback({ messageId }: { messageId?: string }) {
         {feedback.error && (
           <button
             type="button"
-            className={styles.msgActionBtn}
+            className={`${styles.msgActionBtn} ${styles.msgActionTextBtn}`}
             onClick={feedback.reload}
           >
             {t("feedback.retry")}
@@ -148,7 +148,7 @@ export default function AnswerFeedback({ messageId }: { messageId?: string }) {
         {!messageId && feedback.refreshAnswer && (
           <button
             type="button"
-            className={styles.msgActionBtn}
+            className={`${styles.msgActionBtn} ${styles.msgActionTextBtn}`}
             onClick={feedback.refreshAnswer}
           >
             {t("feedback.refreshAnswer")}
