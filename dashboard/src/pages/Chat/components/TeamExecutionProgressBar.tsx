@@ -11,6 +11,7 @@ import {
   Loader2,
   ShieldAlert,
   Sparkles,
+  User,
 } from "lucide-react";
 import {
   BotKindIcon,
@@ -60,6 +61,7 @@ export interface ParticipantProgress {
   detail: string;
   dagTaskId?: string;
   dependsOn?: string[];
+  responsibleName?: string | null;
   attempts?: number;
   maxRetries?: number;
   worktreeBranch?: string | null;
@@ -160,6 +162,7 @@ export function deriveTeamExecutionProgress(
         detail,
         dagTaskId: task.id,
         dependsOn: task.dependsOn,
+        responsibleName: task.responsibleName,
         attempts: task.attempts,
         maxRetries: task.maxRetries,
         worktreeBranch: task.worktreeBranch,
@@ -508,6 +511,28 @@ export default function TeamExecutionProgressBar(
                   <span className={styles.detail} title={item.detail}>
                     {item.detail}
                   </span>
+                  {item.responsibleName && (
+                    <span
+                      className={styles.ownerBadge}
+                      data-alert={
+                        item.status === "failed" ||
+                        item.status === "circuit_broken" ||
+                        item.status === "timeout"
+                          ? "true"
+                          : "false"
+                      }
+                      title={`${t(
+                        "chat.teamProgress.responsible",
+                        "负责人",
+                      )}: ${item.responsibleName}`}
+                    >
+                      <User size={11} />
+                      <span>
+                        {t("chat.teamProgress.responsible", "负责人")}:{" "}
+                        {item.responsibleName}
+                      </span>
+                    </span>
+                  )}
                   {item.worktreeBranch && (
                     <span
                       className={styles.worktreeBadge}

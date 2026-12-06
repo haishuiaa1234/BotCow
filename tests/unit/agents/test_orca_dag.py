@@ -134,6 +134,13 @@ async def test_orca_dag_runs_independent_tasks_in_parallel_and_passes_upstream()
         user_repo=_FakeUserRepo(),  # type: ignore[arg-type]
         agent_dispatch=_agent_dispatch,
         progress_listener=lambda snap: snapshots.append(snap),
+        worker_info_resolver=lambda ttype, tid: (
+            ("Frontend Bot", "张三", "claude")
+            if tid == "bot-fe"
+            else ("Backend Bot", "李四", "codex")
+            if tid == "bot-be"
+            else ("QA 专家", "王五", None)
+        ),
     )
 
     run = await executor.create_and_run(
@@ -177,6 +184,10 @@ async def test_orca_dag_runs_independent_tasks_in_parallel_and_passes_upstream()
     assert run.tasks["be"].status == "completed"
     assert run.tasks["qa"].status == "completed"
     assert run.tasks["fe"].worktree_branch == "octop/task-abc"
+    assert run.tasks["fe"].responsible_name == "张三"
+    assert run.tasks["be"].responsible_name == "李四"
+    assert run.tasks["qa"].responsible_name == "王五"
+    assert snapshots[-1]["tasks"][0]["responsible_name"] == "张三"
     # Downstream expert received upstream outputs and worktree branch metadata
     assert len(agent_prompts) == 1
     assert "octop/task-abc" in agent_prompts[0]

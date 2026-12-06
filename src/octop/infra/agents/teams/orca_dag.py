@@ -50,6 +50,10 @@ OrcaRunStatus = Literal["running", "completed", "failed", "partial"]
 AgentDispatchFn = Callable[[int, str, str, str], Awaitable[str]]
 DagProgressFn = Callable[[dict[str, Any]], Awaitable[None] | None]
 ScopeResolverFn = Callable[[str], tuple[list[str], list[str], dict[str, Any]]]
+# Returns (display_name, responsible_name, bot_kind) for ("bot"|"agent", target_id)
+WorkerInfoResolverFn = Callable[
+    [Literal["bot", "agent"], str], tuple[str | None, str | None, str | None]
+]
 
 _UPSTREAM_EXCERPT_CHARS = 3000
 
@@ -124,6 +128,7 @@ class OrcaTaskState:
     assigned_id: str | None = None
     assigned_name: str | None = None
     assigned_kind: str | None = None
+    responsible_name: str | None = None
     output: str = ""
     error: str | None = None
     worktree_branch: str | None = None
@@ -144,6 +149,7 @@ class OrcaTaskState:
             "assigned_id": self.assigned_id,
             "assigned_name": self.assigned_name,
             "assigned_kind": self.assigned_kind,
+            "responsible_name": self.responsible_name,
             "output": self.output[:_UPSTREAM_EXCERPT_CHARS] if self.output else "",
             "error": self.error,
             "worktree_branch": self.worktree_branch,
@@ -242,12 +248,32 @@ class OrcaDagExecutor:
         user_repo: UserRepo,
         agent_dispatch: AgentDispatchFn | None = None,
         progress_listener: DagProgressFn | None = None,
+        worker_info_resolver: WorkerInfoResolverFn | None = None,
     ) -> None:
         self._bot_dispatcher = bot_dispatcher
         self._user_repo = user_repo
         self._agent_dispatch = agent_dispatch
         self._progress_listener = progress_listener
+        self._worker_info_resolver = worker_info_resolver
         self._runs: dict[str, OrcaDagRun] = {}
+
+    def _apply_worker_info(
+        self, st: OrcaTaskState, target_type: Literal["bot", "agent"], target_id: str | None
+    ) -> None:
+        if not target_id or self._worker_info_resolver is None:
+            return
+        try:
+            display_name, responsible_name, bot_kind = self._worker_info_resolver(
+                target_type, target_id
+            )
+        except Exception:
+            return
+        if display_name:
+            st.assigned_name = display_name
+        if responsible_name:
+            st.responsible_name = responsible_name
+        if bot_kind:
+            st.assigned_kind = bot_kind
 
     def set_agent_dispatcher(self, fn: AgentDispatchFn | None) -> None:
         self._agent_dispatch = fn
@@ -315,6 +341,9 @@ class OrcaDagExecutor:
                     else max(0, int(default_max_retries))
                 ),
             )
+            if tasks[tid].target_id:
+                tasks[tid].assigned_id = tasks[tid].target_id
+                self._apply_worker_info(tasks[tid], tasks[tid].target_type, tasks[tid].target_id)
 
         run = OrcaDagRun(
             run_id=run_id,
@@ -427,6 +456,7 @@ class OrcaDagExecutor:
                     )
                     st.assigned_id = res.node_id
                     st.assigned_name = res.node_name
+                    self._apply_worker_info(st, "bot", res.node_id)
                     st.worktree_branch = res.worktree_branch
                     st.worktree_path = res.worktree_path
                     st.changed_files = res.changed_files
@@ -450,6 +480,8 @@ class OrcaDagExecutor:
                         )
                     st.assigned_id = target_agent
                     st.assigned_name = target_agent
+                    self._apply_worker_info(st, "agent", target_agent)
+                    await self._emit(run)
                     reply = await self._agent_dispatch(
                         run.user_id, run.team_id, target_agent, prompt
                     )

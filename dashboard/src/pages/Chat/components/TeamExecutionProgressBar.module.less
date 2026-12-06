@@ -144,6 +144,28 @@
   flex-shrink: 0;
 }
 
+.ownerBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: rgba(15, 23, 42, 0.055);
+  color: var(--text-secondary, #475569);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &[data-alert="true"] {
+    background: rgba(239, 68, 68, 0.12);
+    color: #b91c1c;
+    font-weight: 500;
+  }
+}
+
 .detail {
   flex: 1;
   min-width: 0;

@@ -15,7 +15,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from octop_harness.plugins.registry import PluginRegistry
 
@@ -658,6 +658,31 @@ class OctopServer:
             )
 
         from octop.infra.agents.teams.orca_dag import OrcaDagExecutor  # noqa: PLC0415
+        from octop.infra.codex_hub.session_access import machine_kind  # noqa: PLC0415
+
+        _orca_repos = self.services.repos
+
+        def _resolve_orca_worker_info(
+            target_type: Literal["bot", "agent"], target_id: str
+        ) -> tuple[str | None, str | None, str | None]:
+            repos = _orca_repos
+            if target_type == "bot":
+                node = repos.codex_hub_repo.get_node(target_id)
+                if node is None:
+                    return (None, None, None)
+                resp_uid = repos.responsible_repo.get("codex", node.node_id)
+                uid = int(resp_uid) if resp_uid is not None else int(node.owner_user_id)
+                u = repos.user_repo.get(uid)
+                resp_name = (u.display_name or u.username) if u is not None else None
+                return (node.name, resp_name, machine_kind(node))
+            agent_row = repos.agent_repo.get(target_id)
+            if agent_row is None:
+                return (None, None, None)
+            resp_uid = repos.responsible_repo.get("agent", agent_row.agent_id)
+            uid_opt = resp_uid if resp_uid is not None else agent_row.user_id
+            u = repos.user_repo.get(int(uid_opt)) if uid_opt is not None else None
+            resp_name = (u.display_name or u.username) if u is not None else None
+            return (agent_row.name, resp_name, None)
 
         self.orca_dag_executor = OrcaDagExecutor(
             bot_dispatcher=self.bot_dispatcher,
@@ -668,6 +693,7 @@ class OctopServer:
                 if gateway.processor.teams is not None
                 else None
             ),
+            worker_info_resolver=_resolve_orca_worker_info,
         )
         registry.set_cron_manager(cron_mgr)
         registry.set_bot_dispatcher(self.bot_dispatcher)

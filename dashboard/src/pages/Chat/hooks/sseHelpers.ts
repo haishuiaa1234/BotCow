@@ -293,6 +293,7 @@ export interface OrcaDagTaskProgress {
   maxRetries: number;
   assignedName?: string | null;
   assignedKind?: string | null;
+  responsibleName?: string | null;
   error?: string | null;
   worktreeBranch?: string | null;
   changedFiles?: string[];

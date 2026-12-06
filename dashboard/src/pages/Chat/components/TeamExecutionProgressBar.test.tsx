@@ -207,6 +207,7 @@ describe("TeamExecutionProgressBar", () => {
               maxRetries: 1,
               assignedName: "Bot FE",
               assignedKind: "claude",
+              responsibleName: "张三",
               worktreeBranch: "octop/task-fe",
               changedFiles: ["App.tsx"],
               elapsedMs: 1800,
@@ -220,6 +221,7 @@ describe("TeamExecutionProgressBar", () => {
               attempts: 2,
               maxRetries: 1,
               assignedName: "Bot BE",
+              responsibleName: "李四",
               error: "compile failed",
             },
             {
@@ -243,5 +245,7 @@ describe("TeamExecutionProgressBar", () => {
     expect(screen.getByText("已熔断")).toBeTruthy();
     expect(screen.getByText("已阻塞")).toBeTruthy();
     expect(screen.getByText("← t1, t2")).toBeTruthy();
+    expect(screen.getByText("负责人: 张三")).toBeTruthy();
+    expect(screen.getByText("负责人: 李四")).toBeTruthy();
   });
 });
