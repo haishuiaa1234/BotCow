@@ -23,7 +23,6 @@ import {
   MoreHorizontal,
   Plus,
   Share2,
-  Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -268,19 +267,6 @@ export default function CodexHubPage({
   const online = nodes.filter((n) => n.online).length;
   const actions = (
     <Space wrap>
-      {teams.length > 0 && (
-        <Select
-          value={teamId ?? undefined}
-          onChange={setTeamId}
-          style={{ minWidth: 160 }}
-          options={teams.map((x) => ({ value: x.team_id, label: x.name }))}
-        />
-      )}
-      {team && (
-        <Button icon={<Users size={14} />} onClick={() => setMembersOpen(true)}>
-          {t("codexHub.team.members")}
-        </Button>
-      )}
       {canConnect && (
         <Button
           type="primary"
