@@ -34,6 +34,9 @@ HOST_TOOLS_ALLOWED: frozenset[str] = frozenset(
         "ask_agent",
         "bot_list",
         "dispatch_bot",
+        "orca_run_dag",
+        "orca_retry_task",
+        "orca_get_run",
         "memory_search",
         "memory_get",
         "current_time",
@@ -42,6 +45,47 @@ HOST_TOOLS_ALLOWED: frozenset[str] = frozenset(
 
 HostMode = Literal["dedicated", "agent", "codex"]
 VALID_HOST_MODES: frozenset[str] = frozenset({"dedicated", "agent", "codex"})
+
+OrchestrationMode = Literal["conversational", "orca_dag"]
+VALID_ORCHESTRATION_MODES: frozenset[str] = frozenset({"conversational", "orca_dag"})
+
+
+@dataclass(frozen=True)
+class TeamOrchestrationConfig:
+    mode: OrchestrationMode = "conversational"
+    max_retries: int = 1
+    default_worktree: bool = True
+    require_approval: bool = False
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "max_retries": max(0, min(5, int(self.max_retries))),
+            "default_worktree": bool(self.default_worktree),
+            "require_approval": bool(self.require_approval),
+        }
+
+    @classmethod
+    def from_manifest(cls, raw: Any) -> TeamOrchestrationConfig:
+        if not isinstance(raw, dict):
+            return cls()
+        raw_mode = str(raw.get("mode") or "conversational").strip()
+        mode: OrchestrationMode = (
+            raw_mode if raw_mode in VALID_ORCHESTRATION_MODES else "conversational"  # type: ignore[assignment]
+        )
+        raw_retries = raw.get("max_retries", 1)
+        try:
+            max_retries = max(0, min(5, int(raw_retries)))
+        except (TypeError, ValueError):
+            max_retries = 1
+        default_worktree = bool(raw.get("default_worktree", True))
+        require_approval = bool(raw.get("require_approval", False))
+        return cls(
+            mode=mode,
+            max_retries=max_retries,
+            default_worktree=default_worktree,
+            require_approval=require_approval,
+        )
 
 
 @dataclass(frozen=True)
@@ -248,6 +292,7 @@ class TeamService:
         *,
         bot_member_ids: list[str] | None = None,
         host: TeamHostConfig | None = None,
+        orchestration: TeamOrchestrationConfig | None = None,
     ) -> None:
         workspace = self._workspace(team_agent_id)
         writer = getattr(workspace, "write_text", None) if workspace is not None else None
@@ -264,6 +309,8 @@ class TeamService:
             data["bot_members"] = list(bot_member_ids)
         if host is not None:
             data["host"] = host.to_manifest()
+        if orchestration is not None:
+            data["orchestration"] = orchestration.to_manifest()
         content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         try:
             writer(TEAM_MANIFEST_WORKSPACE, content, force=True)
@@ -278,6 +325,19 @@ class TeamService:
 
     def host_config(self, team_agent_id: str) -> TeamHostConfig:
         return _host_config_from_manifest(self._read_manifest(team_agent_id))
+
+    def orchestration_config(self, team_agent_id: str) -> TeamOrchestrationConfig:
+        return TeamOrchestrationConfig.from_manifest(
+            self._read_manifest(team_agent_id).get("orchestration")
+        )
+
+    def set_orchestration(self, team_agent_id: str, orchestration: TeamOrchestrationConfig) -> None:
+        self._write_manifest(
+            team_agent_id,
+            self.member_ids(team_agent_id),
+            bot_member_ids=self.bot_member_ids(team_agent_id),
+            orchestration=orchestration,
+        )
 
     def visible_bot_member_ids(self, team_agent_id: str) -> list[str]:
         """Persisted bot roster minus deleted Codex nodes. Does not rewrite disk."""
@@ -483,6 +543,7 @@ class TeamService:
         bot_ids = self.visible_bot_member_ids(row.agent_id)
         bot_rows = [self._repos.codex_hub_repo.get_node(node_id) for node_id in bot_ids]
         host_cfg = self.host_config(row.agent_id)
+        orch_cfg = self.orchestration_config(row.agent_id)
         owner = self._repos.user_repo.get(row.user_id) if row.user_id is not None else None
         share_targets = self._repos.agent_share_target_repo.list_for_agent(row.agent_id)
         return {
@@ -506,6 +567,8 @@ class TeamService:
             "host_mode": host_cfg.mode,
             "host_ref_id": host_cfg.ref_id,
             "host_instructions": host_cfg.instructions,
+            "orchestration_mode": orch_cfg.mode,
+            "orchestration_config": orch_cfg.to_manifest(),
             "member_ids": ids,
             "members": [
                 {

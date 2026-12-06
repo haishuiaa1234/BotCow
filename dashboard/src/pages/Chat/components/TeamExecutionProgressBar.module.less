@@ -118,6 +118,32 @@
   }
 }
 
+.dagBadge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+  flex-shrink: 0;
+}
+
+.dagTaskId {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary, #475569);
+  flex-shrink: 0;
+}
+
+.depHint {
+  font-size: 10.5px;
+  color: var(--text-tertiary, #64748b);
+  flex-shrink: 0;
+}
+
 .detail {
   flex: 1;
   min-width: 0;
@@ -158,12 +184,18 @@
   font-weight: 500;
   flex-shrink: 0;
 
+  &[data-status="pending"] {
+    background: rgba(100, 116, 139, 0.12);
+    color: #475569;
+  }
+
   &[data-status="running"] {
     background: rgba(59, 130, 246, 0.12);
     color: #2563eb;
   }
 
-  &[data-status="waiting_approval"] {
+  &[data-status="waiting_approval"],
+  &[data-status="blocked"] {
     background: rgba(245, 158, 11, 0.14);
     color: #b45309;
   }
@@ -174,6 +206,7 @@
   }
 
   &[data-status="failed"],
+  &[data-status="circuit_broken"],
   &[data-status="timeout"] {
     background: rgba(239, 68, 68, 0.12);
     color: #dc2626;

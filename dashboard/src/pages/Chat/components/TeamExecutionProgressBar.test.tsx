@@ -183,4 +183,65 @@ describe("TeamExecutionProgressBar", () => {
     expect(derived[0].worktreeBranch).toBe("octop/task-99");
     expect(derived[0].changedFilesCount).toBe(1);
   });
+
+  it("renders structured Orca DAG run tasks with dependencies, worktrees, and blocked/circuit_broken badges", () => {
+    render(
+      <TeamExecutionProgressBar
+        hostAgentId="team-host"
+        isStreaming={true}
+        messages={[]}
+        liveSpeakers={[]}
+        botProgress={[]}
+        orcaDagRun={{
+          runId: "dag_1",
+          goal: "Ship feature",
+          status: "partial",
+          tasks: [
+            {
+              id: "t1",
+              title: "Frontend",
+              targetType: "bot",
+              dependsOn: [],
+              status: "completed",
+              attempts: 1,
+              maxRetries: 1,
+              assignedName: "Bot FE",
+              assignedKind: "claude",
+              worktreeBranch: "octop/task-fe",
+              changedFiles: ["App.tsx"],
+              elapsedMs: 1800,
+            },
+            {
+              id: "t2",
+              title: "Backend",
+              targetType: "bot",
+              dependsOn: [],
+              status: "circuit_broken",
+              attempts: 2,
+              maxRetries: 1,
+              assignedName: "Bot BE",
+              error: "compile failed",
+            },
+            {
+              id: "t3",
+              title: "QA Review",
+              targetType: "agent",
+              dependsOn: ["t1", "t2"],
+              status: "blocked",
+              attempts: 0,
+              maxRetries: 1,
+            },
+          ],
+        }}
+        agents={[]}
+      />,
+    );
+
+    expect(screen.getByText("Orca DAG")).toBeTruthy();
+    expect(screen.getByText("t1")).toBeTruthy();
+    expect(screen.getByText("octop/task-fe")).toBeTruthy();
+    expect(screen.getByText("已熔断")).toBeTruthy();
+    expect(screen.getByText("已阻塞")).toBeTruthy();
+    expect(screen.getByText("← t1, t2")).toBeTruthy();
+  });
 });

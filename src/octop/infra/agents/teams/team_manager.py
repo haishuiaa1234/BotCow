@@ -1436,6 +1436,32 @@ class TeamManager:
                 exc_info=True,
             )
 
+    async def publish_orca_dag_progress(self, snapshot: dict[str, Any]) -> None:
+        """Stream live Orca DAG task state snapshots into the team room."""
+        room_thread_id = str(snapshot.get("room_thread_id") or "").strip()
+        if not room_thread_id:
+            return
+        hub = getattr(self._gateway, "ws_hub", None) if self._gateway is not None else None
+        if hub is None:
+            return
+        team_id = str(snapshot.get("team_id") or "")
+        frame: dict[str, Any] = {
+            "type": "custom",
+            "data": {**snapshot, "kind": "orca_dag_progress"},
+        }
+        try:
+            await hub.push_to_thread(
+                room_thread_id,
+                stamp_stream_speaker(frame, team_id or "orca"),
+            )
+        except Exception:
+            logger.debug(
+                "failed to push orca dag progress thread=%s run=%s",
+                room_thread_id,
+                snapshot.get("run_id"),
+                exc_info=True,
+            )
+
     async def request_remote_bot_approval(
         self, req: dict[str, Any]
     ) -> Literal["accept", "decline"]:

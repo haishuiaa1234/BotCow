@@ -542,6 +542,7 @@ class AgentManager:
         self._plugin_manager = plugin_manager
         self._cron_manager: CronManager | None = None
         self._bot_dispatcher: Any | None = None
+        self._orca_dag_executor: Any | None = None
         self._proactive_scheduler: ProactiveCareScheduler | None = None
         self._team_processor: Any | None = None
         self._hitl_session_store: HitlSessionPolicyStore | None = None
@@ -662,6 +663,10 @@ class AgentManager:
         self._bot_dispatcher = dispatcher
         relay = getattr(dispatcher, "_relay", None) if dispatcher is not None else None
         self._teams.set_bot_online_checker(relay.is_online if relay is not None else None)
+
+    def set_orca_dag_executor(self, executor: Any | None) -> None:
+        """Attach the process-wide Orca Task DAG orchestration executor."""
+        self._orca_dag_executor = executor
 
     def set_proactive_scheduler(self, scheduler: ProactiveCareScheduler) -> None:
         """Attach the process-wide proactive-care scheduler (optional; used after create/delete)."""
@@ -4300,6 +4305,25 @@ class AgentManager:
                 scope_for_agent=_bot_scope,
             )
 
+        if team_host and self._orca_dag_executor is not None:
+            orch_cfg = self._teams.orchestration_config(row.agent_id)
+            if orch_cfg.mode == "orca_dag":
+                from octop.infra.agents.teams.orca_dag import build_orca_dag_tools  # noqa: PLC0415
+
+                def _orca_scope(aid: str) -> tuple[list[str], list[str], dict[str, Any]]:
+                    return (
+                        self._teams.visible_member_ids(aid),
+                        self._teams.visible_bot_member_ids(aid),
+                        self._teams.orchestration_config(aid).to_manifest(),
+                    )
+
+                bot_tools.extend(
+                    build_orca_dag_tools(
+                        self._orca_dag_executor,
+                        scope_resolver=_orca_scope,
+                    )
+                )
+
         cron_tools: list[Any] | None = None
         if not team_host and self._cron_manager is not None:
             from octop.infra.cron.tools import build_cronjob_tools  # noqa: PLC0415
@@ -4741,5 +4765,12 @@ class AgentManager:
         if "bootstrap_enabled" in _HARNESS_AGENT_CONFIG_FIELDS:
             updates["bootstrap_enabled"] = False
         if "system_prompt" in _HARNESS_AGENT_CONFIG_FIELDS:
-            updates["system_prompt"] = host_system_prompt(row, self._repos.user_repo)
+            prompt = host_system_prompt(row, self._repos.user_repo)
+            if self._teams.orchestration_config(row.agent_id).mode == "orca_dag":
+                from octop.infra.agents.teams.orca_dag import (
+                    ORCA_DAG_HOST_BRIEFING,  # noqa: PLC0415
+                )
+
+                prompt = f"{prompt}{ORCA_DAG_HOST_BRIEFING}"
+            updates["system_prompt"] = prompt
         return replace(cfg, **updates) if updates else cfg

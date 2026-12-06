@@ -22,6 +22,8 @@ from octop.infra.agents.teams import (
     TEAM_TEMPLATE_NAME,
     TEMPLATE_DIR,
     HostMode,
+    OrchestrationMode,
+    TeamOrchestrationConfig,
     is_team_agent,
     team_icon_url,
 )
@@ -44,6 +46,8 @@ class TeamCreateBody(BaseModel):
     host_mode: HostMode = "dedicated"
     host_ref_id: str | None = None
     host_instructions: str = ""
+    orchestration_mode: OrchestrationMode = "conversational"
+    orchestration_config: dict[str, Any] = Field(default_factory=dict)
     is_shared: bool = Field(
         default=False, description="Allow all other users to chat with this team."
     )
@@ -78,6 +82,8 @@ class TeamPatchBody(BaseModel):
     host_mode: HostMode | None = None
     host_ref_id: str | None = None
     host_instructions: str | None = None
+    orchestration_mode: OrchestrationMode | None = None
+    orchestration_config: dict[str, Any] | None = None
     is_shared: bool | None = Field(default=None, description="Owner-only sharing toggle.")
     shared_user_ids: list[int] | None = None
     shared_role_ids: list[str] | None = None
@@ -124,6 +130,8 @@ class TeamResponse(BaseModel):
     host_mode: HostMode = "dedicated"
     host_ref_id: str | None = None
     host_instructions: str = ""
+    orchestration_mode: OrchestrationMode = "conversational"
+    orchestration_config: dict[str, Any] = Field(default_factory=dict)
     member_ids: list[str]
     members: list[TeamMemberSummary]
     bot_member_ids: list[str] = Field(default_factory=list)
@@ -213,6 +221,12 @@ async def create_team(
     if body.visibility is not None:
         GroupAccess(server.services.repos).validate_visibility(body.visibility, body.group_ids)
     row = await server.app_runtime.agent_registry.create(spec)
+    orch_cfg = TeamOrchestrationConfig.from_manifest(
+        {**body.orchestration_config, "mode": body.orchestration_mode}
+    )
+    if orch_cfg.mode != "conversational" or body.orchestration_config:
+        teams.set_orchestration(row.agent_id, orch_cfg)
+        await server.app_runtime.agent_registry.reload(row.agent_id)
     if body.visibility is not None:
         row = await apply_agent_audience(
             server,
@@ -337,6 +351,19 @@ async def patch_team(
         teams.replace_roster(team_id, next_ids, bot_member_ids=next_bots, host=next_host)
         if next_host.mode == "dedicated":
             updates["system_prompt"] = next_host.instructions.strip() or None
+        roster_changed = True
+    if (
+        "orchestration_mode" in body.model_fields_set
+        or "orchestration_config" in body.model_fields_set
+    ):
+        cur_orch = teams.orchestration_config(team_id)
+        merged_orch = {
+            **cur_orch.to_manifest(),
+            **(body.orchestration_config or {}),
+        }
+        if body.orchestration_mode is not None:
+            merged_orch["mode"] = body.orchestration_mode
+        teams.set_orchestration(team_id, TeamOrchestrationConfig.from_manifest(merged_orch))
         roster_changed = True
     if body.name is not None:
         updates["name"] = body.name.strip()

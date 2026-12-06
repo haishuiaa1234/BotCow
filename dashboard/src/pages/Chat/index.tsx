@@ -431,6 +431,7 @@ function ChatPageInner() {
     liveSpeakers,
     activeTurnId,
     botProgress,
+    orcaDagRun,
     sendMessage,
     editAndResend,
     cancelStream,
@@ -1820,6 +1821,7 @@ function ChatPageInner() {
                 messages={messages}
                 liveSpeakers={liveSpeakers}
                 botProgress={botProgress}
+                orcaDagRun={orcaDagRun}
                 agents={[...agents, ...sharedTeamMembers]}
               />
             ) : null}

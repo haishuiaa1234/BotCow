@@ -958,6 +958,7 @@ export function useChat(
     liveSpeakers,
     activeTurnId,
     botProgress,
+    orcaDagRun,
   } = useSyncExternalStore(subscribeStore, getStoreSnapshot);
 
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1445,6 +1446,7 @@ export function useChat(
     liveSpeakers,
     activeTurnId,
     botProgress,
+    orcaDagRun,
     sendMessage,
     editAndResend,
     cancelStream,

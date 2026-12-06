@@ -19,6 +19,8 @@ import {
   type ChatAttachment,
   type ChatMessage,
   type BotDispatchProgressItem,
+  type OrcaDagRunSnapshot,
+  type OrcaDagTaskProgress,
   type SessionSnapshot,
   type SessionStreamState,
 } from "./sseHelpers";
@@ -288,6 +290,7 @@ const EMPTY_SNAPSHOT: SessionSnapshot = Object.freeze({
   liveSpeakers: [] as string[],
   activeTurnId: null,
   botProgress: [] as BotDispatchProgressItem[],
+  orcaDagRun: null,
 });
 
 const sessionStates = new Map<string, SessionStreamState>();
@@ -494,6 +497,7 @@ function buildSnapshot(state: SessionStreamState): SessionSnapshot {
     liveSpeakers: [...state.liveSpeakers].sort(),
     activeTurnId: state.activeTurnId ?? null,
     botProgress: state.botProgress ? [...state.botProgress.values()] : [],
+    orcaDagRun: state.orcaDagRun ?? null,
   };
 }
 
@@ -673,6 +677,7 @@ function chunkPaintsImmediately(type: string): boolean {
 function beginStream(state: SessionStreamState, sessionId: string): void {
   clearAllLiveSpeakers(state);
   state.botProgress?.clear();
+  state.orcaDagRun = null;
   state.thinkingStartedAt = Date.now();
   state.isStreaming = true;
   touchStreamActivity(sessionId);
@@ -1734,7 +1739,10 @@ function handleHarnessChunk(
       updateContextUsageFromChunk(state, chunk);
       break;
     case "custom":
-      if (applyBotDispatchProgress(state, chunk.data)) {
+      if (
+        applyOrcaDagProgress(state, chunk.data) ||
+        applyBotDispatchProgress(state, chunk.data)
+      ) {
         break;
       }
       // Decision runs on the host model call and the frame has no speaker.
@@ -1751,6 +1759,75 @@ function handleHarnessChunk(
   }
   if (chunkPaintsImmediately(chunk.type)) notify(state);
   else notifyStreamingPaint(state);
+}
+
+/** Upsert latest Orca DAG run snapshot from ``orca_dag_progress`` custom frames. */
+function applyOrcaDagProgress(
+  state: SessionStreamState,
+  data: unknown,
+): boolean {
+  if (!data || typeof data !== "object") return false;
+  const raw = data as Record<string, unknown>;
+  if (raw.kind !== "orca_dag_progress") return false;
+  const runId = typeof raw.run_id === "string" ? raw.run_id.trim() : "";
+  if (!runId) return true;
+  const rawTasks = Array.isArray(raw.tasks) ? raw.tasks : [];
+  const tasks: OrcaDagTaskProgress[] = [];
+  for (const item of rawTasks) {
+    if (!item || typeof item !== "object") continue;
+    const t = item as Record<string, unknown>;
+    const id = typeof t.id === "string" ? t.id.trim() : "";
+    if (!id) continue;
+    const rawStatus = typeof t.status === "string" ? t.status : "pending";
+    const status: OrcaDagTaskProgress["status"] =
+      rawStatus === "pending" ||
+      rawStatus === "ready" ||
+      rawStatus === "running" ||
+      rawStatus === "completed" ||
+      rawStatus === "failed" ||
+      rawStatus === "blocked" ||
+      rawStatus === "circuit_broken"
+        ? rawStatus
+        : "pending";
+    tasks.push({
+      id,
+      title:
+        typeof t.title === "string" && t.title.trim() ? t.title.trim() : id,
+      targetType: t.target_type === "agent" ? "agent" : "bot",
+      dependsOn: Array.isArray(t.depends_on)
+        ? t.depends_on.filter((x): x is string => typeof x === "string")
+        : [],
+      status,
+      attempts: typeof t.attempts === "number" ? t.attempts : 0,
+      maxRetries: typeof t.max_retries === "number" ? t.max_retries : 0,
+      assignedName:
+        typeof t.assigned_name === "string" ? t.assigned_name : null,
+      assignedKind:
+        typeof t.assigned_kind === "string" ? t.assigned_kind : null,
+      error: typeof t.error === "string" ? t.error : null,
+      worktreeBranch:
+        typeof t.worktree_branch === "string" ? t.worktree_branch : null,
+      changedFiles: Array.isArray(t.changed_files)
+        ? t.changed_files.filter((x): x is string => typeof x === "string")
+        : [],
+      elapsedMs: typeof t.elapsed_ms === "number" ? t.elapsed_ms : undefined,
+    });
+  }
+  const rawRunStatus = typeof raw.status === "string" ? raw.status : "running";
+  const status: OrcaDagRunSnapshot["status"] =
+    rawRunStatus === "running" ||
+    rawRunStatus === "completed" ||
+    rawRunStatus === "failed" ||
+    rawRunStatus === "partial"
+      ? rawRunStatus
+      : "running";
+  state.orcaDagRun = {
+    runId,
+    goal: typeof raw.goal === "string" ? raw.goal : "",
+    status,
+    tasks,
+  };
+  return true;
 }
 
 /** Upsert live remote Bot progress from ``bot_dispatch_progress`` custom frames. */

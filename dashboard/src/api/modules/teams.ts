@@ -2,6 +2,14 @@ import { request } from "../request";
 import type { ResourceVisibilityMode } from "./userGroups";
 
 export type TeamHostMode = "dedicated" | "agent" | "codex";
+export type TeamOrchestrationMode = "conversational" | "orca_dag";
+
+export interface TeamOrchestrationConfig {
+  mode?: TeamOrchestrationMode;
+  max_retries?: number;
+  default_worktree?: boolean;
+  require_approval?: boolean;
+}
 
 export interface TeamMemberSummary {
   agent_id: string;
@@ -58,6 +66,8 @@ export interface TeamRecord {
   host_mode?: TeamHostMode;
   host_ref_id?: string | null;
   host_instructions?: string;
+  orchestration_mode?: TeamOrchestrationMode;
+  orchestration_config?: TeamOrchestrationConfig;
   member_ids: string[];
   members: TeamMemberSummary[];
   bot_member_ids?: string[];
@@ -82,6 +92,8 @@ export interface TeamWriteBody {
   host_mode?: TeamHostMode;
   host_ref_id?: string | null;
   host_instructions?: string;
+  orchestration_mode?: TeamOrchestrationMode;
+  orchestration_config?: TeamOrchestrationConfig;
   /** Create only. Matches the id segment of the default workspace path. */
   agent_id?: string;
   /** Create only: backend and, for a filesystem root, optional workspace_dir. */

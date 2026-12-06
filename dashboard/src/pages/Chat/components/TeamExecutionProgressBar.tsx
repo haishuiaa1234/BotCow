@@ -17,7 +17,11 @@ import {
   botKindDisplayName,
   resolveBotKind,
 } from "../../../components/BotKindIcon";
-import type { BotDispatchProgressItem, ChatMessage } from "../hooks/sseHelpers";
+import type {
+  BotDispatchProgressItem,
+  ChatMessage,
+  OrcaDagRunSnapshot,
+} from "../hooks/sseHelpers";
 import styles from "./TeamExecutionProgressBar.module.less";
 
 export interface TeamAgentLookup {
@@ -33,14 +37,18 @@ export interface TeamExecutionProgressBarProps {
   messages: ChatMessage[];
   liveSpeakers: string[];
   botProgress: BotDispatchProgressItem[];
+  orcaDagRun?: OrcaDagRunSnapshot | null;
   agents: TeamAgentLookup[];
 }
 
 type ParticipantStatus =
+  | "pending"
   | "running"
   | "waiting_approval"
   | "completed"
   | "failed"
+  | "blocked"
+  | "circuit_broken"
   | "timeout";
 
 export interface ParticipantProgress {
@@ -50,6 +58,10 @@ export interface ParticipantProgress {
   botKind?: "codex" | "claude" | "antigravity";
   status: ParticipantStatus;
   detail: string;
+  dagTaskId?: string;
+  dependsOn?: string[];
+  attempts?: number;
+  maxRetries?: number;
   worktreeBranch?: string | null;
   changedFilesCount?: number;
   elapsedMs?: number;
@@ -99,6 +111,7 @@ export function deriveTeamExecutionProgress(
     messages,
     liveSpeakers,
     botProgress,
+    orcaDagRun,
     agents,
   } = props;
   const hostId = (hostAgentId || "").trim();
@@ -107,6 +120,53 @@ export function deriveTeamExecutionProgress(
     if (a.agent_id) {
       agentNameById.set(a.agent_id, (a.name || "").trim() || a.agent_id);
     }
+  }
+
+  // 0. If an Orca DAG run is active/present in this turn, show its structured task graph!
+  if (orcaDagRun && orcaDagRun.tasks.length > 0) {
+    return orcaDagRun.tasks.map((task) => {
+      const visualKind =
+        task.targetType === "bot"
+          ? resolveBotKind({ kind: task.assignedKind })
+          : undefined;
+      const mappedStatus: ParticipantStatus =
+        task.status === "ready" ? "running" : task.status;
+      const workerLabel =
+        task.assignedName ||
+        (task.targetType === "bot" ? "自动路由 Bot" : "专家成员");
+      const detail =
+        task.error ||
+        (task.status === "pending"
+          ? task.dependsOn.length
+            ? `等待上游 ${task.dependsOn.join(", ")}`
+            : "排队中…"
+          : task.status === "ready"
+          ? "已就绪，即将派发…"
+          : task.status === "running"
+          ? `${workerLabel} 执行中…`
+          : task.status === "completed"
+          ? `${workerLabel} 已完成`
+          : task.status === "blocked"
+          ? "上游失败已阻塞"
+          : task.status === "circuit_broken"
+          ? `重试耗尽已熔断`
+          : "执行失败");
+      return {
+        key: `dag:${orcaDagRun.runId}:${task.id}`,
+        category: task.targetType === "bot" ? "bot" : "agent",
+        name: task.title,
+        botKind: visualKind,
+        status: mappedStatus,
+        detail,
+        dagTaskId: task.id,
+        dependsOn: task.dependsOn,
+        attempts: task.attempts,
+        maxRetries: task.maxRetries,
+        worktreeBranch: task.worktreeBranch,
+        changedFilesCount: task.changedFiles?.length ?? 0,
+        elapsedMs: task.elapsedMs,
+      };
+    });
   }
 
   const botItems: ParticipantProgress[] = [];
@@ -381,6 +441,9 @@ export default function TeamExecutionProgressBar(
             <span className={styles.title}>
               {t("chat.teamProgress.title", "团队执行进度")}
             </span>
+            {props.orcaDagRun && (
+              <span className={styles.dagBadge}>Orca DAG</span>
+            )}
             <span className={styles.counts}>
               {runningCount > 0
                 ? t("chat.teamProgress.runningCount", {
@@ -421,9 +484,17 @@ export default function TeamExecutionProgressBar(
                       <Sparkles size={14} className={styles.agentIcon} />
                     )}
                   </span>
+                  {item.dagTaskId && (
+                    <span className={styles.dagTaskId}>{item.dagTaskId}</span>
+                  )}
                   <span className={styles.name} title={item.name}>
                     {item.name}
                   </span>
+                  {item.dependsOn && item.dependsOn.length > 0 && (
+                    <span className={styles.depHint}>
+                      ← {item.dependsOn.join(", ")}
+                    </span>
+                  )}
                   <span
                     className={styles.roleTag}
                     data-category={item.category}
@@ -452,6 +523,12 @@ export default function TeamExecutionProgressBar(
                     </span>
                   )}
                   <span className={styles.statusPill} data-status={item.status}>
+                    {item.status === "pending" && (
+                      <>
+                        <Clock size={11} />
+                        <span>{t("chat.teamProgress.pending", "排队中")}</span>
+                      </>
+                    )}
                     {item.status === "running" && (
                       <>
                         <Loader2 size={11} className={styles.spin} />
@@ -464,6 +541,12 @@ export default function TeamExecutionProgressBar(
                         <span>
                           {t("chat.teamProgress.waitingApproval", "待审批")}
                         </span>
+                      </>
+                    )}
+                    {item.status === "blocked" && (
+                      <>
+                        <AlertCircle size={11} />
+                        <span>{t("chat.teamProgress.blocked", "已阻塞")}</span>
                       </>
                     )}
                     {item.status === "completed" && (
@@ -479,6 +562,14 @@ export default function TeamExecutionProgressBar(
                       <>
                         <Clock size={11} />
                         <span>{t("chat.teamProgress.timeout", "超时")}</span>
+                      </>
+                    )}
+                    {item.status === "circuit_broken" && (
+                      <>
+                        <AlertCircle size={11} />
+                        <span>
+                          {t("chat.teamProgress.circuitBroken", "已熔断")}
+                        </span>
                       </>
                     )}
                     {item.status === "failed" && (

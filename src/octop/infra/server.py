@@ -334,6 +334,7 @@ class OctopServer:
         self.wizard_tokens = WizardTokenStore(ttl_seconds=300)
         self.codex_relay = CodexRelay()
         self.bot_dispatcher: Any | None = None
+        self.orca_dag_executor: Any | None = None
         self._openim: OpenIMService | None = None
         self.wecom_bridge = WeComMentionBridge(
             self.openim,
@@ -655,8 +656,22 @@ class OctopServer:
             self.bot_dispatcher.set_approval_handler(
                 gateway.processor.teams.request_remote_bot_approval
             )
+
+        from octop.infra.agents.teams.orca_dag import OrcaDagExecutor  # noqa: PLC0415
+
+        self.orca_dag_executor = OrcaDagExecutor(
+            bot_dispatcher=self.bot_dispatcher,
+            user_repo=self.services.repos.user_repo,
+            agent_dispatch=_dispatch_team_agent,
+            progress_listener=(
+                gateway.processor.teams.publish_orca_dag_progress
+                if gateway.processor.teams is not None
+                else None
+            ),
+        )
         registry.set_cron_manager(cron_mgr)
         registry.set_bot_dispatcher(self.bot_dispatcher)
+        registry.set_orca_dag_executor(self.orca_dag_executor)
         registry.set_team_processor(gateway.processor.teams)
         hitl_session_store = gateway.processor.hitl_coordinator.session_policies
         hitl_session_store.replace_repo(self.services.repos.thread_repo)

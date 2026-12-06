@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Collapse, Drawer, Form, Input, Select, Spin } from "antd";
+import {
+  Alert,
+  Collapse,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Spin,
+  Switch,
+} from "antd";
 import { message } from "@/utils/antdMessage";
 
 import { request } from "../../../api/request";
@@ -8,6 +18,7 @@ import {
   teamsApi,
   type AvailableBotNode,
   type TeamHostMode,
+  type TeamOrchestrationMode,
   type TeamRecord,
   type TeamTemplateFile,
 } from "../../../api/modules/teams";
@@ -87,6 +98,10 @@ interface TeamFormValues {
   host_mode: TeamHostMode;
   host_ref_id?: string | null;
   host_instructions?: string;
+  orchestration_mode: TeamOrchestrationMode;
+  orca_default_worktree?: boolean;
+  orca_max_retries?: number;
+  orca_require_approval?: boolean;
   backend_choice: string;
   composite_default?: string;
   root_dir?: string;
@@ -134,6 +149,10 @@ export default function TeamDrawer({
   const hostMode =
     (Form.useWatch("host_mode", form) as TeamHostMode | undefined) ??
     "dedicated";
+  const orchestrationMode =
+    (Form.useWatch("orchestration_mode", form) as
+      | TeamOrchestrationMode
+      | undefined) ?? "conversational";
 
   useEffect(() => {
     if (!open) {
@@ -160,6 +179,10 @@ export default function TeamDrawer({
         host_mode: "dedicated",
         host_ref_id: null,
         host_instructions: "",
+        orchestration_mode: "conversational",
+        orca_default_worktree: true,
+        orca_max_retries: 1,
+        orca_require_approval: false,
         backend_choice: DEFAULT_BACKEND,
         composite_default: DEFAULT_BACKEND,
         root_dir: undefined,
@@ -210,6 +233,12 @@ export default function TeamDrawer({
             host_mode: record.host_mode ?? "dedicated",
             host_ref_id: record.host_ref_id ?? null,
             host_instructions: record.host_instructions ?? "",
+            orchestration_mode: record.orchestration_mode ?? "conversational",
+            orca_default_worktree:
+              record.orchestration_config?.default_worktree ?? true,
+            orca_max_retries: record.orchestration_config?.max_retries ?? 1,
+            orca_require_approval:
+              record.orchestration_config?.require_approval ?? false,
           });
           if (!iconTouchedRef.current) {
             setIconUrl(record.icon_url?.trim() || TEAM_AVATAR_URL);
@@ -259,6 +288,10 @@ export default function TeamDrawer({
       host_mode: "dedicated",
       host_ref_id: null,
       host_instructions: "",
+      orchestration_mode: "conversational",
+      orca_default_worktree: true,
+      orca_max_retries: 1,
+      orca_require_approval: false,
       backend_choice: DEFAULT_BACKEND,
       composite_default: DEFAULT_BACKEND,
       root_dir: undefined,
@@ -413,6 +446,16 @@ export default function TeamDrawer({
       ...(values.host_instructions?.trim() || mode === "edit"
         ? { host_instructions: values.host_instructions ?? "" }
         : {}),
+      orchestration_mode: values.orchestration_mode ?? "conversational",
+      orchestration_config:
+        values.orchestration_mode === "orca_dag"
+          ? {
+              mode: "orca_dag" as const,
+              default_worktree: values.orca_default_worktree ?? true,
+              max_retries: values.orca_max_retries ?? 1,
+              require_approval: values.orca_require_approval ?? false,
+            }
+          : { mode: "conversational" as const },
     };
     const backendSpec = buildBackendSpec(
       values.backend_choice,
@@ -718,6 +761,85 @@ export default function TeamDrawer({
           onRemovePathMapping={removePathMapping}
           onUpdatePathMapping={updatePathMapping}
         />
+        <Form.Item
+          name="orchestration_mode"
+          label={t("experts.teams.orchestrationMode", "任务编排机制")}
+          extra={
+            orchestrationMode === "orca_dag"
+              ? t(
+                  "experts.teams.orchestrationOrcaHint",
+                  "Orca 任务图（DAG）：自动拆解依赖关系并行调度，支持 Git Worktree 隔离、任务级重试熔断与单步重跑。",
+                )
+              : t(
+                  "experts.teams.orchestrationConvHint",
+                  "对话协同（默认）：主持人按对话上下文动态调度成员，适合开放讨论与轻量协作。",
+                )
+          }
+        >
+          <Select
+            options={[
+              {
+                value: "conversational",
+                label: t(
+                  "experts.teams.orchestrationConversational",
+                  "对话协同（默认）",
+                ),
+              },
+              {
+                value: "orca_dag",
+                label: t(
+                  "experts.teams.orchestrationOrcaDag",
+                  "Orca 任务图（DAG 并行编排 + Worktree + 熔断重试）",
+                ),
+              },
+            ]}
+          />
+        </Form.Item>
+        {orchestrationMode === "orca_dag" && (
+          <div
+            style={{
+              padding: "10px 12px",
+              marginBottom: 16,
+              borderRadius: 10,
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.03))",
+              border: "1px solid var(--border-subtle, rgba(15, 23, 42, 0.08))",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 16,
+              alignItems: "center",
+            }}
+          >
+            <Form.Item
+              name="orca_default_worktree"
+              label={t(
+                "experts.teams.orcaDefaultWorktree",
+                "默认 Git Worktree 隔离",
+              )}
+              valuePropName="checked"
+              style={{ marginBottom: 0 }}
+            >
+              <Switch size="small" />
+            </Form.Item>
+            <Form.Item
+              name="orca_require_approval"
+              label={t(
+                "experts.teams.orcaRequireApproval",
+                "高危操作 HITL 审批",
+              )}
+              valuePropName="checked"
+              style={{ marginBottom: 0 }}
+            >
+              <Switch size="small" />
+            </Form.Item>
+            <Form.Item
+              name="orca_max_retries"
+              label={t("experts.teams.orcaMaxRetries", "单步重试上限")}
+              style={{ marginBottom: 0 }}
+            >
+              <InputNumber min={0} max={5} size="small" style={{ width: 68 }} />
+            </Form.Item>
+          </div>
+        )}
         <Form.Item name="host_mode" label={t("experts.teams.hostMode")}>
           <Select
             options={[

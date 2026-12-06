@@ -239,6 +239,8 @@ export interface SessionStreamState {
   liveSpeakers: Set<string>;
   /** Live remote Bot dispatch progress for the current turn, keyed by node/thread. */
   botProgress?: Map<string, BotDispatchProgressItem>;
+  /** Latest Orca DAG run snapshot for the current turn. */
+  orcaDagRun?: OrcaDagRunSnapshot | null;
   /** Mid-turn steer: ``turn.started`` / ``turn.resumed`` id (issue #1300). */
   activeTurnId?: string | null;
   /** User who started ``activeTurnId``. Shared sessions block everyone else. */
@@ -274,6 +276,36 @@ export interface BotDispatchProgressItem {
   updatedAt: number;
 }
 
+export interface OrcaDagTaskProgress {
+  id: string;
+  title: string;
+  targetType: "bot" | "agent";
+  dependsOn: string[];
+  status:
+    | "pending"
+    | "ready"
+    | "running"
+    | "completed"
+    | "failed"
+    | "blocked"
+    | "circuit_broken";
+  attempts: number;
+  maxRetries: number;
+  assignedName?: string | null;
+  assignedKind?: string | null;
+  error?: string | null;
+  worktreeBranch?: string | null;
+  changedFiles?: string[];
+  elapsedMs?: number;
+}
+
+export interface OrcaDagRunSnapshot {
+  runId: string;
+  goal: string;
+  status: "running" | "completed" | "failed" | "partial";
+  tasks: OrcaDagTaskProgress[];
+}
+
 /** Read-only snapshot shape exposed via ``chatStore.getSnapshot``. */
 export interface SessionSnapshot {
   messages: ChatMessage[];
@@ -292,4 +324,6 @@ export interface SessionSnapshot {
   activeTurnId?: string | null;
   /** Live progress items for remote Bots dispatched in the current turn. */
   botProgress: BotDispatchProgressItem[];
+  /** Latest Orca DAG run snapshot for the current turn, if any. */
+  orcaDagRun: OrcaDagRunSnapshot | null;
 }
