@@ -113,6 +113,27 @@ def _node_capabilities(node: CodexNodeRow, info: dict[str, Any]) -> tuple[str, s
     return kind, norm_plat, tokens
 
 
+def _tier_rank(tier: str | None, *, kind: str, capabilities: list[str]) -> int:
+    """Lower rank is preferred for the requested capability tier."""
+    t = str(tier or "").strip().lower()
+    if not t or t == "standard":
+        return 0
+    caps = {c.lower() for c in capabilities}
+    if t == "heavy":
+        if "heavy" in caps or "gpu" in caps:
+            return 0
+        if kind in ("claude", "codex"):
+            return 1
+        return 2
+    if t == "fast":
+        if "fast" in caps:
+            return 0
+        if kind in ("antigravity", "codex"):
+            return 1
+        return 2
+    return 0
+
+
 def _matches_tags(
     required_tags: Collection[str],
     *,
@@ -287,6 +308,7 @@ class BotDispatcher:
         kind: str | None = None,
         platform: str | None = None,
         tags: Collection[str] | None = None,
+        tier: str | None = None,
         include_circuit_open: bool = True,
     ) -> list[dict[str, Any]]:
         """List Codex bot nodes the user has OPERATE access to, healthy & idlest first."""
@@ -363,6 +385,11 @@ class BotDispatcher:
                 0 if row["online"] else 1,
                 1 if row["circuit_open"] else 0,
                 int(row["active_turns"]),
+                _tier_rank(
+                    tier,
+                    kind=str(row["kind"]),
+                    capabilities=list(row["capabilities"]),
+                ),
                 int(row["consecutive_failures"]),
                 str(row["name"]).lower(),
                 str(row["node_id"]),
@@ -392,6 +419,7 @@ class BotDispatcher:
         kind: str | None = None,
         platform: str | None = None,
         tags: Collection[str] | None = None,
+        tier: str | None = None,
     ) -> CodexNodeRow:
         """Resolve and authorize a target online bot (explicit or capability-matched idlest)."""
         visited = frozenset(visited_nodes)
@@ -426,6 +454,7 @@ class BotDispatcher:
             kind=kind,
             platform=platform,
             tags=tags,
+            tier=tier,
             include_circuit_open=False,
         )
         if not candidates:
@@ -548,6 +577,7 @@ class BotDispatcher:
         kind: str | None = None,
         platform: str | None = None,
         tags: Collection[str] | None = None,
+        tier: str | None = None,
         isolation: Literal["shared", "worktree"] = "shared",
         approval_policy: Literal["never", "on-request", "untrusted"] = "never",
         room_thread_id: str | None = None,
@@ -573,6 +603,7 @@ class BotDispatcher:
             kind=kind,
             platform=platform,
             tags=tags,
+            tier=tier,
         )
         target_id = node.node_id
         target_kind = machine_kind(node)

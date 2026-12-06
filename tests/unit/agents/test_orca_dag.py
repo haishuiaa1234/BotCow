@@ -11,6 +11,7 @@ import pytest
 from octop.infra.agents.teams.orca_dag import (
     OrcaDagExecutor,
     OrcaTaskInput,
+    classify_team_intent,
     validate_dag,
 )
 from octop.infra.agents.teams.service import TeamOrchestrationConfig
@@ -42,12 +43,13 @@ class _FakeBotDispatcher:
         kind: str | None = None,
         platform: str | None = None,
         tags: Any = None,
+        tier: str | None = None,
         isolation: str = "shared",
         approval_policy: str = "never",
         room_thread_id: str | None = None,
         on_progress: Any = None,
     ) -> BotDispatchResult:
-        del user, allowed_node_ids, cwd, kind, platform, tags, approval_policy, room_thread_id
+        del user, allowed_node_ids, cwd, kind, platform, tags, tier, approval_policy, room_thread_id
         self.active_now += 1
         self.max_concurrency = max(self.max_concurrency, self.active_now)
         self.calls.append({"node_id": node_id, "task": task, "isolation": isolation})
@@ -282,3 +284,31 @@ def test_team_orchestration_config_round_trip() -> None:
     }
     # Unknown mode falls back safely to conversational
     assert TeamOrchestrationConfig.from_manifest({"mode": "unknown"}).mode == "conversational"
+
+
+def test_classify_team_intent_three_layers() -> None:
+    # Layer 1: explicit slash overrides
+    d_dag = classify_team_intent("/dag 简单问候", online_bot_count=2)
+    assert d_dag.tier == "dag" and d_dag.explicit is True
+    assert d_dag.cleaned_text == "简单问候"
+
+    d_direct = classify_team_intent("/direct 并行巡检所有机器", online_bot_count=2)
+    assert d_direct.tier == "direct" and d_direct.explicit is True
+
+    # Layer 2: multi-step / parallel / numbered list → dag
+    assert (
+        classify_team_intent("帮我把所有在线机器巡检一遍并输出对比报告", online_bot_count=2).tier
+        == "dag"
+    )
+    assert classify_team_intent("1. 检查前端\n2. 检查后端", online_bot_count=2).tier == "dag"
+
+    # Layer 3: localized single-step vs simple Q&A
+    assert (
+        classify_team_intent("帮我查一下磁盘剩余空间", online_bot_count=1).tier == "single_worker"
+    )
+    assert classify_team_intent("你好，什么是 Git Worktree？", online_bot_count=2).tier == "direct"
+    # No workers → direct
+    assert (
+        classify_team_intent("并行检查所有机器", online_bot_count=0, expert_count=0).tier
+        == "direct"
+    )

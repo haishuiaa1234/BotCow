@@ -46,6 +46,8 @@ OrcaTaskStatus = Literal[
     "circuit_broken",
 ]
 OrcaRunStatus = Literal["running", "completed", "failed", "partial"]
+TeamIntentTier = Literal["direct", "single_worker", "dag"]
+CapabilityTier = Literal["fast", "standard", "heavy"]
 
 AgentDispatchFn = Callable[[int, str, str, str], Awaitable[str]]
 DagProgressFn = Callable[[dict[str, Any]], Awaitable[None] | None]
@@ -106,6 +108,10 @@ class OrcaTaskInput(BaseModel):
         le=5,
         description="Max automatic retries on failure before circuit-breaking this task.",
     )
+    tier: CapabilityTier | None = Field(
+        default=None,
+        description="Minimum capability tier for this subtask: 'fast' (lookup/format), 'standard' (coding/test), or 'heavy' (architecture/deep debug).",
+    )
 
 
 @dataclass
@@ -123,6 +129,7 @@ class OrcaTaskState:
     isolation: Literal["shared", "worktree"] = "worktree"
     require_approval: bool = False
     max_retries: int = 1
+    tier: CapabilityTier = "standard"
     status: OrcaTaskStatus = "pending"
     attempts: int = 0
     assigned_id: str | None = None
@@ -145,6 +152,7 @@ class OrcaTaskState:
             "target_id": self.target_id,
             "depends_on": list(self.depends_on),
             "status": self.status,
+            "tier": self.tier,
             "attempts": self.attempts,
             "max_retries": self.max_retries,
             "assigned_id": self.assigned_id,
@@ -342,6 +350,7 @@ class OrcaDagExecutor:
                     if spec.max_retries is not None
                     else max(0, int(default_max_retries))
                 ),
+                tier=spec.tier or "standard",
             )
             if tasks[tid].target_id:
                 tasks[tid].assigned_id = tasks[tid].target_id
@@ -469,6 +478,7 @@ class OrcaDagExecutor:
                         kind=st.kind,
                         platform=st.platform,
                         tags=st.tags or None,
+                        tier=st.tier,
                         isolation=st.isolation,
                         approval_policy="on-request" if st.require_approval else "never",
                         room_thread_id=run.room_thread_id,
@@ -569,21 +579,202 @@ class OrcaDagExecutor:
         await self._emit(run)
 
 
+@dataclass(frozen=True)
+class TeamIntentDecision:
+    """Orca 3-layer intent classification result for a team turn."""
+
+    tier: TeamIntentTier
+    explicit: bool
+    reason: str
+    cleaned_text: str
+
+    def coordinator_hint(self) -> str:
+        if self.tier == "direct":
+            return (
+                f"[Orca Intent Router → DIRECT ({self.reason})] "
+                "Answer this directly in one concise reply without calling `orca_run_dag`, "
+                "`dispatch_bot`, or `ask_agent`."
+            )
+        if self.tier == "single_worker":
+            return (
+                f"[Orca Intent Router → SINGLE_WORKER ({self.reason})] "
+                "Use a single direct `dispatch_bot` or `ask_agent` call rather than spinning up a full DAG."
+            )
+        return (
+            f"[Orca Intent Router → ORCA_DAG ({self.reason})] "
+            "Decompose this into a structured Task DAG and execute via `orca_run_dag(goal, tasks)` "
+            "(assigning `tier='fast'|'standard'|'heavy'` per subtask and distributing independent steps across online Bots)."
+        )
+
+
+_DAG_KEYWORDS = (
+    "并行",
+    "同时",
+    "分别",
+    "所有机器",
+    "所有在线",
+    "多台",
+    "对比",
+    "汇总",
+    "巡检",
+    "流水线",
+    "先.*再.*",
+    "第一步",
+    "步骤",
+    "worktree",
+    "dag",
+    "parallel",
+    "compare",
+    "pipeline",
+    "across all",
+)
+_SINGLE_WORKER_KEYWORDS = (
+    "查一下",
+    "查看",
+    "运行",
+    "执行",
+    "重启",
+    "git status",
+    "git log",
+    "磁盘",
+    "端口",
+    "日志",
+    "文件",
+    "代码",
+    "修复",
+    "修改",
+    "测试",
+    "pytest",
+    "build",
+    "check",
+    "run",
+    "fix",
+)
+_SIMPLE_QA_PREFIXES = (
+    "你好",
+    "hello",
+    "hi",
+    "什么是",
+    "解释",
+    "介绍一下",
+    "为什么",
+    "区别",
+    "怎么写",
+    "帮我翻译",
+    "总结一下",
+)
+
+
+def classify_team_intent(
+    user_text: str,
+    *,
+    online_bot_count: int = 0,
+    expert_count: int = 0,
+) -> TeamIntentDecision:
+    """Classify a team message into ``direct`` / ``single_worker`` / ``dag``.
+
+    Mirrors Orca's 3-layer funnel:
+    1. Explicit user slash override (``/dag``, ``/orchestration``, ``/direct``).
+    2. Multi-step / parallel / multi-machine scope signals → ``dag``.
+    3. Actionable execution signals → ``single_worker``; otherwise ``direct``.
+    """
+    import re  # noqa: PLC0415
+
+    raw = (user_text or "").strip()
+    lower = raw.lower()
+
+    # Layer 1: Explicit user override
+    for prefix in ("/dag ", "/orchestration ", "/orca "):
+        if lower.startswith(prefix):
+            return TeamIntentDecision(
+                tier="dag",
+                explicit=True,
+                reason="explicit slash command",
+                cleaned_text=raw[len(prefix) :].strip() or raw,
+            )
+    if lower in ("/dag", "/orchestration", "/orca"):
+        return TeamIntentDecision(
+            tier="dag",
+            explicit=True,
+            reason="explicit slash command",
+            cleaned_text=raw,
+        )
+    for prefix in ("/direct ", "/qa "):
+        if lower.startswith(prefix):
+            return TeamIntentDecision(
+                tier="direct",
+                explicit=True,
+                reason="explicit direct mode",
+                cleaned_text=raw[len(prefix) :].strip() or raw,
+            )
+
+    total_workers = max(0, online_bot_count) + max(0, expert_count)
+    if total_workers == 0:
+        return TeamIntentDecision(
+            tier="direct",
+            explicit=False,
+            reason="no online workers",
+            cleaned_text=raw,
+        )
+
+    # Layer 2a: Short conceptual Q&A stays direct even if it mentions technical terms like "DAG"/"worktree"
+    if (
+        len(raw) <= 60
+        and any(lower.startswith(p) for p in _SIMPLE_QA_PREFIXES)
+        and not any(kw in lower for kw in _SINGLE_WORKER_KEYWORDS)
+    ):
+        return TeamIntentDecision(
+            tier="direct",
+            explicit=False,
+            reason="short conceptual Q&A",
+            cleaned_text=raw,
+        )
+
+    # Layer 2b: Multi-step / numbered list / parallel / multi-machine signals
+    numbered_items = len(re.findall(r"(?:^|\n)\s*(?:\d+[.、\)]|[-*])\s+\S", raw))
+    has_dag_signal = numbered_items >= 2 or any(re.search(pat, lower) for pat in _DAG_KEYWORDS)
+    if has_dag_signal:
+        return TeamIntentDecision(
+            tier="dag",
+            explicit=False,
+            reason="multi-step or parallel scope detected",
+            cleaned_text=raw,
+        )
+
+    # Layer 3: Localized single-step execution vs general discussion
+    if any(kw in lower for kw in _SINGLE_WORKER_KEYWORDS):
+        return TeamIntentDecision(
+            tier="single_worker",
+            explicit=False,
+            reason="single localized execution task",
+            cleaned_text=raw,
+        )
+
+    return TeamIntentDecision(
+        tier="direct",
+        explicit=False,
+        reason="general discussion / Q&A",
+        cleaned_text=raw,
+    )
+
+
 ORCA_DAG_HOST_BRIEFING = (
     "\n\n## Orca DAG Orchestration Mode\n"
-    "This team supports the **Orca Task DAG** orchestration engine.\n"
-    "- **Auto-detect when to orchestrate**: For simple Q&A, casual chat, or single-step questions, "
-    "answer directly without forcing a DAG. Only when the user's request genuinely involves multiple "
-    "steps, parallel subtasks, or multiple Bots/Experts should you decompose the work into a "
-    "dependency graph and execute it with `orca_run_dag(goal, tasks)`.\n"
-    "- When orchestrating multiple independent subtasks and multiple online Bots are available, "
-    "distribute them across DIFFERENT online Bots (`target_type='bot'`, distinct `target_id`s or `kind`s) "
-    "so they run in parallel and each subtask's progress is shown.\n"
-    "- Dependent tasks (`depends_on`) automatically receive upstream outputs and Git worktree branches.\n"
+    "This team uses the **Orca 3-Layer Orchestration Engine**:\n"
+    "1. **Simple / Direct (`direct`)**: Pure Q&A, discussion, or explanations → answer directly "
+    "with zero worker overhead.\n"
+    "2. **Localized Single-Step (`single_worker`)**: Checking one machine, editing one file, or "
+    "asking one expert → use a single `dispatch_bot` or `ask_agent` call.\n"
+    "3. **Complex / Parallel / Multi-Step (`dag`)**: ≥2 independent subtasks, explicit upstream→downstream "
+    "dependencies, multi-machine checks, or multi-module coding → decompose into a Task DAG and call "
+    "`orca_run_dag(goal, tasks)`.\n"
+    "- Set `tier` on each DAG subtask: `'fast'` (lookup/format/status), `'standard'` (coding/tests), "
+    "or `'heavy'` (architecture/deep debugging) so the router picks the healthiest suitable Bot.\n"
+    "- When multiple online Bots are available, distribute independent subtasks across DIFFERENT Bots "
+    "so they execute in parallel.\n"
     "- For parallel coding tasks on remote bots, prefer `isolation='worktree'`.\n"
     "- If a task fails or hits `circuit_broken`, inspect the error and use "
-    "`orca_retry_task(run_id, task_id)` to retry only the failed subgraph without redoing completed steps.\n"
-    "- After `orca_run_dag` completes, synthesize a concise final answer for the user."
+    "`orca_retry_task(run_id, task_id)` to retry only the failed subgraph."
 )
 
 

@@ -345,6 +345,13 @@ async def test_capability_routing_filters_by_platform_and_tags(env: Any) -> None
         await dispatcher.dispatch(alice, "run", tags=["nonexistent-tag"])
     assert exc_none.value.code == ErrorCode.CODEX_NODE_OFFLINE
 
+    # Tier preference: heavy prefers gpu/heavy-tagged node without hard-rejecting others
+    relay.set_online("node-a", hostname="alice-pc", platform="windows", tags=["fast"])
+    heavy_list = dispatcher.list_allowed_bots(alice, tier="heavy")
+    assert heavy_list[0]["node_id"] == "node-shared"
+    fast_list = dispatcher.list_allowed_bots(alice, tier="fast")
+    assert fast_list[0]["node_id"] == "node-a"
+
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_and_timeout_interrupt(env: Any) -> None:

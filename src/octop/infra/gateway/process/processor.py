@@ -1486,13 +1486,28 @@ class GlobalProcessor:
                     host_instructions = (
                         custom_host_cfg.instructions if custom_host_cfg is not None else ""
                     )
-                    if team_bots or host_instructions.strip():
+                    orch_cfg = self._agent_manager.teams.orchestration_config(agent_id)
+                    intent_hint = ""
+                    if orch_cfg.mode == "orca_dag":
+                        from octop.infra.agents.teams.orca_dag import (  # noqa: PLC0415
+                            classify_team_intent,
+                        )
+
+                        decision = classify_team_intent(
+                            msg.text or "",
+                            online_bot_count=len(team_bots),
+                            expert_count=len(team_members),
+                        )
+                        intent_hint = decision.coordinator_hint()
+                    if team_bots or host_instructions.strip() or intent_hint:
                         briefing = self._team_host_briefing(
                             agent_id,
                             instructions=host_instructions,
                             member_ids=team_members,
                             bot_member_ids=team_bots,
                         )
+                        if intent_hint:
+                            briefing = f"{briefing}\n\n{intent_hint}".strip()
                         stream_request = _with_system_briefing(request, briefing)
                 stream_source = iter_with_session_auto_approve(
                     self._agent_manager.stream(agent_id, stream_request),
@@ -1685,6 +1700,15 @@ class GlobalProcessor:
             ]
             briefing_parts.append("Current team Bot status snapshot:\n" + "\n".join(bot_lines))
         if orch_cfg.mode == "orca_dag":
+            from octop.infra.agents.teams.orca_dag import classify_team_intent  # noqa: PLC0415
+
+            online_count = sum(1 for b in live_bots if b.get("online"))
+            decision = classify_team_intent(
+                user_text,
+                online_bot_count=online_count,
+                expert_count=len(member_ids),
+            )
+            briefing_parts.append(decision.coordinator_hint())
             briefing_parts.append(
                 "Orchestration mode: Orca Task DAG (auto-detected).\n"
                 "- For simple single-step questions or casual chat, answer directly without forcing a DAG.\n"
