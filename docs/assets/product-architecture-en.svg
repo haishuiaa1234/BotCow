@@ -1,161 +1,218 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 940" width="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" width="100%">
   <defs>
-    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    <filter id="shadow-sm" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <filter id="shadow-md" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#1e1b4b" flood-opacity="0.12"/>
+    </filter>
+    <filter id="shadow-hub" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="20" flood-color="#4f46e5" flood-opacity="0.28"/>
+    </filter>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#eef2ff"/>
+    </linearGradient>
+    <radialGradient id="orb-blue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb-amber" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hub-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="55%" stop-color="#312e81"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="teal-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="amber-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="purple-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="blue-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0d9488"/>
     </marker>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#d97706"/>
     </marker>
-    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7c3aed"/>
     </marker>
-    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#2563eb"/>
     </marker>
-    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#4f46e5"/>
     </marker>
-    <pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#cbd5e1" opacity="0.55"/>
-    </pattern>
   </defs>
-  <rect width="1400" height="940" rx="14" fill="#f8fafc"/>
-  <rect width="1400" height="940" rx="14" fill="url(#dot-grid)"/>
-  <text x="36" y="42" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#0f172a">02 · Product Architecture</text>
-  <text x="36" y="66" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#64748b">Five-Layer Product Blueprint: Multi-Channel Entry → 4 Workbench Apps → Orchestration &amp; Collab Engines → Runtime Fleet → Foundation</text>
-  <rect x="954" y="20" width="410" height="38" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-  <rect x="970" y="32" width="14" height="14" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
-  <text x="990" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Channels</text>
-  <rect x="1070" y="32" width="14" height="14" rx="3" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
-  <text x="1090" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Workbench</text>
-  <rect x="1170" y="32" width="14" height="14" rx="3" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
-  <text x="1190" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Bot Fleet</text>
-  <rect x="1270" y="32" width="14" height="14" rx="3" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
-  <text x="1290" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Core &amp; Base</text>
-  <rect x="36" y="86" width="1328" height="86" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.3"/>
-  <rect x="36" y="86" width="112" height="86" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.3"/>
-  <rect x="136" y="87" width="12" height="84" fill="#eff6ff"/>
-  <line x1="148" y1="86" x2="148" y2="172" stroke="#93c5fd" stroke-width="1.2"/>
-  <text x="92" y="125.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#1d4ed8">Channels</text>
-  <text x="92" y="145.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">Entrypoints</text>
-  <rect x="166" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="309" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">Web AI Workbench</text>
-  <text x="309" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">React 18 SPA · PWA Support</text>
-  <rect x="464" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="607" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">WeCom Two-Way Sync</text>
-  <text x="607" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">@Mention Push · In-App Reply</text>
-  <rect x="762" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="905" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">Multi-IM Gateways</text>
-  <text x="905" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">Feishu · Slack · Telegram</text>
-  <rect x="1060" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="1203" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">CLI &amp; Automation</text>
-  <text x="1203" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">Cron Jobs · Click CLI</text>
-  <line x1="309" y1="172" x2="309" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="607" y1="172" x2="607" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="905" y1="172" x2="905" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="1203" y1="172" x2="1203" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <rect x="36" y="194" width="1328" height="212" rx="12" fill="#ffffff" stroke="#fcd34d" stroke-width="1.3"/>
-  <rect x="36" y="194" width="112" height="212" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.3"/>
-  <rect x="136" y="195" width="12" height="210" fill="#fffbeb"/>
-  <line x1="148" y1="194" x2="148" y2="406" stroke="#fcd34d" stroke-width="1.2"/>
-  <text x="92" y="296.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">Workbench</text>
-  <text x="92" y="316.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">4 Core Apps</text>
-  <rect x="166" y="208" width="286" height="184" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="180" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">1. Unified Chat Space</text>
-  <text x="180" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Bot / Expert / Team in one UI</text>
-  <text x="180" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• @Bot/@Agent inline follow-up cards</text>
-  <text x="180" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• @Person collab room + WeCom alert</text>
-  <text x="180" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Strict turn-by-turn non-@ chat</text>
-  <text x="180" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Attachments, quotes &amp; full history</text>
-  <text x="180" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#1d4ed8">Daily employee hub</text>
-  <rect x="464" y="208" width="286" height="184" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
-  <text x="478" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#b45309">2. Requirement &amp; Task Center</text>
-  <text x="478" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• AI-assisted requirement structuring</text>
-  <text x="478" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Right-side live task progress dock</text>
-  <text x="478" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Red owner badges on blocked steps</text>
-  <text x="478" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Inline file preview &amp; Git diff review</text>
-  <text x="478" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Manual acceptance &amp; step retry</text>
-  <text x="478" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#b45309">End-to-end delivery loop</text>
-  <rect x="762" y="208" width="286" height="184" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="776" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">3. Distributed Bot Hub</text>
-  <text x="776" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Manage Codex / Claude / Antigravity</text>
-  <text x="776" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Filter: All / Mine / Others owned</text>
-  <text x="776" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Health status, tags &amp; share ACLs</text>
-  <text x="776" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Remote file browser &amp; downloads</text>
-  <text x="776" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Directory picker &amp; live terminal</text>
-  <text x="776" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#0f766e">Shared enterprise Bot fleet</text>
-  <rect x="1060" y="208" width="286" height="184" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.4"/>
-  <text x="1074" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#6d28d9">4. AI Asset Studio</text>
-  <text x="1074" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Custom AI Experts (Agents) &amp; SOUL</text>
-  <text x="1074" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Multi-Agent + Bot Team composer</text>
-  <text x="1074" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Enterprise Knowledge Bases &amp; RAG</text>
-  <text x="1074" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Reusable Skill Package catalog</text>
-  <text x="1074" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Published Tools &amp; MCP Connectors</text>
-  <text x="1074" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6d28d9">Compounding AI assets</text>
-  <line x1="356" y1="406" x2="356" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <line x1="756" y1="406" x2="756" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <line x1="1156" y1="406" x2="1156" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <rect x="36" y="430" width="1328" height="174" rx="12" fill="#ffffff" stroke="#a78bfa" stroke-width="1.3"/>
-  <rect x="36" y="430" width="112" height="174" rx="12" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <rect x="136" y="431" width="12" height="172" fill="#f5f3ff"/>
-  <line x1="148" y1="430" x2="148" y2="604" stroke="#a78bfa" stroke-width="1.2"/>
-  <text x="92" y="513.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">Orchestration</text>
-  <text x="92" y="533.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">Core Engines</text>
-  <rect x="166" y="444" width="382" height="146" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.4"/>
-  <text x="180" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#6d28d9">3-Layer Intent Router &amp; Orca DAG Engine</text>
-  <text x="180" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Auto-classifies direct / single_worker / parallel dag</text>
-  <text x="180" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Explicit /dag and /direct prefixes override anytime</text>
-  <text x="180" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Parallel DAG execution, upstream context &amp; step retry</text>
-  <text x="180" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6d28d9">Fast for simple, structured for complex</text>
-  <rect x="566" y="444" width="382" height="146" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="580" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">Distributed Bot Dispatcher</text>
-  <text x="580" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Capability tiers (fast / standard / heavy) + idlest-first</text>
-  <text x="580" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Auto Git Worktree isolation prevents parallel file conflicts</text>
-  <text x="580" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Circuit breaker, active turn/interrupt &amp; remote HITL</text>
-  <text x="580" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#0f766e">Reliable &amp; safe fleet scheduling</text>
-  <rect x="966" y="444" width="382" height="146" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
-  <text x="980" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#b45309">Human+AI Collaboration &amp; Asset Bus</text>
-  <text x="980" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• OpenIM collab rooms + multi-turn card context inheritance</text>
-  <text x="980" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• WeCom two-way bridge for @mentions and external replies</text>
-  <text x="980" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Unified MCP gateway &amp; dynamic KB / Skill injection</text>
-  <text x="980" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#b45309">People, Bots, Experts &amp; Assets unified</text>
-  <line x1="356" y1="604" x2="356" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <line x1="756" y1="604" x2="756" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <line x1="1156" y1="604" x2="1156" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <rect x="36" y="628" width="1328" height="142" rx="12" fill="#ffffff" stroke="#5eead4" stroke-width="1.3"/>
-  <rect x="36" y="628" width="112" height="142" rx="12" fill="#ecfdf5" stroke="#5eead4" stroke-width="1.3"/>
-  <rect x="136" y="629" width="12" height="140" fill="#ecfdf5"/>
-  <line x1="148" y1="628" x2="148" y2="770" stroke="#5eead4" stroke-width="1.2"/>
-  <text x="92" y="695.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">Execution</text>
-  <text x="92" y="715.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">Fleet &amp; LLMs</text>
-  <rect x="166" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="180" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">Four Runtime Libraries (Octop Core)</text>
-  <text x="180" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• octop-harness: Agent loop, tools &amp; sandbox</text>
-  <text x="180" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• octop-gateway / memory / browser: IM, recall &amp; CDP</text>
-  <rect x="566" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="580" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">Remote Coding Bot Fleet</text>
-  <text x="580" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Lightweight WSS JSON-RPC connectors on employee/server hosts</text>
-  <text x="580" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Native adapters for Codex, Claude Code &amp; Antigravity</text>
-  <rect x="966" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="980" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">LLM Providers &amp; Enterprise Systems</text>
-  <text x="980" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Bring your own OpenAI / Claude / DeepSeek / Ollama models</text>
-  <text x="980" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Connect internal ERP / CRM / OA APIs via MCP Gateway</text>
-  <rect x="36" y="792" width="1328" height="116" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3"/>
-  <rect x="36" y="792" width="112" height="116" rx="12" fill="#f8fafc" stroke="#7c3aed" stroke-width="1.3"/>
-  <rect x="136" y="793" width="12" height="114" fill="#f8fafc"/>
-  <line x1="148" y1="792" x2="148" y2="908" stroke="#7c3aed" stroke-width="1.2"/>
-  <text x="92" y="846.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">Foundation</text>
-  <text x="92" y="866.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">Shared Base</text>
-  <rect x="166" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="309" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Identity &amp; Access</text>
-  <text x="309" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">SSO / LDAP / JWT · Multi-Tenant RBAC</text>
-  <rect x="464" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="607" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Dual-Stack Database</text>
-  <text x="607" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">SQLite WAL (Simple) / PostgreSQL (Scale)</text>
-  <rect x="762" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="905" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Workspace Storage</text>
-  <text x="905" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">Local / Docker Sandbox / COS / S3</text>
-  <rect x="1060" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="1203" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">Zero-Queue Deploy</text>
-  <text x="1203" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">Single Python Wheel · Full Audit Trail</text>
+  <rect width="1400" height="860" rx="18" fill="url(#bg-grad)"/>
+  <circle cx="700" cy="430" r="340" fill="url(#orb-blue)"/>
+  <circle cx="1180" cy="240" r="220" fill="url(#orb-teal)"/>
+  <circle cx="1180" cy="640" r="220" fill="url(#orb-amber)"/>
+  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">Workspace · Product Architecture</text>
+  <text x="48" y="80" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" fill="#475569">End-to-End Product Architecture: Employee Entrypoints → Intelligent Control Plane → Distributed Bot Fleet &amp; AI Asset Library</text>
+  <rect x="1086" y="30" width="266" height="34" rx="17" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <text x="1219.0" y="51.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#f8fafc">Single-Wheel · Zero External Queue</text>
+  <rect x="48" y="108" width="264" height="30" rx="15" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+  <text x="180.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#1d4ed8">1. Employee Channels</text>
+  <rect x="372" y="108" width="560" height="30" rx="15" fill="#eef2ff" stroke="#818cf8" stroke-width="1.2"/>
+  <text x="652.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#3730a3">2. Workspace Control Plane &amp; Orchestration</text>
+  <rect x="992" y="108" width="360" height="30" rx="15" fill="#ecfdf5" stroke="#5eead4" stroke-width="1.2"/>
+  <text x="1172.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">3. Execution Fleet &amp; AI Assets</text>
+  <rect x="48" y="156" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="156" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="188" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">Web AI Workbench</text>
+  <rect x="68" y="200" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="215.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">React 18 SPA · PWA</text>
+  <text x="68" y="248" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Bot / Expert / Team unified UI</text>
+  <path d="M 312 217 C 342 217, 342 260, 370 260" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="296" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="296" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="328" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">WeCom Two-Way Sync</text>
+  <rect x="68" y="340" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="355.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">Native @ Push &amp; Reply</text>
+  <text x="68" y="388" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">@Colleague alerts straight to IM</text>
+  <path d="M 312 357 C 342 357, 342 370, 370 370" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="436" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="436" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">Multi-IM Gateways</text>
+  <rect x="68" y="480" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="495.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">Feishu · Slack · Telegram</text>
+  <text x="68" y="528" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">AI assistance inside team chats</text>
+  <path d="M 312 497 C 342 497, 342 480, 370 480" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="576" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="576" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="608" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">Desktop / CLI / Cron</text>
+  <rect x="68" y="620" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="635.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">Scheduled Automation</text>
+  <text x="68" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Recurring checks &amp; CLI triggers</text>
+  <path d="M 312 637 C 342 637, 342 590, 370 590" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="372" y="156" width="560" height="660" rx="20" fill="#ffffff" stroke="#c7d2fe" stroke-width="1.8" filter="url(#shadow-md)"/>
+  <rect x="392" y="176" width="520" height="168" rx="14" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.4"/>
+  <circle cx="424" cy="210" r="19" fill="#ffffff" stroke="#f59e0b" stroke-width="1.3"/>
+  <g transform="translate(414,200) scale(0.84)" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8"/><path d="M8 14h5"/>
+  </g>
+  <text x="454" y="206" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" font-weight="800" fill="#b45309">Unified Chat & Business Requirement Loop</text>
+  <text x="454" y="226" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#78350f">Structure → Split → Collaborate → Verify in one chat</text>
+  <rect x="408" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="486" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">Unified @ Cards</text>
+  <text x="486" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">@Bot/@Agent follow-up</text>
+  <text x="486" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">@Person collab rooms</text>
+  <rect x="574" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="652" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">Structuring &amp; Review</text>
+  <text x="652" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">AI-guided clear specs</text>
+  <text x="652" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">Diff &amp; artifact accept</text>
+  <rect x="740" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="818" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">Live Progress Dock</text>
+  <text x="818" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">Real-time DAG status</text>
+  <text x="818" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">Red owner alerts</text>
+  <rect x="392" y="362" width="520" height="220" rx="16" fill="url(#hub-grad)" filter="url(#shadow-hub)"/>
+  <circle cx="424" cy="398" r="19" fill="#312e81" stroke="#818cf8" stroke-width="1.3"/>
+  <g transform="translate(414,388) scale(0.84)" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+  </g>
+  <text x="454" y="394" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#ffffff">Intelligent Orchestration Core</text>
+  <text x="454" y="414" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#c7d2fe">Orca-inspired orchestration built on Octop runtime libraries</text>
+  <rect x="408" y="434" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="422" y="455" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">3-Layer Intent Router</text>
+  <text x="422" y="473" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">direct / single_worker / dag</text>
+  <text x="422" y="488" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">/dag &amp; /direct slash overrides</text>
+  <rect x="660" y="434" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="674" y="455" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">Orca-Style DAG Engine</text>
+  <text x="674" y="473" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">Parallel runs · Upstream context</text>
+  <text x="674" y="488" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">Step retry · Downstream block</text>
+  <rect x="408" y="506" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="422" y="527" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">BotDispatcher</text>
+  <text x="422" y="545" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">fast/standard/heavy tiers</text>
+  <text x="422" y="560" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">Git Worktree · Remote HITL</text>
+  <rect x="660" y="506" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="674" y="527" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">Octop 4 Runtimes</text>
+  <text x="674" y="545" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">octop-harness · octop-gateway</text>
+  <text x="674" y="560" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">octop-memory · octop-browser</text>
+  <rect x="392" y="600" width="520" height="196" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+  <circle cx="424" cy="634" r="19" fill="#ffffff" stroke="#64748b" stroke-width="1.3"/>
+  <g transform="translate(414,624) scale(0.84)" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  </g>
+  <text x="454" y="630" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="800" fill="#1e293b">Enterprise Governance & Storage Base</text>
+  <text x="454" y="650" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">Zero-config start, enterprise-scale ready</text>
+  <rect x="408" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="486" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">SSO / LDAP / RBAC</text>
+  <text x="486" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">Multi-tenant access</text>
+  <rect x="574" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="652" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">SQLite / PostgreSQL</text>
+  <text x="652" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">50+ dual migrations</text>
+  <rect x="740" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="818" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">OpenIM Collab</text>
+  <text x="818" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">Rooms &amp; WeCom bridge</text>
+  <rect x="408" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="486" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">Bring Any LLM</text>
+  <text x="486" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">OpenAI/Claude/Ollama</text>
+  <rect x="574" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="652" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">Workspace Storage</text>
+  <text x="652" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">Local/Docker/COS/S3</text>
+  <rect x="740" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="818" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">Audit &amp; Metrics</text>
+  <text x="818" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">Full logs &amp; usage</text>
+  <path d="M 932 420 C 962 420, 962 300, 990 300" fill="none" stroke="#0d9488" stroke-width="2.2" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
+  <path d="M 932 520 C 962 520, 962 630, 990 630" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
+  <rect x="992" y="156" width="360" height="314" rx="18" fill="#ffffff" stroke="#99f6e4" stroke-width="1.6" filter="url(#shadow-md)"/>
+  <rect x="992" y="156" width="360" height="8" rx="4" fill="url(#teal-bar)"/>
+  <circle cx="1028" cy="198" r="19" fill="#ecfdf5" stroke="#14b8a6" stroke-width="1.3"/>
+  <g transform="translate(1018,188) scale(0.84)" fill="none" stroke="#0f766e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/>
+  </g>
+  <text x="1058" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#0f766e">Distributed Remote Bot Fleet</text>
+  <text x="1058" y="214" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">WSS JSON-RPC secure relay</text>
+  <rect x="1010" y="236" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="257" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Codex Nodes</text>
+  <text x="1024" y="276" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Code gen · Shell · Worktree</text>
+  <rect x="1010" y="293" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Claude Code Nodes</text>
+  <text x="1024" y="333" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Deep analysis · MCP · Long ctx</text>
+  <rect x="1010" y="350" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="371" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Antigravity Nodes</text>
+  <text x="1024" y="390" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Desktop mirror · Turbo default</text>
+  <rect x="1010" y="407" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="428" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Workspace &amp; Shell</text>
+  <text x="1024" y="447" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Files · Diffs · Owner tracking</text>
+  <rect x="992" y="496" width="360" height="320" rx="18" fill="#ffffff" stroke="#ddd6fe" stroke-width="1.6" filter="url(#shadow-md)"/>
+  <rect x="992" y="496" width="360" height="8" rx="4" fill="url(#purple-bar)"/>
+  <circle cx="1028" cy="538" r="19" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.3"/>
+  <g transform="translate(1018,528) scale(0.84)" fill="none" stroke="#6d28d9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+  </g>
+  <text x="1058" y="534" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#6d28d9">Enterprise AI Asset Library</text>
+  <text x="1058" y="554" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">Compounding company-wide assets</text>
+  <rect x="1010" y="578" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="599" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">AI Experts &amp; Teams</text>
+  <text x="1024" y="618" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Reusable domain SOPs &amp; teams</text>
+  <rect x="1010" y="635" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="656" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">Knowledge Bases</text>
+  <text x="1024" y="675" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Grounded company doc retrieval</text>
+  <rect x="1010" y="692" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="713" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">Skill Package Market</text>
+  <text x="1024" y="732" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">One-click repeatable workflows</text>
+  <rect x="1010" y="749" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="770" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">Published Tools &amp; MCP</text>
+  <text x="1024" y="789" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">Connect ERP / CRM / internal APIs</text>
 </svg>

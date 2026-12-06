@@ -1,161 +1,218 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 940" width="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" width="100%">
   <defs>
-    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    <filter id="shadow-sm" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <filter id="shadow-md" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#1e1b4b" flood-opacity="0.12"/>
+    </filter>
+    <filter id="shadow-hub" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="20" flood-color="#4f46e5" flood-opacity="0.28"/>
+    </filter>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#eef2ff"/>
+    </linearGradient>
+    <radialGradient id="orb-blue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb-teal" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb-amber" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hub-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="55%" stop-color="#312e81"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="teal-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="amber-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="purple-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="blue-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0d9488"/>
     </marker>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#d97706"/>
     </marker>
-    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7c3aed"/>
     </marker>
-    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#2563eb"/>
     </marker>
-    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#4f46e5"/>
     </marker>
-    <pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#cbd5e1" opacity="0.55"/>
-    </pattern>
   </defs>
-  <rect width="1400" height="940" rx="14" fill="#f8fafc"/>
-  <rect width="1400" height="940" rx="14" fill="url(#dot-grid)"/>
-  <text x="36" y="42" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#0f172a">02 · 产品架构图（Product Architecture）</text>
-  <text x="36" y="66" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#64748b">五层产品能力视图：多端触达入口 → 全员工作台四大应用 → 智能编排与协同引擎 → 分布式执行与资产内核 → 基础设施治理</text>
-  <rect x="954" y="20" width="410" height="38" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-  <rect x="970" y="32" width="14" height="14" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
-  <text x="990" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">入口触达</text>
-  <rect x="1070" y="32" width="14" height="14" rx="3" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
-  <text x="1090" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">工作台应用</text>
-  <rect x="1170" y="32" width="14" height="14" rx="3" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.5"/>
-  <text x="1190" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">Bot与执行</text>
-  <rect x="1270" y="32" width="14" height="14" rx="3" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
-  <text x="1290" y="43" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12" fill="#334155">编排与底座</text>
-  <rect x="36" y="86" width="1328" height="86" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.3"/>
-  <rect x="36" y="86" width="112" height="86" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.3"/>
-  <rect x="136" y="87" width="12" height="84" fill="#eff6ff"/>
-  <line x1="148" y1="86" x2="148" y2="172" stroke="#93c5fd" stroke-width="1.2"/>
-  <text x="92" y="125.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#1d4ed8">触达入口层</text>
-  <text x="92" y="145.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">多端合一</text>
-  <rect x="166" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="309" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">Web 全员 AI 工作台</text>
-  <text x="309" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">React 18 SPA · PWA 离线支持</text>
-  <rect x="464" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="607" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">企业微信双向协同</text>
-  <text x="607" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">@提醒推送 · 企微内直接回复</text>
-  <rect x="762" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="905" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">多 IM 通道接入</text>
-  <text x="905" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">飞书 · Slack · Telegram · 钉钉</text>
-  <rect x="1060" y="100" width="286" height="58" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="1203" y="124" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">自动化与 CLI 触发</text>
-  <text x="1203" y="144" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">Cron 定时巡检 · Click 命令行</text>
-  <line x1="309" y1="172" x2="309" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="607" y1="172" x2="607" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="905" y1="172" x2="905" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <line x1="1203" y1="172" x2="1203" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
-  <rect x="36" y="194" width="1328" height="212" rx="12" fill="#ffffff" stroke="#fcd34d" stroke-width="1.3"/>
-  <rect x="36" y="194" width="112" height="212" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.3"/>
-  <rect x="136" y="195" width="12" height="210" fill="#fffbeb"/>
-  <line x1="148" y1="194" x2="148" y2="406" stroke="#fcd34d" stroke-width="1.2"/>
-  <text x="92" y="296.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#b45309">工作台应用层</text>
-  <text x="92" y="316.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">四大核心菜单</text>
-  <rect x="166" y="208" width="286" height="184" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4"/>
-  <text x="180" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">1. 统一对话空间</text>
-  <text x="180" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Bot / 专家 / 团队三合一对话框</text>
-  <text x="180" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 统一 @Bot/@Agent 独立追问卡片</text>
-  <text x="180" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• @同事 一键拉起协同群与企微提醒</text>
-  <text x="180" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 非 @ 对话严格一问一答、清晰有序</text>
-  <text x="180" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 附件上传、引用回填与历史检索</text>
-  <text x="180" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#1d4ed8">全员高频主入口</text>
-  <rect x="464" y="208" width="286" height="184" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
-  <text x="478" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#b45309">2. 需求与任务中心</text>
-  <text x="478" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• AI 辅助业务需求描述与结构化</text>
-  <text x="478" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 右侧「任务进度」实时追踪每一步</text>
-  <text x="478" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 异常自动标红并展示对应负责人</text>
-  <text x="478" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 交付文档/代码 Diff 在线预览核对</text>
-  <text x="478" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 人工验收、单步重试与任务归档</text>
-  <text x="478" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#b45309">业务需求端到端闭环</text>
-  <rect x="762" y="208" width="286" height="184" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="776" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">3. 分布式 Bot 中心</text>
-  <text x="776" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 纳管 Codex / Claude / Antigravity</text>
-  <text x="776" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 所有 / 我负责 / 其他人负责 筛选</text>
-  <text x="776" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 在线状态、能力标签与权限分享</text>
-  <text x="776" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 远程工作区文件浏览与产物下载</text>
-  <text x="776" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 工作目录切换与受控在线终端</text>
-  <text x="776" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#0f766e">企业分布式 Bot 算力池</text>
-  <rect x="1060" y="208" width="286" height="184" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.4"/>
-  <text x="1074" y="232" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#6d28d9">4. AI 资产工坊</text>
-  <text x="1074" y="254" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 专属 Agent 专家创建与人设配置</text>
-  <text x="1074" y="274" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 多专家 + Bot 编排团队配置</text>
-  <text x="1074" y="294" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 企业知识库文档上传与向量检索</text>
-  <text x="1074" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• Skill 技能包市场与一键安装复用</text>
-  <text x="1074" y="334" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 已发布业务小工具 &amp; MCP 连接器</text>
-  <text x="1074" y="380" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6d28d9">经验沉淀与复利引擎</text>
-  <line x1="356" y1="406" x2="356" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <line x1="756" y1="406" x2="756" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <line x1="1156" y1="406" x2="1156" y2="428" stroke="#7c3aed" stroke-width="1.8" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
-  <rect x="36" y="430" width="1328" height="174" rx="12" fill="#ffffff" stroke="#a78bfa" stroke-width="1.3"/>
-  <rect x="36" y="430" width="112" height="174" rx="12" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <rect x="136" y="431" width="12" height="172" fill="#f5f3ff"/>
-  <line x1="148" y1="430" x2="148" y2="604" stroke="#a78bfa" stroke-width="1.2"/>
-  <text x="92" y="513.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">编排与协同层</text>
-  <text x="92" y="533.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">智能核心引擎</text>
-  <rect x="166" y="444" width="382" height="146" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.4"/>
-  <text x="180" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#6d28d9">3 层意图路由 &amp; Orca DAG 编排引擎</text>
-  <text x="180" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 自动区分 direct（直答）/ single_worker（单派）/ dag（多机编排）</text>
-  <text x="180" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 支持 /dag、/direct 显式前缀随时强制切换编排模式</text>
-  <text x="180" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 复杂任务自动并行拆解、上游上下文注入与单步重试</text>
-  <text x="180" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#6d28d9">简单事秒回 · 复杂事有序并行</text>
-  <rect x="566" y="444" width="382" height="146" rx="8" fill="#ecfdf5" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="580" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">分布式 Bot 机群调度器（BotDispatcher）</text>
-  <text x="580" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 能力标签与分层路由（fast / standard / heavy）+ 空闲优先</text>
-  <text x="580" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 并行任务自动创建 Git Worktree 隔离，互不覆盖代码文件</text>
-  <text x="580" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 节点熔断保护、超时主动中断（turn/interrupt）与远程 HITL 审批</text>
-  <text x="580" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#0f766e">高可靠跨机调度 · 安全可控</text>
-  <rect x="966" y="444" width="382" height="146" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
-  <text x="980" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#b45309">人机混合协同与资产总线</text>
-  <text x="980" y="490" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• OpenIM 实时协同群 + 卡片多轮追问上下文自动继承</text>
-  <text x="980" y="510" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 企业微信双向消息桥接：系统内 @人 自动推送，企微回复回流</text>
-  <text x="980" y="530" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 统一 MCP 网关 &amp; 知识库/技能动态装配到任意 Agent 对话</text>
-  <text x="980" y="578" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#b45309">人、Bot、专家、资产全面打通</text>
-  <line x1="356" y1="604" x2="356" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <line x1="756" y1="604" x2="756" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <line x1="1156" y1="604" x2="1156" y2="626" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
-  <rect x="36" y="628" width="1328" height="142" rx="12" fill="#ffffff" stroke="#5eead4" stroke-width="1.3"/>
-  <rect x="36" y="628" width="112" height="142" rx="12" fill="#ecfdf5" stroke="#5eead4" stroke-width="1.3"/>
-  <rect x="136" y="629" width="12" height="140" fill="#ecfdf5"/>
-  <line x1="148" y1="628" x2="148" y2="770" stroke="#5eead4" stroke-width="1.2"/>
-  <text x="92" y="695.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">执行与生态层</text>
-  <text x="92" y="715.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">内核与机群</text>
-  <rect x="166" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="180" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">四大解耦运行时内核（基于 Octop）</text>
-  <text x="180" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• octop-harness：Agent 主循环、工具调用与沙箱</text>
-  <text x="180" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• octop-gateway / memory / browser：IM、长期记忆、浏览器控制</text>
-  <rect x="566" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="580" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">分布式远程 Bot 执行机群</text>
-  <text x="580" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 轻量 WSS JSON-RPC 连接器部署于员工电脑或内网服务器</text>
-  <text x="580" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 原生驱动 Codex、Claude Code、Antigravity（默认 Turbo 提效）</text>
-  <rect x="966" y="644" width="382" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
-  <text x="980" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0f766e">多模型与企业系统生态</text>
-  <text x="980" y="690" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 自由接入 OpenAI / Claude / DeepSeek / 通义 / 本地 Ollama</text>
-  <text x="980" y="710" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" fill="#334155">• 通过标准 MCP / OpenAPI 对接企业 ERP / CRM / OA / 内部库</text>
-  <rect x="36" y="792" width="1328" height="116" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3"/>
-  <rect x="36" y="792" width="112" height="116" rx="12" fill="#f8fafc" stroke="#7c3aed" stroke-width="1.3"/>
-  <rect x="136" y="793" width="12" height="114" fill="#f8fafc"/>
-  <line x1="148" y1="792" x2="148" y2="908" stroke="#7c3aed" stroke-width="1.2"/>
-  <text x="92" y="846.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#6d28d9">公共底座层</text>
-  <text x="92" y="866.0" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#64748b">治理与存储</text>
-  <rect x="166" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="309" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">统一身份与权限</text>
-  <text x="309" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">SSO / LDAP / JWT · 多用户 RBAC 隔离</text>
-  <rect x="464" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="607" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">双栈关系型控制面</text>
-  <text x="607" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">SQLite WAL（轻部署）/ PostgreSQL（企业）</text>
-  <rect x="762" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="905" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">工作区与对象存储</text>
-  <text x="905" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">本地工作区 / Docker 沙箱 / COS / S3</text>
-  <rect x="1060" y="810" width="286" height="80" rx="8" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.3"/>
-  <text x="1203" y="844" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#5b21b6">极简自托管与审计</text>
-  <text x="1203" y="868" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.2" fill="#475569">单 Python Wheel 零消息队列 · 全链路审计</text>
+  <rect width="1400" height="860" rx="18" fill="url(#bg-grad)"/>
+  <circle cx="700" cy="430" r="340" fill="url(#orb-blue)"/>
+  <circle cx="1180" cy="240" r="220" fill="url(#orb-teal)"/>
+  <circle cx="1180" cy="640" r="220" fill="url(#orb-amber)"/>
+  <text x="48" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="24" font-weight="800" fill="#0f172a">Workspace · 产品架构全景图</text>
+  <text x="48" y="80" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13.5" fill="#475569">从「多端员工触达」到「智能编排控制面」，再到「分布式 Bot 机群」与「企业 AI 资产沉淀」的端到端产品视图</text>
+  <rect x="1086" y="30" width="266" height="34" rx="17" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <text x="1219.0" y="51.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#f8fafc">单包自托管 · 零外部消息队列</text>
+  <rect x="48" y="108" width="264" height="30" rx="15" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+  <text x="180.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#1d4ed8">① 员工触达入口</text>
+  <rect x="372" y="108" width="560" height="30" rx="15" fill="#eef2ff" stroke="#818cf8" stroke-width="1.2"/>
+  <text x="652.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#3730a3">② Workspace 智能控制面与协同中枢</text>
+  <rect x="992" y="108" width="360" height="30" rx="15" fill="#ecfdf5" stroke="#5eead4" stroke-width="1.2"/>
+  <text x="1172.0" y="127.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#0f766e">③ 分布式执行与企业 AI 资产池</text>
+  <rect x="48" y="156" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="156" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="188" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">Web 全员 AI 工作台</text>
+  <rect x="68" y="200" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="215.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">React 18 SPA · PWA</text>
+  <text x="68" y="248" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">Bot / 专家 / 团队三合一入口</text>
+  <path d="M 312 217 C 342 217, 342 260, 370 260" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="296" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="296" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="328" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">企业微信双向协同</text>
+  <rect x="68" y="340" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="355.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">原生 @ 提醒与回复</text>
+  <text x="68" y="388" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">系统内 @同事 自动触达企微</text>
+  <path d="M 312 357 C 342 357, 342 370, 370 370" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="436" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="436" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="468" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">多 IM 通道接入</text>
+  <rect x="68" y="480" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="495.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">飞书 · Slack · Telegram</text>
+  <text x="68" y="528" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">把 AI 能力延伸到日常群聊</text>
+  <path d="M 312 497 C 342 497, 342 480, 370 480" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="576" width="264" height="122" rx="14" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.4" filter="url(#shadow-sm)"/>
+  <rect x="48" y="576" width="6" height="122" rx="3" fill="url(#blue-bar)"/>
+  <text x="68" y="608" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">桌面端 / CLI / Cron</text>
+  <rect x="68" y="620" width="152" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="144.0" y="635.2" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">定时巡检与命令行</text>
+  <text x="68" y="668" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">周期性任务自动执行并推送</text>
+  <path d="M 312 637 C 342 637, 342 590, 370 590" fill="none" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="372" y="156" width="560" height="660" rx="20" fill="#ffffff" stroke="#c7d2fe" stroke-width="1.8" filter="url(#shadow-md)"/>
+  <rect x="392" y="176" width="520" height="168" rx="14" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.4"/>
+  <circle cx="424" cy="210" r="19" fill="#ffffff" stroke="#f59e0b" stroke-width="1.3"/>
+  <g transform="translate(414,200) scale(0.84)" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8"/><path d="M8 14h5"/>
+  </g>
+  <text x="454" y="206" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14.5" font-weight="800" fill="#b45309">统一对话工作台 & 业务需求闭环</text>
+  <text x="454" y="226" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#78350f">一个对话框完成：需求结构化 → 智能拆解 → 协同执行 → 核对验收</text>
+  <rect x="408" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="486" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">统一 @ 卡片协同</text>
+  <text x="486" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">@Bot/@Agent 独立追问</text>
+  <text x="486" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">@同事拉起协同群</text>
+  <rect x="574" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="652" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">需求结构化与验收</text>
+  <text x="652" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">AI 引导补全需求口径</text>
+  <text x="652" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">Diff/文件核对与验收</text>
+  <rect x="740" y="246" width="156" height="82" rx="10" fill="#ffffff" stroke="#fde68a" stroke-width="1.2"/>
+  <text x="818" y="270" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#b45309">实时任务进度栏</text>
+  <text x="818" y="292" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">右侧全景展示 DAG</text>
+  <text x="818" y="310" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.8" fill="#475569">异常标红定位负责人</text>
+  <rect x="392" y="362" width="520" height="220" rx="16" fill="url(#hub-grad)" filter="url(#shadow-hub)"/>
+  <circle cx="424" cy="398" r="19" fill="#312e81" stroke="#818cf8" stroke-width="1.3"/>
+  <g transform="translate(414,388) scale(0.84)" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+  </g>
+  <text x="454" y="394" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#ffffff">智能调度与编排内核（Orchestration Core）</text>
+  <text x="454" y="414" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#c7d2fe">借鉴 Orca 编排理念 · 基于 Octop 四大运行时内核构建</text>
+  <rect x="408" y="434" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="422" y="455" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">3 层意图路由器</text>
+  <text x="422" y="473" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">direct / single_worker / dag</text>
+  <text x="422" y="488" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">支持 /dag 与 /direct 显式覆盖</text>
+  <rect x="660" y="434" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="674" y="455" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">Orca 风格 DAG 引擎</text>
+  <text x="674" y="473" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">多步并行执行 · 上游上下文注入</text>
+  <text x="674" y="488" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">单步重试 · 下游阻塞与熔断</text>
+  <rect x="408" y="506" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="422" y="527" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">BotDispatcher 调度器</text>
+  <text x="422" y="545" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">fast/standard/heavy 分层路由</text>
+  <text x="422" y="560" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">Git Worktree 隔离 · 远程 HITL</text>
+  <rect x="660" y="506" width="236" height="62" rx="10" fill="#ffffff" fill-opacity="0.11" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="674" y="527" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.2" font-weight="700" fill="#ffffff">Octop 四大运行时</text>
+  <text x="674" y="545" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#e0e7ff">octop-harness · octop-gateway</text>
+  <text x="674" y="560" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.5" fill="#c7d2fe">octop-memory · octop-browser</text>
+  <rect x="392" y="600" width="520" height="196" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+  <circle cx="424" cy="634" r="19" fill="#ffffff" stroke="#64748b" stroke-width="1.3"/>
+  <g transform="translate(414,624) scale(0.84)" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  </g>
+  <text x="454" y="630" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="14" font-weight="800" fill="#1e293b">企业级治理与双栈底座</text>
+  <text x="454" y="650" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">轻量开箱即用，企业级平滑扩展</text>
+  <rect x="408" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="486" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">SSO / LDAP / RBAC</text>
+  <text x="486" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">多用户与团队权限隔离</text>
+  <rect x="574" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="652" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">SQLite / PostgreSQL</text>
+  <text x="652" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">50+ 双库同构迁移</text>
+  <rect x="740" y="668" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="818" y="689" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">OpenIM 实时协同</text>
+  <text x="818" y="708" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">群聊 · 企微双向桥接</text>
+  <rect x="408" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="486" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">多模型自由对接</text>
+  <text x="486" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">OpenAI/Claude/Ollama</text>
+  <rect x="574" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="652" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">对象与沙箱存储</text>
+  <text x="652" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">本地/Docker/COS/S3</text>
+  <rect x="740" y="728" width="156" height="50" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text x="818" y="749" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.8" font-weight="700" fill="#334155">全链路审计统计</text>
+  <text x="818" y="768" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="10.2" fill="#64748b">操作留痕与用量监控</text>
+  <path d="M 932 420 C 962 420, 962 300, 990 300" fill="none" stroke="#0d9488" stroke-width="2.2" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
+  <path d="M 932 520 C 962 520, 962 630, 990 630" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
+  <rect x="992" y="156" width="360" height="314" rx="18" fill="#ffffff" stroke="#99f6e4" stroke-width="1.6" filter="url(#shadow-md)"/>
+  <rect x="992" y="156" width="360" height="8" rx="4" fill="url(#teal-bar)"/>
+  <circle cx="1028" cy="198" r="19" fill="#ecfdf5" stroke="#14b8a6" stroke-width="1.3"/>
+  <g transform="translate(1018,188) scale(0.84)" fill="none" stroke="#0f766e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/>
+  </g>
+  <text x="1058" y="194" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#0f766e">分布式远程 Bot 机群</text>
+  <text x="1058" y="214" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">WSS JSON-RPC 双向安全中继</text>
+  <rect x="1010" y="236" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="257" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Codex 节点</text>
+  <text x="1024" y="276" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">代码生成 · 终端执行 · Worktree</text>
+  <rect x="1010" y="293" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="314" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Claude Code 节点</text>
+  <text x="1024" y="333" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">深度分析 · 长上下文 · MCP</text>
+  <rect x="1010" y="350" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="371" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Antigravity 节点</text>
+  <text x="1024" y="390" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">桌面协同 · 默认 Turbo 高效执行</text>
+  <rect x="1010" y="407" width="324" height="50" rx="10" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.1"/>
+  <text x="1024" y="428" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">远程文件与终端</text>
+  <text x="1024" y="447" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">文件浏览下载 · Diff 审阅 · 负责人</text>
+  <rect x="992" y="496" width="360" height="320" rx="18" fill="#ffffff" stroke="#ddd6fe" stroke-width="1.6" filter="url(#shadow-md)"/>
+  <rect x="992" y="496" width="360" height="8" rx="4" fill="url(#purple-bar)"/>
+  <circle cx="1028" cy="538" r="19" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.3"/>
+  <g transform="translate(1018,528) scale(0.84)" fill="none" stroke="#6d28d9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+  </g>
+  <text x="1058" y="534" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="15" font-weight="800" fill="#6d28d9">企业 AI 资产沉淀池</text>
+  <text x="1058" y="554" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" fill="#64748b">员工经验持续沉淀 · 全员复用</text>
+  <rect x="1010" y="578" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="599" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">专属 Agent 专家 &amp; 团队</text>
+  <text x="1024" y="618" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">岗位 SOP 与专家人设持续迭代</text>
+  <rect x="1010" y="635" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="656" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">企业知识库（RAG）</text>
+  <text x="1024" y="675" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">制度/文档/报告模板精准检索</text>
+  <rect x="1010" y="692" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="713" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">Skill 技能包市场</text>
+  <text x="1024" y="732" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">可复用业务流程一键装配</text>
+  <rect x="1010" y="749" width="324" height="50" rx="10" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.1"/>
+  <text x="1024" y="770" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">已发布工具 &amp; MCP</text>
+  <text x="1024" y="789" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11" fill="#475569">打通 ERP / CRM / 内部业务系统</text>
 </svg>
