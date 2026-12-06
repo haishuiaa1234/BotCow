@@ -13,7 +13,6 @@ import {
   FileText,
   GitBranch,
   Loader2,
-  Maximize2,
   MessageSquare,
   ShieldAlert,
   Sparkles,
@@ -24,6 +23,7 @@ import {
   botKindDisplayName,
   resolveBotKind,
 } from "../../../components/BotKindIcon";
+import Markdown from "../../../components/Markdown/LazyMarkdown";
 import type {
   BotDispatchProgressItem,
   ChatMessage,
@@ -286,13 +286,9 @@ function extractOrcaDagFromMessages(
       const bodyLines: string[] = [];
       let nextIdx = idx + 1;
       while (nextIdx < lines.length && !bulletRe.test(lines[nextIdx])) {
-        if (/^###\s/.test(lines[nextIdx])) break;
-        if (lines[nextIdx].startsWith("  ") || lines[nextIdx].trim() === "") {
-          bodyLines.push(lines[nextIdx].replace(/^  /, ""));
-          nextIdx += 1;
-        } else {
-          break;
-        }
+        if (/^###\s*Orca DAG/.test(lines[nextIdx])) break;
+        bodyLines.push(lines[nextIdx].replace(/^  /, ""));
+        nextIdx += 1;
       }
       const outputText = bodyLines.join("\n").trim() || null;
       tasks.push({
@@ -709,9 +705,6 @@ export default function TeamExecutionProgressBar(
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [questionExpanded, setQuestionExpanded] = useState(false);
-  const [expandedResults, setExpandedResults] = useState<
-    Record<string, boolean>
-  >({});
   const [modalItem, setModalItem] = useState<ParticipantProgress | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -744,10 +737,6 @@ export default function TeamExecutionProgressBar(
   }, [runningCount]);
 
   if (items.length === 0) return null;
-
-  const toggleResult = (key: string) => {
-    setExpandedResults((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
 
   const handleCopyResult = (key: string, text: string) => {
     if (navigator.clipboard?.writeText) {
@@ -834,7 +823,6 @@ export default function TeamExecutionProgressBar(
           <div className={styles.list}>
             {items.map((item) => {
               const elapsed = formatElapsed(item.elapsedMs);
-              const isResultExpanded = Boolean(expandedResults[item.key]);
               const hasResult = Boolean(item.resultText);
               return (
                 <div
@@ -985,61 +973,13 @@ export default function TeamExecutionProgressBar(
                     <button
                       type="button"
                       className={styles.resultToggleBtn}
-                      aria-expanded={isResultExpanded}
-                      onClick={() => toggleResult(item.key)}
+                      onClick={() => setModalItem(item)}
                     >
                       <FileText size={11} />
                       <span>
-                        {isResultExpanded
-                          ? t("chat.teamProgress.hideResult", "收起结果")
-                          : t("chat.teamProgress.viewResult", "查看结果")}
+                        {t("chat.teamProgress.viewResult", "查看结果")}
                       </span>
-                      {isResultExpanded ? (
-                        <ChevronUp size={11} />
-                      ) : (
-                        <ChevronDown size={11} />
-                      )}
                     </button>
-                  )}
-                  {hasResult && isResultExpanded && (
-                    <div
-                      className={styles.resultPanel}
-                      data-testid={`team-progress-result-${item.key}`}
-                    >
-                      <div className={styles.resultToolbar}>
-                        <button
-                          type="button"
-                          className={styles.resultToolbarBtn}
-                          onClick={() =>
-                            handleCopyResult(item.key, item.resultText || "")
-                          }
-                        >
-                          {copiedKey === item.key ? (
-                            <Check size={11} />
-                          ) : (
-                            <Copy size={11} />
-                          )}
-                          <span>
-                            {copiedKey === item.key
-                              ? t("chat.teamProgress.copied", "已复制")
-                              : t("chat.teamProgress.copyResult", "复制")}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.resultToolbarBtn}
-                          onClick={() => setModalItem(item)}
-                        >
-                          <Maximize2 size={11} />
-                          <span>
-                            {t("chat.teamProgress.fullView", "完整视图")}
-                          </span>
-                        </button>
-                      </div>
-                      <div className={styles.resultContent}>
-                        {item.resultText}
-                      </div>
-                    </div>
                   )}
                 </div>
               );
@@ -1051,7 +991,7 @@ export default function TeamExecutionProgressBar(
         open={Boolean(modalItem)}
         onCancel={() => setModalItem(null)}
         footer={null}
-        width={780}
+        width={820}
         destroyOnClose
         title={
           modalItem ? (
@@ -1094,7 +1034,9 @@ export default function TeamExecutionProgressBar(
           className={styles.modalResultBody}
           data-testid="team-progress-modal-result"
         >
-          {modalItem?.resultText}
+          {modalItem?.resultText ? (
+            <Markdown content={modalItem.resultText} />
+          ) : null}
         </div>
       </Modal>
     </div>

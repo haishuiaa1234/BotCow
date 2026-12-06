@@ -5,6 +5,10 @@ import TeamExecutionProgressBar, {
 } from "./TeamExecutionProgressBar";
 import type { BotDispatchProgressItem, ChatMessage } from "../hooks/sseHelpers";
 
+vi.mock("../../../components/Markdown/LazyMarkdown", () => ({
+  default: ({ content }: { content: string }) => <div>{content}</div>,
+}));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, opts?: string | Record<string, unknown>) => {
@@ -309,22 +313,63 @@ describe("TeamExecutionProgressBar", () => {
     expect(screen.getByText("检查本地 Git 提交与改动")).toBeTruthy();
     expect(screen.getByText("检查运行中服务与端口占用")).toBeTruthy();
 
-    // Per-subtask result viewing
+    // Per-subtask result viewing directly opens full-view modal
     const viewButtons = screen.getAllByRole("button", { name: /查看结果/ });
     expect(viewButtons).toHaveLength(2);
-    expect(screen.queryByText("最近提交 642aa2e2，工作区干净")).toBeNull();
+    expect(screen.queryByTestId("team-progress-modal-result")).toBeNull();
 
-    // Expand first subtask only
+    // Click first subtask -> modal displays full result of t1
     fireEvent.click(viewButtons[0]);
-    expect(screen.getByText("最近提交 642aa2e2，工作区干净")).toBeTruthy();
     expect(
-      screen.queryByText("8080 端口运行 octop，5432 运行 postgres"),
-    ).toBeNull();
+      screen.getByTestId("team-progress-modal-result").textContent,
+    ).toContain("最近提交 642aa2e2，工作区干净");
 
-    // Expand second subtask independently
+    // Click second subtask -> modal switches to full result of t2
     fireEvent.click(viewButtons[1]);
     expect(
-      screen.getByText("8080 端口运行 octop，5432 运行 postgres"),
-    ).toBeTruthy();
+      screen.getByTestId("team-progress-modal-result").textContent,
+    ).toContain("8080 端口运行 octop，5432 运行 postgres");
+  });
+
+  it("extracts full multi-section markdown output from persisted Orca DAG summary without truncating", () => {
+    const persistedMarkdown = [
+      "### Orca DAG 执行结果 (`dag_hist`, 状态: `completed`)",
+      "- **[t1] 巡检 Windows 1** (`completed` · 负责人: geneseeq)",
+      "  ### 巡检报告",
+      "",
+      "| 项目 | 结果 |",
+      "| --- | --- |",
+      "| Python | 3.12.8 |",
+      "- **[t2] 汇总对比** (`completed` · 负责人: geneseeq)",
+      "  ## 开发环境巡检对比",
+      "",
+      "### 任务适配建议",
+      "适合运行后端测试与构建任务。",
+    ].join("\n");
+
+    const derived = deriveTeamExecutionProgress({
+      hostAgentId: "team-host",
+      isStreaming: false,
+      messages: [
+        { id: "u-1", role: "user", content: "巡检机器", timestamp: 1 },
+        {
+          id: "a-1",
+          role: "assistant",
+          content: persistedMarkdown,
+          timestamp: 2,
+          speakerAgentId: "codex:node-1",
+        },
+      ],
+      liveSpeakers: [],
+      botProgress: [],
+      agents: [],
+    });
+
+    expect(derived).toHaveLength(2);
+    expect(derived[0].resultText).toContain("### 巡检报告");
+    expect(derived[0].resultText).toContain("| Python | 3.12.8 |");
+    expect(derived[1].resultText).toContain("## 开发环境巡检对比");
+    expect(derived[1].resultText).toContain("### 任务适配建议");
+    expect(derived[1].resultText).toContain("适合运行后端测试与构建任务。");
   });
 });
